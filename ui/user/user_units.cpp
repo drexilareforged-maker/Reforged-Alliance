@@ -9,6 +9,7 @@
 // once (gamemain.OnSelectionChanged(old, new, added, removed), FA exe 0x869418).
 #include <algorithm>
 #include <array>
+#include <atomic>  // [supcom-fork]
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -165,6 +166,11 @@ struct OrderGraph {
 
 struct UnitStore : UserState::Extra {
   std::map<uint32_t, std::unique_ptr<UserUnit>> units;
+  // [supcom-fork] (G3: 50,000 units; RefreshStoreOnWorkers) The units of `units` and their ids in the order of the last
+  // refresh's views (the ids' order: the map's own). Kept only by RefreshUserUnits, the one place that puts units into
+  // the map or takes them out; empty: not kept (made anew from the map when next wanted).
+  std::vector<UserUnit*> order;
+  std::vector<uint32_t> orderIds;
   std::vector<UserUnit*> selection;
   std::vector<UserUnit*> capsOwn;  // (RightClickOrder's list of the selection's own units, kept for its room)
   // GetRolloverInfo's last answer (a registry reference, LUA_NOREF for none) and for which unit.
@@ -1537,7 +1543,11 @@ bool UserUnitScriptBits(lua_State* L, uint32_t id, uint32_t* bits) {
 }
 
 void RequestSessionEnd(lua_State* L) {
-  if (UserState::From(L)->HasSim()) Writer(L).EndGame();
+  UserState* user = UserState::From(L);
+  if (!user->HasSim()) return;
+  // [supcom-fork] (game fix 20: in a network game this player leaves first; the order then ends only their own game)
+  if (NetGameLink* net = user->config().net) net->Leave();
+  Writer(L).EndGame();
 }
 
 void RequestSessionPause(lua_State* L, bool pause) {
@@ -3529,6 +3539,34 @@ int l_SetCurrentFactoryForQueueDisplay(lua_State* L) {
   store.queueKey = QueueKey(queue);
   if (queue.empty()) lua_pushnil(L);
   else PushBuildQueue(L, queue);
+  return 1;
+}
+// (Reforged, 2026-12-03: game fix 32) GetQueueOrders(unit): the unit's build queue as its orders one by one, not
+// merged: {{order = command id, id = blueprint, count = n}, ...}, first to last (nil for none), so that the panel can
+// keep apart orders the player asked to keep apart (ui/data/reforged/queueorders.lua). Reads only.
+int l_GetQueueOrders(lua_State* L) {
+  UserUnit* u = ToUnit(L, 1);
+  std::vector<CommandView> queue;
+  BuildQueue(L, u, &queue);
+  if (queue.empty()) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lua_newtable(L);
+  int n = 0;
+  for (const CommandView& c : queue) {
+    lua_newtable(L);
+    lua_pushstring(L, "order");
+    lua_pushnumber(L, static_cast<double>(c.id));
+    lua_rawset(L, -3);
+    lua_pushstring(L, "id");
+    lua_pushstring(L, c.blueprint.c_str());
+    lua_rawset(L, -3);
+    lua_pushstring(L, "count");
+    lua_pushnumber(L, c.count);
+    lua_rawset(L, -3);
+    lua_rawseti(L, -2, ++n);
+  }
   return 1;
 }
 int l_ClearCurrentFactoryForQueueDisplay(lua_State* L) {
@@ -5890,10 +5928,56 @@ void RefreshUnitCopies(lua_State* L, Sim& sim, UnitStore& store) {
     if (UnitStateOf(sim, u->view.id, &u->stateCopy)) u->stateSync = now;
     if (Builds(L, store, u->view.blueprint)) u->restrictedCopy = UnitRestrictedBlueprints(sim, u->view.id), u->restrictedSync = now;
   };
-  for (auto& [id, u] : store.units) {
-    u->reconCopy = focus < 0 ? 0xf : ReconOf(sim, focus + 1, id);  // (as ReconOf was asked: none for an observer)
-    if (u->stateSync == ~0ull || now - u->askedSync <= kWarmSyncs || now - u->restrictedAskedSync <= kWarmSyncs || selected.count(u.get()))
-      copy(u.get());
+  // ([supcom-fork] G3: 50,000 units) With many units, and the store's units kept in their order by the refresh before this
+  // (UnitStore::order: RefreshStoreOnWorkers): each unit's recon bits copied, and whether its state is to be copied
+  // found, on the simulation's workers (each unit its own; they read the simulation, as the views' making does); the
+  // copies themselves, which ask the scripts' state, here after them, in the same order. The loop below went through
+  // the whole store on this thread: 3 ms a beat at 50,000 units. (MOHO64UI_NO_REFRESH_WORKERS: the loop below.
+  // MOHO64UI_CHECK_REFRESH: each unit's bits and whether it is copied found again as the loop finds them, compared.)
+  static const bool workersOff = std::getenv("MOHO64UI_NO_REFRESH_WORKERS") != nullptr;
+  static const bool refreshCheck = std::getenv("MOHO64UI_CHECK_REFRESH") != nullptr;
+  static const char* fromSaid = std::getenv("MOHO64UI_WORKERS_FROM");
+  static const size_t workersFrom = fromSaid ? static_cast<size_t>(std::max(std::atoi(fromSaid), 1)) : 4096;
+  WorkerPool& pool = sim.workers();
+  const size_t count = store.order.size();
+  if (!workersOff && count >= workersFrom && count == store.units.size() && store.orderIds.size() == count && pool.Threads() > 1) {
+    static std::vector<uint8_t> copied;  // (each unit: its state is to be copied)
+    copied.assign(count, 0);
+    pool.ParallelFor("ui: units' recon copied", count, 1024, [&](size_t begin, size_t end, int) {
+      for (size_t i = begin; i < end; ++i) {
+        UserUnit* u = store.order[i];
+        u->reconCopy = focus < 0 ? 0xf : ReconOf(sim, focus + 1, store.orderIds[i]);
+        if (u->stateSync == ~0ull || now - u->askedSync <= kWarmSyncs || now - u->restrictedAskedSync <= kWarmSyncs || selected.count(u)) copied[i] = 1;
+      }
+    });
+    if (refreshCheck) {
+      static uint64_t passes = 0, unitsChecked = 0, unitsWrong = 0;
+      size_t i = 0;
+      bool sameUnits = true;
+      for (auto& [id, u] : store.units) {
+        if (i >= count || store.order[i] != u.get() || store.orderIds[i] != id) {
+          sameUnits = false;
+          break;
+        }
+        const uint32_t recon = focus < 0 ? 0xf : ReconOf(sim, focus + 1, id);
+        const bool want = u->stateSync == ~0ull || now - u->askedSync <= kWarmSyncs || now - u->restrictedAskedSync <= kWarmSyncs || selected.count(u.get());
+        ++unitsChecked;
+        if (recon != u->reconCopy || want != (copied[i] != 0)) ++unitsWrong;
+        ++i;
+      }
+      if (!sameUnits || i != count) unitsWrong += count;
+      if (++passes % 100 == 0)
+        Logf(LogLevel::Info, "moho64ui: refresh check: the units' recon copied on the workers %llu times, %llu units compared with the loop's, %llu not the same",
+             static_cast<unsigned long long>(passes), static_cast<unsigned long long>(unitsChecked), static_cast<unsigned long long>(unitsWrong));
+    }
+    for (size_t i = 0; i < count; ++i)
+      if (copied[i]) copy(store.order[i]);
+  } else {
+    for (auto& [id, u] : store.units) {
+      u->reconCopy = focus < 0 ? 0xf : ReconOf(sim, focus + 1, id);  // (as ReconOf was asked: none for an observer)
+      if (u->stateSync == ~0ull || now - u->askedSync <= kWarmSyncs || now - u->restrictedAskedSync <= kWarmSyncs || selected.count(u.get()))
+        copy(u.get());
+    }
   }
   size_t round = 0;
   auto it = store.units.lower_bound(store.copyRoundFrom);
@@ -5907,22 +5991,97 @@ void RefreshUnitCopies(lua_State* L, Sim& sim, UnitStore& store) {
 }
 }  // namespace
 
+// [supcom-fork] MOHO64UI_SYNC_PROFILE=1 (measuring only, 2026-11-29): RefreshUserUnits' parts, their means every 100
+namespace {
+struct RefreshProfile {
+  bool on = std::getenv("MOHO64UI_SYNC_PROFILE") != nullptr;
+  double parts[5] = {};
+  int count = 0;
+  size_t units = 0;
+  std::chrono::steady_clock::time_point t;
+  void Start() { if (on) t = std::chrono::steady_clock::now(); }
+  void Lap(int i) {
+    if (!on) return;
+    const auto now = std::chrono::steady_clock::now();
+    parts[i] += std::chrono::duration<double, std::milli>(now - t).count();
+    t = now;
+  }
+  void Done(size_t n) {
+    if (!on) return;
+    units += n;
+    if (++count < 100) return;
+    const double c = count;
+    Logf(LogLevel::Info, "moho64ui: refresh profile, the mean of %d (%.0f units): views %.2f ms, store %.2f, gone %.2f, copies %.2f, "
+         "queue %.2f", count, units / c, parts[0] / c, parts[1] / c, parts[2] / c, parts[3] / c, parts[4] / c);
+    *this = RefreshProfile{};
+  }
+};
+RefreshProfile& TheRefreshProfile() {
+  static RefreshProfile p;
+  return p;
+}
+
+// [supcom-fork] (G3: 50,000 units) RefreshUserUnits' walk through the store, on the simulation's workers (idle between
+// beats, as for the views). The walk took 8.3 ms of a beat at 50,000 units on the interface's thread: for each view its
+// unit found in the map, compared and given the view, one after the other, each unit a place of memory of its own.
+// Here, with the same result:
+//  1. Each view's unit is found, on the workers, by walking the ids of the last refresh's units (UnitStore::orderIds,
+//     in the ids' order as the views are) from where a search for the chunk's first id ends. Nothing is changed yet;
+//     views not in the ids' order (each id larger than the one before): false, and the walk is done as before.
+//  2. Each unit found that is still the same kind of unit is given its view, on the workers: the same comparisons and
+//     the same swap as the walk makes, each view and its unit on one thread alone. What it would add to the two lists
+//     (a creator changed; attached since this beat) is noted by the view's place.
+//  3. On the interface's thread, in the views' order: the units of the store that no view named are marked gone (as
+//     the walk leaves them); the views whose unit is new, or whose id went to another unit, are handled by the walk's
+//     own lines (they make script tables: the interface's thread's); the two lists are filled from the notes.
+// So the store, the units' flags and the two lists are as the walk leaves them. (MOHO64UI_NO_REFRESH_WORKERS: the walk,
+// as before. MOHO64UI_CHECK_REFRESH: the store before and the beat's views are kept, and after it every unit's view,
+// its flags and the two lists are compared with what the walk's rules give from them; counts in the log.)
+constexpr size_t kRefreshOnWorkers = 4096, kRefreshChunk = 1024;
+enum : uint8_t { kRefreshAttached = 1, kRefreshNewCreator = 2, kRefreshByWalk = 4 };
+
+bool SameView(const UnitView& a, const UnitView& b) {
+  auto bits = [](const auto& x, const auto& y) { return std::memcmp(&x, &y, sizeof x) == 0; };
+  if (a.weapons.size() != b.weapons.size()) return false;
+  for (size_t i = 0; i < a.weapons.size(); ++i) {
+    const WeaponView& p = a.weapons[i];
+    const WeaponView& q = b.weapons[i];
+    if (p.layerCaps != q.layerCaps || !bits(p.minRadius, q.minRadius) || !bits(p.maxRadius, q.maxRadius) || p.disallow != q.disallow || p.onlyAllow != q.onlyAllow) return false;
+  }
+  return a.id == b.id && a.blueprint == b.blueprint && a.army == b.army && bits(a.position, b.position) && bits(a.orientation, b.orientation) &&
+         bits(a.health, b.health) && bits(a.maxHealth, b.maxHealth) && bits(a.fractionComplete, b.fractionComplete) && bits(a.workProgress, b.workProgress) &&
+         a.dead == b.dead && a.beingBuilt == b.beingBuilt && a.selectable == b.selectable && a.paused == b.paused && a.refreshUI == b.refreshUI &&
+         a.queueLength == b.queueLength && a.headCommand == b.headCommand && a.commandCaps == b.commandCaps && a.toggleCaps == b.toggleCaps &&
+         a.scriptBits == b.scriptBits && a.layer == b.layer && a.attached == b.attached && a.attachedCount == b.attachedCount && a.parent == b.parent &&
+         a.attachedUnits == b.attachedUnits && a.creator == b.creator && a.mesh == b.mesh && a.hasShield == b.hasShield && bits(a.shieldRatio, b.shieldRatio) &&
+         bits(a.scrollPrev, b.scrollPrev) && bits(a.scroll, b.scroll) && bits(a.intel, b.intel) && a.categoryIndex == b.categoryIndex &&
+         a.autoSurfaceMode == b.autoSurfaceMode;
+}
+}  // namespace
+
 // After a beat: the interface's units follow the simulation's.
 void RefreshUserUnits(lua_State* L) {
   Sim* sim = TheSim(L);
   if (!sim) return;
   UnitStore& store = Store(L);
-  std::vector<UnitView> views;
-  UnitViews(*sim, &views);
+  RefreshProfile& prof = TheRefreshProfile();  // [supcom-fork] (measuring only)
+  prof.Start();
+  // [supcom-fork] (kept from beat to beat, on the interface's one thread: UnitViews fills its views again in place, and
+  // the copies below into the store reuse the store's own buffers, so a beat makes no strings or lists anew)
+  static std::vector<UnitView> views;
+  // ([supcom-fork] G3: on the simulation's workers, idle between beats - this runs after a beat and before the next
+  // begins - each unit's view in its own place: the same views)
+  UnitViews(*sim, &views, &sim->workers());
+  prof.Lap(0);
   CategorySets(*sim, store.categorySets.size(), &store.categorySets);  // (only the new ones: the table only grows)
-  for (auto& [id, u] : store.units) u->gone = true;
   // (A unit whose id went to another unit is kept aside until the selection has let go of it: the
   // selection holds the units themselves.)
   std::vector<std::unique_ptr<UserUnit>> retired;
   std::vector<UserUnit*> newCreator;  // (units whose creator changed: UserUnit::AddToSelectionSet below)
   std::vector<UserUnit*> nowAttached;  // (units that hang on something since this beat: they leave the selection, below)
-  for (const UnitView& v : views) {
-    auto& slot = store.units[v.id];
+  // ([supcom-fork] the walk's lines for one view and its place in the store, as they were: for the walk below, and for
+  // the views RefreshStoreOnWorkers' workers leave to this thread, above)
+  auto byWalk = [&](UnitView& v, std::unique_ptr<UserUnit>& slot) {
     if (slot && slot->view.blueprint != v.blueprint) {  // the id went to another unit
       slot->gone = true;
       retired.push_back(std::move(slot));
@@ -5936,10 +6095,154 @@ void RefreshUserUnits(lua_State* L) {
       oldCreator = slot->view.creator;
       if (!slot->view.attached && v.attached) nowAttached.push_back(slot.get());
     }
-    slot->view = v;
+    // ([supcom-fork] G3: 50,000 units) the beat's view swapped in, not copied: `views` is filled again whole next beat
+    // (UnitViews sets every field of what each place holds), so the store holds the same views; a copy of each view's
+    // strings and lists took most of the store's 9 ms a beat at 50,000 units)
+    const uint32_t creator = v.creator;
+    std::swap(slot->view, v);
     slot->gone = false;
-    if (v.creator != oldCreator && v.creator != 0xffffffffu) newCreator.push_back(slot.get());
+    if (creator != oldCreator && creator != 0xffffffffu) newCreator.push_back(slot.get());
+  };
+  // ([supcom-fork] G3: 50,000 units) with many units, on the simulation's workers: RefreshStoreOnWorkers, above
+  static const bool workersOff = std::getenv("MOHO64UI_NO_REFRESH_WORKERS") != nullptr;
+  static const bool refreshCheck = std::getenv("MOHO64UI_CHECK_REFRESH") != nullptr;
+  // (MOHO64UI_WORKERS_FROM=<units>, checks: on the workers from that many units, for the tests' small games)
+  static const char* fromSaid = std::getenv("MOHO64UI_WORKERS_FROM");
+  static const size_t workersFrom = fromSaid ? static_cast<size_t>(std::max(std::atoi(fromSaid), 1)) : kRefreshOnWorkers;
+  WorkerPool& pool = sim->workers();
+  bool onWorkers = false;
+  bool goneKnown = false;  // (goneIds are the store's gone units, all of them)
+  static std::vector<uint32_t> goneIds;
+  goneIds.clear();
+  if (!workersOff && views.size() >= workersFrom && pool.Threads() > 1) {
+    const size_t count = views.size();
+    // (the units of the store in the last refresh's order; from the map where they are not kept)
+    if (store.order.size() != store.units.size() || store.orderIds.size() != store.order.size()) {
+      store.order.clear(), store.orderIds.clear();
+      store.order.reserve(store.units.size()), store.orderIds.reserve(store.units.size());
+      for (auto& [id, u] : store.units) store.order.push_back(u.get()), store.orderIds.push_back(id);
+    }
+    const size_t before = store.order.size();
+    static std::vector<UserUnit*> unitOf;  // (each view's unit)
+    static std::vector<uint32_t> viewIds;  // (each view's id: the next refresh's orderIds)
+    static std::vector<uint8_t> named, notes;  // (each unit of the store: a view named it; each view: kRefresh...)
+    unitOf.assign(count, nullptr), viewIds.assign(count, 0), named.assign(before, 0), notes.assign(count, 0);
+    // (the check's: the store before, by id, and the beat's views)
+    struct Before {
+      std::string blueprint;
+      uint32_t creator;
+      bool attached;
+    };
+    static std::map<uint32_t, Before> checkBefore;
+    static std::vector<UnitView> checkViews;
+    if (refreshCheck) {
+      checkBefore.clear();
+      for (const auto& [id, u] : store.units) checkBefore[id] = {u->view.blueprint, u->view.creator, u->view.attached};
+      checkViews = views;
+    }
+    // 1. each view's unit found; and whether the views are in the ids' order
+    std::atomic<bool> outOfOrder{false};
+    const std::vector<uint32_t>& orderIds = store.orderIds;
+    const std::vector<UserUnit*>& order = store.order;
+    pool.ParallelFor("ui: units found for their views", count, kRefreshChunk, [&](size_t begin, size_t end, int) {
+      if (begin > 0 && views[begin].id <= views[begin - 1].id) outOfOrder.store(true, std::memory_order_relaxed);
+      size_t at = static_cast<size_t>(std::lower_bound(orderIds.begin(), orderIds.end(), views[begin].id) - orderIds.begin());
+      for (size_t i = begin; i < end; ++i) {
+        const uint32_t id = views[i].id;
+        if (i > begin && id <= views[i - 1].id) outOfOrder.store(true, std::memory_order_relaxed);
+        viewIds[i] = id;
+        while (at < before && orderIds[at] < id) ++at;
+        if (at < before && orderIds[at] == id) unitOf[i] = order[at], named[at] = 1;
+      }
+    });
+    if (!outOfOrder.load()) {
+      onWorkers = true;
+      // 2. each unit found given its view, where it is still the same kind of unit
+      pool.ParallelFor("ui: units given their views", count, kRefreshChunk, [&](size_t begin, size_t end, int) {
+        for (size_t i = begin; i < end; ++i) {
+          UserUnit* u = unitOf[i];
+          if (!u) continue;  // (a new unit: by the walk's lines, below)
+          UnitView& v = views[i];
+          if (u->view.blueprint != v.blueprint) {  // (the id went to another unit: by the walk's lines, below)
+            notes[i] = kRefreshByWalk;
+            continue;
+          }
+          uint8_t note = 0;
+          const uint32_t oldCreator = u->view.creator;
+          if (!u->view.attached && v.attached) note |= kRefreshAttached;
+          const uint32_t creator = v.creator;
+          std::swap(u->view, v);
+          u->gone = false;
+          if (creator != oldCreator && creator != 0xffffffffu) note |= kRefreshNewCreator;
+          notes[i] = note;
+        }
+      });
+      // 3. the units no view named are gone; the views left to the walk's lines; the two lists, in the views' order
+      // (the gone ones' ids kept, in the ids' order: they are all of the store's units that are gone when the store is
+      // cleared of them below - a unit a view names is not gone, one whose id went to another unit has left the map)
+      for (size_t k = 0; k < before; ++k)
+        if (!named[k]) store.order[k]->gone = true, goneIds.push_back(store.orderIds[k]);
+      goneKnown = true;
+      for (size_t i = 0; i < count; ++i) {
+        if (unitOf[i] && !(notes[i] & kRefreshByWalk)) {
+          if (notes[i] & kRefreshAttached) nowAttached.push_back(unitOf[i]);
+          if (notes[i] & kRefreshNewCreator) newCreator.push_back(unitOf[i]);
+          continue;
+        }
+        UnitView& v = views[i];
+        auto place = store.units.lower_bound(v.id);
+        if (place == store.units.end() || place->first != v.id) place = store.units.emplace_hint(place, v.id, nullptr);
+        byWalk(v, place->second);
+        unitOf[i] = place->second.get();
+      }
+      // (the next refresh's: the units and their ids in this one's order; those gone leave the map below)
+      store.order.swap(unitOf);
+      store.orderIds.swap(viewIds);
+      if (refreshCheck) {  // (MOHO64UI_CHECK_REFRESH: the store and the lists against the walk's rules)
+        static uint64_t refreshes = 0, unitsChecked = 0, unitsWrong = 0, listsWrong = 0;
+        std::vector<uint32_t> wantNew, wantAttached, gotNew, gotAttached;
+        size_t live = 0;
+        for (const auto& [id, u] : store.units) live += u->gone ? 0 : 1;
+        if (live != count) ++listsWrong;
+        for (size_t i = 0; i < count; ++i) {
+          const UnitView& v = checkViews[i];
+          auto u = store.units.find(v.id);
+          ++unitsChecked;
+          if (u == store.units.end() || u->second->gone || u->second.get() != store.order[i] || !SameView(u->second->view, v)) ++unitsWrong;
+          // (the walk's rules: a unit there before under the id, of the same kind: its creator and whether it was attached)
+          uint32_t oldCreator = 0xffffffffu;
+          auto was = checkBefore.find(v.id);
+          if (was != checkBefore.end() && was->second.blueprint == v.blueprint) {
+            oldCreator = was->second.creator;
+            if (!was->second.attached && v.attached) wantAttached.push_back(v.id);
+          }
+          if (v.creator != oldCreator && v.creator != 0xffffffffu) wantNew.push_back(v.id);
+        }
+        for (const UserUnit* u : newCreator) gotNew.push_back(u->view.id);
+        for (const UserUnit* u : nowAttached) gotAttached.push_back(u->view.id);
+        if (gotNew != wantNew || gotAttached != wantAttached) ++listsWrong;
+        if (++refreshes % 100 == 0)
+          Logf(LogLevel::Info, "moho64ui: refresh check: %llu refreshes on the workers, %llu units' views, places and flags compared with the walk's, %llu "
+               "not the same; %llu refreshes whose lists or count were not the same (this one: %zu units, %zu with a new creator, %zu attached)",
+               static_cast<unsigned long long>(refreshes), static_cast<unsigned long long>(unitsChecked), static_cast<unsigned long long>(unitsWrong),
+               static_cast<unsigned long long>(listsWrong), count, wantNew.size(), wantAttached.size());
+      }
+    }
   }
+  if (!onWorkers) {
+    store.order.clear(), store.orderIds.clear();  // (not kept by the walk)
+    for (auto& [id, u] : store.units) u->gone = true;
+    // ([supcom-fork] G3: 50,000 units) each view's place in the store by walking the store along the views (both in id
+    // order, the simulation's), not by a lookup from the map's top for each: a view out of that order is found or put in
+    // its place all the same (emplace_hint takes the hint only where it fits), only not as quickly
+    auto walk = store.units.begin();
+    for (UnitView& v : views) {
+      while (walk != store.units.end() && walk->first < v.id) ++walk;
+      if (walk == store.units.end() || walk->first != v.id) walk = store.units.emplace_hint(walk, v.id, nullptr);
+      byWalk(v, walk->second);
+    }
+  }
+  prof.Lap(1);
   // A unit made by a factory joins the factory's control groups (FA exe UserUnit::UpdateUnitData 0x8c0750: when the
   // unit's creator changes and the creator is a FACTORY, UserUnit::AddToSelectionSet 0x8bff30): each of the
   // factory's selection sets is added to the unit, then the game's script hears of it,
@@ -5987,17 +6290,39 @@ void RefreshUserUnits(lua_State* L) {
   }
   for (auto& old : retired) old->UnbindLua();
   retired.clear();
-  for (auto it = store.units.begin(); it != store.units.end();) {
-    if (it->second->gone) {
+  if (goneKnown) {
+    // ([supcom-fork] G3: 50,000 units) the gone units are known by their ids (RefreshStoreOnWorkers, above): each let go
+    // of as below, in the same order, without going through the whole store for them (2.5 ms a beat at 50,000 units)
+    for (uint32_t id : goneIds) {
+      auto it = store.units.find(id);
+      if (it == store.units.end() || !it->second->gone) continue;
       it->second->UnbindLua();
-      it = store.units.erase(it);
-    } else {
-      ++it;
+      store.units.erase(it);
+    }
+    if (refreshCheck) {  // (MOHO64UI_CHECK_REFRESH: none gone is left, as the loop below leaves none)
+      static uint64_t clears = 0, leftGone = 0;
+      for (const auto& [id, u] : store.units) leftGone += u->gone ? 1 : 0;
+      if (++clears % 100 == 0)
+        Logf(LogLevel::Info, "moho64ui: refresh check: the store cleared of its gone units by their ids %llu times, %llu gone units left in it after (%zu units now, %zu views)",
+             static_cast<unsigned long long>(clears), static_cast<unsigned long long>(leftGone), store.units.size(), views.size());
+    }
+  } else {
+    for (auto it = store.units.begin(); it != store.units.end();) {
+      if (it->second->gone) {
+        it->second->UnbindLua();
+        it = store.units.erase(it);
+      } else {
+        ++it;
+      }
     }
   }
+  prof.Lap(2);
   // (the copies first: the shown factory's queue is then this sync's, not one sync back while a beat runs)
   RefreshUnitCopies(L, *sim, store);
+  prof.Lap(3);
   ReportQueueChange(L);
+  prof.Lap(4);
+  prof.Done(views.size());
 }
 
 // CWldSession::CheckForNecessaryUIRefresh (FA exe 0x8943e0, READ 2026-10-21), once a beat, after the beat's OnSync()
@@ -6179,6 +6504,7 @@ void RegisterUserUnitBindings(lua_State* L) {
   SetGlobal(L, "GetIsAutoMode", l_AllSwitch<&UnitStateView::autoMode>);
   SetGlobal(L, "GetIsAutoSurfaceMode", l_AllSwitch<&UnitStateView::autoSurfaceMode>);
   SetGlobal(L, "SetCurrentFactoryForQueueDisplay", l_SetCurrentFactoryForQueueDisplay);
+  SetGlobal(L, "GetQueueOrders", l_GetQueueOrders);
   SetGlobal(L, "ClearCurrentFactoryForQueueDisplay", l_ClearCurrentFactoryForQueueDisplay);
   SetGlobal(L, "IncreaseBuildCountInQueue", l_IncreaseBuildCountInQueue);
   SetGlobal(L, "DecreaseBuildCountInQueue", l_DecreaseBuildCountInQueue);

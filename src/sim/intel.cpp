@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <optional>  // [supcom-fork] opt 4's zone holder
 #include <string>
 
 #include "core/log.h"
@@ -556,8 +557,46 @@ void UpdateFake(Sim& sim, lua_State* L, int a, ReconBlip* b) {
 }
 
 // CAiReconDBImpl::ReconTick 0x5c0c40 for army a
+// [supcom-fork] opt 4: memory prefetch for ReconTick's two serial walks over every unit of the other armies (25,000
+// in 50k): the list for the answers made ahead, and the main loop (UpdateBlip: the unit's recon byte, its blip, its
+// threat-map entry). Stage 1 (kRcUnit ahead): the unit's lines the loops read. Stage 2 (kRcObj ahead): its blip and
+// its intel, whose pointers stage 1 brought in. Hints only: they read nothing the simulation sees and cannot fault,
+// so the game is the same; MOHO64_FORK_RECONPREFETCH=0 turns them off for a comparison in one build.
+namespace {
+constexpr size_t kRcUnit = 16, kRcObj = 8;
+inline void RcFetchUnit(const Unit* u) {
+  __builtin_prefetch(&u->destroyQueued, 0, 3);
+  __builtin_prefetch(&u->blueprint, 0, 3);
+  __builtin_prefetch(&u->position, 0, 3);
+  __builtin_prefetch(&u->intel, 0, 3);
+  __builtin_prefetch(&u->lastPosition, 0, 3);
+  __builtin_prefetch(&u->lastPosTick, 0, 3);
+  __builtin_prefetch(&u->recon, 1, 3);  // (written: UpdateBlip)
+  __builtin_prefetch(&u->blip, 0, 3);
+  __builtin_prefetch(&u->fakeBlips, 0, 3);
+}
+inline void RcFetchObjects(const Unit* u) {
+  if (const ReconBlip* b = u->blip) {
+    __builtin_prefetch(&b->id, 0, 3);
+    __builtin_prefetch(&b->position, 0, 3);
+    __builtin_prefetch(&b->blueprint, 0, 3);
+  }
+  if (const EntityIntel* in = u->intel.get()) {
+    __builtin_prefetch(&in->has, 0, 3);
+    __builtin_prefetch(&in->on, 0, 3);
+  }
+}
+bool RcPrefetchOn() {
+  static const bool on = !(getenv("MOHO64_FORK_RECONPREFETCH") && !strcmp(getenv("MOHO64_FORK_RECONPREFETCH"), "0"));
+  return on;
+}
+}  // namespace
+
 void ReconTick(Sim& sim, lua_State* L, int a) {
   MOHO_ZONE("recon: tick");
+  const bool rcPrefetch = RcPrefetchOn();  // [supcom-fork] opt 4
+  std::optional<trace::LayerScope> rcZone;  // [supcom-fork] measuring only: the part of the tick running now
+  rcZone.emplace([] { static const int s = trace::LayerSlot(trace::Layer::Sim, "recon: gone units"); return s; }());
   // blips whose unit is gone: mobile ones go, structures stay (MaybeDead) until seen again
   std::vector<Unit*>& goneUnits = IS(sim).goneUnits;
   for (size_t i = 0; i < goneUnits.size(); ++i) {
@@ -672,12 +711,16 @@ void ReconTick(Sim& sim, lua_State* L, int a) {
   bool useAhead = false;
   const uint64_t luaMark = st.luaCalls;
   if (parRecon.mode != ParMode::kOff || snapshot) {
+    rcZone.emplace([] { static const int s = trace::LayerSlot(trace::Layer::Sim, "recon: ahead list (serial)"); return s; }());
     for (const auto& army : sim.armies()) {
       if (army.get() == us) continue;
+      // ([supcom-fork] opt 4 tried prefetch here too: measured slower, 0.37 -> 0.44 ms a beat at 50k, as this loop
+      // reads only three lines a unit; left as upstream has it)
       for (Unit* u : army->units)
         if (looked(u))
           ahead.push_back({u, sim.coordsPending && u->lastPosTick == sim.tick() ? u->lastPosition : u->position, 0});
     }
+    rcZone.emplace([] { static const int s = trace::LayerSlot(trace::Layer::Sim, "recon: ahead answers"); return s; }());
     if (parRecon.Pool(ahead.size())) {
       sim.workers().ParallelFor("recon detect ahead", ahead.size(), 64, [&](size_t i0, size_t i1, int) {
         for (size_t i = i0; i < i1; ++i) ahead[i].f = CanDetect(sim, a, ahead[i].u, ahead[i].at, 0xF);
@@ -689,11 +732,21 @@ void ReconTick(Sim& sim, lua_State* L, int a) {
     }
   }
   MOHO_ZONE_N(zMain, "recon: main loop");
+  rcZone.emplace([] { static const int s = trace::LayerSlot(trace::Layer::Sim, "recon: main loop (serial)"); return s; }());
   size_t next = 0;  // (the loop's next unit in ahead)
   for (const auto& army : sim.armies()) {
     if (army.get() == us) continue;
     std::vector<Unit*> list = army->units;
-    for (Unit* u : list) {
+    if (rcPrefetch) {  // [supcom-fork] opt 4
+      for (size_t j = 0; j < list.size() && j < kRcUnit; ++j) RcFetchUnit(list[j]);
+      for (size_t j = 0; j < list.size() && j < kRcObj; ++j) RcFetchObjects(list[j]);
+    }
+    for (size_t k = 0; k < list.size(); ++k) {
+      if (rcPrefetch) {  // [supcom-fork] opt 4: hints only (see RcFetchUnit)
+        if (k + kRcUnit < list.size()) RcFetchUnit(list[k + kRcUnit]);
+        if (k + kRcObj < list.size()) RcFetchObjects(list[k + kRcObj]);
+      }
+      Unit* u = list[k];
       // (parallel order: the stage-start answer of this unit, if it was looked at then; a unit destroyed since is
       // in the list, and passed over below)
       const bool snapAnswer = snapshot && next < ahead.size() && ahead[next].u == u;
@@ -740,6 +793,7 @@ void ReconTick(Sim& sim, lua_State* L, int a) {
   }
   // GenerateNewBlips 0x5c0a70
   MOHO_ZONE_N(zNew, "recon: new blips");
+  rcZone.emplace([] { static const int s = trace::LayerSlot(trace::Layer::Sim, "recon: new blips"); return s; }());
   for (const Pending& p : pending) {
     Unit* u = p.u;
     if (u->destroyQueued) continue;
@@ -1132,15 +1186,18 @@ void ReconBeat(Sim& sim) {
       b->maxHealth = f.maxHealth;
     }
   };
-  if (!parBlips.Pool(blips.size())) {
-    refresh(0, blips.size(), 0);
-  } else {
-    sim.workers().ParallelFor("recon blip refresh", blips.size(), 256, refresh);
-    if (parBlips.mode == ParMode::kVerify)
-      for (size_t i = 0; i < blips.size(); ++i) {
-        BlipFollow f;
-        if (BlipFollowOf(sim, blips[i], &f) && !SameFollow(blips[i], f)) IntelParMismatch("BLIPS", sim.tick(), "blip", i);
-      }
+  {
+    MOHO_LAYER_SCOPE(Sim, "recon: blip refresh");  // [supcom-fork] measuring only
+    if (!parBlips.Pool(blips.size())) {
+      refresh(0, blips.size(), 0);
+    } else {
+      sim.workers().ParallelFor("recon blip refresh", blips.size(), 256, refresh);
+      if (parBlips.mode == ParMode::kVerify)
+        for (size_t i = 0; i < blips.size(); ++i) {
+          BlipFollow f;
+          if (BlipFollowOf(sim, blips[i], &f) && !SameFollow(blips[i], f)) IntelParMismatch("BLIPS", sim.tick(), "blip", i);
+        }
+    }
   }
   int n = static_cast<int>(sim.armies().size());
   if (n <= 0) return;

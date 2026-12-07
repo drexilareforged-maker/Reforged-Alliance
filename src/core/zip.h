@@ -17,6 +17,7 @@ class ZipArchive {
     uint64_t size = 0;
     uint64_t localHeaderOffset = 0;
     uint32_t dosTime = 0;
+    uint32_t crc32 = 0;  // [supcom-fork] the unpacked bytes' CRC-32, as the archive's directory gives it (Vfs::Identify)
     bool isDirectory = false;
   };
 

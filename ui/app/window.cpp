@@ -394,6 +394,20 @@ size_t Window::ProcessMemory() {
   return get && get(GetCurrentProcess(), &c, sizeof c) ? static_cast<size_t>(c.workingSetSize) : 0;
 }
 
+size_t Window::ProcessCommitted() {  // [supcom-fork] (as ProcessMemory, its pagefile usage: what the program has committed)
+  struct Counters {
+    DWORD cb;
+    DWORD pageFaultCount;
+    SIZE_T peakWorkingSetSize, workingSetSize, quotaPeakPagedPoolUsage, quotaPagedPoolUsage,
+        quotaPeakNonPagedPoolUsage, quotaNonPagedPoolUsage, pagefileUsage, peakPagefileUsage;
+  };
+  using Get = BOOL(WINAPI*)(HANDLE, Counters*, DWORD);
+  static const Get get = reinterpret_cast<Get>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "K32GetProcessMemoryInfo")));
+  Counters c{};
+  c.cb = sizeof c;
+  return get && get(GetCurrentProcess(), &c, sizeof c) ? static_cast<size_t>(c.pagefileUsage) : 0;
+}
+
 namespace {
 // (EnumDisplayMonitors' callback: each screen with its display's number, \\.\DISPLAY<n>, for the order.)
 BOOL CALLBACK AddScreen(HMONITOR monitor, HDC, LPRECT, LPARAM list) {

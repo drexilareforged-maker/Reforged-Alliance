@@ -261,6 +261,9 @@ class Unit : public Entity {
   // order they run. A fire thread that was suspended goes to the end when it is woken (WakeFireThread).
   std::vector<std::pair<UnitWeapon*, bool>> weaponThreads;
   int weaponThreadPos = -1;  // the thread running now (-1: the stage is not running)
+  // [supcom-fork] opt 5: the unit's place in this beat's parallel weapons stage (Sim::w2Idle / w2Dirty), valid while
+  // w2Tick is the sim's tick; written by its own W1 turn only.
+  uint32_t w2Index = 0xffffffffu, w2Tick = 0;
   UnitStateSet unitStates;
   float capCost = 1;  // General.CapCost: what the unit counts against its army's unit cap
   std::string armorType;  // Defense.ArmorType (multipliers: Sim armour types; used by damage, M4)

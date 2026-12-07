@@ -229,17 +229,23 @@ class LatencyLimiter {
   // (kOwnAgain). The way without faster than both by over kGain: kept to it (kBack) for a while; then its own for a
   // window (kAgain) and the way without again (kConfirm): its own slower than both by as much, back for twice as long;
   // else its own way. The next try twice as late each time (up to kTryWaitMost frames).
+  // ([supcom-fork] G3: slow frames too. A frame up to half a second after the one before counts (0.1 s before: under ten
+  // frames a second the way without was never tried); a window ends after kWindow frames or kWindowSeconds, whichever
+  // comes first, and a try is due after tryWait_ frames or as many 120ths of a second: at 15 frames a second, 120 frames
+  // a window and 360 before the first try came to 8 s and 24 s, longer than a battle's slow stretch.)
   void Keep(double gap) {
-    if (gap <= 0 || gap > 0.1) return;  // (a pause, or the first frame)
+    if (gap <= 0 || gap > 0.5) return;  // (a pause, or the first frame)
     if (back_) ++framesBack_;
     ++sinceTry_;
+    sinceTrySeconds_ += gap;
     if (settle_ > 0) {
       --settle_;
       return;
     }
     windowSum_ += gap;
-    if (++windowFrames_ < kWindow) return;
+    if (++windowFrames_ < kWindow && windowSum_ < kWindowSeconds) return;
     const double mean = windowSum_ / windowFrames_;
+    const int windowFrames = windowFrames_;
     windowSum_ = 0, windowFrames_ = 0;
     auto to = [&](Phase p, bool back) {
       if (back != back_) settle_ = kSettle;
@@ -247,7 +253,8 @@ class LatencyLimiter {
     };
     switch (phase_) {
       case kOwn:
-        if ((!vsync_ || (period_ > 0 && mean > 1.1 * period_)) && sinceTry_ >= tryWait_) {
+        // ([supcom-fork] the refresh not known: whether the frames keep up cannot be told, so the way without is tried too)
+        if ((!vsync_ || period_ <= 0 || mean > 1.1 * period_) && (sinceTry_ >= tryWait_ || sinceTrySeconds_ >= tryWait_ / 120.0)) {
           ownMean_ = mean, to(kTry, true);
           ++tries_;
         }
@@ -261,12 +268,12 @@ class LatencyLimiter {
           to(kBack, true), backLeft_ = backFor_;
           ++kept_;
         } else {
-          to(kOwn, false), sinceTry_ = 0, tryWait_ = std::min(2 * tryWait_, kTryWaitMost);
+          to(kOwn, false), sinceTry_ = 0, sinceTrySeconds_ = 0, tryWait_ = std::min(2 * tryWait_, kTryWaitMost);
         }
         break;
       case kBack:
         backMean_ = mean;
-        if ((backLeft_ -= kWindow) <= 0) to(kAgain, false);
+        if ((backLeft_ -= windowFrames) <= 0) to(kAgain, false);  // ([supcom-fork] the window's own frames: it may be short)
         break;
       case kAgain:
         ownMean_ = mean, to(kConfirm, true);
@@ -276,7 +283,7 @@ class LatencyLimiter {
           backMean_ = mean, to(kBack, true);
           backFor_ = std::min(2 * backFor_, kBackForMost), backLeft_ = backFor_;
         } else {
-          to(kOwn, false), sinceTry_ = 0, backFor_ = kBackFor, tryWait_ = std::min(2 * tryWait_, kTryWaitMost);
+          to(kOwn, false), sinceTry_ = 0, sinceTrySeconds_ = 0, backFor_ = kBackFor, tryWait_ = std::min(2 * tryWait_, kTryWaitMost);
         }
         break;
     }
@@ -300,6 +307,7 @@ class LatencyLimiter {
   static constexpr double kLetGo = 0.0001;   // taken off the floor ...
   static constexpr int kCalm = 600;          // ... after this many frames in time
   static constexpr int kWindow = 120;        // Keep: frames a window
+  static constexpr double kWindowSeconds = 2.0;  // ... or its time, whichever is reached first ([supcom-fork])
   static constexpr int kSettle = 8;          // ... left out after a change
   static constexpr double kGain = 0.93;      // ... the way faster by this much (its time between frames) is kept
   static constexpr int kTryWait = 360;       // ... frames before the first try of the way without
@@ -311,6 +319,7 @@ class LatencyLimiter {
   bool back_ = false;
   int windowFrames_ = 0, settle_ = 0, sinceTry_ = 0, tryWait_ = kTryWait, backFor_ = kBackFor, backLeft_ = 0;
   double windowSum_ = 0, ownMean_ = 0, backMean_ = 0, lastHanded_ = 0;
+  double sinceTrySeconds_ = 0;  // [supcom-fork] (Keep: sinceTry_ in time)
   long tries_ = 0, kept_ = 0, framesBack_ = 0;
   // (the measure's: each try's time between frames the way without, over its own way's on both sides, summed; tries done)
   double tryRatios_ = 0;
@@ -467,7 +476,10 @@ class RefreshGrid {
     if (!first_ || number < first_ || number - first_ > 20000) first_ = number, firstAt_ = at;
     else if (number - first_ >= 30) {
       const double p = (at - firstAt_) / static_cast<double>(number - first_);
-      if (p > 0.002 && p < 0.1) period_ = p;
+      // ([supcom-fork] screens up to 1,250 Hz: a 540 Hz screen's 1.85 ms was taken for no refresh at all, with 0.002, and
+      // the limiter, not knowing the period, kept one frame ahead and never tried the way without - its wait 12 ms a frame
+      // at 50,000 units, the frames a third slower than without it; measured 2026-11-29)
+      if (p > 0.0008 && p < 0.1) period_ = p;
       if (number - first_ >= 1200 && last_ > first_ && number > last_) first_ = last_, firstAt_ = lastAt_;
     }
     last_ = number, lastAt_ = at;

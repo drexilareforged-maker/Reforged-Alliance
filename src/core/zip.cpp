@@ -96,6 +96,7 @@ std::unique_ptr<ZipArchive> ZipArchive::Open(const std::string& hostPath) {
     Entry en;
     en.method = U16(h + 10);
     en.dosTime = U32(h + 12);
+    en.crc32 = U32(h + 16);  // [supcom-fork]
     en.compressedSize = U32(h + 20);
     en.size = U32(h + 24);
     uint16_t nameLen = U16(h + 28), extraLen = U16(h + 30), commentLen = U16(h + 32);

@@ -15,8 +15,13 @@ void AddMenuNotice(const std::string& text);
 void SetMenuNoticeLog(const std::string& file);
 // That file, as given ("" when the run writes none): the report's (report.cpp) log of this run.
 std::string RunLogFile();
+// [supcom-fork] Where the main menu goes once it is up, for a launcher: `--open lan` (the LAN/IP Connect screen) or
+// `--join <address:port>` (that screen with the address and port filled in, Connect one click away). Kept until the
+// menu's hook asks (moho64ui_MenuStart), once: a menu made again after a game opens as usual.
+void SetMenuStart(const std::string& screen, const std::string& join);
 // moho64ui_Notices() -> { text, ..., log = file } | nil; moho64ui_NoticesSeen(): the menu showed them, they go;
-// moho64ui_AddNoticeForTests(text) (a run with a test script only).
+// moho64ui_AddNoticeForTests(text) (a run with a test script only); [supcom-fork] moho64ui_MenuStart() ->
+// { screen = "lan" } | { join = "address:port" } | nil, the first time only.
 void RegisterNoticeBindings(lua_State* L);
 
 }  // namespace moho::ui

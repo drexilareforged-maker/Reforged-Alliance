@@ -66,6 +66,7 @@
 #include "sim/vecmath.h"
 
 namespace moho {
+void RegisterReforgedFast(lua_State* L);  // sim/reforged_ai.cpp
 namespace {
 // The entity pass's prefetch (e1, 2026-10-31): the pass asks the memory system for the unit d turns ahead (its object's
 // hot lines) and for the next unit's pose and aim arrays. A prefetch is only a hint: it reads nothing the program sees
@@ -840,6 +841,21 @@ int l_brain_GetBlueprintStat(lua_State* L) {
   return 1;
 }
 
+// [supcom-fork] CreatePrefetchSet(): the original game's own simInit.lua makes one (line 232, `Prefetcher`) and hands
+// it lists of files to read ahead of need; FAF's scripts no longer ask for it. Here files are read when they are first
+// needed, so the object only takes the lists (as the interface's does, ui/maui/worldview.cpp). Nothing of the
+// simulation depends on it. (SupCom 64 step 7, 2026-11-30: the game's own scripts.)
+int l_PrefetchNothing(lua_State*) { return 0; }
+int l_CreatePrefetchSet(lua_State* L) {
+  lua_newtable(L);
+  for (const char* name : {"Update", "Reset"}) {
+    lua_pushstring(L, name);
+    lua_pushcfunction(L, l_PrefetchNothing);
+    lua_rawset(L, -3);
+  }
+  return 1;
+}
+
 }  // namespace
 
 // CArmyStats 0x70b820: the float item is got or made (0x594720), then its value for the blueprint
@@ -928,6 +944,7 @@ void RegisterSimBindings(lua_State* L) {
   SetGlobal(L, "GetCurrentCommandSource", l_GetCurrentCommandSource);
   SetGlobal(L, "OkayToMessWithArmy", l_OkayToMessWithArmy);
   SetGlobal(L, "IsGameOver", l_IsGameOver);
+  SetGlobal(L, "CreatePrefetchSet", l_CreatePrefetchSet);  // [supcom-fork] (the original's simInit.lua)
   SetGlobal(L, "SetCommandSource", l_SetCommandSource);
   SetGlobal(L, "EndGame", l_EndGame);
   SetGlobal(L, "Random", l_Random);
@@ -961,21 +978,27 @@ namespace {
 // file's (FAF's /schook) and before the mods' hooks, as the game takes a hook folder. Nothing is mounted: the
 // game's file system stays as the host made it (the interface host's is shared with its other threads).
 // The fixes' hook folder, or empty when there is none.
-std::string FixesHookFolder() {
+// [supcom-fork] Two sets, by whose scripts the game's files are (SupCom 64 step 7, 2026-11-30): data/fixes is written
+// against FAF's scripts; data/fixes-stock against the original game's own (read from the player's install). FAF's
+// files hold /lua/version.lua, the original's lua.scd has none (as ui/app/main.cpp tells them apart).
+bool StockScripts(const Vfs* vfs) { return vfs && !vfs->Exists("/lua/version.lua"); }
+
+std::string FixesHookFolder(const Vfs* vfs) {
   std::string folder;
+  const std::string name = StockScripts(vfs) ? "fixes-stock" : "fixes";
   if (const char* d = getenv("MOHO64_FIXES_DIR"); d && *d) {
     folder = d;
   } else if (const std::string exe = hostfs::ProgramFolder(); !exe.empty()) {
-    for (const std::string& c : {exe + "/data/fixes", exe + "/../data/fixes"})
+    for (const std::string& c : {exe + "/data/" + name, exe + "/../data/" + name})
       if (folder.empty() && hostfs::IsDirectory(c + "/hook")) folder = c;
   }
   const std::string root = folder.empty() ? std::string() : hostfs::Resolve(folder + "/hook");
   return !root.empty() && hostfs::IsDirectory(root) ? root : std::string();
 }
 
-std::map<std::string, ScriptState::ExtraHook> FixesHooks() {
+std::map<std::string, ScriptState::ExtraHook> FixesHooks(const Vfs* vfs) {
   std::map<std::string, ScriptState::ExtraHook> hooks;
-  const std::string root = FixesHookFolder();
+  const std::string root = FixesHookFolder(vfs);
   if (root.empty()) return hooks;  // (Sim::Start refuses a game with the fixes on and no folder)
   namespace fs = std::filesystem;
   std::error_code ec;
@@ -998,7 +1021,7 @@ std::map<std::string, ScriptState::ExtraHook> FixesHooks() {
 }
 }  // namespace
 
-void Sim::JoinFixesHooks(ScriptState& st) { st.SetExtraHooks(FixesHooks()); }
+void Sim::JoinFixesHooks(ScriptState& st) { st.SetExtraHooks(FixesHooks(st.vfs())); }
 
 namespace {
 // The remaster aliases of emitter files (sim/effect_aliases.h, docs/deviations.md 12), with the fixes only: each
@@ -1282,7 +1305,24 @@ void Sim::SumUnitEconomy() {
     std::sort(econAdders_.begin(), econAdders_.end(), byKey);
     ++econSumSorts;
   }
-  for (const auto& [seq, u] : econAdders_) {
+  // [supcom-fork] opt 3: memory prefetch a few units ahead (the sum's time is the misses on ~50,000 scattered units
+  // in 50k). Hints only: they read nothing the simulation sees, so the sum, its order and its result are unchanged.
+  // MOHO64_FORK_ECONPREFETCH=0 turns them off for a comparison in one build.
+  static const bool econPrefetch =
+      !(getenv("MOHO64_FORK_ECONPREFETCH") && !strcmp(getenv("MOHO64_FORK_ECONPREFETCH"), "0"));
+  constexpr size_t kEconAhead = 8;
+  const size_t nAdders = econAdders_.size();
+  auto fetchAdder = [&](size_t j) {
+    const Unit* v = econAdders_[j].second;
+    __builtin_prefetch(&v->army, 0, 3);
+    __builtin_prefetch(&v->econAdd, 0, 3);
+    __builtin_prefetch(&v->econAddTick, 0, 3);
+  };
+  if (econPrefetch)
+    for (size_t j = 0; j < nAdders && j < kEconAhead; ++j) fetchAdder(j);
+  for (size_t k = 0; k < nAdders; ++k) {
+    if (econPrefetch && k + kEconAhead < nAdders) fetchAdder(k + kEconAhead);
+    Unit* u = econAdders_[k].second;
     if (!u->army || u->econAddTick != tick_) continue;
     ArmyEconomy& e = u->army->econ;
     for (int i = 0; i < 2; ++i) {
@@ -1381,7 +1421,7 @@ bool Sim::LoadRulesState(bool withFixes) {
   MOHO_ZONE("load: rules and blueprints");
   rules_ = std::make_unique<ScriptState>(ScriptState::Kind::Rules, vfs_);
   rules_->SetHookDirs(hookDirs_);
-  if (withFixes) rules_->SetExtraHooks(FixesHooks());
+  if (withFixes) rules_->SetExtraHooks(FixesHooks(vfs_));
   SimBlueprints::StartRecording(*rules_);
   SetModsGlobal(*rules_);
   return rules_->DoScript("/lua/ruleinit.lua");
@@ -1515,7 +1555,7 @@ bool Sim::Start(const ReplayHeader& replay) {
     }
   }
   state_->SetHookDirs(hookDirs_);
-  if (fixes) state_->SetExtraHooks(FixesHooks());
+  if (fixes) state_->SetExtraHooks(FixesHooks(vfs_));
   prof::InstallLuaHooks(L);  // (MOHO64_PROFILE_HITCH only: the collector's timer, and the debug hooks if asked)
   lua_pushstring(L, "moho64.sim");  // (a fixed string, not &kSimKey: an address key hashes differently each run)
   lua_pushlightuserdata(L, this);
@@ -1551,6 +1591,7 @@ bool Sim::Start(const ReplayHeader& replay) {
   // The engine's own generic helpers (script/fastlib.h), only with the fixes: a playback of the original's replays
   // keeps the original's globals.
   if (fixes) {
+    RegisterReforgedFast(L);  // (the Reforged AI's slow parts in C++: sim/reforged_ai.cpp)
     RegisterRemasteredLib(L);
     lua_pushstring(L, "Remastered");
     lua_rawget(L, LUA_GLOBALSINDEX);
@@ -1567,7 +1608,8 @@ bool Sim::Start(const ReplayHeader& replay) {
   lua_setglobal(L, "__language");
   bps_.fileExists = [vfs = vfs_](const std::string& path) { return vfs->Exists(path); };
   bps_.CopyToSim(rules_->L(), L);
-  if (fixes) RegisterEffectAliases(bps_);
+  // [supcom-fork] (the aliases stand for an emitter file of FAF's: not with the original game's own scripts)
+  if (fixes && !StockScripts(vfs_)) RegisterEffectAliases(bps_);
   RegisterCategoryBindings(L, &bps_);
   if (!keepRules) rules_.reset();  // the rules state is done (a host that asked keeps it: TakeRules)
 
@@ -1615,7 +1657,7 @@ bool Sim::Start(const ReplayHeader& replay) {
   MOHO_LAP(load, "load: BeginSession");
   if (!CallGlobal("BeginSession", 0)) return false;
   lap("BeginSession");
-  if (fixes) CheckEffectAliases(L, bps_);
+  if (fixes && !StockScripts(vfs_)) CheckEffectAliases(L, bps_);
   MOHO_LAP(load, "load: AI analysis and first sync");
   ai::AfterSessionStart(*this);  // our own AI's map analysis, in a session with our AI (or MOHO64_AI_MAPDUMP)
   ai::IndexAfterSessionStart(*this);  // ... its unit ratings and index (or MOHO64_AI_RATINGS)
@@ -1663,8 +1705,8 @@ bool Sim::Start(const SessionDescription& session) {
   fixes = FixesFor(session);
   // A game with the fixes on and no fix files is a broken install, not a game to play unfixed (Chris, 2026-11-09):
   // it does not start, and says why. MOHO64_FIXES=0 plays without them on purpose.
-  if (fixes && FixesHookFolder().empty()) {
-    Logf(LogLevel::Error, "moho64: the engine's script fixes are on, but their folder (data/fixes/hook) is not beside the "
+  if (fixes && FixesHookFolder(vfs_).empty()) {
+    Logf(LogLevel::Error, "moho64: the engine's script fixes are on, but their folder (data/fixes/hook, or data/fixes-stock/hook for the original game's scripts) is not beside the "
                           "program or one folder up (MOHO64_FIXES_DIR names it). The install is incomplete: the game "
                           "does not start. (MOHO64_FIXES=0 plays without the fixes.)");
     return false;
@@ -1805,6 +1847,7 @@ bool Sim::CreateArmies(const ReplayHeader& replay) {
     field("PlayerColor");
     army->playerColor = lua_isnumber(L, -1) ? static_cast<int>(lua_tonumber(L, -1)) : 0;
     army->sources = ra.sources;
+    army->headerSources = ra.sources;  // [supcom-fork] (a rejoin's)
     lua_settop(L, setup);
     armies_.push_back(std::move(army));
   }
@@ -3868,9 +3911,15 @@ void Sim::Tick() {
     // units only through the snapshot and what no turn of theirs changes (the write trap's reads mode lists the
     // rest: MOHO64_PAR_WRITETRAP=reads), so their turns may run in any order: with the pool's order check on
     // (MOHO64_PAR_CHECK=shuffle / reverse) they run through it, shuffled or reversed.
-    beamsBefore(0xffffffffu);
-    projectilesBefore(0xffffffffu);
-    BeatStartSnapshot(*this, motionOrder);
+    {
+      MOHO_LAYER_SCOPE(Sim, "ep: pre-pass beams+shells");  // [supcom-fork] measuring only
+      beamsBefore(0xffffffffu);
+      projectilesBefore(0xffffffffu);
+    }
+    {
+      MOHO_LAYER_SCOPE(Sim, "ep: beat-start snapshot (all)");  // [supcom-fork] measuring only
+      BeatStartSnapshot(*this, motionOrder);
+    }
     // (what the turns read of a unit's blueprint through Lua, made here, at every thread count alike: a unit made since
     // the weapons stage has had no first read yet, and a turn on the pool may not make it). Only the units made since the
     // last prefill can lack it (combatPending_), and of them the ones in this pass's order, read in that order (by
@@ -3878,6 +3927,7 @@ void Sim::Tick() {
     // every unit of the pass (2026-11-13). Units removed from the lists left the pending list with them; nothing
     // leaves the lists between the order's copy and here (ProcessDestroyQueue runs at the beat's end).
     {
+      MOHO_LAYER_SCOPE(Sim, "ep: combat prefill");  // [supcom-fork] measuring only
       std::vector<Unit*> fill;
       size_t keep = 0;
       for (Unit* u : combatPending_) {
@@ -3921,8 +3971,10 @@ void Sim::Tick() {
           }
           tl_deferSink = nullptr;
         });
+        MOHO_LAYER_SCOPE(Sim, "ep: merge defer sinks");  // [supcom-fork] measuring only
         MergeDeferSinks();
       } else {
+        MOHO_LAYER_SCOPE(Sim, "ep: phase turns on the sim thread");  // [supcom-fork] measuring only
         for (size_t k = 0; k < items.size(); ++k) {
           const uint32_t i = items[k];
           wtrap::Turn trapTurn(motionOrder[i]);
@@ -3932,6 +3984,7 @@ void Sim::Tick() {
       }
       deferring_ = false;
       trapPhase.reset();
+      MOHO_LAYER_SCOPE(Sim, "ep: commits (deferred script calls)");  // [supcom-fork] measuring only
       RunDeferredScriptCalls();
     };
     runPhase("entity pass A", a1, PhaseOnPool("A1"), [&](size_t i) {
@@ -3943,6 +3996,7 @@ void Sim::Tick() {
     // A2: one after another in the pass's order; a unit whose parent is itself attached and comes later goes to the
     // pass's end (as in the original's order: turnMotion's reorder), so a chain steps parent first
     if (!a2.empty()) {
+      MOHO_LAYER_SCOPE(Sim, "ep: A2 attached units (serial)");  // [supcom-fork] measuring only
       if (wtrap::On()) trapPhase.emplace(tick_, "entity pass A2");
       deferring_ = true;
       for (size_t k = 0; k < a2.size(); ++k) {
@@ -3985,8 +4039,14 @@ void Sim::Tick() {
       const bool dPool = onPool && PhaseOnPool("D");
       if (wtrap::On()) trapPhase.emplace(tick_, "entity pass D");
       deferring_ = true;
+      // [supcom-fork] opt 1: which turns can have shared writes to make after the phase (a pod or a factory builder;
+      // both flags are fixed when the unit is made, entities.cpp UnitCreated, and nothing clears them), noted by each
+      // turn while its unit is in cache, so the loop after the phase reads a byte per turn instead of every unit.
+      std::vector<uint8_t> dShared(all.size(), 0);
       auto econTurn = [&](uint32_t i) {
-        if (hows[i] != kTurnReordered) UnitEconomyTick(*this, motionOrder[i]);
+        Unit* u = motionOrder[i];
+        if (hows[i] != kTurnReordered) UnitEconomyTick(*this, u);
+        if (u->isPod || u->isFactoryBuilder) dShared[i] = 1;
       };
       if (dPool) {
         const size_t nw = static_cast<size_t>(workers().Threads());
@@ -4051,21 +4111,44 @@ void Sim::Tick() {
         }
       }
       trapPhase.reset();
-      for (size_t k = 0; k < all.size(); ++k) {  // (turnEconomy's end: the shared writes, in the turns' order)
-        const uint32_t i = all[k];
-        if (hows[i] == kTurnReordered || hows[i] == kTurnCargo) continue;
-        deferKey_ = i;
-        deferSeq_ = 0x80000000u;
-        Unit* u = motionOrder[i];
-        if (u->isPod && u->commands.empty() && !u->dead) IssuePodAssist(*this, u);
-        if (u->destroyQueued) continue;
-        if (u->isFactoryBuilder) ValidateFactoryCommandQueue(*this, u);
+      {
+        MOHO_LAYER_SCOPE(Sim, "ep: D shared writes loop");  // [supcom-fork] measuring only
+        int64_t lastDone = -1;  // [supcom-fork] opt 1
+        for (size_t k = 0; k < all.size(); ++k) {  // (turnEconomy's end: the shared writes, in the turns' order)
+          const uint32_t i = all[k];
+          if (!dShared[i]) continue;  // [supcom-fork] opt 1: neither a pod nor a factory builder: nothing to do
+          if (hows[i] == kTurnReordered || hows[i] == kTurnCargo) continue;
+          deferKey_ = i;
+          deferSeq_ = 0x80000000u;
+          lastDone = i;
+          MOHO_LAYER_SCOPE(Sim, "ep: D shared writes: turns visited");  // [supcom-fork] measuring only: its count
+          Unit* u = motionOrder[i];
+          if (u->isPod && u->commands.empty() && !u->dead) IssuePodAssist(*this, u);
+          if (u->destroyQueued) continue;
+          if (u->isFactoryBuilder) ValidateFactoryCommandQueue(*this, u);
+        }
+        // [supcom-fork] opt 1: the turn key as the full loop left it, set at every turn that is neither reordered nor
+        // cargo: the last such turn's, with its sequence untouched if it was one visited above, else fresh. (Nothing
+        // is known to read it before the next phase sets it again; kept exact all the same.)
+        for (size_t k = all.size(); k-- > 0;) {
+          const uint32_t i = all[k];
+          if (hows[i] == kTurnReordered || hows[i] == kTurnCargo) continue;
+          if (static_cast<int64_t>(i) != lastDone) {
+            deferKey_ = i;
+            deferSeq_ = 0x80000000u;
+          }
+          break;
+        }
       }
       deferring_ = false;
+      MOHO_LAYER_SCOPE(Sim, "ep: commits (deferred script calls)");  // [supcom-fork] measuring only
       RunDeferredScriptCalls();
     }
     // (the units' additions to their armies, unit by unit in creation order, after the phase's commit: step 4.5)
-    SumUnitEconomy();
+    {
+      MOHO_LAYER_SCOPE(Sim, "ep: SumUnitEconomy");  // [supcom-fork] measuring only
+      SumUnitEconomy();
+    }
   }
   threads_->WakeSignalled();
   // transport cargo follows its attach bone (Entity::TaskTick: after the parents moved)

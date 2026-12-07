@@ -1843,6 +1843,7 @@ void WorldPicture::PrepareWorld(const Camera& camera, int width, int height, dou
     }
   }
   // the moment shown lies between the last two beats known: one beat back from the newest
+  CpuTimes::Part("picture: the frame shown blended (FrameAt)");  // [supcom-fork] (named parts: G3's frame rate)
   const double first = static_cast<double>(m.frames.FirstTick()), last = static_cast<double>(m.frames.LastTick());
   double shown = std::clamp(tick - 1, first, last);
   bool playing = false;
@@ -1860,6 +1861,7 @@ void WorldPicture::PrepareWorld(const Camera& camera, int width, int height, dou
     }
   }
   m.lastTick = shown;
+  CpuTimes::Part("picture: the frame begun (the device, the world's Begin)");  // [supcom-fork]
 
   // [heldworld] (the interface's request 45 R2: a replay's jump back holds its last picture while the world is not shown)
   // With the world not shown nothing is made ready to draw: the frame begins black, and of what the game said only what
@@ -1911,6 +1913,7 @@ void WorldPicture::PrepareWorld(const Camera& camera, int width, int height, dou
   if (m.framegenHeld) m.world->frameGeneration = true;
   if (!m.photoFrame && !m.world->photo && !m.world->sidePicture) m.NoteLight();  // (photofix: a frame of the window's)
   if (playing) {
+    CpuTimes::Part("picture: the beat's events, effects updated");  // [supcom-fork]
     m.frames.TakeEffectEvents(&m.events);
     {  // how the scenery changed
       std::vector<FramePropEvent> changed;
@@ -1929,8 +1932,10 @@ void WorldPicture::PrepareWorld(const Camera& camera, int width, int height, dou
     }
     m.world->effects.Queue(std::move(m.events));
     m.world->effects.Update(shown, m.frame);
+    CpuTimes::Part("picture: the frame added (AddFrame, outside its own parts)");  // [supcom-fork]
     m.world->AddFrame(m.frame, m.armyColors);
   }
+  CpuTimes::Part("picture: after the frame was made ready");  // [supcom-fork]
   m.stats.prepareMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count() - m.stats.waitMs;
 }
 

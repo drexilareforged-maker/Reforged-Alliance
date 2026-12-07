@@ -9,12 +9,15 @@
 
 #include <algorithm>
 #include <array>  // [snowhitch]
+#include <atomic>  // [supcom-fork]
 #include <cctype>  // [glitches]
 #include <cmath>
 #include <cstdio>
 #include <limits>  // [nightlight]
 
+#include "core/fpenv.h"    // [supcom-fork] (G3: the unit listing on worker threads)
 #include "core/vfs.h"
+#include "core/workers.h"  // [supcom-fork]
 #include "effect_files.h"
 #include "remasters.h"
 #include "ground.h"
@@ -26,7 +29,56 @@
 namespace render {
 
 namespace {
-// [glitches] (World::finishedSlabFade) The UEF's build glow slab: "/effects/Entities/UEFBuildEffect/UEFBuildEffect02_proj.bp"
+// [supcom-fork] (G3's frame rate, measuring only) MOHO64UI_RENDER_UNITPARTS with MOHO64UI_RENDER_PARTS: the unit loop of
+// AddFrame in its own parts, each added up over the frame and given to CpuTimes' list as "units listed: <part>"
+struct UnitLoopClock {
+  static constexpr int kParts = 32;
+  bool on = false;
+  int at = -1;
+  std::chrono::steady_clock::time_point since;
+  double ms[kParts] = {};
+  const char* names[kParts] = {};
+  void Begin() {
+    static const bool wanted = getenv("MOHO64UI_RENDER_UNITPARTS") != nullptr;
+    on = wanted && CpuTimes::on && !CpuTimes::elsewhere;
+    at = -1;
+  }
+  void Mark(int part, const char* name) {
+    if (!on) return;
+    const auto now = std::chrono::steady_clock::now();
+    if (at >= 0) ms[at] += std::chrono::duration<double, std::milli>(now - since).count();
+    at = part, since = now;
+    names[part] = name;
+  }
+  void End() {
+    if (!on) return;
+    Mark(0, names[0] ? names[0] : "units listed: (start)");
+    at = -1;
+    for (int i = 0; i < kParts; ++i) {
+      if (!names[i] || ms[i] <= 0) continue;
+      bool found = false;
+      for (auto& p : CpuTimes::parts)
+        if (p.first == names[i]) p.second += ms[i], found = true;
+      if (!found) CpuTimes::parts.emplace_back(names[i], ms[i]);
+      ms[i] = 0;
+    }
+  }
+};
+UnitLoopClock unitLoopClock;
+// [supcom-fork] (measuring only: MOHO64UI_RENDER_SIDEPARTS with MOHO64UI_RENDER_PARTS) how long AddFrame's side passes ran on
+// their own threads (deep tracks; dust; wear looked up), given to CpuTimes' list as "(side thread) ...": not the frame's
+// thread's time, so they count twice in a sum of the parts. And the wait for them as its own part.
+double sideMs[3] = {};
+void SidePart(const char* name, double ms) {
+  for (auto& p : CpuTimes::parts)
+    if (p.first == name) {
+      p.second += ms;
+      return;
+    }
+  CpuTimes::parts.emplace_back(name, ms);
+}
+
+// [glitches] (World::finishedSlabFade) The UEF's build glow slab:"/effects/Entities/UEFBuildEffect/UEFBuildEffect02_proj.bp"
 // in any case (the effects' blueprints are paths as the scripts wrote them).
 bool BuildGlowSlab(const std::string& blueprint) {
   static const char kName[] = "uefbuildeffect02_proj";
@@ -40,6 +92,804 @@ bool BuildGlowSlab(const std::string& blueprint) {
   return false;
 }
 }  // namespace
+
+// [supcom-fork] (G3: 50,000 units) AddFrame's unit listing on worker threads, with the same picture.
+//
+// AddFrame's loop over the frame's units (ListUnit: one unit, as the loop always listed it) took about 15 ms of a frame at
+// 50,000 units, one unit after the other on the frame's thread. With kListOnWorkers units or more the units are now
+// listed in chunks of kChunk on the renderer's workers (WearPool), each chunk into lists of its own, and the frame's
+// thread then takes the chunks in the frame's order (Take), so that every list of the frame is as ListUnit's calls in
+// that order would have left it:
+//  - What ListUnit only adds to a list of the frame - the unit's models (MeshRenderer::Add), its symbol, bars and pause
+//    mark (StrategicIcons::Add, AddBar, AddMark), where its name goes (barAnchors), what can be pointed at
+//    (pickables_) - a worker makes with the same code from the same values (MeshRenderer::AddTo, StrategicIcons::AddTo
+//    ...) into its chunk's lists; Take appends them.
+//  - What ListUnit calls that keeps something from frame to frame, or whose result hangs on the calls before it - the
+//    ground cleared under a structure, a track in the snow, the hidden outlines' mark (its colour's place among the
+//    frame's colours), the unit's lamps, a ship's spray, its ripples, what floats, a warp-in let go of - a worker only
+//    notes, with the values (Call, MarkCall), where the call would do something (the call's own first tests, asked
+//    apart: Ripples::MayAddHull ...); Take makes the calls, in the frame's order. A unit's place in the side passes'
+//    wear list is noted the same way (WearPlace).
+//  - Everything else is left to the frame's thread: a worker lists a unit only when ListApart can tell that ListUnit
+//    would do nothing but the above for it. A unit that is dying, selected or pointed at, a blip's or a building's
+//    memory under the fog of war, a ship on the water (its wake, its ride on the waves), a factory's machinery, a
+//    cloaked unit, a commander warping in, a shield's shell, and any unit whose kind is asked something for the first
+//    time (its model, its icon, whether it is a structure ...) is listed by ListUnit itself, at its place in the order
+//    (Break): all that was listed apart before it is taken first.
+// A worker reads only what nothing writes while the workers run (the frame, the view, the options, what is kept by the
+// kinds' places in the frame's blueprints, the lists made before the units) and writes only its chunk's lists; the
+// side passes (deep tracks, dust, the wear's looks) run meanwhile as before and share nothing with it. Each task runs
+// in the frame's thread's floating-point state.
+//
+// The check (MOHO64UI_CHECK_UNIT_LIST=1): after the workers, every unit is listed by ListUnit as before, in order, and
+// for each unit a worker listed apart what ListUnit added to the frame's lists and what it called (its notes: the
+// lines with `noting` in it) is compared with the chunk's, every value bit for bit; ListUnit also notes when it did for
+// such a unit anything only it does (`leftOnly`). Then the frame's lists are cut back and the chunks taken as an
+// unchecked frame takes them (Take; ListUnit's own listing put in for the units left to it), and the frame's lists
+// compared with ListUnit's, whole (TakeAgain). The picture of a checked frame is ListUnit's. Counts in the log every
+// 100 frames, each difference when it is found (the first 40).
+struct World::UnitList {
+  static constexpr size_t kChunk = 1024;
+
+  // --- a frame's, set by AddFrame before the units are listed ---
+  const Frame* frame = nullptr;
+  const std::vector<Vec3>* armyColors = nullptr;
+  bool sidePasses = false, wearShown = false, sideCheck = false;
+  bool wearOnWorkers = false;  // (the wear's looks worked out by the listing's workers, not by the side pass: AddFrame)
+  bool noFocus = false;
+  std::vector<uint32_t> checkDeep, checkDust, checkWear;  // (MOHO64UI_CHECK_SIDE_PASSES: AddFrame's)
+  // What ModelCache::PersonalShield said of each kind of unit, by FrameUnit::blueprint (null: not asked yet): kept by
+  // ListUnit as it asks, read by the workers (the cache keeps each look for good). Emptied with the world's other
+  // lists by the blueprints' places.
+  std::vector<const PersonalShieldLook*> shieldLooks;
+  // (G3: the deep tracks' side pass) Each kind of unit as the deep tracks keep it (DeepTracks::KindOf), by
+  // FrameUnit::blueprint, asked when the kind is read for the side passes (AddFrame: sideWarm_; null: not asked, or the
+  // tracks off): the side pass presses each unit by it (PressUnitOf), without looking its blueprint up again.
+  std::vector<const DeepTracks::Kind*> deepKinds;
+  static void PressUnitOf(World& w, const FrameUnit& u, const Frame& frame, const DeepTracks::Kind& kind, const Model* model, Vec3 position,
+                          const Quat& orientation);
+
+  // --- what a worker notes for the frame's thread to call ---
+  enum CallKind : uint8_t { kClear = 1, kTrack, kWarpErase, kLamps, kSurf, kRipple, kAfloat };
+  struct Call {
+    uint8_t kind = 0;
+    bool structure = false;  // (lamps: a structure's)
+    uint32_t unit = 0;       // its place in Frame::units
+    const Model* model = nullptr;
+    Vec3 at;
+    Quat turn;
+    Vec3 lo, hi;  // (ripples, afloat: its box; a track: its radius in lo.x; a ship's spray: the waves it rides in lo; lamps: its colour in lo)
+    Pose pose;    // (lamps)
+  };
+  struct MarkCall {  // (MarkOutline: the mark's strength worked out, the mark itself made in order)
+    uint32_t unit, entry;  // its place in Frame::units; its model's place in the chunk's list
+    float strength;
+    Vec3 color;
+    bool building;
+  };
+  struct WearPlace {  // (sideWearAt_[slot]: the unit's model's place in the frame's list, and one)
+    int32_t slot;
+    uint32_t entry;
+  };
+  struct Sizes {  // how long a chunk's lists are
+    size_t entries = 0, listed = 0, bars = 0, marks = 0, pickables = 0, anchors = 0, calls = 0, outlines = 0, wears = 0;
+  };
+  struct Break {  // a unit left to the frame's thread, and the chunk's lists before it
+    uint32_t unit;
+    Sizes at;
+  };
+  struct alignas(64) Chunk {
+    MeshRenderer::Listed meshes;
+    StrategicIcons::Apart icons;
+    std::vector<Pickable> pickables;
+    std::vector<BarAnchor> anchors;
+    std::vector<Call> calls;
+    std::vector<MarkCall> outlines;
+    std::vector<WearPlace> wears;
+    std::vector<Break> breaks;
+    std::vector<Sizes> perUnit;  // (the check: the lists before each unit, and after the last)
+    bool noFocus = false;        // (a unit said the picture is for no one army)
+    bool wearSettings = false;   // (a unit's wear asked without the side passes: World::WearOf hands the options over)
+    Sizes Now() const {
+      return {meshes.Size(), icons.listed.size(), icons.bars.size(), icons.marks.size(), pickables.size(), anchors.size(), calls.size(), outlines.size(), wears.size()};
+    }
+    void Back(const Sizes& s) {  // (what a unit left to the frame's thread had listed so far let go of)
+      meshes.Resize(s.entries);
+      icons.listed.resize(s.listed), icons.bars.resize(s.bars), icons.marks.resize(s.marks);
+      pickables.resize(s.pickables), anchors.resize(s.anchors), calls.resize(s.calls), outlines.resize(s.outlines), wears.resize(s.wears);
+    }
+    void Clear() {
+      meshes.Clear(), icons.Clear();
+      pickables.clear(), anchors.clear(), calls.clear(), outlines.clear(), wears.clear(), breaks.clear(), perUnit.clear();
+      noFocus = wearSettings = false;
+    }
+  };
+  std::vector<Chunk> chunks;
+
+  // --- the check (MOHO64UI_CHECK_UNIT_LIST) ---
+  bool noting = false;    // ListUnit notes its calls and whether it did what only it does
+  bool leftOnly = false;
+  std::vector<Call> noted;
+  uint64_t checkFrames = 0, checkUnits = 0, checkLeft = 0, checkWrong = 0, checkWrongFrames = 0;
+  uint64_t checkModels = 0, checkSymbols = 0, checkBars = 0, checkPicks = 0, checkCalls = 0, checkOutlines = 0, checkWears = 0;
+  uint64_t checkLooks = 0, checkLooksWrong = 0;  // (the wear's looks worked out on the workers, each again on the frame's thread)
+  int told = 0;
+  static bool SameLook(const WearLook& a, const WearLook& b) {
+    auto bits = [](const auto& x, const auto& y) { return std::memcmp(&x, &y, sizeof x) == 0; };  // (floats: bit for bit)
+    if (!bits(a.general, b.general) || !bits(a.snow, b.snow) || a.count != b.count || a.dirt != b.dirt || a.grime != b.grime) return false;
+    if (a.count < 0 || a.count > kWearMarks || std::memcmp(a.rows, b.rows, static_cast<size_t>(a.count) * 3 * sizeof(Vec4)) != 0) return false;
+    if (a.dirt && std::memcmp(a.dirtRows, b.dirtRows, sizeof a.dirtRows) != 0) return false;
+    if (a.grime && std::memcmp(a.grimeRows, b.grimeRows, sizeof a.grimeRows) != 0) return false;
+    return true;
+  }
+  // (measuring: MOHO64UI_LIST_STATS, the units listed apart and left of late)
+  uint64_t statFrames = 0, statApart = 0, statLeft = 0, statWearHere = 0, statEarly = 0, statEarlyTold = 0;
+
+  static Call MakeCall(uint8_t kind, uint32_t unit, const Model* model, Vec3 at, const Quat& turn, Vec3 lo = {}, Vec3 hi = {}) {
+    Call c;
+    c.kind = kind, c.unit = unit, c.model = model, c.at = at, c.turn = turn, c.lo = lo, c.hi = hi;
+    return c;
+  }
+  static Call MakeLamps(uint32_t unit, const Model* model, Vec3 at, const Quat& turn, const Pose& pose, Vec3 color, bool structure) {
+    Call c = MakeCall(kLamps, unit, model, at, turn, color);
+    c.pose = pose, c.structure = structure;
+    return c;
+  }
+  void Note(uint8_t kind, const FrameUnit& u, const Model* model, Vec3 at, const Quat& turn, Vec3 lo = {}, Vec3 hi = {}) {
+    noted.push_back(MakeCall(kind, static_cast<uint32_t>(&u - frame->units.data()), model, at, turn, lo, hi));
+  }
+  void NoteLamps(const FrameUnit& u, const Model* model, Vec3 at, const Quat& turn, const Pose& pose, Vec3 color, bool structure) {
+    noted.push_back(MakeLamps(static_cast<uint32_t>(&u - frame->units.data()), model, at, turn, pose, color, structure));
+  }
+  static bool SameCall(const Call& a, const Call& b) {
+    auto bits = [](const auto& x, const auto& y) { return std::memcmp(&x, &y, sizeof x) == 0; };  // (floats: bit for bit)
+    return a.kind == b.kind && a.structure == b.structure && a.unit == b.unit && a.model == b.model && bits(a.at, b.at) && bits(a.turn, b.turn) &&
+           bits(a.lo, b.lo) && bits(a.hi, b.hi) && a.pose.now == b.pose.now && a.pose.nowCount == b.pose.nowCount && a.pose.next == b.pose.next &&
+           a.pose.nextCount == b.pose.nextCount && bits(a.pose.blend, b.pose.blend) && a.pose.scales == b.pose.scales &&
+           a.pose.scaleFrom == b.pose.scaleFrom && a.pose.scaleCount == b.pose.scaleCount && a.pose.glows == b.pose.glows &&
+           a.pose.glowFrom == b.pose.glowFrom && a.pose.glowCount == b.pose.glowCount;
+  }
+
+  // --- what both listings ask the same way ---
+  Vec3 ColorOf(uint32_t army) const { return armyColors->empty() ? Vec3{0.6f, 0.6f, 0.6f} : (*armyColors)[army % armyColors->size()]; }
+  static bool OurSide(const World& w, const FrameUnit& u) {
+    const uint32_t army = u.Army();
+    return w.focusArmy < 0 || static_cast<int>(army) == w.focusArmy || (army < 64 && ((w.alliedArmies >> army) & 1) != 0);
+  }
+  // World::MeshKind's answer where the mesh was asked before; -1: not yet (MeshKind would ask now)
+  static int MeshKindKnown(const World& w, uint32_t mesh, size_t names) {
+    if (mesh == 0 || mesh >= names) return 0;
+    return mesh < w.meshKinds_.size() ? w.meshKinds_[mesh] : -1;
+  }
+  // ClearUnderStructure's first test (it asks this itself): false, and it does nothing
+  static bool ClearsUnder(const World& w, const Model* model) {
+    return !(!w.clearUnderStructures || w.props_.empty() || w.propCells_.empty() || !model || !model->ok);
+  }
+  // RideWaves' first tests for a unit with a model: false, and it leaves the unit where the game has it, asking nothing
+  static bool MayRide(const World& w, Vec3 position) {
+    return !(!w.water.ocean.Riding() || !w.haveMap_ || std::fabs(position.y - w.map.water.elevation) >= 0.5f);
+  }
+  // AddLamps' first tests (the check compares with what AddLamps did: ListUnit's note): false, and it lights nothing
+  static bool LampsMay(const World& w, const Model* model, Vec3 position) {
+    if (w.lampsOn_ <= 0 || !model || model->lights.empty()) return false;
+    const float lampReach = w.camera.cinematic ? 300.0f : w.camera.distance * 2 + 80;
+    const float lampAway = w.camera.cinematic ? Length(position - w.camera.Eye()) : Length(position - w.camera.target);
+    return !(lampAway > lampReach);
+  }
+
+  bool ListApart(const World& w, uint32_t index, Chunk& out) const;
+  void Take(World& w, const Chunk& chunk, const Sizes& a, const Sizes& b, bool again = false) const;
+  void Do(World& w, const Call& c) const;
+  void CheckChunk(World& w, uint32_t first, const Chunk& chunk);
+  // (the check's second half, TakeAgain: the frame's lists as ListUnit left them, kept; each unit left to the frame's
+  // thread: the frame's lists before and after ListUnit listed it; how often compared, how often not the same)
+  static Sizes FrameNow(const World& w) {
+    return {w.meshes.Added(), w.icons.ListedCount(), w.icons.BarCount(), w.icons.MarkCount(), w.pickables_.size(), w.barAnchors.size(), 0, 0, 0};
+  }
+  static bool SamePick(const Pickable& p, const Pickable& q) {
+    auto bits = [](const auto& x, const auto& y) { return std::memcmp(&x, &y, sizeof x) == 0; };
+    return p.id == q.id && bits(p.centre, q.centre) && bits(p.radius, q.radius) && p.boxed == q.boxed && bits(p.at, q.at) && bits(p.lo, q.lo) && bits(p.hi, q.hi) &&
+           bits(p.turn, q.turn);
+  }
+  MeshRenderer::Listed truthMeshes;
+  StrategicIcons::Apart truthIcons;
+  std::vector<Pickable> truthPicks;
+  std::vector<BarAnchor> truthAnchors;
+  std::vector<size_t> truthWearAt;
+  std::vector<std::pair<Sizes, Sizes>> leftRanges;
+  uint64_t checkTakes = 0, checkTakesWrong = 0;
+  void TakeAgain(World& w, const Sizes& start, size_t chunkCount);
+
+  // --- the side passes' units found on the workers (AddFrame, findSideUnitsOnWorkers): a chunk's ---
+  struct alignas(64) SideFound {
+    std::vector<SideUnit> deep, dust, wear;
+    bool stop = false;  // (something would have to be made or read for one of its units)
+    bool rise = true;   // (its wear units' ids each larger than the one before)
+    uint32_t firstId = 0, lastId = 0;
+  };
+  std::vector<SideFound> sideFound;
+  uint64_t checkFinds = 0, checkFindsWrong = 0;
+
+  // --- the wear's looks laid on the models (LayWear) ---
+  std::vector<int16_t> lookRows;              // by the unit's place in the wear's list: its look's rows (-1: no look), as the workers found it
+  std::vector<uint32_t> wearPlace, rowPlace;  // (LayWear's: each look's places among the frame's wear records and rows)
+  uint64_t checkWearFrames = 0, checkWearWrong = 0;
+  MeshRenderer::WearKept wearBefore, wearAfter;  // (the check's: the frame's wear before LayWear and after it)
+  void LayWear(World& w);
+};
+
+// The wear's looks laid on the units' models, on the workers (UnitList::wearOnWorkers): AddFrame's loop after its units
+// are listed - for each unit of the wear's list that was drawn and has a look, MeshRenderer::WearAt - with each look's
+// places in the frame's lists counted first, in the loop's order, so that the lists are as the loop would have left
+// them (MeshRenderer::WearPlace). The check (MOHO64UI_CHECK_UNIT_LIST): the loop itself run after, compared (AddFrame).
+void World::UnitList::LayWear(World& w) {
+  const size_t count = w.sideWear_.size();
+  wearPlace.resize(count), rowPlace.resize(count);
+  size_t wears = 0, rows = 0;
+  const size_t added = w.meshes.Added();
+  for (size_t k = 0; k < count; ++k) {
+    wearPlace[k] = static_cast<uint32_t>(wears), rowPlace[k] = static_cast<uint32_t>(rows);
+    if (w.sideWearAt_[k] > 0 && w.sideLooks_[k] && w.sideWearAt_[k] - 1 < added && lookRows[k] > 0) ++wears, rows += static_cast<size_t>(lookRows[k]);
+  }
+  size_t wearsAt = 0, rowsAt = 0;
+  w.meshes.WearRoom(wears, rows, &wearsAt, &rowsAt);
+  std::atomic<bool> grime{false}, other{false};
+  WearPool().ParallelFor("render: units' wear laid on", count, 2048, [&](size_t begin, size_t end, int) {
+    bool any = false;
+    for (size_t k = begin; k < end; ++k)
+      if (w.sideWearAt_[k] > 0 && w.sideLooks_[k] && w.sideWearAt_[k] - 1 < added) {
+        const WearLook& look = *w.sideLooks_[k];
+        if (MeshRenderer::WearRowCount(look) != lookRows[k]) {  // (not the look the rows were counted for: none laid, below)
+          other.store(true, std::memory_order_relaxed);
+          continue;
+        }
+        w.meshes.WearPlace(w.sideWearAt_[k] - 1, look, wearsAt + wearPlace[k], rowsAt + rowPlace[k]);
+        any = any || look.grime;
+      }
+    if (any) grime.store(true, std::memory_order_relaxed);
+  });
+  if (grime.load()) w.meshes.WearGrime();
+  if (other.load()) {
+    // (a look changed between the workers' count and here - nothing does that; should it happen, the looks are laid on
+    // one after the other, as before: the same models take the same wear, the lists made anew)
+    static bool said = false;
+    if (!said) fprintf(stderr, "render: the wear's looks changed after they were counted: laid on one after the other\n");
+    said = true;
+    w.meshes.WearRoomBack(wearsAt, rowsAt);
+    for (size_t k = 0; k < count; ++k)
+      if (w.sideWearAt_[k] > 0 && w.sideLooks_[k]) w.meshes.WearAt(w.sideWearAt_[k] - 1, *w.sideLooks_[k]);
+  }
+}
+
+// World::PressUnitAt by the unit's kind as the deep tracks keep it (UnitList::deepKinds): the same lines, its feet's
+// bones and the unit itself given by the kind instead of by its blueprint's file.
+void World::UnitList::PressUnitOf(World& w, const FrameUnit& u, const Frame& frame, const DeepTracks::Kind& kind, const Model* model, Vec3 position,
+                                  const Quat& orientation) {
+  Vec3 feet[8];
+  float turns[8] = {};
+  int footCount = 0;
+  for (uint32_t b : w.trackField.FootBones(kind)) {
+    Vec3 now = model->bones[b].position * model->scale, next = now;
+    Quat turned = model->bones[b].rotation;
+    for (uint32_t i = u.firstBone; i < u.firstBone + u.boneCount && i < frame.bones.size(); ++i)
+      if (frame.bones[i].bone == b) {
+        now = next = {frame.bones[i].position[0], frame.bones[i].position[1], frame.bones[i].position[2]};
+        turned = {frame.bones[i].orientation[0], frame.bones[i].orientation[1], frame.bones[i].orientation[2], frame.bones[i].orientation[3]};
+      }
+    for (uint32_t i = u.nextFirstBone; i < u.nextFirstBone + u.nextBoneCount && i < frame.bones.size(); ++i)
+      if (frame.bones[i].bone == b) next = {frame.bones[i].position[0], frame.bones[i].position[1], frame.bones[i].position[2]};
+    const Vec3 way = Rotate(Mul(turned, Conjugate(model->bones[b].rotation)), Vec3{0, 0, 1});
+    turns[footCount] = std::fabs(way.x) + std::fabs(way.z) > 1e-3f ? std::atan2(way.x, way.z) : 0.0f;
+    feet[footCount++] = position + Rotate(orientation, now + (next - now) * frame.blend);
+  }
+  w.trackField.AddUnit(u.id, kind, position, orientation, (model->boundsMax - model->boundsMin) * model->scale, feet, footCount, model, turns);
+}
+
+// One unit listed apart, by a worker (UnitList, above): what ListUnit would add to the frame's lists for it, into `out`,
+// in ListUnit's order and by its tests (the same lines, with what cannot be for such a unit left out: it is not dying,
+// not remembered, no photo, not selected or pointed at, not riding the waves, not cloaked, not warping in). False: the
+// unit is the frame's thread's (the caller lets go of what was listed for it so far).
+bool World::UnitList::ListApart(const World& w, uint32_t index, Chunk& out) const {
+  const Frame& frame = *this->frame;
+  const FrameUnit& u = frame.units[index];
+  if (u.recon == 0xff) out.noFocus = true;
+  if (u.dead) return false;  // (the dying)
+  const std::string& blueprint = (*frame.blueprints)[u.blueprint];
+  const bool known = u.SeenBefore();
+  if (u.blueprint >= w.structureKind_.size() || w.structureKind_[u.blueprint] < 0) return false;  // (IsStructure not asked of its kind yet)
+  const bool building = w.structureKind_[u.blueprint] == 1;
+  const bool remembered = known && u.recon != 0xff && ((u.recon & 7) == 0 || building);
+  const bool blip = u.Blip() && !remembered;
+  const Vec3 position{u.position[0], u.position[1], u.position[2]};
+  const Quat orientation{u.orientation[0], u.orientation[1], u.orientation[2], u.orientation[3]};
+  const Vec3 color = ColorOf(u.Army());
+  const float fractionComplete = u.fractionComplete;
+  if (u.recon != 0xff && (u.recon & 0x10) && (u.Seen() ? building : remembered)) return false;  // (what the fog of war keeps of a building)
+  if (!u.Seen() && !blip && !remembered) return true;
+  if (w.OutsidePlayable(position.x, position.z)) return true;
+  // its strategic icon
+  const StrategicIcons::Kind* kind = nullptr;
+  if (!blueprint.empty()) {
+    if (u.blueprint >= w.iconKinds_.size() || !w.iconKinds_[u.blueprint]) return false;  // (its kind's icon not asked for yet)
+    kind = w.iconKinds_[u.blueprint];
+    const bool isSelected = !w.selected.empty() && w.selected.count(u.id) != 0;
+    if (isSelected || u.id == w.hover) return false;  // (its brackets or ring, its bars at any distance)
+    w.icons.AddTo(&out.icons, kind, position, blip && !known ? color : w.IconColor(u.Army(), color), false, blip, known);
+  }
+  // its model
+  const Model* model = nullptr;
+  if (!(blueprint.empty() || blip)) {
+    if (u.blueprint >= w.unitModels_.size() || !w.unitModels_[u.blueprint].known) return false;  // (its kind's model not made yet)
+    model = w.unitModels_[u.blueprint].model;
+  }
+  if (building && model && ClearsUnder(w, model)) out.calls.push_back(MakeCall(kClear, index, model, position, orientation));
+  // its bars and pause mark
+  bool allHidden = false;
+  for (uint32_t i = u.firstBone; i < u.firstBone + u.boneCount && i < frame.bones.size(); ++i)
+    if (frame.bones[i].bone == 0) {
+      allHidden = frame.bones[i].hidden;
+      break;
+    }
+  const float health = u.health, maxHealth = u.maxHealth;
+  if (!blip && !blueprint.empty() && u.Seen() && !allHidden) {
+    const bool own = w.focusArmy < 0 || static_cast<int>((u.id >> 20) & 0xff) == w.focusArmy;
+    const float away = Length(position - w.view.eye);
+    const uint32_t army = (u.id >> 20) & 0xff;
+    const bool friendly = own || (army < 64 && ((w.alliedArmies >> army) & 1) != 0);
+    const bool life = w.lifeBars && maxHealth > 0 && (friendly || w.lifeBarsOnEnemies) && (w.icons.Measure(position) < kind->fadeIn * 0.9f);
+    const bool work = w.workBars && own && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock);
+    if (life || work) {
+      const float perPixel = std::max(2 * std::tan(w.camera.fovY * 0.5f) / static_cast<float>(std::max(w.screenHeight_, 1)) * away, 1e-5f);
+      Vec3 right, up, back;
+      w.camera.Axes(&right, &up, &back);
+      Vec3 toEye{-up.x, 0, -up.z};
+      const float flat = Length(toEye);
+      toEye = flat > 1e-3f ? toEye * (1 / flat) : Vec3{0, 0, 1};
+      const Vec3 at = position + toEye * kind->lifeBarOffset;
+      const float wide = std::clamp(kind->lifeBarSize / perPixel, 10.0f, 900.0f);
+      const float thick = std::clamp(std::floor(kind->lifeBarHeight / perPixel + 0.5f), 3.0f, 14.0f);
+      const bool shield = life && (u.hasShield || u.shieldRatio > 0);
+      const size_t before = out.icons.bars.size();
+      if (life) w.icons.AddBarTo(&out.icons, at, health / maxHealth, wide, 0, 0, thick);
+      if (shield) w.icons.AddBarTo(&out.icons, at, u.shieldRatio, wide, 2, thick, thick);
+      if (work) w.icons.AddBarTo(&out.icons, at, u.workProgress, wide, 1, (life ? thick : 0) + (shield ? thick : 0), thick);
+      float ax = 0, ay = 0;
+      if (life && w.icons.BarsAnchorIn(out.icons, before, &ax, &ay)) out.anchors.push_back({u.id, ax, ay});
+    }
+    if (w.workBars && (own || (friendly && w.pauseMarksOnAllies)) && (u.paused || (u.ToggledOff() && fractionComplete >= 1 && !u.beingBuilt))) {
+      if (w.pauseMark_ == -2) return false;  // (the pause picture not asked for yet)
+      if (w.pauseMarkAtIcon) {
+        w.icons.AddMarkTo(&out.icons, w.pauseMark_, position, 0);
+      } else {
+        const float top = model && model->ok ? std::max(model->boundsMax.y * model->scale, 0.3f) + 0.35f : kind->selectionZ * 1.1f + 0.4f;
+        w.icons.AddMarkTo(&out.icons, w.pauseMark_, position + Vec3{0, top, 0}, 16);
+      }
+    }
+  }
+  float radius = 0.5f;
+  Vec3 centre = position + Vec3{0, 0.4f, 0};
+  bool pickBox = false;
+  Vec3 pickLo, pickHi;
+  if (blip) {
+    // (its blip alone, which can be pointed at)
+  } else if (PlacedMeshes::Feedback(model)) {
+    return false;  // (drawn by CommandFeedback4: the placed meshes')
+  } else if (model && model->ok) {
+    if (w.snowLying > 0 && w.haveMap_ && !u.dead && u.Seen() && position.y - w.GroundHeight(position.x, position.z) < 1.0f && !w.deepNow_ && !w.extraView) {
+      const Vec3 size = (model->boundsMax - model->boundsMin) * model->scale;
+      out.calls.push_back(MakeCall(kTrack, index, model, position, orientation, {std::clamp(std::max(size.x, size.z) * 0.42f, 0.35f, 12.0f), 0, 0}));
+    }
+    if (!sidePasses && w.deepNow_ && !u.dead && u.Seen() && fractionComplete >= 1) return false;  // (its press into the deep tracks, without the side passes)
+    if (!w.sidePicture && !building && MayRide(w, position)) return false;  // (it may ride the waves)
+    const Vec3 drawAt = position;
+    const Quat drawTurn = orientation;
+    Pose pose;
+    pose.now = frame.bones.data() + u.firstBone;
+    pose.nowCount = u.boneCount;
+    pose.next = frame.bones.data() + u.nextFirstBone;
+    pose.nextCount = u.nextBoneCount;
+    pose.blend = frame.blend;
+    if (model->machinery && u.Seen() && fractionComplete >= 1) return false;  // (a factory's parts at work)
+    // its personal shield
+    bool shielded = false;
+    if (fractionComplete >= 1 && u.Seen()) {
+      const int meshKind = MeshKindKnown(w, u.mesh, frame.blueprints->size());
+      if (meshKind < 0) return false;  // (its mesh's name not asked yet)
+      shielded = (meshKind & 1) != 0;
+    }
+    const PersonalShieldLook* own = nullptr;
+    if ((shielded || u.hasShield) && !blueprint.empty()) {
+      if (u.blueprint >= shieldLooks.size() || !shieldLooks[u.blueprint]) return false;  // (its kind's own shield look not asked for yet)
+      const PersonalShieldLook& look = *shieldLooks[u.blueprint];
+      if (look.any) own = &look;
+    }
+    auto hits = w.shieldHits_.find(u.id);
+    const ShieldHit* latest = hits == w.shieldHits_.end() || hits->second.empty() ? nullptr : &hits->second.back();
+    const double latestAge = latest ? w.clock_ - latest->clock : 2;
+    const bool onlyHits = w.ShieldOnlyHits(blueprint);
+    if (shielded && !u.hasShield && w.warpInColours && w.look == Look::Modern && w.effectsLook == EffectsLook::Remastered) {
+      return false;  // (warping in)
+    } else if (!shielded && !w.warpSince_.empty()) {
+      if (w.warpSince_.count(u.id) != 0) out.calls.push_back(MakeCall(kWarpErase, index, nullptr, {}, {}));
+    }
+    if (own && own->capsule) shielded = false;
+    else if (own && own->hitOnly) shielded = latestAge >= 0 && latestAge < 1;
+    else if (shielded && onlyHits) shielded = latestAge >= 0 && latestAge < 1;
+    float built = shielded ? 3.0f : fractionComplete;
+    const Vec3* hitAt = nullptr;
+    if (shielded && latestAge >= 0 && latestAge < 1) {
+      built = (onlyHits ? 5.001f : 3.001f) + 0.9f * static_cast<float>(latestAge);
+      hitAt = &latest->at;
+    }
+    if (own && own->capsule && own->lattice && hits != w.shieldHits_.end()) return false;  // (its shell, lit round its hits)
+    if (w.cloakLook && fractionComplete >= 1) {
+      const int meshKind = MeshKindKnown(w, u.mesh, frame.blueprints->size());
+      if (meshKind < 0 || (meshKind & 2) != 0) return false;  // (not asked yet; or cloaked)
+    }
+    // the model added
+    const size_t entry = out.meshes.Size();
+    w.meshes.AddTo(&out.meshes, model, Mat4::FromTRS(drawAt, drawTurn, model->scale), color, built, &pose, hitAt,
+                   model->scrolls && !hitAt ? u.treads : nullptr, u.id + 1);
+    bool veiled = w.stealthLook && fractionComplete >= 1 && u.Seen() && OurSide(w, u) && (u.intelOn & 1) != 0;
+    if (w.stealthLook && !veiled && fractionComplete >= 1 && u.Seen() && OurSide(w, u))
+      for (const StealthField& f : w.stealthFields_)
+        if ((u.position[0] - f.x) * (u.position[0] - f.x) + (u.position[2] - f.z) * (u.position[2] - f.z) < f.radius * f.radius) {
+          veiled = true;
+          break;
+        }
+    // its wear: the side pass's, laid on after the listing
+    if (sidePasses) {
+      if (const int32_t slot = w.sideWearSlot_[index]; slot >= 0) out.wears.push_back({slot, static_cast<uint32_t>(entry)});
+      else if (w.WearShown()) return false;  // (one the side pass was not given: looked up by ListUnit)
+    } else {
+      if (w.WearShown()) return false;
+      out.wearSettings = true;
+    }
+    // its outline where it is hidden (MarkOutline's lines: the mark's strength; the mark itself is the frame's thread's)
+    if (w.outlinesNow_ && u.Seen() && fractionComplete >= 1 && !allHidden) {
+      const StrategicIcons::Kind* iconKind = u.blueprint < w.iconKinds_.size() ? w.iconKinds_[u.blueprint] : nullptr;
+      const float away = Length(drawAt - w.view.eye);
+      float icon = 0;
+      if (w.iconsOn && iconKind && iconKind->icon >= 0) icon = w.icons.ComeIn(iconKind, drawAt);
+      const float ball = Length(model->boundsMax - model->boundsMin) * 0.5f * model->scale;
+      out.outlines.push_back({index, static_cast<uint32_t>(entry), w.outlines.Strength(ball, away, w.camera.fovY, icon), w.IconColor(u.Army(), color), building});
+    }
+    if (veiled) {
+      const Vec3 tint{0.35f, 0.62f, 0.78f};
+      w.meshes.AddTo(&out.meshes, model, Mat4::FromTRS(drawAt, drawTurn, model->scale * 1.035f), color, 1.375f, &pose, &tint, nullptr, 0);
+      MeshRenderer::SeeThroughGhostIn(&out.meshes);
+    }
+    if (u.fractionComplete >= 1 && u.Seen() && LampsMay(w, model, drawAt)) out.calls.push_back(MakeLamps(index, model, drawAt, drawTurn, pose, color, building));
+    if (!sidePasses && w.dustNow_ && u.Seen() && fractionComplete >= 1) return false;  // (its dust, without the side passes)
+    const Vec3 lo = model->boundsMin * model->scale, hi = model->boundsMax * model->scale;
+    if (w.surfNow_ && u.Seen() && fractionComplete >= 1 && w.water.surf.MayAddShip(blueprint, model, position))
+      out.calls.push_back(MakeCall(kSurf, index, model, position, orientation, {0.0f, 0.0f, 0.0f}));
+    if (u.Seen() && !w.extraView && w.water.ripples.MayAddHull(position, lo, hi)) out.calls.push_back(MakeCall(kRipple, index, model, position, orientation, lo, hi));
+    if (u.Seen() && w.water.MayAddAfloat(position, orientation, lo, hi)) out.calls.push_back(MakeCall(kAfloat, index, model, position, orientation, lo, hi));
+    if (w.haveMap_ && w.map.water.present && u.Seen() && std::fabs(position.y - w.map.water.elevation) < 0.4f) return false;  // (its wake)
+    centre = position + Rotate(orientation, (model->boundsMin + model->boundsMax) * (0.5f * model->scale));
+    radius = Length(model->boundsMax - model->boundsMin) * 0.5f * model->scale;
+    if (u.blueprint >= w.selections_.size() || !w.selections_[u.blueprint].known) return false;  // (its kind's selection box not asked for yet)
+    const Selection& sel = w.selections_[u.blueprint];
+    Vec3 boxLo = model->boundsMin * model->scale, boxHi = model->boundsMax * model->scale;
+    if (sel.top < 1) boxLo.y = boxHi.y - (boxHi.y - boxLo.y) * sel.top;
+    const float midX = (boxLo.x + boxHi.x) * 0.5f, midZ = (boxLo.z + boxHi.z) * 0.5f;
+    boxLo.x = midX + (boxLo.x - midX) * sel.scaleX, boxHi.x = midX + (boxHi.x - midX) * sel.scaleX;
+    boxLo.z = midZ + (boxLo.z - midZ) * sel.scaleZ, boxHi.z = midZ + (boxHi.z - midZ) * sel.scaleZ;
+    pickBox = true, pickLo = boxLo, pickHi = boxHi;
+  } else {
+    return false;  // (not known what it is: a box)
+  }
+  if (!allHidden) {
+    Pickable p{u.id, centre, radius};
+    p.boxed = pickBox, p.at = position, p.lo = pickLo, p.hi = pickHi, p.turn = orientation;
+    out.pickables.push_back(p);
+  }
+  return true;
+}
+
+// A noted call made, on the frame's thread, as ListUnit makes it.
+void World::UnitList::Do(World& w, const Call& c) const {
+  const FrameUnit& u = frame->units[c.unit];
+  switch (c.kind) {
+    case kClear: w.ClearUnderStructure(u.id, c.model, c.at, c.turn); break;
+    case kTrack: w.tracks.Add(u.id, c.at, c.lo.x); break;
+    case kWarpErase: w.warpSince_.erase(u.id); break;
+    case kLamps: w.AddLamps(c.model, c.at, c.turn, &c.pose, &c.lo, u.id, c.structure); break;
+    case kSurf: w.water.surf.AddShip(u.id, (*frame->blueprints)[u.blueprint], c.model, c.at, c.turn, c.lo.x, c.lo.y, c.lo.z); break;
+    case kRipple: w.water.ripples.AddHull(u.id, c.at, c.turn, c.lo, c.hi); break;
+    case kAfloat: w.water.AddAfloat(c.at, c.turn, c.lo, c.hi); break;
+  }
+}
+
+// A stretch of a chunk's lists (from `a` to `b`: the units listed apart between two left to the frame's thread) taken
+// into the frame's, and its noted calls made, in the units' order.
+// (`again`, the check's, TakeAgain: the lists only - the marks as the outlines would give them now, which is what they
+// gave when ListUnit asked; the noted calls not made a second time)
+void World::UnitList::Take(World& w, const Chunk& chunk, const Sizes& a, const Sizes& b, bool again) const {
+  const size_t base = w.meshes.Added() - a.entries;  // (a model's place in the frame's list: this and its place in the chunk's)
+  w.meshes.TakeListed(chunk.meshes, a.entries, b.entries);
+  w.icons.Take(chunk.icons, a.listed, b.listed, a.bars, b.bars, a.marks, b.marks);
+  w.pickables_.insert(w.pickables_.end(), chunk.pickables.begin() + static_cast<std::ptrdiff_t>(a.pickables), chunk.pickables.begin() + static_cast<std::ptrdiff_t>(b.pickables));
+  w.barAnchors.insert(w.barAnchors.end(), chunk.anchors.begin() + static_cast<std::ptrdiff_t>(a.anchors), chunk.anchors.begin() + static_cast<std::ptrdiff_t>(b.anchors));
+  for (size_t k = a.wears; k < b.wears; ++k) w.sideWearAt_[static_cast<size_t>(chunk.wears[k].slot)] = base + chunk.wears[k].entry + 1;
+  for (size_t k = a.outlines; k < b.outlines; ++k) {
+    const MarkCall& m = chunk.outlines[k];
+    const uint32_t id = frame->units[m.unit].id;
+    w.meshes.MarkAt(base + m.entry, again ? w.outlines.MarkWould(m.color, m.building, id, m.strength) : w.outlines.Mark(m.color, m.building, id, m.strength));
+  }
+  if (again) return;
+  for (size_t k = a.calls; k < b.calls; ++k) Do(w, chunk.calls[k]);
+}
+
+// The check's second half (MOHO64UI_CHECK_UNIT_LIST), after CheckChunk has had ListUnit list every unit: the frame's
+// lists as that left them are kept and cut back to where the listing began; then the chunks are taken as an unchecked
+// frame takes them (Take, the same lines: each stretch of a chunk's lists in the frame's order, each model's mark and
+// wear place by its place in the frame's list), with, for each unit left to the frame's thread, what ListUnit listed
+// for it put in at its place; and the frame's lists are compared with those kept, every value. So what an unchecked
+// frame's lists come to - the workers' lists, taken - is compared with ListUnit's, whole.
+void World::UnitList::TakeAgain(World& w, const Sizes& start, size_t chunkCount) {
+  w.meshes.CopyListed(start.entries, &truthMeshes);
+  w.icons.CopyApart(start.listed, start.bars, start.marks, &truthIcons);
+  truthPicks.assign(w.pickables_.begin() + static_cast<std::ptrdiff_t>(start.pickables), w.pickables_.end());
+  truthAnchors.assign(w.barAnchors.begin() + static_cast<std::ptrdiff_t>(start.anchors), w.barAnchors.end());
+  truthWearAt = w.sideWearAt_;
+  w.meshes.CutListed(start.entries);
+  w.icons.Cut(start.listed, start.bars, start.marks);
+  w.pickables_.resize(start.pickables);
+  w.barAnchors.resize(start.anchors);
+  std::fill(w.sideWearAt_.begin(), w.sideWearAt_.end(), 0);
+  size_t leftAt = 0;
+  auto offset = [](size_t place, size_t from) { return static_cast<std::ptrdiff_t>(place - from); };
+  for (size_t c = 0; c < chunkCount; ++c) {
+    const Chunk& chunk = chunks[c];
+    Sizes from;
+    for (const Break& stop : chunk.breaks) {
+      Take(w, chunk, from, stop.at, true);
+      // (what ListUnit listed for the unit left to it, at its place; and its wear place, where ListUnit set one)
+      if (leftAt < leftRanges.size()) {
+        const Sizes& p = leftRanges[leftAt].first;
+        const Sizes& q = leftRanges[leftAt].second;
+        w.meshes.TakeListed(truthMeshes, p.entries - start.entries, q.entries - start.entries);
+        w.icons.Take(truthIcons, p.listed - start.listed, q.listed - start.listed, p.bars - start.bars, q.bars - start.bars, p.marks - start.marks, q.marks - start.marks);
+        w.pickables_.insert(w.pickables_.end(), truthPicks.begin() + offset(p.pickables, start.pickables), truthPicks.begin() + offset(q.pickables, start.pickables));
+        w.barAnchors.insert(w.barAnchors.end(), truthAnchors.begin() + offset(p.anchors, start.anchors), truthAnchors.begin() + offset(q.anchors, start.anchors));
+        if (sidePasses)
+          if (const int32_t slot = w.sideWearSlot_[stop.unit]; slot >= 0) w.sideWearAt_[static_cast<size_t>(slot)] = truthWearAt[static_cast<size_t>(slot)];
+      }
+      ++leftAt;
+      from = stop.at;
+    }
+    Take(w, chunk, from, chunk.Now(), true);
+  }
+  w.meshes.CutListed(w.meshes.Added());  // (its marks counted: those of the units left came with their models)
+  bool same = leftAt == leftRanges.size() && w.meshes.SameAsListed(start.entries, truthMeshes, 0, truthMeshes.Size(), true) &&
+              w.icons.SameAs(start.listed, start.bars, start.marks, truthIcons, 0, truthIcons.listed.size(), 0, truthIcons.bars.size(), 0, truthIcons.marks.size()) &&
+              w.pickables_.size() == start.pickables + truthPicks.size() && w.barAnchors.size() == start.anchors + truthAnchors.size() && w.sideWearAt_ == truthWearAt;
+  for (size_t i = 0; same && i < truthPicks.size(); ++i) same = SamePick(w.pickables_[start.pickables + i], truthPicks[i]);
+  for (size_t i = 0; same && i < truthAnchors.size(); ++i) {
+    const BarAnchor& p = w.barAnchors[start.anchors + i];
+    const BarAnchor& q = truthAnchors[i];
+    same = p.unit == q.unit && std::memcmp(&p.x, &q.x, sizeof p.x) == 0 && std::memcmp(&p.y, &q.y, sizeof p.y) == 0;
+  }
+  ++checkTakes;
+  if (!same) {
+    ++checkTakesWrong;
+    if (told < 40) {
+      ++told;
+      printf("render: unit list check: a frame's lists taken from the workers' NOT the same as ListUnit's (%zu models, %zu symbols, %zu picks; %zu units left to the "
+             "frame's thread)\n",
+             truthMeshes.Size(), truthIcons.listed.size(), truthPicks.size(), leftRanges.size());
+    }
+    // (the frame's lists as ListUnit left them, whatever was found)
+    w.meshes.CutListed(start.entries);
+    w.meshes.TakeListed(truthMeshes, 0, truthMeshes.Size());
+    w.meshes.CutListed(w.meshes.Added());
+    w.icons.Cut(start.listed, start.bars, start.marks);
+    w.icons.Take(truthIcons, 0, truthIcons.listed.size(), 0, truthIcons.bars.size(), 0, truthIcons.marks.size());
+    w.pickables_.resize(start.pickables);
+    w.pickables_.insert(w.pickables_.end(), truthPicks.begin(), truthPicks.end());
+    w.barAnchors.resize(start.anchors);
+    w.barAnchors.insert(w.barAnchors.end(), truthAnchors.begin(), truthAnchors.end());
+    w.sideWearAt_ = truthWearAt;
+  }
+}
+
+// The check (MOHO64UI_CHECK_UNIT_LIST; UnitList, above): a chunk's units listed by ListUnit, each in its turn, and what
+// a worker listed apart for a unit compared with what ListUnit did for it.
+void World::UnitList::CheckChunk(World& w, uint32_t first, const Chunk& chunk) {
+  auto bits = [](const auto& x, const auto& y) { return std::memcmp(&x, &y, sizeof x) == 0; };  // (floats: bit for bit)
+  size_t nextBreak = 0;
+  for (size_t k = 0; k + 1 < chunk.perUnit.size(); ++k) {
+    const uint32_t index = first + static_cast<uint32_t>(k);
+    const FrameUnit& u = frame->units[index];
+    if (nextBreak < chunk.breaks.size() && chunk.breaks[nextBreak].unit == index) {  // (left to the frame's thread: nothing to compare)
+      ++nextBreak;
+      ++checkLeft;
+      const Sizes before = FrameNow(w);
+      w.ListUnit(u, *this);
+      leftRanges.push_back({before, FrameNow(w)});  // (what it listed, for TakeAgain)
+      continue;
+    }
+    const Sizes& a = chunk.perUnit[k];
+    const Sizes& b = chunk.perUnit[k + 1];
+    const size_t entriesAt = w.meshes.Added(), listedAt = w.icons.ListedCount(), barsAt = w.icons.BarCount(), marksAt = w.icons.MarkCount();
+    const size_t picksAt = w.pickables_.size(), anchorsAt = w.barAnchors.size();
+    const int32_t slot = sidePasses ? w.sideWearSlot_[index] : -1;
+    const size_t wearAtBefore = slot >= 0 ? w.sideWearAt_[static_cast<size_t>(slot)] : 0;
+    noting = true, leftOnly = false;
+    noted.clear();
+    w.ListUnit(u, *this);
+    noting = false;
+    ++checkUnits;
+    const char* wrong = nullptr;
+    if (leftOnly) wrong = "the frame's thread did for it what only it does";
+    if (!wrong && !w.meshes.SameAsListed(entriesAt, chunk.meshes, a.entries, b.entries)) wrong = "its models";
+    if (!wrong && !w.icons.SameAs(listedAt, barsAt, marksAt, chunk.icons, a.listed, b.listed, a.bars, b.bars, a.marks, b.marks)) wrong = "its symbol, bars or pause mark";
+    if (!wrong) {  // what can be pointed at, where its name goes
+      if (w.pickables_.size() != picksAt + (b.pickables - a.pickables) || w.barAnchors.size() != anchorsAt + (b.anchors - a.anchors)) wrong = "its pick or its name's place (how many)";
+      for (size_t i = a.pickables; !wrong && i < b.pickables; ++i) {
+        const Pickable& p = w.pickables_[picksAt + (i - a.pickables)];
+        const Pickable& q = chunk.pickables[i];
+        if (p.id != q.id || !bits(p.centre, q.centre) || !bits(p.radius, q.radius) || p.boxed != q.boxed || !bits(p.at, q.at) || !bits(p.lo, q.lo) ||
+            !bits(p.hi, q.hi) || !bits(p.turn, q.turn))
+          wrong = "its pick";
+      }
+      for (size_t i = a.anchors; !wrong && i < b.anchors; ++i) {
+        const BarAnchor& p = w.barAnchors[anchorsAt + (i - a.anchors)];
+        const BarAnchor& q = chunk.anchors[i];
+        if (p.unit != q.unit || !bits(p.x, q.x) || !bits(p.y, q.y)) wrong = "its name's place";
+      }
+    }
+    if (!wrong) {  // the calls noted
+      if (noted.size() != b.calls - a.calls) wrong = "its calls (how many)";
+      for (size_t i = 0; !wrong && i < noted.size(); ++i)
+        if (!SameCall(noted[i], chunk.calls[a.calls + i])) wrong = "a call's values";
+    }
+    if (!wrong) {  // its hidden outline's mark: on each of its models what the noted mark would be (none: 0)
+      if (b.outlines - a.outlines > 1) wrong = "its outline (two marks)";
+      for (size_t e = a.entries; !wrong && e < b.entries; ++e) {
+        uint32_t mark = 0;
+        for (size_t i = a.outlines; i < b.outlines; ++i)
+          if (chunk.outlines[i].entry == e) mark = w.outlines.MarkWould(chunk.outlines[i].color, chunk.outlines[i].building, u.id, chunk.outlines[i].strength);
+        if (w.meshes.MarkOf(entriesAt + (e - a.entries)) != mark) wrong = "its outline's mark";
+      }
+      for (size_t i = a.outlines; !wrong && i < b.outlines; ++i)
+        if (chunk.outlines[i].unit != index || chunk.outlines[i].entry < a.entries || chunk.outlines[i].entry >= b.entries) wrong = "its outline's model";
+    }
+    if (!wrong) {  // its place in the side passes' wear list
+      size_t wearAt = wearAtBefore;
+      if (b.wears - a.wears > 1) wrong = "its wear's place (two)";
+      for (size_t i = a.wears; !wrong && i < b.wears; ++i) {
+        if (chunk.wears[i].slot != slot) wrong = "its wear's place (whose)";
+        wearAt = entriesAt + (chunk.wears[i].entry - a.entries) + 1;
+      }
+      if (!wrong && slot >= 0 && w.sideWearAt_[static_cast<size_t>(slot)] != wearAt) wrong = "its wear's place";
+    }
+    checkModels += b.entries - a.entries, checkSymbols += b.listed - a.listed, checkBars += (b.bars - a.bars) + (b.marks - a.marks);
+    checkPicks += b.pickables - a.pickables, checkCalls += b.calls - a.calls, checkOutlines += b.outlines - a.outlines, checkWears += b.wears - a.wears;
+    if (wrong) {
+      ++checkWrong;
+      if (told < 40) {
+        ++told;
+        printf("render: unit list check: unit %u (%s, the %u-th of the frame) NOT the same: %s (the workers' %zu models, %zu symbols, %zu bars, %zu calls; the frame's thread's %zu models, %zu calls)\n",
+               u.id, (*frame->blueprints)[u.blueprint].c_str(), index, wrong, b.entries - a.entries, b.listed - a.listed, b.bars - a.bars, b.calls - a.calls,
+               w.meshes.Added() - entriesAt, noted.size());
+      }
+    }
+  }
+}
+
+// AddFrame's units listed on the renderer's workers and taken in the frame's order (UnitList, above).
+void World::ListUnitsOnWorkers(UnitList& l) {
+  static const bool check = getenv("MOHO64UI_CHECK_UNIT_LIST") != nullptr;
+  static const bool stats = getenv("MOHO64UI_LIST_STATS") != nullptr;
+  const Frame& frame = *l.frame;
+  const size_t count = frame.units.size();
+  const size_t chunkCount = (count + UnitList::kChunk - 1) / UnitList::kChunk;
+  if (l.chunks.size() < chunkCount) l.chunks.resize(chunkCount);
+  for (size_t c = 0; c < chunkCount; ++c) l.chunks[c].Clear();
+  const World& world = *this;  // (the workers only read the world: but for each unit's own wear record, below)
+  const moho::FpState fp = moho::GetFpState();
+  static const bool sideParts = getenv("MOHO64UI_RENDER_SIDEPARTS") != nullptr;  // (measuring only: the listing's own parts)
+  if (sideParts) CpuTimes::Part("units listed: on the workers");
+  const bool wearHere = l.wearOnWorkers;
+  if (wearHere) l.lookRows.assign(sideWear_.size(), -1);
+  const double clock = clock_;
+  WearPool().ParallelFor("render: units listed", count, UnitList::kChunk, [&](size_t begin, size_t end, int) {
+    moho::SetFpState(fp);  // (the pool's own state restored after its tasks)
+    for (size_t i = begin; i < end;) {  // (a task is one chunk; without workers, all of them in turn)
+      UnitList::Chunk& out = l.chunks[i / UnitList::kChunk];
+      const size_t chunkEnd = std::min(end, (i / UnitList::kChunk + 1) * UnitList::kChunk);
+      for (; i < chunkEnd; ++i) {
+        // (the unit's wear looked up, as the side pass looked it up: AddFrame, wearOnWorkers)
+        if (wearHere)
+          if (const int32_t slot = sideWearSlot_[i]; slot >= 0) {
+            const WearLook* look = wear.Look(frame.units[i].id, clock, sideWear_[static_cast<size_t>(slot)].model);
+            sideLooks_[static_cast<size_t>(slot)] = look;
+            l.lookRows[static_cast<size_t>(slot)] = look ? static_cast<int16_t>(MeshRenderer::WearRowCount(*look)) : static_cast<int16_t>(-1);  // (for LayWear)
+          }
+        const UnitList::Sizes at = out.Now();
+        if (check) out.perUnit.push_back(at);
+        if (!l.ListApart(world, static_cast<uint32_t>(i), out)) {
+          out.Back(at);
+          out.breaks.push_back({static_cast<uint32_t>(i), at});
+        }
+      }
+      if (check) out.perUnit.push_back(out.Now());
+    }
+  });
+  if (sideParts) CpuTimes::Part("units listed: taken in the frame's order");
+  if (check && wearHere)  // (the check: each look worked out on a worker, again here as the side pass did, compared)
+    for (size_t k = 0; k < sideWear_.size(); ++k) {
+      const WearLook* got = sideLooks_[k];
+      WearLook kept;
+      if (got) kept = *got;
+      const WearLook* again = wear.Look(frame.units[sideWear_[k].unit].id, clock, sideWear_[k].model);
+      ++l.checkLooks;
+      if (again != got || (got && !UnitList::SameLook(kept, *again))) ++l.checkLooksWrong;
+      sideLooks_[k] = again;
+    }
+  bool wearSettings = false, apartNoFocus = false;
+  size_t left = 0;
+  for (size_t c = 0; c < chunkCount; ++c) {
+    wearSettings = wearSettings || l.chunks[c].wearSettings;
+    apartNoFocus = apartNoFocus || l.chunks[c].noFocus;
+    left += l.chunks[c].breaks.size();
+  }
+  if (check) {
+    const UnitList::Sizes start = UnitList::FrameNow(*this);
+    l.leftRanges.clear();
+    for (size_t c = 0; c < chunkCount; ++c) l.CheckChunk(*this, static_cast<uint32_t>(c * UnitList::kChunk), l.chunks[c]);
+    l.TakeAgain(*this, start, chunkCount);
+    if (apartNoFocus != l.noFocus) {  // (ListUnit's own, of every unit)
+      ++l.checkWrongFrames;
+      printf("render: unit list check: a frame NOT the same: no one army's picture %d by the workers, %d by the frame's thread\n", apartNoFocus ? 1 : 0, l.noFocus ? 1 : 0);
+    }
+    if (++l.checkFrames % 100 == 0)
+      printf("render: unit list check: %llu frames, %llu units listed on the workers checked, %llu not the same (and %llu frames); %llu units left to the "
+             "frame's thread; compared: %llu models, %llu symbols, %llu bars and pause marks, %llu picks, %llu calls, %llu outline marks, %llu wear "
+             "places; %llu wear looks worked out on the workers checked, %llu not the same; the wear laid on by the workers in %llu frames, %llu not "
+             "the same; the side passes' units found on the workers in %llu frames, %llu not the same; the frame's lists taken from the workers' "
+             "in %llu frames, %llu not the same as ListUnit's (this frame: %zu units, %zu left)\n",
+             static_cast<unsigned long long>(l.checkFrames), static_cast<unsigned long long>(l.checkUnits), static_cast<unsigned long long>(l.checkWrong),
+             static_cast<unsigned long long>(l.checkWrongFrames), static_cast<unsigned long long>(l.checkLeft), static_cast<unsigned long long>(l.checkModels),
+             static_cast<unsigned long long>(l.checkSymbols), static_cast<unsigned long long>(l.checkBars), static_cast<unsigned long long>(l.checkPicks),
+             static_cast<unsigned long long>(l.checkCalls), static_cast<unsigned long long>(l.checkOutlines), static_cast<unsigned long long>(l.checkWears),
+             static_cast<unsigned long long>(l.checkLooks), static_cast<unsigned long long>(l.checkLooksWrong), static_cast<unsigned long long>(l.checkWearFrames),
+             static_cast<unsigned long long>(l.checkWearWrong), static_cast<unsigned long long>(l.checkFinds), static_cast<unsigned long long>(l.checkFindsWrong),
+             static_cast<unsigned long long>(l.checkTakes), static_cast<unsigned long long>(l.checkTakesWrong), count, left);
+    if (sideParts) CpuTimes::Part("units listed");
+    return;
+  }
+  // (a unit's wear asked without the side passes: World::WearOf hands the wear its options, the same each time, and
+  // finds none shown - ListApart lists such a unit only then; handed over once here for them)
+  if (wearSettings) WearSettings();
+  if (apartNoFocus) l.noFocus = true;
+  for (size_t c = 0; c < chunkCount; ++c) {
+    const UnitList::Chunk& chunk = l.chunks[c];
+    UnitList::Sizes from;
+    for (const UnitList::Break& stop : chunk.breaks) {  // (each unit left to this thread, after all that came before it)
+      l.Take(*this, chunk, from, stop.at);
+      ListUnit(frame.units[stop.unit], l);
+      from = stop.at;
+    }
+    l.Take(*this, chunk, from, chunk.Now());
+  }
+  if (sideParts) CpuTimes::Part("units listed");
+  if (stats) {
+    l.statApart += count - left, l.statLeft += left;
+    if (wearHere) ++l.statWearHere;
+    if (++l.statFrames % 120 == 0) {
+      printf("render: unit list: %llu frames, a frame's units: %.0f listed on the workers, %.1f left to the frame's thread; the wear's looks on the "
+             "workers in %llu of the last 120 frames; the side passes begun before the wear's watch in %llu frames since the last line\n",
+             static_cast<unsigned long long>(l.statFrames), static_cast<double>(l.statApart) / 120.0, static_cast<double>(l.statLeft) / 120.0,
+             static_cast<unsigned long long>(l.statWearHere), static_cast<unsigned long long>(l.statEarly - l.statEarlyTold));
+      l.statEarlyTold = l.statEarly;
+      l.statApart = l.statLeft = l.statWearHere = 0;
+    }
+  }
+}
 
 World::World(gfx::Device* device, const moho::Vfs* vfs)
     : textures(device, vfs),
@@ -111,6 +961,7 @@ World::World(gfx::Device* device, const moho::Vfs* vfs)
 }
 
 World::~World() {
+  delete unitList_;  // [supcom-fork]
   if (surroundAhead_.valid()) surroundAhead_.wait();  // [surahead] (it reads the map and the surround: before they go)
   if (framegenAsked_) device_->SetFrameGeneration({});
 }
@@ -593,6 +1444,10 @@ void World::RestartGame() {
   originalShotModels_.clear();
   originalEntityModels_.clear();
   structureKind_.clear();
+  meshKinds_.clear();  // [supcom-fork]
+  sideWarm_.clear();   // [supcom-fork]
+  if (unitList_) unitList_->shieldLooks.clear(), unitList_->deepKinds.clear();  // [supcom-fork]
+  sidePaths_.clear();
   selections_.clear();
   shotsByUnit_.clear();
   // the lamps' levels as they faded
@@ -764,6 +1619,8 @@ void World::SetLooks(const std::vector<BlueprintLook>& looks) {
   if (&looks != &looksKept_) looksKept_.insert(looksKept_.end(), looks.begin(), looks.end());  // [devicelost] (Keep)
   iconKinds_.clear();  // (what was looked up before may look different now)
   unitModels_.clear();
+  sideWarm_.clear();  // [supcom-fork] (the kinds' models made anew: what the side passes read for them read again)
+  if (unitList_) unitList_->shieldLooks.clear(), unitList_->deepKinds.clear();  // [supcom-fork] (asked again with them)
   shotModels_.clear();
   entityModels_.clear();
   entityMeshes_.clear();
@@ -2312,17 +3169,21 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   if (depositIcons && !camera.cinematic && !decals.Deposits().empty()) {
     // (small, as the original has them from all the way up: 8 pixels, measured in Chris's picture
     // of it; 16 while two and a half units of ground at the deposit still take that many)
-    if (massIcon_[0] == -2) {
+    // (ours: times depositIconScale, the player's Mass Marker Size; asked for again when it changes)
+    const float depositScale = std::max(1.0f, std::min(3.0f, depositIconScale));
+    if (massIcon_[0] == -2 || massIconScale_ != depositScale) {
+      massIconScale_ = depositScale;
       for (int k = 0; k < 2; ++k) {
-        massIcon_[k] = icons.Picture("/env/common/splats/mass_strategic.dds", k ? 16 : 8);
-        hydrocarbonIcon_[k] = icons.Picture("/env/common/splats/hydrocarbon_strategic.dds", k ? 16 : 8);
+        const int size = static_cast<int>((k ? 16.0f : 8.0f) * depositScale + 0.5f);
+        massIcon_[k] = icons.Picture("/env/common/splats/mass_strategic.dds", size);
+        hydrocarbonIcon_[k] = icons.Picture("/env/common/splats/hydrocarbon_strategic.dds", size);
       }
     }
     const float perUnit = static_cast<float>(std::max(screenHeight_, 1)) / (2 * std::tan(camera.fovY * 0.5f));  // pixels a world unit takes at distance 1
     for (const Decals::Deposit& d : decals.Deposits()) {
       if (OutsidePlayable(d.position.x, d.position.z)) continue;  // (in the dark beyond the part that can be played)
       const float away = Length(d.position - view.eye), full = std::max(d.cutoff * depositIconFrom, 1.0f);
-      const int k = 2.5f * perUnit / std::max(away, 1.0f) >= 16.0f * icons.Pixel() ? 1 : 0;
+      const int k = 2.5f * perUnit / std::max(away, 1.0f) >= 16.0f * depositScale * icons.Pixel() ? 1 : 0;
       const float measure = decals.Measure(d.position, view.eye);  // [decalfade] (as its mark's fade measures it)
       icons.AddUnder(d.hydrocarbon ? hydrocarbonIcon_[k] : massIcon_[k], d.position, Clamp((measure - full * 0.8f) / (full * 0.2f), 0, 1));
     }
@@ -2796,7 +3657,8 @@ constexpr float kLeafShare = 0.6f, kLeafReachMost = 2.0f;  // [simunder] a prop'
 }  // namespace
 
 void World::ClearUnderStructure(uint32_t id, const Model* model, Vec3 position, const Quat& orientation) {
-  if (!clearUnderStructures || props_.empty() || propCells_.empty() || !model || !model->ok) return;  // ([simunder] the .scmap's props too)
+  // ([simunder] the .scmap's props too; [supcom-fork] the test as it was, by a name: the workers' unit listing asks it too)
+  if (!UnitList::ClearsUnder(*this, model)) return;
   auto [entry, fresh] = clearings_.try_emplace(id);
   entry->second.stamp = frameStamp_;
   if (!fresh) return;
@@ -3581,6 +4443,551 @@ void World::WatchDeaths(const Frame& frame, const std::vector<Vec3>& armyColors)
                [&](uint32_t army) { return armyColors.empty() ? Vec3{0.6f, 0.6f, 0.6f} : armyColors[army % armyColors.size()]; }, &blasts);
 }
 
+// [supcom-fork] (G3: 50,000 units) One unit of a frame listed: the body of AddFrame's loop over the units, moved here
+// whole (its `continue`s are `return`s; what it shared with AddFrame it has from `l`). It lists the unit on the frame's
+// thread, as always. The lines with `l.noting` are the check's notes (UnitList, above: MOHO64UI_CHECK_UNIT_LIST): what
+// the listing calls that the workers' listing leaves to the frame's thread, and whether the unit did anything only
+// this listing does (`leftOnly`).
+void World::ListUnit(const FrameUnit& u, UnitList& l) {
+  const Frame& frame = *l.frame;
+  const std::vector<Vec3>& armyColors = *l.armyColors;
+  auto colorOf = [&](uint32_t army) { return armyColors.empty() ? Vec3{0.6f, 0.6f, 0.6f} : armyColors[army % armyColors.size()]; };
+  auto ourSide = [&](const FrameUnit& of) {
+    const uint32_t army = of.Army();
+    return focusArmy < 0 || static_cast<int>(army) == focusArmy || (army < 64 && ((alliedArmies >> army) & 1) != 0);
+  };
+  UnitLoopClock& lc = unitLoopClock;
+  const bool sidePasses = l.sidePasses, sideCheck = l.sideCheck, wearShown = l.wearShown;
+  bool& noFocus = l.noFocus;
+  std::vector<uint32_t>&checkDeep = l.checkDeep, &checkDust = l.checkDust, &checkWear = l.checkWear;
+  // (a unit's wear, while the side passes run: looked up without handing the options over again, which the side pass reads)
+  auto wearOf = [&](uint32_t id, const Model* drawn) { return sidePasses ? WearLookOf(id, drawn) : WearOf(id, drawn); };
+  lc.Mark(0, "units listed: fog, memory");
+  if (u.recon == 0xff) noFocus = true;
+  if (u.dead) {
+    lc.Mark(1, "units listed: the dying");
+    if (l.noting) l.leftOnly = true;
+    if (u.Seen()) remembered_.erase(u.id);  // (the army saw it go)
+    if (!clearings_.empty()) {  // [underfoot] (a structure dying still stands over what it took until its death is over)
+      auto clearing = clearings_.find(u.id);
+      if (clearing != clearings_.end()) clearing->second.stamp = frameStamp_;
+    }
+    // A unit that is dying is there until its death is over: a plane falling out of the sky, a ship
+    // going down, a walker toppling. Drawn as the simulation moves and poses it, without anything
+    // that belongs to a live unit (symbol, bars, lamps, wake; it cannot be pointed at).
+    const std::string& dying = (*frame.blueprints)[u.blueprint];
+    const Model* body = u.Seen() && !dying.empty() && !OutsidePlayable(u.position[0], u.position[2])
+                            ? Known(unitModels_, u.blueprint, frame.blueprints->size(), [&] { return models.Unit(dying); })
+                            : nullptr;
+    // [debrishull] (a ship whose baked parts were thrown: its hull without them, posed by its sinking as the ship)
+    if (body && body->ok)
+      if (const Model* hull = debris.HullFor(u.id)) body = hull;
+    if (debris.Replaced(u.id)) body = nullptr;  // [debrisairsea] (an aircraft down: its baked pieces are it now)
+    if (body && body->ok) {
+      Pose pose;
+      pose.now = frame.bones.data() + u.firstBone;
+      pose.nowCount = u.boneCount;
+      pose.next = frame.bones.data() + u.nextFirstBone;
+      pose.nextCount = u.nextBoneCount;
+      pose.blend = frame.blend;
+      meshes.Add(body, Mat4::FromTRS({u.position[0], u.position[1], u.position[2]}, Quat{u.orientation[0], u.orientation[1], u.orientation[2], u.orientation[3]}, body->scale),
+                 colorOf(u.Army()), u.fractionComplete, &pose, nullptr, nullptr, u.id + 1);
+      if (const WearLook* w = wearOf(u.id, nullptr)) meshes.Wear(*w);  // (its scars go down with it)
+      ++dyingDrawn;
+      // (ripples: a ship going down, a plane coming down into the water)
+      if (!extraView)  // [views] (the ripples are told once a frame, by the first view)
+        water.ripples.AddHull(u.id, {u.position[0], u.position[1], u.position[2]}, Quat{u.orientation[0], u.orientation[1], u.orientation[2], u.orientation[3]},
+                            body->boundsMin * body->scale, body->boundsMax * body->scale);
+    }
+    return;
+  }
+  // of another army's unit only what the army the picture is for knows: the unit when it is seen,
+  // its blip when it is on radar, sonar or omni alone, nothing otherwise
+  const std::string& blueprint = (*frame.blueprints)[u.blueprint];
+  // (what the army has seen before it remembers: a building stays where it stood, drawn as it
+  // was; a unit keeps its own icon when it is a blip)
+  // [fogwar] Which are remembered, by the recon bits as the original goes (the engine's reading, 2026-11-03): seen at
+  // some time and not now (0x10 without 8); with no radar, sonar or omni bit that can only be a structure (the army's
+  // blips of mobile units are deleted when they leave its intel); with one, a mobile unit shows as its blip and a
+  // structure as remembered, told by its blueprint's MotionType (no longer by the third letter of its id, "ueb0101":
+  // mods' structures named otherwise were not remembered).
+  const bool known = u.SeenBefore();
+  if (l.noting && (u.blueprint >= structureKind_.size() || structureKind_[u.blueprint] < 0)) l.leftOnly = true;  // (its kind asked the first time)
+  const bool building = IsStructure(u.blueprint, blueprint);
+  const bool remembered = known && u.recon != 0xff && ((u.recon & 7) == 0 || building);
+  const bool blip = u.Blip() && !remembered;
+  Vec3 position{u.position[0], u.position[1], u.position[2]};
+  Quat orientation{u.orientation[0], u.orientation[1], u.orientation[2], u.orientation[3]};
+  const Vec3 color = colorOf(u.Army());
+  float fractionComplete = u.fractionComplete;
+  // another army's building is kept as it is while it is seen (0x10: seen at some time, which
+  // the army's own and its allies' never say), and drawn as it was kept while it is not: what
+  // has become of it since, the army does not know
+  // [fogwar] a still photo of it (Chris, 2026-11-02: under the fog one sees the structures as last scouted, nothing
+  // more): its pose and hidden bones, its treads' scroll, its health and its wear as they were, and nothing that works -
+  // no machinery, lamps, dust, outline (below, by asRemembered; its effects by Effects::Hidden, its shield's bubble by
+  // the bubble's own sight)
+  bool asRemembered = false;
+  const Remembered* photo = nullptr;
+  if (u.recon != 0xff && (u.recon & 0x10) && (u.Seen() ? building : remembered)) {
+    if (l.noting) l.leftOnly = true;
+    if (u.Seen()) {
+      Remembered& r = remembered_[u.id];
+      r.blueprint = u.blueprint, r.position = position, r.color = color, r.orientation = orientation;
+      r.fractionComplete = fractionComplete, r.stamp = frameStamp_;
+      r.bones.assign(frame.bones.begin() + std::min<size_t>(u.firstBone, frame.bones.size()),
+                     frame.bones.begin() + std::min<size_t>(static_cast<size_t>(u.firstBone) + u.boneCount, frame.bones.size()));
+      r.treads[0] = u.treads[0], r.treads[1] = u.treads[1];
+      r.health = u.health, r.maxHealth = u.maxHealth;
+      r.wearKept = false;
+    } else {
+      auto kept = remembered_.find(u.id);
+      if (kept != remembered_.end()) {
+        kept->second.stamp = frameStamp_;
+        position = kept->second.position;
+        orientation = kept->second.orientation;
+        fractionComplete = kept->second.fractionComplete;
+        asRemembered = true;
+        photo = &kept->second;
+      }
+    }
+  }
+  if (!u.Seen() && !blip && !remembered) return;
+  if (OutsidePlayable(position.x, position.z)) return;  // (beyond the part of the map that can be played now)
+  lc.Mark(2, "units listed: icons, brackets");
+  if (!blueprint.empty()) {  // its strategic icon, when it is far enough away
+    if (u.blueprint >= iconKinds_.size()) iconKinds_.resize(frame.blueprints->size(), nullptr);
+    const StrategicIcons::Kind*& kind = iconKinds_[u.blueprint];
+    if (l.noting && !kind) l.leftOnly = true;  // (its kind's icon asked for the first time)
+    if (!kind) kind = icons.ForBlueprint(models.UnitBlueprintPath(blueprint));
+    const bool isSelected = !selected.empty() && selected.count(u.id) != 0;
+    if (l.noting && (isSelected || u.id == hover)) l.leftOnly = true;  // (its brackets or ring, its bars at any distance)
+    icons.Add(kind, position, blip && !known ? color : IconColor(u.Army(), color), isSelected, blip, known);
+    const Model* bracketed = (isSelected || u.id == hover) && !blip
+                                 ? Known(unitModels_, u.blueprint, frame.blueprints->size(), [&] { return models.Unit(blueprint); })
+                                 : nullptr;
+    if (!selectionMarks) {
+      // (none: a cinematic's)
+    } else if (isSelected && haveBrackets_) {  // the original's brackets about it, turned as the unit is
+      AddBrackets(0, position, orientation, *kind, bracketed);
+    } else if (isSelected) {  // (the game's pictures are not there: a ring)
+      const Vec3 forward = Rotate(orientation, {0, 0, 1});
+      decals.AddMark(selectionRing_, position, kind->selectionX * 2.2f, kind->selectionZ * 2.2f, std::atan2(forward.x, forward.z));
+    } else if (u.id == hover && hoverKind >= 1 && hoverKind <= 3 && haveBrackets_) {
+      AddBrackets(hoverKind, position, orientation, *kind, bracketed);
+    }
+  }
+  lc.Mark(3, "units listed: model known, ground under structures");
+  const bool freshModel = u.blueprint >= unitModels_.size() || !unitModels_[u.blueprint].known;  // [groundfix]
+  if (l.noting && freshModel && !(blueprint.empty() || blip)) l.leftOnly = true;  // (its kind's model made now)
+  const Model* model = blueprint.empty() || blip
+                           ? nullptr
+                           : Known(unitModels_, u.blueprint, frame.blueprints->size(), [&] { return models.Unit(blueprint); });
+  if (freshModel && debrisWarm_ && model) debris.Warm(model);  // [groundfix] (a kind first drawn: where its paint glows, read ahead)
+  // [underfoot] a structure standing or being built (seen, or as last seen): the map's decor under it taken away
+  if (l.noting && building && model && UnitList::ClearsUnder(*this, model)) l.Note(UnitList::kClear, u, model, position, orientation);
+  if (building && model) ClearUnderStructure(u.id, model, position, orientation);
+  // Its bars, as the original draws them (Chris's pictures of it, 2026-10-13): the life bar under
+  // the unit, about as wide as the unit, black with a filling that is green, yellow at middling
+  // health and red when low, on every unit near enough to be a model (and on a selected or
+  // pointed-at one at any distance); the work bar directly under it, black with an orange filling,
+  // on the unit that does the work (of the army the picture is for: the others' work is not the
+  // player's to see). And the game's pause mark over a paused unit, above its top.
+  // (not on a unit whose script has hidden all of it: what a building is upgraded to stands in
+  // the same place, unseen, until it is done, and the original shows no bar for it)
+  lc.Mark(4, "units listed: bars, pause marks");
+  bool allHidden = false;
+  if (photo) {  // [fogwar] (as it was)
+    for (const FrameBone& b : photo->bones)
+      if (b.bone == 0) {
+        allHidden = b.hidden;
+        break;
+      }
+  } else {
+    for (uint32_t i = u.firstBone; i < u.firstBone + u.boneCount && i < frame.bones.size(); ++i)
+      if (frame.bones[i].bone == 0) {
+        allHidden = frame.bones[i].hidden;
+        break;
+      }
+  }
+  // [fogwar] (a remembered one: no bars at all - Chris in the original, 2026-11-03: a remembered enemy structure under the
+  // fog shows no life bar, only its name and owner on hover; its work and its shield are not the army's to know either)
+  const float health = photo ? photo->health : u.health, maxHealth = photo ? photo->maxHealth : u.maxHealth;
+  if (!blip && !blueprint.empty() && (u.Seen() || photo) && !allHidden) {
+    // (the kind as looked up once for the blueprint above, where it was found)
+    const StrategicIcons::Kind* kind = u.blueprint < iconKinds_.size() ? iconKinds_[u.blueprint] : nullptr;
+    if (l.noting && !kind) l.leftOnly = true;
+    if (!kind) kind = icons.ForBlueprint(models.UnitBlueprintPath(blueprint));
+    const bool own = focusArmy < 0 || static_cast<int>((u.id >> 20) & 0xff) == focusArmy;
+    const float away = Length(position - view.eye);
+    const bool isSelected = !selected.empty() && selected.count(u.id) != 0;
+    const uint32_t army = (u.id >> 20) & 0xff;
+    const bool friendly = own || (army < 64 && ((alliedArmies >> army) & 1) != 0);
+    const bool life = lifeBars && !photo && maxHealth > 0 && (friendly || lifeBarsOnEnemies) && (isSelected || u.id == hover || icons.Measure(position) < kind->fadeIn * 0.9f);  // ([iconzoom] as the icons)
+    // (a firing cycle only on the unit under the mouse or selected: Chris, 2026-10-14, the Summit's
+    // reload bar "should only show if I put my cursor over it instead of at all times")
+    const bool work = workBars && own && !photo && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock || isSelected || u.id == hover);
+    if (life || work) {
+      // (the size, height and place the unit's blueprint gives its life bar, in world units: the bar
+      // lies that far from the unit's middle down the screen, along the ground)
+      const float perPixel = std::max(2 * std::tan(camera.fovY * 0.5f) / static_cast<float>(std::max(screenHeight_, 1)) * away, 1e-5f);
+      // (straight down the screen for every unit, wherever in the picture it stands: against the
+      // camera's up, along the ground. Toward the eye itself would pull the bars of units at the
+      // picture's sides inward, off their units.)
+      Vec3 right, up, back;
+      camera.Axes(&right, &up, &back);
+      Vec3 toEye{-up.x, 0, -up.z};
+      const float flat = Length(toEye);
+      toEye = flat > 1e-3f ? toEye * (1 / flat) : Vec3{0, 0, 1};
+      const Vec3 at = position + toEye * kind->lifeBarOffset;
+      const float wide = std::clamp(kind->lifeBarSize / perPixel, 10.0f, 900.0f);
+      const float thick = std::clamp(std::floor(kind->lifeBarHeight / perPixel + 0.5f), 3.0f, 14.0f);
+      // (the life bar, under it the shield's where the unit has one up, under that its work)
+      const bool shield = life && !photo && (u.hasShield || u.shieldRatio > 0);  // (down: an empty bar)
+      const size_t before = icons.BarCount();
+      if (life) icons.AddBar(at, health / maxHealth, wide, 0, 0, thick);
+      if (shield) icons.AddBar(at, u.shieldRatio, wide, 2, thick, thick);
+      if (work) icons.AddBar(at, u.workProgress, wide, 1, (life ? thick : 0) + (shield ? thick : 0), thick);
+      // (a unit in the life bars' list: where its name would go)
+      float ax = 0, ay = 0;
+      if (life && icons.BarsAnchor(before, &ax, &ay)) barAnchors.push_back({u.id, ax, ay});
+    }
+    // ([pausemark] ui request 42, Chris's big test: a switched-off extractor had no mark; the original marks an allied unit
+    // that is paused or has a toggle off; [fogwar] none on a remembered photo)
+    // ([pausemark2] Chris's test of 2026-11-13, on an ally's paused unit: "make it an option and have it stick closer to
+    // the unit vs floating up so high": allies' units only with pauseMarksOnAllies; and the mark centred on the unit's
+    // icon place, as the original draws it (its RenderUnitIcon 0x85d9a0 lays the pause picture's quad round the same
+    // centre as the icon's, whether the icon is drawn or not: the interface session's reading), not above its top)
+    // (a toggle counts only on a finished unit: one still under construction has not had its shield switched on yet,
+    // which is no switch a player put off - every shielded unit in a factory's bay carried the mark)
+    if (workBars && (own || (friendly && pauseMarksOnAllies)) && !photo && (u.paused || (u.ToggledOff() && fractionComplete >= 1 && !u.beingBuilt))) {
+      if (l.noting && pauseMark_ == -2) l.leftOnly = true;  // (the pause picture asked for the first time)
+      if (pauseMark_ == -2) pauseMark_ = icons.MarkIcon("pause");
+      if (pauseMarkAtIcon) {
+        icons.AddMark(pauseMark_, position, 0);
+      } else {
+        const float top = model && model->ok ? std::max(model->boundsMax.y * model->scale, 0.3f) + 0.35f : kind->selectionZ * 1.1f + 0.4f;
+        icons.AddMark(pauseMark_, position + Vec3{0, top, 0}, 16);
+      }
+    }
+  }
+  lc.Mark(5, "units listed: tracks, waves, pose, machinery");
+  float radius = 0.5f;
+  Vec3 centre = position + Vec3{0, 0.4f, 0};
+  bool pickBox = false;  // [pick]
+  Vec3 pickLo, pickHi;
+  if (blip) {
+    // (its blip alone, which can be pointed at)
+  } else if (PlacedMeshes::Feedback(model)) {
+    // [pings] a unit whose mesh is drawn by CommandFeedback4 (the ferry beacons): by that shader's rules after the water
+    // (placed.h), unlit, casting no shadow; none of a unit's other looks
+    if (l.noting) l.leftOnly = true;
+    placedDraw.TakeModel(model, Mat4::FromTRS(position, orientation, model->scale));
+    centre = position + Rotate(orientation, (model->boundsMin + model->boundsMax) * (0.5f * model->scale));
+    radius = Length(model->boundsMax - model->boundsMin) * 0.5f * model->scale;
+  } else if (model && model->ok) {
+    // (it treads the lying snow where it stands: what is on the ground and seen; a track must not
+    // give away a unit the army does not see)
+    if (snowLying > 0 && haveMap_ && !u.dead && u.Seen() && position.y - GroundHeight(position.x, position.z) < 1.0f && !deepNow_ && !extraView) {
+      const Vec3 size = (model->boundsMax - model->boundsMin) * model->scale;
+      if (l.noting) l.Note(UnitList::kTrack, u, model, position, orientation, {std::clamp(std::max(size.x, size.z) * 0.42f, 0.35f, 12.0f), 0, 0});
+      tracks.Add(u.id, position, std::clamp(std::max(size.x, size.z) * 0.42f, 0.35f, 12.0f));
+    }
+    // (deep tracks: what drives or walks on the ground presses it, as the army sees it go)
+    lc.Mark(16, "units listed: deep tracks pressed");
+    if (l.noting && !sidePasses && deepNow_ && !u.dead && u.Seen() && fractionComplete >= 1) l.leftOnly = true;
+    if (!sidePasses && deepNow_ && !u.dead && u.Seen() && fractionComplete >= 1) PressUnit(u, frame, blueprint, model, position, orientation);  // ([supcom-fork] else the side pass's)
+    if (sideCheck && sidePasses && deepNow_ && !u.dead && u.Seen() && fractionComplete >= 1) checkDeep.push_back(static_cast<uint32_t>(&u - frame.units.data()));
+    lc.Mark(5, "units listed: tracks, waves, pose, machinery");
+    // [lift] what floats rides the waves in the picture alone (ocean.h, Ocean::BobAt; World::oceanLift): a ship or a hover
+    // unit on the water rises and falls with the long waves under it and pitches and rolls with their slopes; its place in
+    // the game, its picking, its icon, its life bar and its wake stay where the game has it
+    Vec3 drawAt = position;
+    Quat drawTurn = orientation;
+    Ocean::Bob rode;  // [hulls]
+    float sunk = 0;
+    // (the check: one that may ride the waves - RideWaves' own first tests - is the frame's thread's)
+    if (l.noting && !sidePicture && !building && UnitList::MayRide(*this, position)) l.leftOnly = true;
+    const bool riding = !sidePicture && !building && !u.dead && RideWaves(model, &drawAt, &drawTurn, &rode, &sunk);  // ([whitecaps] the effects on its bones too)
+    if (l.noting && riding) l.leftOnly = true;
+    Pose pose;
+    pose.now = frame.bones.data() + u.firstBone;
+    pose.nowCount = u.boneCount;
+    pose.next = frame.bones.data() + u.nextFirstBone;
+    pose.nextCount = u.nextBoneCount;
+    pose.blend = frame.blend;
+    {  // (checks: MOHO64_DEBUG_UNITPOSE=<unit id>: its turn and its posed bones as the picture has them, twice a second)
+      static const char* which = getenv("MOHO64_DEBUG_UNITPOSE");
+      static const uint32_t whichId = which ? static_cast<uint32_t>(strtoul(which, nullptr, 10)) : 0;
+      static double told = -1;
+      if (whichId && u.id == whichId && clock_ - told >= 0.5) {
+        told = clock_;
+        printf("render: unit pose: %u at %.1f s: turn %.3f %.3f %.3f %.3f, %u bones posed now, %u next, blend %.2f\n", u.id, clock_, orientation.x, orientation.y, orientation.z, orientation.w, static_cast<unsigned>(pose.nowCount), static_cast<unsigned>(pose.nextCount), pose.blend);
+        for (size_t b = 0; b < pose.nowCount && b < 12; ++b)
+          printf("render: unit pose:   bone %u (%s): at %.2f %.2f %.2f, turn %.3f %.3f %.3f %.3f%s\n", pose.now[b].bone, pose.now[b].bone < model->bones.size() ? model->bones[pose.now[b].bone].name.c_str() : "?", pose.now[b].position[0], pose.now[b].position[1], pose.now[b].position[2], pose.now[b].orientation[0], pose.now[b].orientation[1], pose.now[b].orientation[2], pose.now[b].orientation[3], pose.now[b].hidden ? " hidden" : "");
+      }
+    }
+    if (photo) {  // [fogwar] (as it stood when last seen: its bones then, not the rest pose)
+      pose.now = pose.next = photo->bones.data();
+      pose.nowCount = pose.nextCount = static_cast<uint32_t>(photo->bones.size());
+      pose.blend = 0;
+    }
+    // [machinery] a factory's parts at work (machinery.h): posed after the simulation's bones, as it is seen and finished
+    float belt = -1;
+    if (l.noting && model->machinery && !asRemembered && u.Seen() && fractionComplete >= 1) l.leftOnly = true;
+    if (model->machinery && !asRemembered && u.Seen() && fractionComplete >= 1)
+      belt = machinery.PoseUnit(u, *model, drawAt, drawTurn, UnitFaction(blueprint), &pose);
+    // a personal shield: the script has set a shield's mesh on the unit (the name says so; FAF
+    // sets other meshes on units too)
+    lc.Mark(6, "units listed: shields, warp-in, cloak");
+    // ([supcom-fork] the mesh's name asked once: MeshKind)
+    if (l.noting && fractionComplete >= 1 && u.Seen() && UnitList::MeshKindKnown(*this, u.mesh, frame.blueprints->size()) < 0) l.leftOnly = true;  // (asked the first time)
+    bool shielded = fractionComplete >= 1 && u.Seen() && (MeshKind(u.mesh, *frame.blueprints) & 1) != 0;
+    // (a shield's last hit, within the second it shows: its age rides on what is built, 3 and a
+    // little more, and where it struck on the place a ghost's tint has, which a shielded unit has not)
+    // (a mod's own look for its personal shield, Display.PersonalShield: only round its hits, and on a
+    // capsule round the unit instead of along its outline)
+    lc.Mark(17, "units listed: shields: their looks, hits");
+    const PersonalShieldLook* own = nullptr;
+    if ((shielded || u.hasShield) && !blueprint.empty() && !asRemembered) {  // ([fogwar] not on a remembered one)
+      if (l.noting && (u.blueprint >= l.shieldLooks.size() || !l.shieldLooks[u.blueprint])) l.leftOnly = true;  // (asked the first time)
+      const PersonalShieldLook& look = models.PersonalShield(blueprint);
+      // ([supcom-fork] what it said kept by the kind's place in the frame's blueprints, for the workers' listing: UnitList)
+      if (u.blueprint >= l.shieldLooks.size()) l.shieldLooks.resize(std::max(frame.blueprints->size(), static_cast<size_t>(u.blueprint) + 1), nullptr);
+      l.shieldLooks[u.blueprint] = &look;
+      if (look.any) own = &look;
+    }
+    auto hits = shieldHits_.find(u.id);
+    const ShieldHit* latest = hits == shieldHits_.end() || hits->second.empty() ? nullptr : &hits->second.back();
+    const double latestAge = latest ? clock_ - latest->clock : 2;
+    // ([shieldhit] personalShieldsAtRest off, the modern look: every shield along its outline only while hit, and what
+    // it shows fading with the hit - `built` 5 and a little more, MeshRenderer::Add)
+    const bool onlyHits = ShieldOnlyHits(blueprint);
+    // [warpin] a commander warping in (warpInColours): a shield's mesh on it and no shield hanging on it (a personal
+    // shield that is up has its entity, FrameUnit::hasShield; the UEF's and the Aeon's commanders' shield upgrades set
+    // the very mesh their warp-in does), for the six seconds from when the mesh was first seen on it. How far it is
+    // rides on what is built, 7 and nine tenths of its share (MeshRenderer::Add); it is no shield: it shows whatever
+    // the shields' rest setting says, on a mod's commander too, and nothing of a hit.
+    lc.Mark(18, "units listed: shields: warp-in");
+    float warpAge = -1;
+    if (shielded && !u.hasShield && warpInColours && look == Look::Modern && effectsLook == EffectsLook::Remastered && !asRemembered) {
+      if (l.noting) l.leftOnly = true;
+      auto since = warpSince_.try_emplace(u.id, clock_).first;
+      if (clock_ < since->second) since->second = clock_;  // (the clock set back: a replay wound back)
+      const double age = clock_ - since->second;
+      if (age < kWarpInSeconds) warpAge = static_cast<float>(age / kWarpInSeconds);
+      else if (age < kWarpInSeconds + 1) shielded = false;  // (faded out; the script's switch back comes with its beat)
+    } else if (!shielded && !warpSince_.empty()) {
+      const size_t gone = warpSince_.erase(u.id);
+      if (l.noting && gone) l.Note(UnitList::kWarpErase, u, nullptr, {}, {});  // (the check: noted where it let go of one)
+    }
+    const bool warping = warpAge >= 0;
+    if (warping) {
+    } else if (own && own->capsule) shielded = false;                            // (the hull shows nothing of it)
+    else if (own && own->hitOnly) shielded = latestAge >= 0 && latestAge < 1;  // (along its outline while hit)
+    else if (shielded && onlyHits) shielded = latestAge >= 0 && latestAge < 1;
+    float built = warping ? 7.0f + 0.9f * warpAge : shielded ? 3.0f : fractionComplete;
+    const Vec3* hitAt = nullptr;
+    if (shielded && !warping && latestAge >= 0 && latestAge < 1) {
+      built = (onlyHits ? 5.001f : 3.001f) + 0.9f * static_cast<float>(latestAge);
+      hitAt = &latest->at;
+    }
+    if (own && own->capsule && own->lattice && hits != shieldHits_.end()) {  // its shell, lit round its hits
+      if (l.noting) l.leftOnly = true;
+      const Model* shell = models.ShieldShell(model, *own);
+      shellHits_.clear();
+      for (const ShieldHit& h : hits->second) {
+        const double age = clock_ - h.clock;
+        if (age < 0 || age >= 1) continue;
+        const Vec3 on = OnShell(*shell, h.at);  // (where the shot met the game's shield, onto the shell)
+        shellHits_.push_back({on.x, on.y, on.z, static_cast<float>(age)});
+      }
+      if (!shellHits_.empty()) meshes.AddShell(shell, Mat4::FromTRS(drawAt, drawTurn, model->scale), shellHits_);
+    }
+    // [stealthlook] cloaked: the script set its cloak mesh (FAF's '<mesh>_cloak'): its body a see-through shimmer in its
+    // faction's shield colour (the original's ShieldCybran for the UEF and Cybran, ShieldAeon for the Aeon and Seraphim)
+    lc.Mark(19, "units listed: cloak");
+    if (l.noting && cloakLook && fractionComplete >= 1 && !asRemembered && UnitList::MeshKindKnown(*this, u.mesh, frame.blueprints->size()) < 0) l.leftOnly = true;
+    const bool cloaked = cloakLook && fractionComplete >= 1 && !asRemembered && (MeshKind(u.mesh, *frame.blueprints) & 2) != 0;  // ([supcom-fork] MeshKind)
+    lc.Mark(7, "units listed: faction, the model added");
+    const std::string side = cloaked || stealthLook ? UnitFaction(blueprint) : std::string();
+    lc.Mark(23, "units listed: the model added");
+    if (cloaked) {
+      if (l.noting) l.leftOnly = true;
+      ++cloakedNow_;
+      const Vec3 tint = side == "aeon" || side == "seraphim" ? Vec3{0.75f, 1.0f, 0.7f} : Vec3{0.6f, 0.82f, 1.0f};
+      meshes.Add(model, Mat4::FromTRS(drawAt, drawTurn, model->scale), color, 1.25f, &pose, &tint, nullptr, u.id + 1);
+      meshes.SeeThroughGhost();
+    } else {
+    // (and its treads' scroll, where its mesh's treads scroll and its shield's hit does not take the place)
+    // ([fogwar] a remembered one with the pose, the treads' scroll and the wear it had when last seen)
+    meshes.Add(model, Mat4::FromTRS(drawAt, drawTurn, model->scale), color, built, asRemembered && !photo ? nullptr : &pose, hitAt,
+               model->scrolls && !hitAt ? (photo ? photo->treads : u.treads) : nullptr, u.id + 1);
+    meshes.Belt(belt);  // [machinery]
+    if (asRemembered && fractionComplete < 1) meshes.StillBuild();  // [fogbuild] (a photo: its build look not at work)
+    }
+    // [stealthlook] hidden from radar (its stealth on, or within an allied stealth field), the player's side alone: a faint
+    // shimmering veil a little out from its body
+    lc.Mark(8, "units listed: stealth fields, wear");
+    bool veiled = stealthLook && !cloaked && !asRemembered && fractionComplete >= 1 && u.Seen() && ourSide(u) && (u.intelOn & 1) != 0;
+    if (stealthLook && !veiled && !cloaked && !asRemembered && fractionComplete >= 1 && u.Seen() && ourSide(u))
+      for (const StealthField& f : stealthFields_)
+        if ((u.position[0] - f.x) * (u.position[0] - f.x) + (u.position[2] - f.z) * (u.position[2] - f.z) < f.radius * f.radius) {
+          veiled = true;
+          break;
+        }
+    // (its battle scars and snow: unit_wear.h; [groundfix] its dirt from the first frame it is drawn: its box from the
+    // model drawn, which WatchWear, before the models are made, finds only from the next frame)
+    lc.Mark(20, "units listed: wear looked up");
+    if (cloaked) {
+      // ([stealthlook] the last model added is its shimmer: no wear on it)
+    } else if (photo) {
+      Remembered& r = remembered_[u.id];
+      if (!r.wearKept) {  // (taken at the first frame it is not seen: one frame on from the last it was)
+        const WearLook* w = wearOf(u.id, model);
+        r.hasWear = w != nullptr;
+        if (w) r.wear = *w;
+        r.wearKept = true;
+      }
+      if (r.hasWear) meshes.Wear(r.wear);
+    } else if (sidePasses) {  // ([supcom-fork] its wear from the side pass, laid on after the listing)
+      const size_t at = static_cast<size_t>(&u - frame.units.data());
+      if (sideCheck && wearShown && u.Seen()) checkWear.push_back(static_cast<uint32_t>(at));  // (one not seen: here, below)
+      if (const int32_t slot = sideWearSlot_[at]; slot >= 0) {
+        sideWearAt_[static_cast<size_t>(slot)] = meshes.Added();
+      } else {
+        if (l.noting && WearShown()) l.leftOnly = true;
+        if (const WearLook* w = WearLookOf(u.id, model)) meshes.Wear(*w);  // (one the side pass was not given: here, as before)
+      }
+    } else {
+      if (l.noting && WearShown()) l.leftOnly = true;
+      if (const WearLook* w = wearOf(u.id, model)) meshes.Wear(*w);
+    }
+    // (its outline where it is hidden, hidden_outlines.h: only what the player may see of it now - his own, an ally's,
+    // an enemy's in sight - and finished; never a building drawn as it was remembered. Before its veil: MarkLast marks
+    // the model added last, and the veil, see-through, writes no outline: a veiled unit had none.)
+    lc.Mark(9, "units listed: outlines, veils");
+    if (outlinesNow_ && u.Seen() && !asRemembered && fractionComplete >= 1 && !allHidden)
+      MarkOutline(model, drawAt, IconColor(u.Army(), color), building, u.id, u.blueprint < iconKinds_.size() ? iconKinds_[u.blueprint] : nullptr);
+    if (veiled) {  // ([stealthlook] its veil, after its wear: Wear takes the model added last)
+      const Vec3 tint{0.35f, 0.62f, 0.78f};
+      // ([veilshake] no key of its own: Chris's second test, 2026-11-04, "stealth overlay shakes units and structures up and
+      // down very fast". The veil is the unit's own model again, so with the unit's key it took the unit's place in the
+      // motion's memory (MeshRenderer::Prepare keeps one place per key, the last model added under it: the veil, 1.035 the
+      // size). The frame after, the unit's body was "last seen" 3.5 % larger about its feet, its top 3.5 % of its height
+      // higher, and every pixel of it carried that motion: the upscaler's history pulled from above it and the generated
+      // frames drew it halfway, a shake up and down at the screen's rate. The veil is see-through and draws no motion of
+      // its own (DrawMotion takes the solid models alone), so it needs no key.)
+      meshes.Add(model, Mat4::FromTRS(drawAt, drawTurn, model->scale * 1.035f), color, 1.375f, &pose, &tint, nullptr, 0);
+      meshes.SeeThroughGhost();
+    }
+    lc.Mark(10, "units listed: lamps");
+    const int lampUnitsBefore = lampUnits_;  // ([supcom-fork] the check: AddLamps counts a unit once it is past its first tests)
+    if (u.fractionComplete >= 1 && u.Seen() && !cloaked) AddLamps(model, drawAt, drawTurn, &pose, &color, u.id, building);  // ([stealthlook] a cloaked one: none)  // ([lift] riding the waves with it)
+    if (l.noting && lampUnits_ != lampUnitsBefore) l.NoteLamps(u, model, drawAt, drawTurn, pose, color, building);
+    // (movement dust: what the army sees moving raises dust, spray or contrails)
+    lc.Mark(11, "units listed: dust, surf, ripples, wakes");
+    if (l.noting && !sidePasses && dustNow_ && u.Seen() && !asRemembered && fractionComplete >= 1) l.leftOnly = true;
+    if (!sidePasses && dustNow_ && u.Seen() && !asRemembered && fractionComplete >= 1) dust.AddUnit(u.id, blueprint, model, position, orientation);  // ([supcom-fork] else the side pass's)
+    if (sideCheck && sidePasses && dustNow_ && u.Seen() && !asRemembered && fractionComplete >= 1) checkDust.push_back(static_cast<uint32_t>(&u - frame.units.data()));
+    // ([surf] a ship at speed throws spray off its bow)
+    // ([hulls] riding the lifted waves: off the sea where it meets the bow)
+    lc.Mark(21, "units listed: surf, ripples, afloat");
+    if (l.noting) {  // ([supcom-fork] the check: the three calls below, where they are past their first tests - else they do nothing)
+      const Vec3 lo = model->boundsMin * model->scale, hi = model->boundsMax * model->scale;
+      if (surfNow_ && u.Seen() && !asRemembered && fractionComplete >= 1 && water.surf.MayAddShip(blueprint, model, position))
+        l.Note(UnitList::kSurf, u, model, position, orientation, {riding ? rode.rise : 0.0f, riding ? rode.slopeX : 0.0f, riding ? rode.slopeZ : 0.0f});
+      if (u.Seen() && !asRemembered && !extraView && water.ripples.MayAddHull(position, lo, hi)) l.Note(UnitList::kRipple, u, model, position, orientation, lo, hi);
+      if (u.Seen() && !asRemembered && water.MayAddAfloat(position, orientation, lo, hi)) l.Note(UnitList::kAfloat, u, model, position, orientation, lo, hi);
+    }
+    if (surfNow_ && u.Seen() && !asRemembered && fractionComplete >= 1)
+      water.surf.AddShip(u.id, blueprint, model, position, orientation, riding ? rode.rise : 0.0f, riding ? rode.slopeX : 0.0f, riding ? rode.slopeZ : 0.0f);
+    // ripples where it floats, hovers or wades in the water (what the army sees)
+    if (u.Seen() && !asRemembered && !extraView) water.ripples.AddHull(u.id, position, orientation, model->boundsMin * model->scale, model->boundsMax * model->scale);
+    // [floatfoam] (what floats, for the modern water: no foam slab under its floats)
+    if (u.Seen() && !asRemembered) water.AddAfloat(position, orientation, model->boundsMin * model->scale, model->boundsMax * model->scale);
+    // a wake, when it goes on the water: by how far it has come since the frame before
+    lc.Mark(22, "units listed: wakes");
+    if (l.noting && haveMap_ && map.water.present && u.Seen() && std::fabs(position.y - map.water.elevation) < 0.4f) l.leftOnly = true;
+    if (haveMap_ && map.water.present && u.Seen() && std::fabs(position.y - map.water.elevation) < 0.4f) {
+      // [wakeway] What a ship's wake is laid from - how fast it goes, how far it has come, where it has been - is kept by
+      // the game's own frames alone: a side picture (the minimap's ground, redrawn now and then with the last whole beat's
+      // clock) and a further view read it and leave it, so that none of them can set a ship's clock ahead of the frames'.
+      const bool keeps = !sidePicture && !extraView;
+      Moving& m = moving_[u.id];
+      const double dt = keeps ? clock_ - m.clock : 0;
+      if (dt > 1e-4 && dt < 1.0) m.speed += (Length(position - m.place) / static_cast<float>(dt) - m.speed) * 0.2f;
+      if (dt > 1e-4 && dt < 1.0) m.odometer += Length(Vec3{position.x - m.place.x, 0, position.z - m.place.z});  // [wakes]
+      if (dt >= 1.0 || dt < 0) {
+        m.speed = 0;
+        m.trailCount = 0;
+      }
+      if (dt != 0) {
+        m.place = position;
+        m.clock = clock_;
+      }
+      const bool overWater = map.Height(Clamp(position.x, 0, static_cast<float>(map.width)), Clamp(position.z, 0, static_cast<float>(map.height))) < map.water.elevation - 0.15f;
+      if (m.speed > 0.4f && overWater) {
+        const Vec3 back = Rotate(orientation, {0, 0, -1});
+        const Vec3 level = Normalize(Vec3{back.x, 0, back.z});
+        const float halfX = (model->boundsMax.x - model->boundsMin.x) * 0.5f * model->scale, halfZ = (model->boundsMax.z - model->boundsMin.z) * 0.5f * model->scale;
+        const Vec3 stern{position.x + level.x * halfZ * 0.6f, map.water.elevation + 0.03f, position.z + level.z * halfZ * 0.6f};
+        // where it has been: a place kept every third of a second, the wake laid along them
+        // ([wakes] the remade wake: where its middle has been, at least a tenth of the way the wake needs from the last,
+        // so that the twelve kept reach the wake's end behind a large slow ship too)
+        const float length = std::min(m.speed * 1.8f, 14.0f) + halfZ, strength = std::min(m.speed / 2.5f, 1.0f);
+        const bool remade = wakesRemade && look == Look::Modern;
+        const Vec3 kept = remade ? Vec3{position.x, stern.y, position.z} : stern;
+        const bool spaced = !remade || m.trailCount == 0 ||
+                            Length(Vec3{kept.x - m.trail[0].x, 0, kept.z - m.trail[0].z}) >= std::max(0.5f, (length + halfZ * 0.6f) * 0.1f);
+        if (keeps && ((clock_ - m.trailClock > 0.33 && spaced) || m.trailCount == 0)) {
+          for (int k = std::min(m.trailCount, 11); k > 0; --k) m.trail[k] = m.trail[k - 1];
+          m.trail[0] = kept;
+          m.trailCount = std::min(m.trailCount + 1, 12);
+          m.trailClock = clock_;
+        }
+        Vec3 places[13];
+        places[0] = kept;
+        for (int k = 0; k < m.trailCount; ++k) places[k + 1] = m.trail[k];
+        if (remade) wakes.AddPathRemade(places, m.trailCount + 1, halfZ * 0.6f, level, length, halfX * 0.7f, strength, m.odometer);
+        else if (m.trailCount >= 2) wakes.AddPath(places, m.trailCount + 1, length, halfX * 0.7f, strength);
+        else wakes.Add(stern, level, length, halfX * 0.7f, strength);
+      } else if (keeps && wakesRemade && look == Look::Modern) {
+        // [wakeway] (a ship that has stopped, or gone aground: the way it came is let go of. Kept, it was the way of the
+        // next wake too: a ship that turned where it lay and went on drew its wake along the old way, beside itself and
+        // at the old heading - Chris's test of 18 November, "the wakes imprint in a spot then disappear and/or lag behind
+        // the ship".)
+        m.trailCount = 0;
+      }
+    }
+    // [hulls] a ship sunk a little into the lifted sea: where the waves meet its hull (the water's shader: the white water
+    // round it, its hull under the surface hidden by the sea; ocean.h, Ocean::AddHull), its waterline as its box's
+    if (riding && sunk > 0 && u.Seen() && fractionComplete >= 1) ListHull(u.id, model, position, orientation, rode);
+    lc.Mark(12, "units listed: hulls, pick boxes");
+    centre =position + Rotate(orientation, (model->boundsMin + model->boundsMax) * (0.5f * model->scale));
+    radius = Length(model->boundsMax - model->boundsMin) * 0.5f * model->scale;
+    // [pick] its selection box (the original's: the top share of the mesh's box its blueprint picks, scaled; a naval factory's
+    // model reaches deep under the water and picks its top 0.15)
+    if (l.noting && (u.blueprint >= selections_.size() || !selections_[u.blueprint].known)) l.leftOnly = true;  // (asked the first time)
+    const Selection& sel = SelectionOf(u.blueprint, blueprint);
+    Vec3 lo = model->boundsMin * model->scale, hi = model->boundsMax * model->scale;
+    if (sel.top < 1) lo.y = hi.y - (hi.y - lo.y) * sel.top;
+    const float midX = (lo.x + hi.x) * 0.5f, midZ = (lo.z + hi.z) * 0.5f;
+    lo.x = midX + (lo.x - midX) * sel.scaleX, hi.x = midX + (hi.x - midX) * sel.scaleX;
+    lo.z = midZ + (lo.z - midZ) * sel.scaleZ, hi.z = midZ + (hi.z - midZ) * sel.scaleZ;
+    pickBox = true, pickLo = lo, pickHi = hi;
+  } else {  // not known what it is, or its files cannot be read: a box in the army's colour
+    if (l.noting) l.leftOnly = true;
+    auto byte = [](float v) { return static_cast<uint32_t>(Clamp(v, 0, 1) * 255.0f); };
+    draw.Box(centre, {0.4f, 0.4f, 0.4f}, 0xff000000u | byte(color.z) << 16 | byte(color.y) << 8 | byte(color.x));
+  }
+  if (!allHidden) {  // ([pick] a unit whose whole mesh its script hid cannot be pointed at)
+    Pickable p{u.id, centre, radius};
+    p.boxed = pickBox, p.at = position, p.lo = pickLo, p.hi = pickHi, p.turn = orientation;
+    pickables_.push_back(p);
+  }
+}
+
 void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   auto colorOf = [&](uint32_t army) { return armyColors.empty() ? Vec3{0.6f, 0.6f, 0.6f} : armyColors[army % armyColors.size()]; };
   TakeDueCombat(static_cast<double>(frame.tick) + frame.blend);  // (hits, impacts, health whose beat is shown now: combat_)
@@ -3638,7 +5045,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
     if (readAhead)  // [hitches] (what each new kind upgrades to, made ahead: ModelCache::ReadAheadUpgrade)
       for (const std::string& id : fresh) models.ReadAheadUpgrade(id);
   }
-  CpuTimes::Part("units listed");
+  CpuTimes::Part("units: hits on personal shields found");  // [supcom-fork] (its own part: G3's frame rate)
   {  // hits on personal shields: each the nearest unit with its shield up that the hit lies at (its
      // place on the model at rest, where the shield's lattice is painted), for the lattice to light there
     std::vector<Effects::MovedOut> hits;
@@ -3660,12 +5067,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         if (u.dead || !u.Seen() || u.blueprint >= frame.blueprints->size()) continue;
         // (a personal shield: the script has set a shield's mesh on the unit, or the unit's blueprint has
         // a look of its own for one, Display.PersonalShield)
-        bool personal = false;
-        if (u.mesh && u.mesh < frame.blueprints->size()) {
-          std::string set = (*frame.blueprints)[u.mesh];
-          for (char& c : set) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-          personal = set.find("shield") != std::string::npos;
-        }
+        bool personal = (MeshKind(u.mesh, *frame.blueprints) & 1) != 0;  // ([supcom-fork] the name asked once)
         const std::string& id = (*frame.blueprints)[u.blueprint];
         if (!personal && u.hasShield && !id.empty()) personal = models.PersonalShield(id).any;
         if (!personal) continue;
@@ -3702,6 +5104,253 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       it = list.empty() ? shieldHits_.erase(it) : std::next(it);
     }
   }
+  // [supcom-fork] the side passes (world.h, kSideUnits): the units the listing below gives the deep tracks, the dust and the
+  // wear, found first by the listing's own tests (each of them a unit seen now: what is not seen, a blip or remembered, is
+  // given none of them), and what is read once for each kind read now
+  UnitLoopClock& lc = unitLoopClock;  // (measuring only: MOHO64UI_RENDER_UNITPARTS)
+  lc.Begin();
+  const bool wearShown = WearShown();
+  // (MOHO64UI_NO_SIDE_PASSES: all on the frame's thread whatever the count, as before: for comparing, and a way out)
+  static const bool sideOff = getenv("MOHO64UI_NO_SIDE_PASSES") != nullptr;
+  // (MOHO64UI_WORKERS_FROM=<units>, checks: the side passes and the workers' listing from that many units instead of
+  // kSideUnits and kListOnWorkers, so that the check modes can be run on an ordinary game of a few hundred units)
+  static const char* workersFromSaid = getenv("MOHO64UI_WORKERS_FROM");
+  static const size_t sideFrom = workersFromSaid ? static_cast<size_t>(std::max(atoi(workersFromSaid), 1)) : kSideUnits;
+  static const size_t listFrom = workersFromSaid ? static_cast<size_t>(std::max(atoi(workersFromSaid), 1)) : kListOnWorkers;
+  const bool sidePasses = !sideOff && frame.units.size() >= sideFrom && (deepNow_ || dustNow_ || wearShown);
+  // (MOHO64UI_CHECK_SIDE_PASSES, checks: the listing notes each unit it would have given a pass, and after it the notes are
+  // compared with the passes' own lists; and nothing for a kind was read or made on the side - what each keeps for the
+  // kinds no larger after them. Its findings in the log.)
+  static const bool sideCheck = getenv("MOHO64UI_CHECK_SIDE_PASSES") != nullptr;
+  // (what the listing of each unit shares with this frame: ListUnit has it from `l`)
+  if (!unitList_) unitList_ = new UnitList;
+  UnitList& l = *unitList_;
+  l.frame = &frame, l.armyColors = &armyColors;
+  l.sidePasses = sidePasses, l.wearShown = wearShown, l.sideCheck = sideCheck;
+  l.noFocus = false;
+  l.noting = false;
+  std::vector<uint32_t>&checkDeep = l.checkDeep, &checkDust = l.checkDust, &checkWear = l.checkWear;
+  static uint64_t checkFrames = 0, checkWrong = 0;
+  checkDeep.clear(), checkDust.clear(), checkWear.clear();
+  size_t deepKindsBefore = 0, dustKindsBefore = 0;
+  sideDeep_.clear(), sideDust_.clear(), sideWear_.clear();
+  std::future<void> sideA, sideB;
+  // (G3: 50,000 units) each unit is listed by ListUnit (above: the loop's body as it was), one after the other on this
+  // thread; with many units the common kinds of unit on the renderer's workers, taken in the same order
+  // (ListUnitsOnWorkers; UnitList, at the top). Not with the units' own timers on, nor with the side passes' check or
+  // without the side passes (MOHO64UI_NO_SIDE_PASSES: the way it was before them, for comparing), nor while a unit's
+  // pose is asked for in the log: then all by ListUnit, as before. MOHO64UI_NO_LIST_WORKERS: the same, a way out.
+  static const bool listOff = getenv("MOHO64UI_NO_LIST_WORKERS") != nullptr || getenv("MOHO64_DEBUG_UNITPOSE") != nullptr;
+  const bool listOnWorkers = !listOff && !sideOff && !sideCheck && !lc.on && frame.units.size() >= listFrom &&
+                             (sidePasses || !(deepNow_ || dustNow_ || wearShown)) && WearPool().Threads() > 1;
+  static const bool sideParts = getenv("MOHO64UI_RENDER_SIDEPARTS") != nullptr;  // (measuring only, at the top: the listing's own parts)
+  static const bool deepKindsOff = getenv("MOHO64UI_NO_DEEP_KINDS") != nullptr;  // (the deep tracks' pass by each blueprint's file, as before: for comparing)
+  static const bool wearWorkersOff = getenv("MOHO64UI_NO_WEAR_WORKERS") != nullptr;  // (the wear's looks on the side pass, as before: for comparing)
+  l.wearOnWorkers = false;
+  bool wearIdsRise = true;  // (the wear's units each with a larger id than the one before: no id twice)
+  // The side passes' units found, and what is read once for each kind read. `early` (below): only as far as nothing has
+  // to be made, read or asked for the first time; false where something would have to be (the lists then as far as
+  // they came: found again later).
+  auto findSideUnits = [&](bool early) -> bool {
+    wearIdsRise = true;
+    uint32_t wearIdBefore = 0;
+    sideDeep_.clear(), sideDust_.clear(), sideWear_.clear();
+    sideWearSlot_.assign(frame.units.size(), -1);
+    const uint8_t warm = static_cast<uint8_t>(4 | (deepNow_ ? 1 : 0) | (dustNow_ ? 2 : 0));
+    for (uint32_t i = 0; i < frame.units.size(); ++i) {
+      const FrameUnit& u = frame.units[i];
+      if (u.dead || !u.Seen()) continue;
+      const std::string& blueprint = (*frame.blueprints)[u.blueprint];
+      if (blueprint.empty() || OutsidePlayable(u.position[0], u.position[2])) continue;
+      const bool freshModel = u.blueprint >= unitModels_.size() || !unitModels_[u.blueprint].known;  // ([groundfix] as below)
+      if (early && freshModel) return false;  // (its kind's model to be made)
+      const Model* model = Known(unitModels_, u.blueprint, frame.blueprints->size(), [&] { return models.Unit(blueprint); });
+      if (freshModel && debrisWarm_ && model) debris.Warm(model);
+      if (PlacedMeshes::Feedback(model) || !model || !model->ok) continue;
+      if (early && (u.blueprint >= sideWarm_.size() || (sideWarm_[u.blueprint] & warm) != warm)) return false;  // (its kind to be read for the passes)
+      if (u.blueprint >= sideWarm_.size()) {
+        sideWarm_.resize(std::max(frame.blueprints->size(), static_cast<size_t>(u.blueprint) + 1), 0);
+        sidePaths_.resize(sideWarm_.size());
+      }
+      if ((sideWarm_[u.blueprint] & warm) != warm) {
+        sideWarm_[u.blueprint] |= warm;
+        sidePaths_[u.blueprint] = models.UnitBlueprintPath(blueprint);
+        if (deepNow_) trackField.Warm(model, sidePaths_[u.blueprint]);
+        if (dustNow_) dust.Warm(blueprint, model);
+        // (G3: the kind as the deep tracks keep it, for the side pass: UnitList::deepKinds)
+        if (l.deepKinds.size() < sideWarm_.size()) l.deepKinds.resize(sideWarm_.size(), nullptr);
+        l.deepKinds[u.blueprint] = deepNow_ && !deepKindsOff ? trackField.KindOf(model, sidePaths_[u.blueprint]) : nullptr;
+      }
+      const bool built = u.fractionComplete >= 1;
+      if (deepNow_ && built) sideDeep_.push_back({i, model});
+      if (dustNow_ && built) sideDust_.push_back({i, model});
+      if (early && cloakLook && built && UnitList::MeshKindKnown(*this, u.mesh, frame.blueprints->size()) < 0) return false;  // (its mesh's name to be asked)
+      const bool cloaked = cloakLook && built && (MeshKind(u.mesh, *frame.blueprints) & 2) != 0;  // ([stealthlook] as below: no wear)
+      if (wearShown && !cloaked) {
+        if (!sideWear_.empty() && u.id <= wearIdBefore) wearIdsRise = false;
+        wearIdBefore = u.id;
+        sideWearSlot_[i] = static_cast<int32_t>(sideWear_.size());
+        sideWear_.push_back({i, model});
+      }
+    }
+    return true;
+  };
+  // (G3: 50,000 units) findSideUnits(true) on the workers: each chunk of the units into lists of its own, by the same
+  // tests (nothing made, read or asked for the first time: a chunk that would have to stops, and all is false), the
+  // lists then joined in the units' order - the lists findSideUnits finds. (About 1 ms a frame at 50,000 units on the
+  // frame's thread. The check, MOHO64UI_CHECK_UNIT_LIST: findSideUnits itself run after, the lists compared.)
+  auto findSideUnitsOnWorkers = [&]() -> bool {
+    const size_t count = frame.units.size();
+    const size_t chunkCount = (count + UnitList::kChunk - 1) / UnitList::kChunk;
+    if (l.sideFound.size() < chunkCount) l.sideFound.resize(chunkCount);
+    const uint8_t warm = static_cast<uint8_t>(4 | (deepNow_ ? 1 : 0) | (dustNow_ ? 2 : 0));
+    WearPool().ParallelFor("render: the side passes' units found", count, UnitList::kChunk, [&](size_t begin, size_t end, int) {
+      for (size_t at = begin; at < end;) {  // (a task is one chunk; without workers, all of them in turn)
+        UnitList::SideFound& f = l.sideFound[at / UnitList::kChunk];
+        const size_t chunkEnd = std::min(end, (at / UnitList::kChunk + 1) * UnitList::kChunk);
+        f.deep.clear(), f.dust.clear(), f.wear.clear();
+        f.stop = false, f.rise = true, f.firstId = f.lastId = 0;
+        for (uint32_t i = static_cast<uint32_t>(at); i < chunkEnd && !f.stop; ++i) {
+          const FrameUnit& u = frame.units[i];
+          if (u.dead || !u.Seen()) continue;
+          const std::string& blueprint = (*frame.blueprints)[u.blueprint];
+          if (blueprint.empty() || OutsidePlayable(u.position[0], u.position[2])) continue;
+          if (u.blueprint >= unitModels_.size() || !unitModels_[u.blueprint].known) {  // (its kind's model to be made)
+            f.stop = true;
+            break;
+          }
+          const Model* model = unitModels_[u.blueprint].model;
+          if (PlacedMeshes::Feedback(model) || !model || !model->ok) continue;
+          if (u.blueprint >= sideWarm_.size() || (sideWarm_[u.blueprint] & warm) != warm) {  // (its kind to be read for the passes)
+            f.stop = true;
+            break;
+          }
+          const bool built = u.fractionComplete >= 1;
+          if (deepNow_ && built) f.deep.push_back({i, model});
+          if (dustNow_ && built) f.dust.push_back({i, model});
+          bool cloaked = false;
+          if (cloakLook && built) {
+            const int kind = UnitList::MeshKindKnown(*this, u.mesh, frame.blueprints->size());
+            if (kind < 0) {  // (its mesh's name to be asked)
+              f.stop = true;
+              break;
+            }
+            cloaked = (kind & 2) != 0;
+          }
+          if (wearShown && !cloaked) {
+            if (f.wear.empty()) f.firstId = u.id;
+            else if (u.id <= f.lastId) f.rise = false;
+            f.lastId = u.id;
+            f.wear.push_back({i, model});
+          }
+        }
+        at = chunkEnd;
+      }
+    });
+    for (size_t c = 0; c < chunkCount; ++c)
+      if (l.sideFound[c].stop) return false;
+    sideDeep_.clear(), sideDust_.clear(), sideWear_.clear();
+    sideWearSlot_.assign(count, -1);
+    wearIdsRise = true;
+    uint32_t wearIdBefore = 0;
+    for (size_t c = 0; c < chunkCount; ++c) {
+      const UnitList::SideFound& f = l.sideFound[c];
+      sideDeep_.insert(sideDeep_.end(), f.deep.begin(), f.deep.end());
+      sideDust_.insert(sideDust_.end(), f.dust.begin(), f.dust.end());
+      if (f.wear.empty()) continue;
+      if (!f.rise || (!sideWear_.empty() && f.firstId <= wearIdBefore)) wearIdsRise = false;
+      wearIdBefore = f.lastId;
+      const size_t base = sideWear_.size();
+      for (size_t k = 0; k < f.wear.size(); ++k) sideWearSlot_[f.wear[k].unit] = static_cast<int32_t>(base + k);
+      sideWear_.insert(sideWear_.end(), f.wear.begin(), f.wear.end());
+    }
+    return true;
+  };
+  // The side passes begun, each on its thread, with the units found.
+  auto startSidePasses = [&] {
+    sideLooks_.assign(sideWear_.size(), nullptr);
+    sideWearAt_.assign(sideWear_.size(), 0);
+    const double clock = clock_;
+    deepKindsBefore = trackField.KindsKnown(), dustKindsBefore = dust.KindsKnown();
+    // (G3: 50,000 units) The wear's looks with the listing on the workers: each unit's look is worked out from its own
+    // record alone (UnitWear::Look: found by its id, the look kept in the record), so the listing's workers look them
+    // up, each for the units of its chunk, with the same values the side pass gave Look - where no id comes twice
+    // among them (each id larger than the one before: two units under one id would be one record on two threads).
+    // Else on the side pass, one after the other, as before. (MOHO64UI_NO_WEAR_WORKERS: as before, for comparing.)
+    const bool wearOnWorkers = listOnWorkers && wearShown && wearIdsRise && !wearWorkersOff;
+    l.wearOnWorkers = wearOnWorkers;
+    auto deepPass = [this, &frame, &l] {
+      const auto t0 = std::chrono::steady_clock::now();
+      for (const SideUnit& s : sideDeep_) {
+        const FrameUnit& u = frame.units[s.unit];
+        // (G3: by its kind as the deep tracks keep it, where that was asked: the same press)
+        if (const DeepTracks::Kind* kind = u.blueprint < l.deepKinds.size() ? l.deepKinds[u.blueprint] : nullptr; kind && s.model == kind->model)
+          UnitList::PressUnitOf(*this, u, frame, *kind, s.model, {u.position[0], u.position[1], u.position[2]},
+                                Quat{u.orientation[0], u.orientation[1], u.orientation[2], u.orientation[3]});
+        else
+          PressUnitAt(u, frame, sidePaths_[u.blueprint], s.model, {u.position[0], u.position[1], u.position[2]},
+                      Quat{u.orientation[0], u.orientation[1], u.orientation[2], u.orientation[3]});
+      }
+      sideMs[0] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    };
+    auto dustAndWearPass = [this, &frame, clock, wearOnWorkers] {
+      const auto t0 = std::chrono::steady_clock::now();
+      for (const SideUnit& s : sideDust_) {
+        const FrameUnit& u = frame.units[s.unit];
+        dust.AddUnit(u.id, (*frame.blueprints)[u.blueprint], s.model, {u.position[0], u.position[1], u.position[2]},
+                     Quat{u.orientation[0], u.orientation[1], u.orientation[2], u.orientation[3]});
+      }
+      const auto t1 = std::chrono::steady_clock::now();
+      if (!wearOnWorkers)  // (else the listing's workers', above)
+        for (size_t k = 0; k < sideWear_.size(); ++k) sideLooks_[k] = wear.Look(frame.units[sideWear_[k].unit].id, clock, sideWear_[k].model);
+      sideMs[1] = std::chrono::duration<double, std::milli>(t1 - t0).count();
+      sideMs[2] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count();
+    };
+    // (a thread that cannot be started: its pass done here, before the listing)
+    try {
+      sideA = std::async(std::launch::async, deepPass);
+    } catch (...) {
+      deepPass();
+    }
+    try {
+      sideB = std::async(std::launch::async, dustAndWearPass);
+    } catch (...) {
+      dustAndWearPass();
+    }
+  };
+  // (G3: 50,000 units) The deep tracks' and the dust's passes begun here already, before the wear is watched, where they
+  // can be: with the listing on the workers, when every kind of this frame's units has been read for them before
+  // (findSideUnits makes and reads nothing then: the same lists as it finds after the watch, which changes nothing it
+  // reads) and the wear's looks are the workers' (they must come after the watch; the two passes share nothing with
+  // it: they keep their own lists and read the frame, the models and the ground). The passes are the same; they have
+  // the watch's time, some 4 ms at 50,000 units, for a start, and the listing waited 2 to 3.5 ms for the deep tracks'
+  // at its end. Else they are begun after the watch, as before. (MOHO64UI_NO_EARLY_SIDE_PASSES: always after it.)
+  static const bool earlyOff = getenv("MOHO64UI_NO_EARLY_SIDE_PASSES") != nullptr;
+  bool sideStarted = false;
+  if (sidePasses && listOnWorkers && !earlyOff) {
+    if (sideParts) CpuTimes::Part("units listed: the side passes' units found");
+    static const bool findWorkersOff = getenv("MOHO64UI_NO_FIND_WORKERS") != nullptr;  // (found on this thread, as before: for comparing)
+    static const bool findCheck = getenv("MOHO64UI_CHECK_UNIT_LIST") != nullptr;
+    bool found = findWorkersOff ? findSideUnits(true) : findSideUnitsOnWorkers();
+    if (found && !findWorkersOff && findCheck) {  // (the check: found again by findSideUnits, the lists compared)
+      auto same = [](const std::vector<SideUnit>& a, const std::vector<SideUnit>& b) {
+        if (a.size() != b.size()) return false;
+        for (size_t k = 0; k < a.size(); ++k)
+          if (a[k].unit != b[k].unit || a[k].model != b[k].model) return false;
+        return true;
+      };
+      const std::vector<SideUnit> deep = sideDeep_, dustUnits = sideDust_, wearUnits = sideWear_;
+      const std::vector<int32_t> slots = sideWearSlot_;
+      const bool rise = wearIdsRise;
+      const bool again = findSideUnits(true);
+      ++l.checkFinds;
+      if (!again || !same(deep, sideDeep_) || !same(dustUnits, sideDust_) || !same(wearUnits, sideWear_) || slots != sideWearSlot_ || rise != wearIdsRise) ++l.checkFindsWrong;
+    }
+    if (found && (!wearShown || (wearIdsRise && !wearWorkersOff))) {
+      startSidePasses();
+      sideStarted = true;
+    }
+  }
   if (unitScars || unitSnow || unitDirt || unitGrime || unitDamage) {  // (battle scars and snow on units: what hit whom this beat; unit_wear.h; [unit dirt]; [grime])
     CpuTimes::Part("units' battle scars, snow and dirt watched");  // ([groundfix] the dirt's too)
     // what the simulation says hit a unit or its shield (REQUESTS 36): the marks where and by what; where it says so,
@@ -3724,8 +5373,8 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       wear.Tell(e);
     }
     WatchWear(frame);
-    CpuTimes::Part("units listed");
   }
+  CpuTimes::Part("units listed");  // [supcom-fork] (the listing itself, after the shields' hits and the wear)
   ++frameStamp_;
   rememberedGone.clear();
   dyingDrawn = 0;
@@ -3740,468 +5389,88 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   if (stealthLook)
     for (const FrameUnit& u : frame.units)
       if (!u.dead && u.stealthField > 0 && ourSide(u)) stealthFields_.push_back({u.position[0], u.position[2], u.stealthField});
-  for (const FrameUnit& u : frame.units) {
-    if (u.recon == 0xff) noFocus = true;
-    if (u.dead) {
-      if (u.Seen()) remembered_.erase(u.id);  // (the army saw it go)
-      if (!clearings_.empty()) {  // [underfoot] (a structure dying still stands over what it took until its death is over)
-        auto clearing = clearings_.find(u.id);
-        if (clearing != clearings_.end()) clearing->second.stamp = frameStamp_;
-      }
-      // A unit that is dying is there until its death is over: a plane falling out of the sky, a ship
-      // going down, a walker toppling. Drawn as the simulation moves and poses it, without anything
-      // that belongs to a live unit (symbol, bars, lamps, wake; it cannot be pointed at).
-      const std::string& dying = (*frame.blueprints)[u.blueprint];
-      const Model* body = u.Seen() && !dying.empty() && !OutsidePlayable(u.position[0], u.position[2])
-                              ? Known(unitModels_, u.blueprint, frame.blueprints->size(), [&] { return models.Unit(dying); })
-                              : nullptr;
-      // [debrishull] (a ship whose baked parts were thrown: its hull without them, posed by its sinking as the ship)
-      if (body && body->ok)
-        if (const Model* hull = debris.HullFor(u.id)) body = hull;
-      if (debris.Replaced(u.id)) body = nullptr;  // [debrisairsea] (an aircraft down: its baked pieces are it now)
-      if (body && body->ok) {
-        Pose pose;
-        pose.now = frame.bones.data() + u.firstBone;
-        pose.nowCount = u.boneCount;
-        pose.next = frame.bones.data() + u.nextFirstBone;
-        pose.nextCount = u.nextBoneCount;
-        pose.blend = frame.blend;
-        meshes.Add(body, Mat4::FromTRS({u.position[0], u.position[1], u.position[2]}, Quat{u.orientation[0], u.orientation[1], u.orientation[2], u.orientation[3]}, body->scale),
-                   colorOf(u.Army()), u.fractionComplete, &pose, nullptr, nullptr, u.id + 1);
-        if (const WearLook* w = WearOf(u.id)) meshes.Wear(*w);  // (its scars go down with it)
-        ++dyingDrawn;
-        // (ripples: a ship going down, a plane coming down into the water)
-        if (!extraView)  // [views] (the ripples are told once a frame, by the first view)
-          water.ripples.AddHull(u.id, {u.position[0], u.position[1], u.position[2]}, Quat{u.orientation[0], u.orientation[1], u.orientation[2], u.orientation[3]},
-                              body->boundsMin * body->scale, body->boundsMax * body->scale);
-      }
-      continue;
+  // [supcom-fork] (the side passes: their units found and the passes begun here, after the watch, where they were not
+  // begun before it - above; the wear's options handed over as before, after the units are found)
+  if (sidePasses) {
+    lc.Mark(25, "units listed: the side passes' units found");
+    if (!sideStarted) {
+      if (sideParts) CpuTimes::Part("units listed: the side passes' units found");
+      findSideUnits(false);
     }
-    // of another army's unit only what the army the picture is for knows: the unit when it is seen,
-    // its blip when it is on radar, sonar or omni alone, nothing otherwise
-    const std::string& blueprint = (*frame.blueprints)[u.blueprint];
-    // (what the army has seen before it remembers: a building stays where it stood, drawn as it
-    // was; a unit keeps its own icon when it is a blip)
-    // [fogwar] Which are remembered, by the recon bits as the original goes (the engine's reading, 2026-11-03): seen at
-    // some time and not now (0x10 without 8); with no radar, sonar or omni bit that can only be a structure (the army's
-    // blips of mobile units are deleted when they leave its intel); with one, a mobile unit shows as its blip and a
-    // structure as remembered, told by its blueprint's MotionType (no longer by the third letter of its id, "ueb0101":
-    // mods' structures named otherwise were not remembered).
-    const bool known = u.SeenBefore();
-    const bool building = IsStructure(u.blueprint, blueprint);
-    const bool remembered = known && u.recon != 0xff && ((u.recon & 7) == 0 || building);
-    const bool blip = u.Blip() && !remembered;
-    Vec3 position{u.position[0], u.position[1], u.position[2]};
-    Quat orientation{u.orientation[0], u.orientation[1], u.orientation[2], u.orientation[3]};
-    const Vec3 color = colorOf(u.Army());
-    float fractionComplete = u.fractionComplete;
-    // another army's building is kept as it is while it is seen (0x10: seen at some time, which
-    // the army's own and its allies' never say), and drawn as it was kept while it is not: what
-    // has become of it since, the army does not know
-    // [fogwar] a still photo of it (Chris, 2026-11-02: under the fog one sees the structures as last scouted, nothing
-    // more): its pose and hidden bones, its treads' scroll, its health and its wear as they were, and nothing that works -
-    // no machinery, lamps, dust, outline (below, by asRemembered; its effects by Effects::Hidden, its shield's bubble by
-    // the bubble's own sight)
-    bool asRemembered = false;
-    const Remembered* photo = nullptr;
-    if (u.recon != 0xff && (u.recon & 0x10) && (u.Seen() ? building : remembered)) {
-      if (u.Seen()) {
-        Remembered& r = remembered_[u.id];
-        r.blueprint = u.blueprint, r.position = position, r.color = color, r.orientation = orientation;
-        r.fractionComplete = fractionComplete, r.stamp = frameStamp_;
-        r.bones.assign(frame.bones.begin() + std::min<size_t>(u.firstBone, frame.bones.size()),
-                       frame.bones.begin() + std::min<size_t>(static_cast<size_t>(u.firstBone) + u.boneCount, frame.bones.size()));
-        r.treads[0] = u.treads[0], r.treads[1] = u.treads[1];
-        r.health = u.health, r.maxHealth = u.maxHealth;
-        r.wearKept = false;
+    if (wearShown) WearSettings();
+    if (!sideStarted) startSidePasses();
+    if (sideParts) CpuTimes::Part("units listed");
+  }
+  l.statEarly += sideStarted ? 1 : 0;
+  // [supcom-fork] (each unit listed: ListUnit, or the workers; above)
+  if (listOnWorkers) ListUnitsOnWorkers(l);
+  else
+    for (const FrameUnit& u : frame.units) ListUnit(u, l);
+  noFocus = l.noFocus;
+  if (sidePasses) {  // [supcom-fork] (the side passes done: each unit's wear laid on the model it was added with)
+    lc.Mark(24, "units listed: the side passes waited for");
+    // ([supcom-fork] G3: with the looks worked out by the listing's workers they are laid on at once, on the workers
+    // too, while the side passes go on: UnitList::LayWear. The check, MOHO64UI_CHECK_UNIT_LIST: what that left, kept;
+    // the frame's wear put back as it was before; the loop below run as before, and compared.)
+    static const bool listCheck = getenv("MOHO64UI_CHECK_UNIT_LIST") != nullptr;
+    bool wearLaid = false;
+    if (l.wearOnWorkers) {
+      if (sideParts) CpuTimes::Part("units listed: wear laid on the models");
+      if (listCheck) meshes.WearKeep(&l.wearBefore);
+      l.LayWear(*this);
+      if (listCheck) {
+        meshes.WearKeep(&l.wearAfter);
+        meshes.WearBack(l.wearBefore);
       } else {
-        auto kept = remembered_.find(u.id);
-        if (kept != remembered_.end()) {
-          kept->second.stamp = frameStamp_;
-          position = kept->second.position;
-          orientation = kept->second.orientation;
-          fractionComplete = kept->second.fractionComplete;
-          asRemembered = true;
-          photo = &kept->second;
+        wearLaid = true;
+      }
+    }
+    if (sideParts) CpuTimes::Part("units listed: the side passes waited for (the frame's thread)");
+    if (sideA.valid()) sideA.wait();
+    if (sideB.valid()) sideB.wait();
+    if (sideParts) {
+      CpuTimes::Part("units listed: wear laid on the models");
+      if (CpuTimes::on && !CpuTimes::elsewhere) {
+        SidePart("(side thread) deep tracks pressed", sideMs[0]);
+        SidePart("(side thread) dust", sideMs[1]);
+        SidePart("(side thread) wear looked up", sideMs[2]);
+      }
+    }
+    if (!wearLaid) {
+      for (size_t k = 0; k < sideWear_.size(); ++k)
+        if (sideWearAt_[k] > 0 && sideLooks_[k]) meshes.WearAt(sideWearAt_[k] - 1, *sideLooks_[k]);
+      if (l.wearOnWorkers && listCheck) {
+        ++l.checkWearFrames;
+        if (!meshes.WearSame(l.wearAfter)) {
+          ++l.checkWearWrong;
+          printf("render: unit list check: a frame's wear laid on by the workers NOT the same as laid on one by one (%zu units' wear)\n", sideWear_.size());
         }
       }
     }
-    if (!u.Seen() && !blip && !remembered) continue;
-    if (OutsidePlayable(position.x, position.z)) continue;  // (beyond the part of the map that can be played now)
-    if (!blueprint.empty()) {  // its strategic icon, when it is far enough away
-      if (u.blueprint >= iconKinds_.size()) iconKinds_.resize(frame.blueprints->size(), nullptr);
-      const StrategicIcons::Kind*& kind = iconKinds_[u.blueprint];
-      if (!kind) kind = icons.ForBlueprint(models.UnitBlueprintPath(blueprint));
-      const bool isSelected = !selected.empty() && selected.count(u.id) != 0;
-      icons.Add(kind, position, blip && !known ? color : IconColor(u.Army(), color), isSelected, blip, known);
-      const Model* bracketed = (isSelected || u.id == hover) && !blip
-                                   ? Known(unitModels_, u.blueprint, frame.blueprints->size(), [&] { return models.Unit(blueprint); })
-                                   : nullptr;
-      if (!selectionMarks) {
-        // (none: a cinematic's)
-      } else if (isSelected && haveBrackets_) {  // the original's brackets about it, turned as the unit is
-        AddBrackets(0, position, orientation, *kind, bracketed);
-      } else if (isSelected) {  // (the game's pictures are not there: a ring)
-        const Vec3 forward = Rotate(orientation, {0, 0, 1});
-        decals.AddMark(selectionRing_, position, kind->selectionX * 2.2f, kind->selectionZ * 2.2f, std::atan2(forward.x, forward.z));
-      } else if (u.id == hover && hoverKind >= 1 && hoverKind <= 3 && haveBrackets_) {
-        AddBrackets(hoverKind, position, orientation, *kind, bracketed);
+    if (sideParts) CpuTimes::Part("units listed");
+    if (sideCheck) {  // (MOHO64UI_CHECK_SIDE_PASSES, above)
+      auto same = [](const std::vector<uint32_t>& noted, const std::vector<SideUnit>& given) {
+        if (noted.size() != given.size()) return false;
+        for (size_t k = 0; k < noted.size(); ++k)
+          if (noted[k] != given[k].unit) return false;
+        return true;
+      };
+      const bool deepSame = same(checkDeep, sideDeep_), dustSame = same(checkDust, sideDust_), wearSame = same(checkWear, sideWear_);
+      const bool kindsSame = trackField.KindsKnown() == deepKindsBefore && dust.KindsKnown() == dustKindsBefore;
+      ++checkFrames;
+      if (!deepSame || !dustSame || !wearSame || !kindsSame) {
+        ++checkWrong;
+        printf("render: side passes: frame %llu NOT the same: deep tracks %zu noted / %zu given, dust %zu / %zu, wear %zu / %zu, kinds read on the side %d\n",
+               static_cast<unsigned long long>(checkFrames), checkDeep.size(), sideDeep_.size(), checkDust.size(), sideDust_.size(), checkWear.size(),
+               sideWear_.size(), kindsSame ? 0 : 1);
       }
-    }
-    const bool freshModel = u.blueprint >= unitModels_.size() || !unitModels_[u.blueprint].known;  // [groundfix]
-    const Model* model = blueprint.empty() || blip
-                             ? nullptr
-                             : Known(unitModels_, u.blueprint, frame.blueprints->size(), [&] { return models.Unit(blueprint); });
-    if (freshModel && debrisWarm_ && model) debris.Warm(model);  // [groundfix] (a kind first drawn: where its paint glows, read ahead)
-    // [underfoot] a structure standing or being built (seen, or as last seen): the map's decor under it taken away
-    if (building && model) ClearUnderStructure(u.id, model, position, orientation);
-    // Its bars, as the original draws them (Chris's pictures of it, 2026-10-13): the life bar under
-    // the unit, about as wide as the unit, black with a filling that is green, yellow at middling
-    // health and red when low, on every unit near enough to be a model (and on a selected or
-    // pointed-at one at any distance); the work bar directly under it, black with an orange filling,
-    // on the unit that does the work (of the army the picture is for: the others' work is not the
-    // player's to see). And the game's pause mark over a paused unit, above its top.
-    // (not on a unit whose script has hidden all of it: what a building is upgraded to stands in
-    // the same place, unseen, until it is done, and the original shows no bar for it)
-    bool allHidden = false;
-    if (photo) {  // [fogwar] (as it was)
-      for (const FrameBone& b : photo->bones)
-        if (b.bone == 0) {
-          allHidden = b.hidden;
-          break;
-        }
-    } else {
-      for (uint32_t i = u.firstBone; i < u.firstBone + u.boneCount && i < frame.bones.size(); ++i)
-        if (frame.bones[i].bone == 0) {
-          allHidden = frame.bones[i].hidden;
-          break;
-        }
-    }
-    // [fogwar] (a remembered one: no bars at all - Chris in the original, 2026-11-03: a remembered enemy structure under the
-    // fog shows no life bar, only its name and owner on hover; its work and its shield are not the army's to know either)
-    const float health = photo ? photo->health : u.health, maxHealth = photo ? photo->maxHealth : u.maxHealth;
-    if (!blip && !blueprint.empty() && (u.Seen() || photo) && !allHidden) {
-      // (the kind as looked up once for the blueprint above, where it was found)
-      const StrategicIcons::Kind* kind = u.blueprint < iconKinds_.size() ? iconKinds_[u.blueprint] : nullptr;
-      if (!kind) kind = icons.ForBlueprint(models.UnitBlueprintPath(blueprint));
-      const bool own = focusArmy < 0 || static_cast<int>((u.id >> 20) & 0xff) == focusArmy;
-      const float away = Length(position - view.eye);
-      const bool isSelected = !selected.empty() && selected.count(u.id) != 0;
-      const uint32_t army = (u.id >> 20) & 0xff;
-      const bool friendly = own || (army < 64 && ((alliedArmies >> army) & 1) != 0);
-      const bool life = lifeBars && !photo && maxHealth > 0 && (friendly || lifeBarsOnEnemies) && (isSelected || u.id == hover || icons.Measure(position) < kind->fadeIn * 0.9f);  // ([iconzoom] as the icons)
-      // (a firing cycle only on the unit under the mouse or selected: Chris, 2026-10-14, the Summit's
-      // reload bar "should only show if I put my cursor over it instead of at all times")
-      const bool work = workBars && own && !photo && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock || isSelected || u.id == hover);
-      if (life || work) {
-        // (the size, height and place the unit's blueprint gives its life bar, in world units: the bar
-        // lies that far from the unit's middle down the screen, along the ground)
-        const float perPixel = std::max(2 * std::tan(camera.fovY * 0.5f) / static_cast<float>(std::max(screenHeight_, 1)) * away, 1e-5f);
-        // (straight down the screen for every unit, wherever in the picture it stands: against the
-        // camera's up, along the ground. Toward the eye itself would pull the bars of units at the
-        // picture's sides inward, off their units.)
-        Vec3 right, up, back;
-        camera.Axes(&right, &up, &back);
-        Vec3 toEye{-up.x, 0, -up.z};
-        const float flat = Length(toEye);
-        toEye = flat > 1e-3f ? toEye * (1 / flat) : Vec3{0, 0, 1};
-        const Vec3 at = position + toEye * kind->lifeBarOffset;
-        const float wide = std::clamp(kind->lifeBarSize / perPixel, 10.0f, 900.0f);
-        const float thick = std::clamp(std::floor(kind->lifeBarHeight / perPixel + 0.5f), 3.0f, 14.0f);
-        // (the life bar, under it the shield's where the unit has one up, under that its work)
-        const bool shield = life && !photo && (u.hasShield || u.shieldRatio > 0);  // (down: an empty bar)
-        const size_t before = icons.BarCount();
-        if (life) icons.AddBar(at, health / maxHealth, wide, 0, 0, thick);
-        if (shield) icons.AddBar(at, u.shieldRatio, wide, 2, thick, thick);
-        if (work) icons.AddBar(at, u.workProgress, wide, 1, (life ? thick : 0) + (shield ? thick : 0), thick);
-        // (a unit in the life bars' list: where its name would go)
-        float ax = 0, ay = 0;
-        if (life && icons.BarsAnchor(before, &ax, &ay)) barAnchors.push_back({u.id, ax, ay});
-      }
-      // ([pausemark] ui request 42, Chris's big test: a switched-off extractor had no mark; the original marks an allied unit
-      // that is paused or has a toggle off; [fogwar] none on a remembered photo)
-      // ([pausemark2] Chris's test of 2026-11-13, on an ally's paused unit: "make it an option and have it stick closer to
-      // the unit vs floating up so high": allies' units only with pauseMarksOnAllies; and the mark centred on the unit's
-      // icon place, as the original draws it (its RenderUnitIcon 0x85d9a0 lays the pause picture's quad round the same
-      // centre as the icon's, whether the icon is drawn or not: the interface session's reading), not above its top)
-      // (a toggle counts only on a finished unit: one still under construction has not had its shield switched on yet,
-      // which is no switch a player put off - every shielded unit in a factory's bay carried the mark)
-      if (workBars && (own || (friendly && pauseMarksOnAllies)) && !photo && (u.paused || (u.ToggledOff() && fractionComplete >= 1 && !u.beingBuilt))) {
-        if (pauseMark_ == -2) pauseMark_ = icons.MarkIcon("pause");
-        if (pauseMarkAtIcon) {
-          icons.AddMark(pauseMark_, position, 0);
-        } else {
-          const float top = model && model->ok ? std::max(model->boundsMax.y * model->scale, 0.3f) + 0.35f : kind->selectionZ * 1.1f + 0.4f;
-          icons.AddMark(pauseMark_, position + Vec3{0, top, 0}, 16);
-        }
-      }
-    }
-    float radius = 0.5f;
-    Vec3 centre = position + Vec3{0, 0.4f, 0};
-    bool pickBox = false;  // [pick]
-    Vec3 pickLo, pickHi;
-    if (blip) {
-      // (its blip alone, which can be pointed at)
-    } else if (PlacedMeshes::Feedback(model)) {
-      // [pings] a unit whose mesh is drawn by CommandFeedback4 (the ferry beacons): by that shader's rules after the water
-      // (placed.h), unlit, casting no shadow; none of a unit's other looks
-      placedDraw.TakeModel(model, Mat4::FromTRS(position, orientation, model->scale));
-      centre = position + Rotate(orientation, (model->boundsMin + model->boundsMax) * (0.5f * model->scale));
-      radius = Length(model->boundsMax - model->boundsMin) * 0.5f * model->scale;
-    } else if (model && model->ok) {
-      // (it treads the lying snow where it stands: what is on the ground and seen; a track must not
-      // give away a unit the army does not see)
-      if (snowLying > 0 && haveMap_ && !u.dead && u.Seen() && position.y - GroundHeight(position.x, position.z) < 1.0f && !deepNow_ && !extraView) {
-        const Vec3 size = (model->boundsMax - model->boundsMin) * model->scale;
-        tracks.Add(u.id, position, std::clamp(std::max(size.x, size.z) * 0.42f, 0.35f, 12.0f));
-      }
-      // (deep tracks: what drives or walks on the ground presses it, as the army sees it go)
-      if (deepNow_ && !u.dead && u.Seen() && fractionComplete >= 1) PressUnit(u, frame, blueprint, model, position, orientation);
-      // [lift] what floats rides the waves in the picture alone (ocean.h, Ocean::BobAt; World::oceanLift): a ship or a hover
-      // unit on the water rises and falls with the long waves under it and pitches and rolls with their slopes; its place in
-      // the game, its picking, its icon, its life bar and its wake stay where the game has it
-      Vec3 drawAt = position;
-      Quat drawTurn = orientation;
-      Ocean::Bob rode;  // [hulls]
-      float sunk = 0;
-      const bool riding = !sidePicture && !building && !u.dead && RideWaves(model, &drawAt, &drawTurn, &rode, &sunk);  // ([whitecaps] the effects on its bones too)
-      Pose pose;
-      pose.now = frame.bones.data() + u.firstBone;
-      pose.nowCount = u.boneCount;
-      pose.next = frame.bones.data() + u.nextFirstBone;
-      pose.nextCount = u.nextBoneCount;
-      pose.blend = frame.blend;
-      {  // (checks: MOHO64_DEBUG_UNITPOSE=<unit id>: its turn and its posed bones as the picture has them, twice a second)
-        static const char* which = getenv("MOHO64_DEBUG_UNITPOSE");
-        static const uint32_t whichId = which ? static_cast<uint32_t>(strtoul(which, nullptr, 10)) : 0;
-        static double told = -1;
-        if (whichId && u.id == whichId && clock_ - told >= 0.5) {
-          told = clock_;
-          printf("render: unit pose: %u at %.1f s: turn %.3f %.3f %.3f %.3f, %u bones posed now, %u next, blend %.2f\n", u.id, clock_, orientation.x, orientation.y, orientation.z, orientation.w, static_cast<unsigned>(pose.nowCount), static_cast<unsigned>(pose.nextCount), pose.blend);
-          for (size_t b = 0; b < pose.nowCount && b < 12; ++b)
-            printf("render: unit pose:   bone %u (%s): at %.2f %.2f %.2f, turn %.3f %.3f %.3f %.3f%s\n", pose.now[b].bone, pose.now[b].bone < model->bones.size() ? model->bones[pose.now[b].bone].name.c_str() : "?", pose.now[b].position[0], pose.now[b].position[1], pose.now[b].position[2], pose.now[b].orientation[0], pose.now[b].orientation[1], pose.now[b].orientation[2], pose.now[b].orientation[3], pose.now[b].hidden ? " hidden" : "");
-        }
-      }
-      if (photo) {  // [fogwar] (as it stood when last seen: its bones then, not the rest pose)
-        pose.now = pose.next = photo->bones.data();
-        pose.nowCount = pose.nextCount = static_cast<uint32_t>(photo->bones.size());
-        pose.blend = 0;
-      }
-      // [machinery] a factory's parts at work (machinery.h): posed after the simulation's bones, as it is seen and finished
-      float belt = -1;
-      if (model->machinery && !asRemembered && u.Seen() && fractionComplete >= 1)
-        belt = machinery.PoseUnit(u, *model, drawAt, drawTurn, UnitFaction(blueprint), &pose);
-      // a personal shield: the script has set a shield's mesh on the unit (the name says so; FAF
-      // sets other meshes on units too)
-      bool shielded = false;
-      if (u.mesh && u.mesh < frame.blueprints->size() && fractionComplete >= 1 && u.Seen()) {
-        std::string set = (*frame.blueprints)[u.mesh];
-        for (char& c : set) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        shielded = set.find("shield") != std::string::npos;
-      }
-      // (a shield's last hit, within the second it shows: its age rides on what is built, 3 and a
-      // little more, and where it struck on the place a ghost's tint has, which a shielded unit has not)
-      // (a mod's own look for its personal shield, Display.PersonalShield: only round its hits, and on a
-      // capsule round the unit instead of along its outline)
-      const PersonalShieldLook* own = nullptr;
-      if ((shielded || u.hasShield) && !blueprint.empty() && !asRemembered) {  // ([fogwar] not on a remembered one)
-        const PersonalShieldLook& look = models.PersonalShield(blueprint);
-        if (look.any) own = &look;
-      }
-      auto hits = shieldHits_.find(u.id);
-      const ShieldHit* latest = hits == shieldHits_.end() || hits->second.empty() ? nullptr : &hits->second.back();
-      const double latestAge = latest ? clock_ - latest->clock : 2;
-      // ([shieldhit] personalShieldsAtRest off, the modern look: every shield along its outline only while hit, and what
-      // it shows fading with the hit - `built` 5 and a little more, MeshRenderer::Add)
-      const bool onlyHits = ShieldOnlyHits(blueprint);
-      // [warpin] a commander warping in (warpInColours): a shield's mesh on it and no shield hanging on it (a personal
-      // shield that is up has its entity, FrameUnit::hasShield; the UEF's and the Aeon's commanders' shield upgrades set
-      // the very mesh their warp-in does), for the six seconds from when the mesh was first seen on it. How far it is
-      // rides on what is built, 7 and nine tenths of its share (MeshRenderer::Add); it is no shield: it shows whatever
-      // the shields' rest setting says, on a mod's commander too, and nothing of a hit.
-      float warpAge = -1;
-      if (shielded && !u.hasShield && warpInColours && look == Look::Modern && effectsLook == EffectsLook::Remastered && !asRemembered) {
-        auto since = warpSince_.try_emplace(u.id, clock_).first;
-        if (clock_ < since->second) since->second = clock_;  // (the clock set back: a replay wound back)
-        const double age = clock_ - since->second;
-        if (age < kWarpInSeconds) warpAge = static_cast<float>(age / kWarpInSeconds);
-        else if (age < kWarpInSeconds + 1) shielded = false;  // (faded out; the script's switch back comes with its beat)
-      } else if (!shielded && !warpSince_.empty()) {
-        warpSince_.erase(u.id);
-      }
-      const bool warping = warpAge >= 0;
-      if (warping) {
-      } else if (own && own->capsule) shielded = false;                            // (the hull shows nothing of it)
-      else if (own && own->hitOnly) shielded = latestAge >= 0 && latestAge < 1;  // (along its outline while hit)
-      else if (shielded && onlyHits) shielded = latestAge >= 0 && latestAge < 1;
-      float built = warping ? 7.0f + 0.9f * warpAge : shielded ? 3.0f : fractionComplete;
-      const Vec3* hitAt = nullptr;
-      if (shielded && !warping && latestAge >= 0 && latestAge < 1) {
-        built = (onlyHits ? 5.001f : 3.001f) + 0.9f * static_cast<float>(latestAge);
-        hitAt = &latest->at;
-      }
-      if (own && own->capsule && own->lattice && hits != shieldHits_.end()) {  // its shell, lit round its hits
-        const Model* shell = models.ShieldShell(model, *own);
-        shellHits_.clear();
-        for (const ShieldHit& h : hits->second) {
-          const double age = clock_ - h.clock;
-          if (age < 0 || age >= 1) continue;
-          const Vec3 on = OnShell(*shell, h.at);  // (where the shot met the game's shield, onto the shell)
-          shellHits_.push_back({on.x, on.y, on.z, static_cast<float>(age)});
-        }
-        if (!shellHits_.empty()) meshes.AddShell(shell, Mat4::FromTRS(drawAt, drawTurn, model->scale), shellHits_);
-      }
-      // [stealthlook] cloaked: the script set its cloak mesh (FAF's '<mesh>_cloak'): its body a see-through shimmer in its
-      // faction's shield colour (the original's ShieldCybran for the UEF and Cybran, ShieldAeon for the Aeon and Seraphim)
-      bool cloaked = false;
-      if (cloakLook && u.mesh && u.mesh < frame.blueprints->size() && fractionComplete >= 1 && !asRemembered) {
-        std::string set = (*frame.blueprints)[u.mesh];
-        for (char& c : set) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        cloaked = set.size() > 6 && set.compare(set.size() - 6, 6, "_cloak") == 0;
-      }
-      const std::string side = cloaked || stealthLook ? UnitFaction(blueprint) : std::string();
-      if (cloaked) {
-        ++cloakedNow_;
-        const Vec3 tint = side == "aeon" || side == "seraphim" ? Vec3{0.75f, 1.0f, 0.7f} : Vec3{0.6f, 0.82f, 1.0f};
-        meshes.Add(model, Mat4::FromTRS(drawAt, drawTurn, model->scale), color, 1.25f, &pose, &tint, nullptr, u.id + 1);
-        meshes.SeeThroughGhost();
-      } else {
-      // (and its treads' scroll, where its mesh's treads scroll and its shield's hit does not take the place)
-      // ([fogwar] a remembered one with the pose, the treads' scroll and the wear it had when last seen)
-      meshes.Add(model, Mat4::FromTRS(drawAt, drawTurn, model->scale), color, built, asRemembered && !photo ? nullptr : &pose, hitAt,
-                 model->scrolls && !hitAt ? (photo ? photo->treads : u.treads) : nullptr, u.id + 1);
-      meshes.Belt(belt);  // [machinery]
-      if (asRemembered && fractionComplete < 1) meshes.StillBuild();  // [fogbuild] (a photo: its build look not at work)
-      }
-      // [stealthlook] hidden from radar (its stealth on, or within an allied stealth field), the player's side alone: a faint
-      // shimmering veil a little out from its body
-      bool veiled = stealthLook && !cloaked && !asRemembered && fractionComplete >= 1 && u.Seen() && ourSide(u) && (u.intelOn & 1) != 0;
-      if (stealthLook && !veiled && !cloaked && !asRemembered && fractionComplete >= 1 && u.Seen() && ourSide(u))
-        for (const StealthField& f : stealthFields_)
-          if ((u.position[0] - f.x) * (u.position[0] - f.x) + (u.position[2] - f.z) * (u.position[2] - f.z) < f.radius * f.radius) {
-            veiled = true;
-            break;
-          }
-      // (its battle scars and snow: unit_wear.h; [groundfix] its dirt from the first frame it is drawn: its box from the
-      // model drawn, which WatchWear, before the models are made, finds only from the next frame)
-      if (cloaked) {
-        // ([stealthlook] the last model added is its shimmer: no wear on it)
-      } else if (photo) {
-        Remembered& r = remembered_[u.id];
-        if (!r.wearKept) {  // (taken at the first frame it is not seen: one frame on from the last it was)
-          const WearLook* w = WearOf(u.id, model);
-          r.hasWear = w != nullptr;
-          if (w) r.wear = *w;
-          r.wearKept = true;
-        }
-        if (r.hasWear) meshes.Wear(r.wear);
-      } else if (const WearLook* w = WearOf(u.id, model)) {
-        meshes.Wear(*w);
-      }
-      // (its outline where it is hidden, hidden_outlines.h: only what the player may see of it now - his own, an ally's,
-      // an enemy's in sight - and finished; never a building drawn as it was remembered. Before its veil: MarkLast marks
-      // the model added last, and the veil, see-through, writes no outline: a veiled unit had none.)
-      if (outlinesNow_ && u.Seen() && !asRemembered && fractionComplete >= 1 && !allHidden)
-        MarkOutline(model, drawAt, IconColor(u.Army(), color), building, u.id, u.blueprint < iconKinds_.size() ? iconKinds_[u.blueprint] : nullptr);
-      if (veiled) {  // ([stealthlook] its veil, after its wear: Wear takes the model added last)
-        const Vec3 tint{0.35f, 0.62f, 0.78f};
-        // ([veilshake] no key of its own: Chris's second test, 2026-11-04, "stealth overlay shakes units and structures up and
-        // down very fast". The veil is the unit's own model again, so with the unit's key it took the unit's place in the
-        // motion's memory (MeshRenderer::Prepare keeps one place per key, the last model added under it: the veil, 1.035 the
-        // size). The frame after, the unit's body was "last seen" 3.5 % larger about its feet, its top 3.5 % of its height
-        // higher, and every pixel of it carried that motion: the upscaler's history pulled from above it and the generated
-        // frames drew it halfway, a shake up and down at the screen's rate. The veil is see-through and draws no motion of
-        // its own (DrawMotion takes the solid models alone), so it needs no key.)
-        meshes.Add(model, Mat4::FromTRS(drawAt, drawTurn, model->scale * 1.035f), color, 1.375f, &pose, &tint, nullptr, 0);
-        meshes.SeeThroughGhost();
-      }
-      if (u.fractionComplete >= 1 && u.Seen() && !cloaked) AddLamps(model, drawAt, drawTurn, &pose, &color, u.id, building);  // ([stealthlook] a cloaked one: none)  // ([lift] riding the waves with it)
-      // (movement dust: what the army sees moving raises dust, spray or contrails)
-      if (dustNow_ && u.Seen() && !asRemembered && fractionComplete >= 1) dust.AddUnit(u.id, blueprint, model, position, orientation);
-      // ([surf] a ship at speed throws spray off its bow)
-      // ([hulls] riding the lifted waves: off the sea where it meets the bow)
-      if (surfNow_ && u.Seen() && !asRemembered && fractionComplete >= 1)
-        water.surf.AddShip(u.id, blueprint, model, position, orientation, riding ? rode.rise : 0.0f, riding ? rode.slopeX : 0.0f, riding ? rode.slopeZ : 0.0f);
-      // ripples where it floats, hovers or wades in the water (what the army sees)
-      if (u.Seen() && !asRemembered && !extraView) water.ripples.AddHull(u.id, position, orientation, model->boundsMin * model->scale, model->boundsMax * model->scale);
-      // [floatfoam] (what floats, for the modern water: no foam slab under its floats)
-      if (u.Seen() && !asRemembered) water.AddAfloat(position, orientation, model->boundsMin * model->scale, model->boundsMax * model->scale);
-      // a wake, when it goes on the water: by how far it has come since the frame before
-      if (haveMap_ && map.water.present && u.Seen() && std::fabs(position.y - map.water.elevation) < 0.4f) {
-        // [wakeway] What a ship's wake is laid from - how fast it goes, how far it has come, where it has been - is kept by
-        // the game's own frames alone: a side picture (the minimap's ground, redrawn now and then with the last whole beat's
-        // clock) and a further view read it and leave it, so that none of them can set a ship's clock ahead of the frames'.
-        const bool keeps = !sidePicture && !extraView;
-        Moving& m = moving_[u.id];
-        const double dt = keeps ? clock_ - m.clock : 0;
-        if (dt > 1e-4 && dt < 1.0) m.speed += (Length(position - m.place) / static_cast<float>(dt) - m.speed) * 0.2f;
-        if (dt > 1e-4 && dt < 1.0) m.odometer += Length(Vec3{position.x - m.place.x, 0, position.z - m.place.z});  // [wakes]
-        if (dt >= 1.0 || dt < 0) {
-          m.speed = 0;
-          m.trailCount = 0;
-        }
-        if (dt != 0) {
-          m.place = position;
-          m.clock = clock_;
-        }
-        const bool overWater = map.Height(Clamp(position.x, 0, static_cast<float>(map.width)), Clamp(position.z, 0, static_cast<float>(map.height))) < map.water.elevation - 0.15f;
-        if (m.speed > 0.4f && overWater) {
-          const Vec3 back = Rotate(orientation, {0, 0, -1});
-          const Vec3 level = Normalize(Vec3{back.x, 0, back.z});
-          const float halfX = (model->boundsMax.x - model->boundsMin.x) * 0.5f * model->scale, halfZ = (model->boundsMax.z - model->boundsMin.z) * 0.5f * model->scale;
-          const Vec3 stern{position.x + level.x * halfZ * 0.6f, map.water.elevation + 0.03f, position.z + level.z * halfZ * 0.6f};
-          // where it has been: a place kept every third of a second, the wake laid along them
-          // ([wakes] the remade wake: where its middle has been, at least a tenth of the way the wake needs from the last,
-          // so that the twelve kept reach the wake's end behind a large slow ship too)
-          const float length = std::min(m.speed * 1.8f, 14.0f) + halfZ, strength = std::min(m.speed / 2.5f, 1.0f);
-          const bool remade = wakesRemade && look == Look::Modern;
-          const Vec3 kept = remade ? Vec3{position.x, stern.y, position.z} : stern;
-          const bool spaced = !remade || m.trailCount == 0 ||
-                              Length(Vec3{kept.x - m.trail[0].x, 0, kept.z - m.trail[0].z}) >= std::max(0.5f, (length + halfZ * 0.6f) * 0.1f);
-          if (keeps && ((clock_ - m.trailClock > 0.33 && spaced) || m.trailCount == 0)) {
-            for (int k = std::min(m.trailCount, 11); k > 0; --k) m.trail[k] = m.trail[k - 1];
-            m.trail[0] = kept;
-            m.trailCount = std::min(m.trailCount + 1, 12);
-            m.trailClock = clock_;
-          }
-          Vec3 places[13];
-          places[0] = kept;
-          for (int k = 0; k < m.trailCount; ++k) places[k + 1] = m.trail[k];
-          if (remade) wakes.AddPathRemade(places, m.trailCount + 1, halfZ * 0.6f, level, length, halfX * 0.7f, strength, m.odometer);
-          else if (m.trailCount >= 2) wakes.AddPath(places, m.trailCount + 1, length, halfX * 0.7f, strength);
-          else wakes.Add(stern, level, length, halfX * 0.7f, strength);
-        } else if (keeps && wakesRemade && look == Look::Modern) {
-          // [wakeway] (a ship that has stopped, or gone aground: the way it came is let go of. Kept, it was the way of the
-          // next wake too: a ship that turned where it lay and went on drew its wake along the old way, beside itself and
-          // at the old heading - Chris's test of 18 November, "the wakes imprint in a spot then disappear and/or lag behind
-          // the ship".)
-          m.trailCount = 0;
-        }
-      }
-      // [hulls] a ship sunk a little into the lifted sea: where the waves meet its hull (the water's shader: the white water
-      // round it, its hull under the surface hidden by the sea; ocean.h, Ocean::AddHull), its waterline as its box's
-      if (riding && sunk > 0 && u.Seen() && fractionComplete >= 1) ListHull(u.id, model, position, orientation, rode);
-      centre = position + Rotate(orientation, (model->boundsMin + model->boundsMax) * (0.5f * model->scale));
-      radius = Length(model->boundsMax - model->boundsMin) * 0.5f * model->scale;
-      // [pick] its selection box (the original's: the top share of the mesh's box its blueprint picks, scaled; a naval factory's
-      // model reaches deep under the water and picks its top 0.15)
-      const Selection& sel = SelectionOf(u.blueprint, blueprint);
-      Vec3 lo = model->boundsMin * model->scale, hi = model->boundsMax * model->scale;
-      if (sel.top < 1) lo.y = hi.y - (hi.y - lo.y) * sel.top;
-      const float midX = (lo.x + hi.x) * 0.5f, midZ = (lo.z + hi.z) * 0.5f;
-      lo.x = midX + (lo.x - midX) * sel.scaleX, hi.x = midX + (hi.x - midX) * sel.scaleX;
-      lo.z = midZ + (lo.z - midZ) * sel.scaleZ, hi.z = midZ + (hi.z - midZ) * sel.scaleZ;
-      pickBox = true, pickLo = lo, pickHi = hi;
-    } else {  // not known what it is, or its files cannot be read: a box in the army's colour
-      auto byte = [](float v) { return static_cast<uint32_t>(Clamp(v, 0, 1) * 255.0f); };
-      draw.Box(centre, {0.4f, 0.4f, 0.4f}, 0xff000000u | byte(color.z) << 16 | byte(color.y) << 8 | byte(color.x));
-    }
-    if (!allHidden) {  // ([pick] a unit whose whole mesh its script hid cannot be pointed at)
-      Pickable p{u.id, centre, radius};
-      p.boxed = pickBox, p.at = position, p.lo = pickLo, p.hi = pickHi, p.turn = orientation;
-      pickables_.push_back(p);
+      if (checkFrames % 100 == 0)
+        printf("render: side passes: %llu frames checked, %llu not the same (this one: %zu units, deep tracks %zu, dust %zu, wear %zu)\n",
+               static_cast<unsigned long long>(checkFrames), static_cast<unsigned long long>(checkWrong), frame.units.size(), sideDeep_.size(),
+               sideDust_.size(), sideWear_.size());
     }
   }
+  lc.Mark(13, "units listed: remembered ones gone");
   // remembered buildings that are gone (destroyed where the army did not see it): each stays, as
   // it was last seen, until the army sees the place again and finds it gone
   // (what one army remembers is not another's: a new focus army begins with none)
@@ -4242,6 +5511,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
     ++it;
   }
   ReleaseClearings();  // [underfoot] (the structures not listed this frame: what they stood over stands again)
+  lc.End();
   CpuTimes::Part("projectiles, entities, beams listed");
   // ripples: what met the water, as the simulation says it (REQUESTS 36; below, after the shots). A shell's splash
   // is as large as its model, found among this frame's shots (-1: not drawn)
@@ -4509,8 +5779,12 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
 
 void World::PressUnit(const FrameUnit& u, const Frame& frame, const std::string& blueprint, const Model* model, Vec3 position, const Quat& orientation) {
   if (blueprint.empty() || !model || !model->ok) return;
+  PressUnitAt(u, frame, models.UnitBlueprintPath(blueprint), model, position, orientation);
+}
+
+// [supcom-fork] (PressUnit's own, by its blueprint's file: AddFrame's side pass, which has no ModelCache to ask)
+void World::PressUnitAt(const FrameUnit& u, const Frame& frame, const std::string& path, const Model* model, Vec3 position, const Quat& orientation) {
   // (a walker by the bones that stand for its feet, where its pose has them)
-  const std::string& path = models.UnitBlueprintPath(blueprint);
   Vec3 feet[8];
   float turns[8] = {};  // [hdprints] (how far each foot is turned from the unit's way, from its rest: its own sole turned with it)
   int footCount = 0;

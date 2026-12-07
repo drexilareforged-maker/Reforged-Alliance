@@ -59,6 +59,10 @@ class Ripples {
   // stern push the water (ships, hover units over it, units wading in the shallows), a hull sinking or coming
   // down into the water makes rings. Things well clear of the water, or under it, are left out.
   void AddHull(uint32_t id, Vec3 position, const Quat& orientation, Vec3 lo, Vec3 hi);
+  // [supcom-fork] (G3: 50,000 units) AddHull's first tests, which keep nothing: false, and AddHull does nothing for it
+  // (ripples off, no water, well clear of the water or deep under it, on dry land). World::AddFrame's unit listing asks on
+  // its worker threads and leaves AddHull itself, which keeps each hull's place, to the frame's thread.
+  bool MayAddHull(Vec3 position, Vec3 lo, Vec3 hi) const;
   // A shot of a game's frame (FrameProjectile, each drawn frame): where it is, whether it has hit something this
   // beat (`stopped`), its size (radius of its model, 0 when it has none). It splashes once, when it hits the
   // water or goes down through it (a torpedo dropped from the air).

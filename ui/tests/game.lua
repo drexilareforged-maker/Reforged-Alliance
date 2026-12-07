@@ -18,6 +18,11 @@ local function check(what, got, want)
     end
 end
 
+-- [supcom-fork] 2026-12-01: on the original game's own scripts (Reforged since ui-29; FAF's have /lua/version.lua) the
+-- checks of FAF-only features check our own instead (the reclaim labels, the attack-move button: ui/data/reforged) or
+-- what the original has (the range rings' filters), and the playable area's first sync, FAF's alone, is left out.
+local FAFScripts = rawget(_G, 'exists') and exists('/lua/version.lua') and true or false
+
 local function run()
     WaitSeconds(5)  -- until the loading picture that covers the screen has faded
 
@@ -32,7 +37,9 @@ local function run()
     local scenario = SessionGetScenarioInfo()
     check("the scenario has the map's size", type(scenario.size) == "table" and scenario.size[1] > 0, true)
     check("the same scenario table on every call", SessionGetScenarioInfo() == scenario, true)
-    check("the first beat's sync told the playable area", scenario.PlayableAreaWidth, scenario.size[1])
+    if FAFScripts then
+        check("the first beat's sync told the playable area", scenario.PlayableAreaWidth, scenario.size[1])
+    end
     local t0 = GetGameTimeSeconds()
     -- (the clock is the last sync's tick and the part of the next gone by since: between them)
     check("ten ticks are a second", GetSimTicksPerSecond() .. " " .. tostring(t0 >= GameTick() / 10 - 0.0001 and t0 <= GameTick() / 10 + 0.1001), "10 true")
@@ -540,8 +547,12 @@ local function run()
     local groupOf = {}
     for _, r in moho64ui_RangeRings() do groupOf[r.color] = r.group end
     local function group(f) return groupOf[string.lower(string.sub(f.SelectColor, 3))] or 0 end
-    check("the omni ring is drawn over the build range ring, and that over the direct fire ring",
-        group(filters.Omni) > group(filters.Miscellaneous) and group(filters.Miscellaneous) > group(filters.DirectFire) and group(filters.DirectFire) > 0, true)
+    if FAFScripts then
+        check("the omni ring is drawn over the build range ring, and that over the direct fire ring",
+            group(filters.Omni) > group(filters.Miscellaneous) and group(filters.Miscellaneous) > group(filters.DirectFire) and group(filters.DirectFire) > 0, true)
+    else  -- (the original's filters have no build range ring)
+        check("the omni ring is drawn over the direct fire ring", group(filters.Omni) > group(filters.DirectFire) and group(filters.DirectFire) > 0, true)
+    end
     local at2 = cdr:GetPosition()
     local first = moho64ui_RangeRings()[1]
     check("the rings lie round the unit", math.abs(first.x - at2[1]) < 0.01 and math.abs(first.z - at2[3]) < 0.01, true)
@@ -569,16 +580,20 @@ local function run()
     end
 
     -- Shift held: the script is told that the command graph shows (commandgraph.OnCommandGraphShow);
-    -- with Control held too, FAF's script shows its reclaim labels, and hides them again
+    -- with Control held too, FAF's script shows its reclaim labels (on the original's scripts, ours), and hides them again
     do
+        local showing = function()
+            if FAFScripts then return view.ShowingReclaim end
+            return import('/moho64ui/reforged/reclaimlabels.lua').Showing()
+        end
         moho64ui_Key(306, "Shift", "down")
         moho64ui_Key(308, "Shift Ctrl", "down")
         WaitSeconds(0.5)
-        check("Shift and Control held: the script shows its reclaim labels", view.ShowingReclaim, true)
+        check("Shift and Control held: the script shows its reclaim labels", showing(), true)
         moho64ui_Key(308, "Shift", "up")
         moho64ui_Key(306, "", "up")
         WaitSeconds(0.5)
-        check("both let go: it hides them", view.ShowingReclaim, false)
+        check("both let go: it hides them", showing(), false)
     end
 
     -- chat messages (chat lines, pings, pause notices are all sent so) come back to the
@@ -770,8 +785,14 @@ local function run()
     -- FAF's attack-move: its order button starts a Script order mode; a left click then asks the
     -- game's own script (VerifyScriptCommand) and sends the Script order with what it answers; the
     -- script hears of it with its Lua value and has the simulation make it an aggressive move
+    -- (on the original's scripts: our attack-move button's mode, /moho64ui/reforged/attackmove.lua, the same kind of
+    -- order mode, whose click becomes our sim callback)
     SelectUnits({cdr})
-    CM.StartCommandMode("order", {name = "RULEUCC_Script", AbilityName = "AttackMove", TaskName = "AttackMove", Cursor = "ATTACK_MOVE"})
+    if FAFScripts then
+        CM.StartCommandMode("order", {name = "RULEUCC_Script", AbilityName = "AttackMove", TaskName = "AttackMove", Cursor = "ATTACK_MOVE"})
+    else
+        import('/moho64ui/reforged/attackmove.lua').Start()
+    end
     local attackTo = cdr:GetPosition()
     attackTo[1] = attackTo[1] - 14
     attackTo[3] = attackTo[3] - 6
@@ -910,8 +931,10 @@ local function run()
     local ended = GetGameTimeSeconds()
     WaitSeconds(0.5)
     check("and its time stands", GetGameTimeSeconds(), ended)
-    local final = import("/lua/ui/dialogs/hotstats.lua").scoreData
-    check("the simulation's scripts have handed over the final score", final ~= nil and final.current ~= nil and final.history ~= nil, true)
+    if FAFScripts then  -- (FAF's score screen's file; the original's has none of that name)
+        local final = import("/lua/ui/dialogs/hotstats.lua").scoreData
+        check("the simulation's scripts have handed over the final score", final ~= nil and final.current ~= nil and final.history ~= nil, true)
+    end
     LOG("TEST done: " .. failed .. " failed")
 end
 

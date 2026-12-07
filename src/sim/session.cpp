@@ -376,6 +376,13 @@ bool SessionFromGameConfig(lua_State* L, int config, const LaunchParams& params,
     else if (EqualNoCase(lua_tostring(L, -1), "adjustable")) out->adjustableSpeed = true;
   }
   lua_pop(L, 1);
+  // (ours) ReforgedReconnect: "30", "60", "120", "300" seconds; anything else the original's 10
+  Field(L, options, "ReforgedReconnect");
+  if (IsString(L, -1)) {
+    const int s = std::atoi(lua_tostring(L, -1));
+    out->reconnectSeconds = s >= 10 && s <= 600 ? s : 0;
+  }
+  lua_pop(L, 1);
 
   Field(L, scenario, "map");
   if (!IsString(L, -1)) return fail("the scenario names no map");

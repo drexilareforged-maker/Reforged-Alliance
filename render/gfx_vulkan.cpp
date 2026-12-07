@@ -594,7 +594,12 @@ struct Page {
   VkBuffer buffer = VK_NULL_HANDLE;
   Allocation memory;
   VkDeviceSize size = 0;
+  // [supcom-fork] (as Direct3D 12's, gfx_d3d12.cpp kPageIdleFrames: a frame's page none of its slot's last 60 frames
+  // wrote into is let go of; one larger than the usual made with half again as much room)
+  bool used = false;
+  uint32_t idle = 0;
 };
+constexpr uint32_t kPageIdleFrames = 60;  // [supcom-fork]
 
 struct Span {
   uint8_t* cpu = nullptr;
@@ -2891,6 +2896,7 @@ Span VulkanDevice::Allocate(VkDeviceSize size, VkDeviceSize align) {
       const VkDeviceSize at = (f.offset + align - 1) / align * align;
       if (at + size <= p.size) {
         f.offset = at + size;
+        p.used = true;  // [supcom-fork] (the trim at BeginFrame)
         return {p.memory.mapped + at, p.buffer, at};
       }
       ++f.page;
@@ -2898,7 +2904,9 @@ Span VulkanDevice::Allocate(VkDeviceSize size, VkDeviceSize align) {
       continue;
     }
     Page p;
-    p.size = std::max<VkDeviceSize>(16ull << 20, (size + 0xffff) & ~VkDeviceSize{0xffff});
+    // ([supcom-fork] room to grow for one larger than the usual: Page)
+    const VkDeviceSize want = size > (16ull << 20) ? size + size / 2 : size;
+    p.size = std::max<VkDeviceSize>(16ull << 20, (want + 0xffff) & ~VkDeviceSize{0xffff});
     VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     bci.size = p.size;
     bci.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
@@ -4356,6 +4364,17 @@ void VulkanDevice::BeginFrame(const float clearColor[4]) {
   vertexBound_ = {};
   indexBound_ = {};
   // the frame's memory: its pages and constants from the start, its descriptor sets anew
+  // ([supcom-fork] its pages idle for long let go of: the card is done with this slot's last frame, waited for above)
+  for (Page& p : f.pages) {
+    p.idle = p.used ? 0 : p.idle + 1;
+    p.used = false;
+    if (p.idle >= kPageIdleFrames) {
+      vkDestroyBuffer(device_, p.buffer, nullptr);
+      memory_.Free(p.memory);
+      p.buffer = VK_NULL_HANDLE;
+    }
+  }
+  f.pages.erase(std::remove_if(f.pages.begin(), f.pages.end(), [](const Page& p) { return p.buffer == VK_NULL_HANDLE; }), f.pages.end());
   f.page = 0;
   f.offset = 0;
   render::Mark("Vulkan: texture sets in a frame", f.sets.size(), 8192);

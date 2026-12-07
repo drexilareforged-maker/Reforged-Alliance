@@ -258,6 +258,20 @@ class Effects {
   std::unordered_map<uint32_t, ShotGlow> shotGlow_;
   std::unordered_set<uint64_t> shotCells_;  // squares of ground that have a shot's light this frame
   std::unordered_map<uint32_t, uint32_t> projectileAt_, beamAt_, entityAt_;  // this frame: entity id -> index in the frame's lists
+  // [supcom-fork] (G3: 50,000 units) A unit of the frame found by its id (UnitAt: the place std::lower_bound gives in
+  // the frame's units, which are in the ids' order). Every effect that hangs on something asked two or three times a
+  // frame, each a search through 50,000 units of 160 bytes: fifteen or more places of memory read anew each time
+  // (about 4 ms a frame at 50,000 units). While Update runs, the same search goes through the units' ids alone, copied
+  // once at its start (200 KB): the same steps, the same place. Outside Update: through the units, as before.
+  // (MOHO64UI_NO_EFFECT_IDS: always as before; MOHO64UI_CHECK_EFFECT_UNITS: each place found both ways, compared.)
+  std::vector<uint32_t> unitIds_;
+  const Frame* unitIdsOf_ = nullptr;
+  std::vector<FrameUnit>::const_iterator UnitAt(const Frame& frame, uint32_t entity) const;
+  // (the id last looked for through that list, and its place: an effect asks for the same unit two or three times in a
+  // row - where it hangs, whether it is hidden, whether it is listed)
+  mutable bool unitAtKept_ = false;
+  mutable uint32_t unitAtId_ = 0;
+  mutable std::vector<FrameUnit>::const_iterator unitAtPlace_;
   std::vector<std::string> armyFactions_;  // ArmyFaction's, for the beat armyFactionsTick_
   std::vector<MovedOut> hits_;             // TakeHits
   uint32_t armyFactionsTick_ = 0xffffffffu;

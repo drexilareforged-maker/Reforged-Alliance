@@ -1159,6 +1159,26 @@ void Particles::Hide(uint32_t emitter, bool hidden) {
   e->positionBefore = e->position;  // (seen again: it starts where it is, not along the way it came unseen)
 }
 
+// [supcom-fork] (G3: 50,000 units; particles.h) Running, Move and Hide by the emitter's place, found once.
+int Particles::PlaceOf(uint32_t emitter) const {
+  auto it = index_.find(emitter);
+  return it == index_.end() ? -1 : static_cast<int>(it->second);
+}
+
+void Particles::MoveAt(int place, Vec3 position, const Quat& orientation) {  // (Move's)
+  if (place < 0) return;
+  Emitter* e = &emitters_[static_cast<size_t>(place)];
+  e->position = position;
+  e->orientation = orientation;
+}
+
+void Particles::HideAt(int place, bool hidden) {  // (Hide's)
+  Emitter* e = place < 0 ? nullptr : &emitters_[static_cast<size_t>(place)];
+  if (!e || e->hidden == hidden) return;
+  e->hidden = hidden;
+  e->positionBefore = e->position;
+}
+
 // [restart] (particles.h)
 void Particles::Clear() {
   emitters_.clear();

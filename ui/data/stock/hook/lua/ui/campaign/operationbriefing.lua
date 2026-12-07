@@ -1,0 +1,6 @@
+-- [supcom-fork] (2026-12-06) No longer a hook of the briefing on the original game's own scripts. Until today this file
+-- was the FAF-era hook (FA Remastered's, for FAF's scripts: ui/data/hook/lua/ui/campaign/operationbriefing.lua) copied
+-- here as it was: it turned the original's own call, CreateUI(operationID, briefingData), into FAF's CreateUI(parent,
+-- scenarioPath) and so broke it, and it switched on a Launch button that FAF switches off and the original never
+-- does. The original's briefing works as it is: its Launch button, its faction and difficulty choices. The file stays,
+-- empty of code, so that the hook folder's list of files keeps its history readable.

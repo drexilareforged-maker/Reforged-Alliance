@@ -273,6 +273,48 @@ void CommandStream::CountIds(const Sim& sim, const std::vector<uint32_t>& ids) {
   }
 }
 
+// [supcom-fork] A command source given back (ReforgedRestoreSource): to every army whose header named it and that has
+// lost it (CommandSourceTerminated took it out), and each such army's brain told (OnReforgedRejoin: our scripts hand
+// the army back from the AI that took it over). Nothing when the source is not ended anywhere.
+void RestoreCommandSource(Sim& sim, int source) {
+  if (source < 0 || source >= static_cast<int>(sim.cmdSources.size())) return;
+  lua_State* L = sim.L();
+  for (const auto& a : sim.armies()) {
+    if (std::find(a->headerSources.begin(), a->headerSources.end(), source) == a->headerSources.end()) continue;
+    if (std::find(a->sources.begin(), a->sources.end(), source) != a->sources.end()) continue;
+    a->sources.push_back(source);
+    Logf(LogLevel::Info, "Command source %s restored to army %d tick %u", sim.cmdSources[source].name.c_str(), a->index,
+         sim.tick());
+    if (a->brain) sim.CallMethod(L, a->brain, "OnReforgedRejoin", 0);
+  }
+}
+
+bool CommandStream::NextBeatBytes(std::string* orders) {  // [supcom-fork] (command_stream.h)
+  const size_t start = p_;
+  while (p_ + 3 <= d_.size()) {
+    const int type = static_cast<uint8_t>(d_[p_]);
+    size_t len = static_cast<uint8_t>(d_[p_ + 1]) | (static_cast<size_t>(static_cast<uint8_t>(d_[p_ + 2])) << 8);
+    if (len < 3) len = 3;
+    if (p_ + len > d_.size()) {
+      Logf(LogLevel::Error, "command stream: message at byte %zu runs past the end", p_);
+      error_ = true;
+      p_ = d_.size();
+      return false;
+    }
+    ++messages_;
+    if (type == 0) {
+      uint32_t n = 0;
+      if (len >= 7) memcpy(&n, d_.data() + p_ + 3, 4);
+      beats_ += n;
+      orders->append(d_, start, p_ - start);
+      p_ += len;
+      return true;
+    }
+    p_ += len;
+  }
+  return false;
+}
+
 bool CommandStream::ApplyUntilAdvance(Sim& sim) {
   SimFpScope fp;  // (the orders run sim code: core/fpenv.h)
   while (p_ + 3 <= d_.size()) {
@@ -297,6 +339,16 @@ bool CommandStream::ApplyUntilAdvance(Sim& sim) {
       // (0x53c584..0x53c598)
       forward_ = clientSource_ != 0xff;
       return true;
+    }
+    // [supcom-fork] Ours (rejoining a battle under way, 2026-12-02; sim/lockstep.h): a rejoin's mark is the lockstep's
+    // alone, nothing for the simulation; a restored command source is given back to the armies it began with, in a
+    // replay too (its client may then name it again).
+    if (type == kReforgedRejoinMark) continue;
+    if (type == kReforgedRestoreSource) {
+      const int s = payload.empty() ? 0xff : static_cast<uint8_t>(payload[0]);
+      if (sim.isReplay && s < static_cast<int>(clientGone_.size())) clientGone_[s] = false;
+      RestoreCommandSource(sim, s);
+      continue;
     }
     if (type > 23) {
       Logf(LogLevel::Error, "Unexpected opcode in command stream: 0x%02x", type);

@@ -28,6 +28,7 @@ class CommandStream;
 class ScriptState;
 class Sim;
 class Fingerprint;
+class MomentsWatch;
 class SimBlueprints;
 class Vfs;
 }  // namespace moho
@@ -75,6 +76,15 @@ class GameSession {
   // StartWaitingDialog shown meanwhile (the original's DoInitializing 0x88c664, DoPostInitializing 0x88c6d0,
   // DoWaiting 0x88c750); beat 1 runs after that, not before the screen as in a local game.
   bool LaunchNetwork(lua_State* L, int config, net::LobbyCore* lobby, std::string* why);
+  // [supcom-fork] Saved games, the replay route (SupCom 64 step 3, 2026-11-29): a save is the game's replay so far
+  // (special_files.cpp InternalSaveGame). ContinueSaved starts a live game from it: the same session as the save's
+  // header (map, mods, options, armies, seed), the player at the one human army, and its first beats' orders the
+  // save's own, applied and recorded as the beats run, as fast as they go (CatchingUp), the player's orders meanwhile
+  // dropped; then the game is the player's, live, its new replay holding the whole game. A network game's save (two
+  // or more human armies) is refused: its other players are not there. CanContinue: the same checks, nothing started.
+  bool ContinueSaved(lua_State* L, const std::string& file, std::string* why);
+  bool CanContinue(lua_State* L, const std::string& file, std::string* why);
+  bool Resuming() const;  // (a continued save still catching up; [supcom-fork] or a rejoining game)
   bool networkGame() const { return net_ != nullptr; }
   // A network game's side for the game's interface state (user/user_state.h NetGameLink: GetSessionClients,
   // EjectSessionClient, chat, game speed, the waiting and desync dialogs); nullptr in a local game or a replay.
@@ -103,6 +113,7 @@ class GameSession {
   // What netLink() passes on (0-based clients): this player's vote to eject one (EjectSessionClient), a chat message
   // (SerializeLua bytes) to some, a game speed asked for, the interface's events since the last frame, a test switch.
   void NetEject(int client);
+  void NetLeave();  // [supcom-fork] (game fix 20: this player ends their own game; the others' go on)
   void NetChat(const std::vector<int>& clients, const std::string& message);
   void NetSpeed(int rate);
   NetEvents NetTakeEvents();
@@ -111,6 +122,15 @@ class GameSession {
   // the table FAF's SinglePlayerLaunch.lua makes, at stack index `info` (the engine's
   // SessionFromSinglePlayerInfo). False with the reason.
   bool LaunchSinglePlayer(lua_State* L, int info, std::string* why);
+  // [supcom-fork] Rejoining a battle under way (ours, 2026-12-02; sim/lockstep.h). This player's program, started by
+  // the launcher, comes back into a network game it left: from the table at `config` { File (the game's replay so
+  // far, which the launcher keeps adding to), Uid (this player's), Port (the UDP port the launcher's relay link sends
+  // to), Peers = { {Address, Uid} } (the players still in it) }. The game catches up from the replay as fast as it
+  // goes, while asking the others to let it back in; their mark in the orders tells the beat it comes back at; it plays
+  // the replay up to there, then the lockstep takes over and its army is its own again.
+  bool LaunchRejoin(lua_State* L, int config, std::string* why);
+  // In a game under way: a player who left comes back (NetGameLink::RejoinPeer).
+  bool NetRejoinPeer(const std::string& address, int uid);
   // End the running session: the simulation and its picture go. (The state of the game's
   // interface must be gone before: it looks into both.)
   void End();
@@ -243,6 +263,10 @@ class GameSession {
   // that the player watches (SessionIsReplay; the focus army none), and its command stream gives
   // the orders, beat by beat. False with the reason when it cannot start.
   bool LaunchReplay(lua_State* L, const std::string& file, std::string* why);
+  // [supcom-fork] A live replay (launcher 0.12.0, 2026-12-01: --replay-live): the next LaunchReplay's file grows while
+  // its game is played (the launcher appends what the server lets watchers have, a few minutes behind). The replay
+  // runs ahead to the newest beat the file has when it opens, then goes on as the file grows (LiveReplayMore).
+  void SetLiveReplay(bool on) { liveNext_ = on; }
   bool playingReplay() const { return play_ != nullptr; }
   // The replay timeline's host side (ours: user/replay_timeline.h) while a replay plays, for its interface; nullptr
   // otherwise. The replay's length is its stream's Advances, counted when it opens; the moments are looked for on a
@@ -273,7 +297,7 @@ class GameSession {
   std::string scanInit;
   std::map<std::string, std::string> scanFolders;
   // (what the host mounted after the init file, as (host folder, mount point), and the init file's folders it left
-  // out: the M28 variant beside the original, main.cpp m28Variant; none left out today; engine REQUESTS 49)
+  // out; none since 2026-12-01, when the M28 variant's mount went; engine REQUESTS 49)
   std::vector<std::pair<std::string, std::string>> scanMounts;
   // --remasters-mods <folder> (visuals/work_mods): the mods' remastered units, each mod's folder mounted for a game
   // that has that mod on (its MODS.json: mods.<key>.mod_uid; MountModRemasters).
@@ -607,6 +631,13 @@ class GameSession {
   uint32_t aheadRanTo_ = 0;         // (AheadRanTo)
   uint32_t beatFrom_ = 0;      // the tick the running beat started from
   std::chrono::steady_clock::time_point beatBegunAt_{}, beatFinishedAt_{};  // (MOHO64UI_HELD_LOG)
+  // [supcom-fork] (G3, measuring only: MOHO64UI_BEAT_CYCLE=1) a beat's way round, the mean of 100 in the log: on its
+  // thread, waiting for this one's host step, finished here (its sync given), and from then to the next beat's start
+  std::chrono::steady_clock::time_point workerDoneAt_{}, finishEndAt_{};  // (workerDoneAt_ written there, read here after it)
+  double cycleThread_ = 0, cycleWait_ = 0, cycleFinish_ = 0, cycleGap_ = 0;
+  double cycleStart_ = 0, cycleSim_ = 0, cyclePicture_ = 0, cycleFingerprint_ = 0, cycleSounds_ = 0;  // (the thread's parts)
+  std::chrono::steady_clock::time_point workerStartedAt_{};  // (when the thread began the beat: written there)
+  int cycleBeats_ = 0;
   double workerSimSeconds_ = 0, workerPictureSeconds_ = 0, workerFingerprintSeconds_ = 0, workerSoundSeconds_ = 0;  // (written there; read here after it)
   // How early (in game seconds) a beat starts on its thread: about as long as the last one took,
   // so the next beat is there when the picture's moment reaches it (the picture never waits).
@@ -628,6 +659,32 @@ class GameSession {
   std::FILE* replay_ = nullptr;
   std::string playData_;
   std::unique_ptr<CommandStream> play_;
+  // [supcom-fork] the live replay (SetLiveReplay): its file, how much of it has been read, what was read past the last
+  // whole message (kept until the rest of that message comes), and when the file was last looked at
+  bool liveNext_ = false, live_ = false;
+  std::string liveFile_, livePending_;
+  uint64_t liveRead_ = 0;
+  std::chrono::steady_clock::time_point liveLooked_{};
+  void LiveReplayMore();
+  // [supcom-fork] a saved game continued (ContinueSaved): its bytes and the stream over them, until it has caught up
+  std::string resumeData_;
+  std::unique_ptr<CommandStream> resume_;
+  struct Rejoin;  // [supcom-fork] (LaunchRejoin)
+  std::unique_ptr<Rejoin> rejoin_;
+  void RejoinMore();
+  bool RejoinBeatOrders(std::string* orders);
+  void ActivateRejoin();
+  bool RejoinActive() const;
+  // (network: a saved online game, for LaunchNetworkResume: its two or more players are let through)
+  bool PrepareContinue(lua_State* L, const std::string& file, std::string* why, SessionDescription* session,
+                       std::vector<std::string>* uids, std::string* data, bool network = false);
+  // [supcom-fork] A saved online game resumed from the launcher's lobby (SupCom 64 step 6 task F): LaunchWith's network
+  // game, its session and orders from the save (GameConfig.SC64Resume: File, Seats { [the save's owner] = who sits
+  // there now }). Every player's game catches up from the save, then the lockstep starts; a seat nobody sat in is
+  // left out from its first beat, so the AI takes the army over (the fixes' aibrain.lua).
+  bool LaunchNetworkResume(lua_State* L, int config, net::LobbyCore* lobby, std::string* why);
+  void ResumeBeatOrders(std::string* orders);  // (the beat's orders from the save; at its end the game is live)
+  void ResumeFirstBeat();
   bool lastWasReplay_ = false;
   std::string profile_;
   struct Timeline;
@@ -678,6 +735,13 @@ class GameSession {
   std::unique_ptr<Timeline> NewScan(const std::string& file, const std::vector<std::string>& uids, uint32_t ticks, int limit,
                                     const char* what);
   std::unique_ptr<Timeline> postgame_;  // (GameMoments' for a game played; its scan read the file at this tick)
+  // [supcom-fork] A game played: its moments found as it is played (moho::MomentsWatch, sim/moments.h, fed in
+  // NotePictureBeat) into postgame_'s, made in FinishLoad; at the game's end (GameOver) postgame_ is complete at
+  // once, no second playing of the replay. liveMomentsShown_: GameMoments has handed it out (asked, or the game over).
+  std::unique_ptr<moho::MomentsWatch> liveMoments_;
+  bool liveMomentsShown_ = false;
+  void StartLiveMoments();
+  void EndLiveMoments(const char* why);
   struct WatchMoment {  // (AskWatchMoment's: the replay to open, the beat and the bookmark's name)
     std::string file;
     uint32_t tick = 0;
@@ -795,6 +859,7 @@ class GameSession {
   size_t armies_ = 0;
   uint32_t seed_ = 0;
   double due_ = 0;  // seconds of beats not run yet
+  bool pausedBeats_ = false;  // [supcom-fork] the last beat was a paused one: the game paused or over (RunDueBeats)
   std::FILE* stream_ = nullptr;  // the game's record (replayOut), open while a game runs
   int recorded_ = 0;             // games recorded in this run
   int lastIndex_ = 0;            // the number the last of them took (RecordIndex)

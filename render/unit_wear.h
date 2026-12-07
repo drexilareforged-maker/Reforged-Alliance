@@ -63,9 +63,19 @@
 #include "linalg.h"
 #include "models.h"
 
+namespace moho {
+class WorkerPool;
+}
+
 namespace render {
 
 struct MapData;
+
+// [supcom-fork] (G3: 50,000 units) The renderer's own worker threads (unit_wear.cpp: half of the processor's threads, 2
+// to 8; core/workers.h), made the first time they are wanted.
+// The wear's passes run on them, World::AddFrame's unit listing and the frame's units' blend. One caller at a time: the
+// frame's thread.
+moho::WorkerPool& WearPool();
 
 // The shape a hit is cast onto (Model::hitShape): the triangles of one of the model's levels at rest, by bone, each
 // bone's in a tree of boxes, so that a mark lies on the surface the shot met (the game's collision box, where a shot
@@ -236,6 +246,8 @@ class UnitWear {
   // beats begin again near 0). The ground's kinds stay (they are the map's); the counts begin again.
   void Forget() {
     units_.clear();
+    ++forgotten_;  // [supcom-fork] (Find's list let go of with them)
+    found_.clear();
     shots_.clear();
     kinds_.clear();
     told_.clear();
@@ -301,8 +313,9 @@ class UnitWear {
     double seen = 0, puffAt = -10;
     uint32_t hits = 0; // marks asked for (a number for each mark's own)
     float toldAhead = 0;  // hit points told (Tell) that its health has not yet been seen to lose
-    std::vector<Mark> marks;
-    WearLook look;
+    // [supcom-fork] (G3: 50,000 units) its place in the last pass's list (found_: Find), and the passes that last took it
+    // one by one (Watch's, Dirt's: one record for two of a frame's units)
+    uint32_t foundAt = 0xffffffffu, watchPass = 0, dirtPass = 0;
     // [unit dirt] (Dirt: its own clock; the blueprint it was worked out for, another under the same id a new one)
     uint32_t dirtBlueprint = 0xffffffffu;
     bool dirty = false;      // worked out at least once
@@ -322,6 +335,10 @@ class UnitWear {
     float lowest = 1;        // the lowest share of its health it has lived through
     float recent = -1;       // its health's share some seconds ago (never below its health now; -1: not yet seen built)
     bool grimeTold = false;  // (SetGrime's: kept as told)
+    // ([supcom-fork] G3: last, so that what Watch and Dirt work on each beat and frame lies together at the record's
+    // start: the look is some 900 bytes, and 50,000 records do not fit the processor's caches)
+    std::vector<Mark> marks;
+    WearLook look;
   };
   static int TierOf(float taken) { return taken <= 0 ? 0 : taken < 0.35f ? 1 : taken < 1.0f ? 2 : 3; }
   void AddMark(Unit& u, Vec3 rest, Vec3 way, Kind kind, float share, float damage, double clock);
@@ -344,6 +361,39 @@ class UnitWear {
   std::unordered_map<std::string, int> moves_;        // (MovesOf's, by blueprint id)
   std::array<float, 6> start_{};                      // (DirtStart's)
   bool startGiven_ = false;
+  // [supcom-fork] (G3: 50,000 units) Each frame unit's record, found by walking the last pass's list along this frame's
+  // (found_: each place's id and record) in place of a lookup by id for every unit: a beat's frames hold the same units
+  // in the same order (Dirt runs on each of them), and a new beat's are the last one's with some gone and some added. A
+  // record is only taken from the list for the id it was found for, and the list is let go of whenever a record is
+  // forgotten (forgotten_), so that each unit gets the record units_[id] gives it, as before.
+  // The walk also tells, without reading the records, whether a pass was given any record twice (two units of the frame
+  // under one id), which the passes' halves on the worker threads need not to be: each of the last list's places is
+  // taken once at most (foundTaken_), and each record its place in that list says (Unit::foundAt), the list giving each
+  // record once (foundOnce_); the few found by id are compared (foundLooked_). Where it cannot tell (the last list gave
+  // a record twice, or many were found by id), findRepeat_ says so, and the pass works one unit at a time, as before.
+  struct Found {
+    uint32_t id = 0;
+    Unit* unit = nullptr;
+  };
+  std::vector<Found> found_, foundNext_;
+  std::vector<uint8_t> foundTaken_;
+  std::vector<Unit*> foundLooked_;
+  bool foundOnce_ = true, findRepeat_ = false;
+  uint64_t forgotten_ = 0, foundGood_ = 0;  // (records forgotten so far; found_ holds while foundGood_ == forgotten_)
+  size_t findCursor_ = 0;
+  void FindBegin(size_t count);              // (a pass over a frame's `count` units begins)
+  Unit& Find(size_t index, uint32_t id);     // (its unit at `index`: its record, made when it is new, as units_[id])
+  void FindTake(size_t place);               // (a place of the last list taken)
+  void FindEnd(bool once);                   // (and ends: its list the next pass's to walk; `once`: no record in it twice)
+  uint32_t watchPass_ = 0, dirtPass_ = 0;
+  std::vector<Unit*> passUnits_;             // (Watch's and Dirt's: each frame unit's record, the walk's)
+  std::vector<uint32_t> herePlace_;          // (Watch's: each frame unit's place among the units of the beat)
+  // (Dirt's two halves for one unit: what a new one is given, on the calling thread; what the step does to it, on any)
+  void DirtFresh(const FrameUnit& f, Unit& u, double clock, float groundWet, const std::function<const Model*(uint32_t, bool)>& modelOf, const Frame& frame);
+  struct DirtNow {
+    float rain, groundWet, sun, lying, pace, waterLevel;
+  };
+  void DirtStep(const FrameUnit& f, Unit& u, double clock, const DirtNow& w) const;
   int MovesOf(const std::string& blueprint);
   void DirtRows(uint32_t id, const Unit& u, WearLook* w) const;
   void GrimeRows(uint32_t id, const Unit& u, WearLook* w) const;  // [grime]

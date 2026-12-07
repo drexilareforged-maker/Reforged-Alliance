@@ -8,6 +8,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <atomic>
 #include <vector>
 
 namespace moho {
@@ -72,6 +73,17 @@ class DrawTarget {
   // What has been drawn into the frame so far is hidden by what is drawn now (an opaque picture over all of it, given
   // to the graphics card: maui/control.h OfferToCard): left out. Only a target that can say so (the recorder).
   virtual void DropBelow() {}
+  // [supcom-fork] OURS (2026-12-06, the interface's scale, maui/interface_scale.h): how many of the pixels below one
+  // of this target's stands for. 1 but behind a ScaledTarget (draw/scaled_target.h), whose coordinates are the
+  // interface's and whose DrawGlyph alone takes the pixels below (text drawn from a font that many times bigger,
+  // maui/font.cpp DrawString). A target that passes drawing on to another passes this on too.
+  virtual float Scale() const { return 1.0f; }
+  // [supcom-fork] OURS (2026-12-06): a block of width * height of the pixels below (made at the window's resolution:
+  // the minimap drawn Scale() times bigger, maui/worldview.cpp), its top-left at (x, y) in this target's coordinates,
+  // drawn pixel for pixel. Without a scale it is DrawPixels.
+  virtual void DrawPixelsBelow(const uint32_t* pixels, int width, int height, float x, float y) {
+    DrawPixels(pixels, width, height, static_cast<int>(x < 0 ? x - 0.5f : x + 0.5f), static_cast<int>(y < 0 ? y - 0.5f : y + 0.5f));
+  }
 };
 
 // The software backend: draws into its own pixel buffer.
@@ -134,8 +146,9 @@ bool DecodeImage(const std::string& data, Image& out);
 // Texture files decoded ahead on the calling thread (ours, only about time: the skirmish lobby's faction painting,
 // 1900x1080, took 57-72 ms of its first frame). LoadTexture takes such an image when it first asks for its file (it
 // waits for one being decoded at that moment; one not begun yet it decodes itself, and it is no longer done here).
-// Decoded and never asked for, an image is kept until the program ends.
-void DecodeTexturesAhead(const Vfs* vfs, const std::vector<std::string>& vpaths);
+// Decoded and never asked for, an image is kept until the program ends. [supcom-fork] stop (may be null): when it
+// turns true no further file is begun (LoadTexture decodes the rest itself when asked).
+void DecodeTexturesAhead(const Vfs* vfs, const std::vector<std::string>& vpaths, const std::atomic<bool>* stop = nullptr);
 
 // A colour as scripts give it: "AARRGGBB" or "RRGGBB" in hex (any case), or a colour name.
 // What cannot be read is opaque white.

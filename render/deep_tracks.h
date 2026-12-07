@@ -55,8 +55,10 @@
 #include <cstdlib>
 #include <cstdint>
 #include <functional>
+#include <map>  // [supcom-fork]
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "gfx.h"
@@ -125,6 +127,25 @@ class DeepTracks {
   // blueprint's Footfall names (the bones the game's scripts lay footprints at), else those named as feet, else the
   // lowest bones of its legs (most of the game's bots have no foot bones: their legs end in a shin); one a foot.
   const std::vector<uint32_t>& FootBones(const Model* model, const std::string& blueprintPath);
+  // [supcom-fork] (G3: 50,000 units) What AddUnit and FootBones read once for a kind of unit, read now: its blueprint, its
+  // feet, its own prints and their pictures (made on the card). After it, AddUnit and FootBones for the kind only look up
+  // what is kept, so World::AddFrame gives them its units on another thread (one at a time, in the frame's order).
+  void Warm(const Model* model, const std::string& blueprintPath);
+  // [supcom-fork] (MOHO64UI_CHECK_SIDE_PASSES: nothing read nor made on the side pass) what is kept for the kinds: their
+  // blueprints, feet, own prints and pictures
+  size_t KindsKnown() const { return infos_.size() + footBones_.size() + ownPrints_.size() + pictures_.size(); }
+  // [supcom-fork] (G3: 50,000 units) What AddUnit and FootBones look up for a kind of unit - its blueprint's answers, its
+  // own prints, their pictures, its feet's bones - looked up once: AddUnit asked five lists by the blueprint's path and
+  // the pictures' names for every unit every frame (10.7 ms a frame's side pass at 50,000 units, about half of it
+  // these). KindOf: the kind of a model and its blueprint's file, as those lookups answer now (after Warm they only
+  // read; what they answer never changes: the lists are kept for good); null while the tracks are off. AddUnit and
+  // FootBones by the kind: the same from there on. (MOHO64UI_CHECK_DEEP_KINDS: each unit's kind looked up again as
+  // before and compared; counts in the log.)
+  struct Kind;
+  const Kind* KindOf(const Model* model, const std::string& blueprintPath);
+  const std::vector<uint32_t>& FootBones(const Kind& kind) const;
+  void AddUnit(uint32_t id, const Kind& kind, Vec3 position, const Quat& orientation, Vec3 size, const Vec3* feet = nullptr, int footCount = 0,
+               const Model* model = nullptr, const float* footTurns = nullptr);
   // For the shaders: where the levels are this frame (all zero without a field).
   TrackFieldConstants Constants() const;
 
@@ -248,7 +269,31 @@ class DeepTracks {
   void Emit(const Vertex corners[4]);
   const UnitInfo& Info(const std::string& blueprintPath);
   const Picture& PictureOf(const std::string& name, bool hd = false);
+  const OwnPrints& OwnOf(const Model* model, const std::string& blueprintPath);  // [supcom-fork] (AddUnit's, and Warm's)
   float RegionX1(int level) const;
+  // [supcom-fork] (Kind, above: what AddUnit looked up of a kind before anything else, in its order; and the rest of
+  // AddUnit, which both AddUnits call with it)
+  struct KindLooked {
+    const UnitInfo* info = nullptr;
+    const OwnPrints* own = nullptr;       // (null: its model brings no prints)
+    const Picture* sole = nullptr;        // (null: none, or it could not be read)
+    const OwnPrint* band = nullptr;
+    const Picture* bandPicture = nullptr; // (null: none, or it could not be read)
+  };
+  KindLooked LookKind(const Model* model, const std::string& blueprintPath);
+  void AddUnitOf(uint32_t id, const std::string& blueprintPath, const KindLooked& kind, Vec3 position, const Quat& orientation, Vec3 size,
+                 const Vec3* feet, int footCount, const float* footTurns);
+
+ public:
+  struct Kind {
+    KindLooked looked;
+    const std::vector<uint32_t>* footBones = nullptr;
+    const Model* model = nullptr;
+    std::string path;
+  };
+
+ private:
+  std::map<std::pair<const Model*, std::string>, Kind> kinds_;  // (each kept for good, at its place)
 
   gfx::Device* device_;
   TextureCache* textures_;
@@ -262,6 +307,11 @@ class DeepTracks {
   bool fresh_ = true;        // to be cleared when next drawn into
   double clock_ = 0;
   uint32_t frame_ = 0, fadeCount_ = 0;
+  // [supcom-fork] (G3: 50,000 units) the units AddUnit was given since the last Begin, and the most of the last frames': the
+  // lists by unit are let go of when they hold twice that many (ids pile up over a long game), never under the counts
+  // they had (40,000, 20,000). With those alone, a battle of more units than that emptied them every frame - walkers_
+  // filled anew with 50,000 entries a frame; feet_ (over 20,000 walkers) lost every step, so walkers laid no footprints.
+  size_t unitsNow_ = 0, unitsSeen_ = 0;
   double lastPressed_ = -1e30;  // (when anything last pressed: long after it, nothing is left to fade)
   std::vector<Stamp> stamps_;   // since the last Draw
   std::vector<std::array<int, 5>> clears_;  // level, x0, z0, x1, z1 (x1 <= x0: the whole region)

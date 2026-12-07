@@ -48,6 +48,7 @@ class Connector {
   virtual double PingMs(int conn) const = 0;
   virtual double QuietMs(int conn) const = 0;  // since anything was last heard from it (-1: never)
   virtual void Accept(int /*conn*/) {}         // (an Incoming one)
+  virtual void SetTimeoutMs(int /*ms*/) {}     // (ours: how long a link may stay quiet; UDP only)
   // True when both ends of a pair should Connect (UDP: the two CONNECTs make one link); false when one connects and
   // the other is connected to (TCP: of a pair, the lower uid connects).
   virtual bool BothEndsConnect() const { return false; }

@@ -97,8 +97,9 @@ bool TextureSize(const Vfs* vfs, const std::string& vpath, int* width, int* heig
   return e.ok;
 }
 
-void PrefetchTextureSizes(const Vfs* vfs) {
+void PrefetchTextureSizes(const Vfs* vfs, const std::atomic<bool>* stop) {
   for (const std::string& file : vfs->FindFiles("/textures/ui", "*.dds")) {
+    if (stop && stop->load(std::memory_order_relaxed)) return;  // [supcom-fork] (texture_info.h)
     const std::string key = Vfs::Normalize(file);
     {
       std::lock_guard<std::mutex> lock(g_sizesLock);

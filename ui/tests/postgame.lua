@@ -2,8 +2,9 @@
 -- hotstats.lua; the host's moho64ui_GameMoments, ui/user/replay_timeline.cpp, GameSession::GameMoments). The game runs
 -- five minutes ahead (--fast-forward 3000), then the player's heavy bots (the game's own cheat callback makes the units)
 -- kill an experimental of the opponent's made beside them, and then the opponent's commander: a victory. Checked: the
--- host begins looking for the game's moments when the game is over, by itself (its own replay scanned, the engine's
--- ScanReplayMoments), not before; the score screen comes up the game's way; the moments found are the game's (the
+-- host hands out the game's moments when the game is over, by itself, not before (supcom-fork, 2026-11-28: found as
+-- the game is played, GameSession::StartLiveMoments, so complete at its end; before, its replay was scanned then, the
+-- engine's ScanReplayMoments); the score screen comes up the game's way; the moments found are the game's (the
 -- experimental killed, the commander killed where and when he was, his army defeated, the game's end for the winner);
 -- on the Graph page each is a marker along the top at its time, its line down through the graph, the mouse over one
 -- says what it was; the fighting strip along the bottom has its tallest column where the fighting was; the graphs of
@@ -165,6 +166,10 @@ ForkThread(function()
     local endTime = GetGameTimeSeconds()
     -- the host looks for the moments as soon as the game is over (its own replay scanned), not when asked
     check("the host begins looking for the moments when the game is over", waitFor(function() return moho64ui_GameMoments() ~= nil end, 3), true)
+    -- (supcom-fork: found as the game was played, so complete at once: nothing left to look for, the game's length)
+    local atEnd = moho64ui_GameMoments() or {}
+    check("the moments are complete at the game's end", atEnd.scanning == false and near((atEnd.ticks or 0) / 10, endTime, 1), true)
+    check("and the game's moments are among them", table.getn(atEnd.moments or {}) >= 4, true)
     local hotstats = import("/lua/ui/dialogs/hotstats.lua")
     waitFor(function() return hotstats.scoreData.history ~= nil end, 5)
     local sd = hotstats.scoreData

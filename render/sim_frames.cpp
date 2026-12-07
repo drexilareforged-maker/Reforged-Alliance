@@ -10,9 +10,14 @@
 #include <iterator>  // [session]
 #include <chrono>  // [spikes]
 
+#include "cpu_times.h"  // [supcom-fork] (measuring only: FrameAt's parts)
 #include "hitch_log.h"  // [spikes]
+#include "linalg.h"
+#include "unit_wear.h"  // [supcom-fork] (the renderer's worker threads, WearPool: the frame's units blended on them)
 
+#include "core/fpenv.h"    // [supcom-fork]
 #include "core/vfs.h"
+#include "core/workers.h"  // [supcom-fork]
 #include "sim/sim.h"
 #include "sim/sim_view.h"
 #include "sim/units.h"  // [byunit] (a shell's launcher)
@@ -23,6 +28,48 @@ namespace render {
 namespace {
 
 constexpr size_t kBeatsKept = 6;
+
+// [supcom-fork] (G3, measuring only: MOHO64UI_BEAT_PARTS=1) SimFrames::Beat in parts, on the beats' thread: each part's
+// mean over 100 beats in the log
+struct BeatClock {
+  static constexpr int kParts = 16;
+  bool on = false;
+  int at = -1;
+  std::chrono::steady_clock::time_point since;
+  double ms[kParts] = {};
+  const char* names[kParts] = {};
+  int beats = 0;
+  void Begin() {
+    static const bool wanted = std::getenv("MOHO64UI_BEAT_PARTS") != nullptr;
+    on = wanted;
+    at = -1;
+  }
+  void Mark(int part, const char* name) {
+    if (!on) return;
+    const auto now = std::chrono::steady_clock::now();
+    if (at >= 0) ms[at] += std::chrono::duration<double, std::milli>(now - since).count();
+    at = part, since = now, names[part] = name;
+  }
+  void End(size_t units) {
+    if (!on) return;
+    Mark(0, names[0]);
+    at = -1;
+    if (++beats < 100) return;
+    std::string said;
+    char part[96];
+    double all = 0;
+    for (int i = 0; i < kParts; ++i) all += ms[i];
+    for (int i = 0; i < kParts; ++i)
+      if (names[i] && ms[i] > 0) {
+        std::snprintf(part, sizeof part, "%s %s %.2f", said.empty() ? "" : " |", names[i], ms[i] / beats);
+        said += part;
+      }
+    printf("render: the beat's copy for the picture, the mean of %d beats (%zu units): %.2f ms in all:%s\n", beats, units, all / beats, said.c_str());
+    for (double& m : ms) m = 0;
+    beats = 0;
+  }
+};
+BeatClock beatClock;
 
 // A colour of the game's list: "ffRRGGBB".
 bool HexColor(const std::string& s, Vec3* out) {
@@ -83,6 +130,18 @@ struct SimFrames::Scratch {
   std::vector<moho::PropEvent> heldProps;  // [session] (HoldPropEvents: the next beat's, ahead of its own)
   std::unordered_map<uint32_t, uint32_t> poseOf;  // unit id -> index in poses, this beat
   std::unordered_map<std::string, uint32_t> nameIndex;
+  // [supcom-fork] (G3: 50,000 units; Beat) each view's pose and hidden bones by its place (-1 none), found by walking the
+  // three lists together: they come from the same walk over the simulation's units, in its order (UnitViews, UnitPoses,
+  // HiddenBones), so each list's entries come in the views' order. The maps above only where that does not hold (then
+  // said once in the log) and for MOHO64UI_CHECK_BEAT_WALK.
+  std::vector<int32_t> poseAt, hiddenAt;
+  // [supcom-fork] (Beat) the names each view's place had last beat, with their numbers: a unit's blueprint and mesh are
+  // looked up in nameIndex only when they are not the ones its place had (the same numbers: nameIndex never renumbers)
+  struct SlotName {
+    std::string blueprint, mesh;
+    uint32_t blueprintIndex = 0, meshIndex = 0;
+  };
+  std::vector<SlotName> slotNames;
   // [spikes] (AskBuildable, the simulation's thread only) every unit blueprint of the game; the kinds asked by a unit of
   // them, and by a finished one; the kinds named so far; the kinds that build something, in the order found, and the next
   // of them to ask again
@@ -182,7 +241,7 @@ void SimFrames::AdoptArmies(SimFrames& from) {  // [session]
   // many beats ran in between (the start's run-ahead, beats 1-29, while the map opened). Only into a reading that has numbered
   // nothing yet.
   const bool fresh = scratch_->nameIndex.empty();
-  if (fresh) scratch_->nameIndex = std::move(from.scratch_->nameIndex);
+  if (fresh) scratch_->nameIndex = std::move(from.scratch_->nameIndex), scratch_->slotNames.clear();  // ([supcom-fork] their numbers anew)
   std::lock_guard<std::mutex> lock(mutex_);
   if (fresh && names_.size() <= 1) names_ = std::move(names);
   armyColors_ = std::move(colors);
@@ -354,10 +413,19 @@ void SimFrames::TakeLooks(std::vector<BlueprintLook>* out) {
 // Copies what the renderer needs of the beat just computed.
 void SimFrames::Beat(const moho::Sim& sim) {
   Scratch& e = *scratch_;
-  moho::UnitViews(sim, &e.views);
+  BeatClock& bc = beatClock;  // [supcom-fork] (measuring only: MOHO64UI_BEAT_PARTS)
+  bc.Begin();
+  bc.Mark(1, "unit views");
+  // ([supcom-fork] G3: the views and the poses on the simulation's workers, idle right after its beat on this thread:
+  // each unit's in its own place, the same lists)
+  moho::WorkerPool& pool = const_cast<moho::Sim&>(sim).workers();
+  moho::UnitViews(sim, &e.views, &pool);
   if (watchBuildable_.load()) AskBuildable(sim);  // [spikes]
-  moho::UnitPoses(sim, &e.poses);
+  bc.Mark(2, "poses");
+  moho::UnitPoses(sim, &e.poses, &pool);
+  bc.Mark(3, "hidden bones");
   moho::HiddenBones(sim, &e.hidden);
+  bc.Mark(4, "shells, beams, effect events");
   moho::ProjectileViews(sim, &e.projectiles);
   moho::BeamViews(sim, &e.beams);
   moho::EffectEvents(sim, &e.effects);
@@ -446,11 +514,48 @@ void SimFrames::Beat(const moho::Sim& sim) {
       h.before = v.before;
       combat.health.push_back(h);
     }
-  e.poseOf.clear();
-  for (uint32_t i = 0; i < e.poses.size(); ++i) e.poseOf.emplace(e.poses[i].id, i);
-  e.hiddenOf.clear();
-  for (uint32_t i = 0; i < e.hidden.size(); ++i) e.hiddenOf.emplace(e.hidden[i].id, i);
+  bc.Mark(5, "the poses' and hidden bones' places");
+  {  // [supcom-fork] (Scratch::poseAt: the three lists walked together; the maps where that does not hold)
+    const size_t n = e.views.size();
+    e.poseAt.assign(n, -1);
+    e.hiddenAt.assign(n, -1);
+    size_t pi = 0, hi = 0;
+    for (size_t i = 0; i < n; ++i) {
+      const uint32_t id = e.views[i].id;
+      if (pi < e.poses.size() && e.poses[pi].id == id) e.poseAt[i] = static_cast<int32_t>(pi++);
+      if (hi < e.hidden.size() && e.hidden[hi].id == id) e.hiddenAt[i] = static_cast<int32_t>(hi++);
+    }
+    static const bool check = std::getenv("MOHO64UI_CHECK_BEAT_WALK") != nullptr;
+    const bool walked = pi == e.poses.size() && hi == e.hidden.size();
+    if (!walked || check) {
+      e.poseOf.clear();
+      for (uint32_t i = 0; i < e.poses.size(); ++i) e.poseOf.emplace(e.poses[i].id, i);
+      e.hiddenOf.clear();
+      for (uint32_t i = 0; i < e.hidden.size(); ++i) e.hiddenOf.emplace(e.hidden[i].id, i);
+      static uint64_t checked = 0, wrong = 0;
+      static bool told = false;
+      if (!walked && !told) told = true, printf("render: the beat's poses are not in its units' order (beat %u): looked up by their ids\n", sim.tick());
+      for (size_t i = 0; i < n; ++i) {
+        const auto posed = e.poseOf.find(e.views[i].id);
+        const auto hides = e.hiddenOf.find(e.views[i].id);
+        const int32_t p = posed != e.poseOf.end() ? static_cast<int32_t>(posed->second) : -1;
+        const int32_t h = hides != e.hiddenOf.end() ? static_cast<int32_t>(hides->second) : -1;
+        if (check && walked) {
+          ++checked;
+          if (p != e.poseAt[i] || h != e.hiddenAt[i]) ++wrong;
+        }
+        e.poseAt[i] = p, e.hiddenAt[i] = h;
+      }
+      if (check && walked && sim.tick() % 100 == 0)
+        printf("render: the beat's walk checked: %llu units, %llu not the same\n", static_cast<unsigned long long>(checked), static_cast<unsigned long long>(wrong));
+    }
+  }
   Beat_ beat;
+  {  // [supcom-fork] (G3: 50,000 units) the beat let go of last, its lists' room used again (sim_frames.h, spare_)
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (haveSpare_) beat = std::move(spare_), haveSpare_ = false;
+  }
+  beat.units.clear(), beat.bones.clear(), beat.projectiles.clear(), beat.beams.clear(), beat.entities.clear();
   beat.tick = sim.tick();
   beat.units.reserve(e.views.size());
   std::vector<std::string> fresh;
@@ -463,6 +568,7 @@ void SimFrames::Beat(const moho::Sim& sim) {
     return it->second;
   };
   const int focus = focus_.load();
+  bc.Mark(6, "sight circles");
   // what the focus army sees over the map, every beat (and once more, empty, when there is no such army any more)
   {
     int cells;
@@ -536,12 +642,22 @@ void SimFrames::Beat(const moho::Sim& sim) {
       sightWasOn_ = false;
     }
   }
+  bc.Mark(7, "the units' frame lines");
   for (const moho::UnitView& v : e.views) {
     FrameUnit u;
     u.id = v.id;
     if (focus > 0) u.recon = static_cast<uint8_t>(moho::ReconOf(sim, focus, v.id) & 0x7f);
-    u.blueprint = nameOf(v.blueprint);
-    if (!v.mesh.empty()) u.mesh = nameOf(v.mesh);
+    {  // ([supcom-fork] the names its place had last beat, else looked up: Scratch::slotNames)
+      const size_t at = static_cast<size_t>(&v - e.views.data());
+      if (at >= e.slotNames.size()) e.slotNames.resize(e.views.size());
+      Scratch::SlotName& s = e.slotNames[at];
+      if (s.blueprintIndex == 0 || s.blueprint != v.blueprint) s.blueprintIndex = nameOf(v.blueprint), s.blueprint = v.blueprint;
+      u.blueprint = s.blueprintIndex;
+      if (!v.mesh.empty()) {
+        if (s.meshIndex == 0 || s.mesh != v.mesh) s.meshIndex = nameOf(v.mesh), s.mesh = v.mesh;
+        u.mesh = s.meshIndex;
+      }
+    }
     std::memcpy(u.position, v.position, sizeof u.position);
     std::memcpy(u.orientation, v.orientation, sizeof u.orientation);
     u.health = v.health;
@@ -559,17 +675,17 @@ void SimFrames::Beat(const moho::Sim& sim) {
     u.shieldRatio = v.shieldRatio;
     std::memcpy(u.scrollPrev, v.scrollPrev, sizeof u.scrollPrev);
     std::memcpy(u.scroll, v.scroll, sizeof u.scroll);
-    auto posed = e.poseOf.find(v.id);
-    auto hides = e.hiddenOf.find(v.id);
-    if (posed != e.poseOf.end() || hides != e.hiddenOf.end()) {
+    const size_t at = static_cast<size_t>(&v - e.views.data());  // ([supcom-fork] its place: Scratch::poseAt)
+    const int32_t posed = e.poseAt[at], hides = e.hiddenAt[at];
+    if (posed >= 0 || hides >= 0) {
       // its bones that are away from rest, and those its script has hidden (a commander's
       // upgrades not bought yet, a factory's folded arms): one list in rising bone order, a
       // hidden bone said once, as hidden
       u.firstBone = static_cast<uint32_t>(beat.bones.size());
       static const std::vector<moho::BonePose> noneMoved;
       static const std::vector<int> noneHidden;
-      const std::vector<moho::BonePose>& moved = posed != e.poseOf.end() ? e.poses[posed->second].bones : noneMoved;
-      const std::vector<int>& hidden = hides != e.hiddenOf.end() ? e.hidden[hides->second].bones : noneHidden;
+      const std::vector<moho::BonePose>& moved = posed >= 0 ? e.poses[static_cast<size_t>(posed)].bones : noneMoved;
+      const std::vector<int>& hidden = hides >= 0 ? e.hidden[static_cast<size_t>(hides)].bones : noneHidden;
       size_t im = 0, ih = 0;
       for (;;) {
         while (im < moved.size() && moved[im].bone < 0) ++im;
@@ -597,6 +713,7 @@ void SimFrames::Beat(const moho::Sim& sim) {
   // Whom a script has hidden a thing from (SetVizToFocusPlayer / Allies / Enemies / Neutrals, 2 = 'Never'):
   // is a thing of `army` (from 1; 0: none) hidden from the army the picture is for? With no such army
   // it is as its own army sees it.
+  bc.Mark(8, "shells' and entities' lines");
   std::vector<int> towards;  // how the picture's army stands to each army: 0 enemy, 1 neutral, 2 ally
   if (focus > 0) {
     const std::vector<moho::ArmyView> armies = moho::ArmyViews(sim);
@@ -688,6 +805,7 @@ void SimFrames::Beat(const moho::Sim& sim) {
     beat.entities.push_back(f);
   }
   // how the scenery changed (the engine's list is emptied by taking it, which is why the simulation is not const here)
+  bc.Mark(9, "props, beams, ground");
   moho::PropEvents(const_cast<moho::Sim&>(sim), &e.props);
   if (!e.heldProps.empty()) {  // [session] (taken before the first beat: ahead of this beat's own)
     e.props.insert(e.props.begin(), std::make_move_iterator(e.heldProps.begin()), std::make_move_iterator(e.heldProps.end()));
@@ -825,6 +943,7 @@ void SimFrames::Beat(const moho::Sim& sim) {
       ground.push_back(std::move(g));
     }
   }
+  bc.Mark(10, "handed over (the lock, the lists)");
   std::lock_guard<std::mutex> lock(mutex_);
   for (std::string& n : fresh) names_.push_back(std::move(n));
   for (FrameEffectEvent& f : events) effectEvents_.push_back(std::move(f));
@@ -886,8 +1005,14 @@ void SimFrames::Beat(const moho::Sim& sim) {
       else if (propEvents_[i].kind != FramePropEvent::Seen && propEvents_[i].kind != FramePropEvent::Pose) propWaiting_.erase(propEvents_[i].id);
     }
   }
+  const size_t units = beat.units.size();
+  bc.Mark(11, "the beat kept, the oldest let go");
   beats_.push_back(std::move(beat));
-  while (beats_.size() > kBeatsKept) beats_.pop_front();
+  while (beats_.size() > kBeatsKept) {
+    if (!haveSpare_) spare_ = std::move(beats_.front()), haveSpare_ = true;  // ([supcom-fork] kept for its room)
+    beats_.pop_front();
+  }
+  bc.End(units);  // [supcom-fork]
 }
 
 uint32_t SimFrames::FirstTick() const {
@@ -924,17 +1049,143 @@ bool SimFrames::UnitAt(double tick, uint32_t id, float position[3], float orient
   return true;
 }
 
+// [supcom-fork] (G3: 50,000 units) BlendUnits (frame.cpp) for a frame of many units, on the renderer's worker threads
+// (WearPool): the same units with the same values, each written at its own place of `out` (kept from the frame before: a
+// frame's 50,000 units are 8 MB, and filling the list anew one unit after the other took most of FrameAt's 2 ms).
+//  - BlendUnits finds each unit's place in `b` by walking on through `b` from the place of the unit before (both lists in
+//    the ids' order). A chunk's walk is begun where a search through `b` for the id of the unit before the chunk's first
+//    ends - where BlendUnits' own walk stands there when both lists are in the ids' order - and each chunk says where
+//    its walk ended; when every chunk began where the one before it ended, each had BlendUnits' own place to begin at,
+//    and so every unit the same. Else (lists not in that order: never seen) BlendUnits itself does it over.
+//  - Each task in the calling thread's floating-point state: the same sums.
+// (MOHO64UI_NO_BLEND_WORKERS: BlendUnits, as before. MOHO64UI_CHECK_BLEND: BlendUnits run as well, every unit's every
+// value compared bit for bit; counts in the log.)
+namespace {
+constexpr size_t kBlendOnWorkers = 4096, kBlendChunk = 2048;
+
+bool SameBlended(const FrameUnit& x, const FrameUnit& y) {
+  auto bits = [](const auto& p, const auto& q) { return std::memcmp(&p, &q, sizeof p) == 0; };
+  return x.id == y.id && x.blueprint == y.blueprint && bits(x.position, y.position) && bits(x.orientation, y.orientation) && bits(x.health, y.health) &&
+         bits(x.maxHealth, y.maxHealth) && bits(x.fractionComplete, y.fractionComplete) && x.layer == y.layer && x.dead == y.dead &&
+         x.beingBuilt == y.beingBuilt && bits(x.workProgress, y.workProgress) && x.hasShield == y.hasShield && bits(x.shieldRatio, y.shieldRatio) &&
+         x.paused == y.paused && x.toggleCaps == y.toggleCaps && x.scriptBits == y.scriptBits && x.intelOn == y.intelOn &&
+         bits(x.stealthField, y.stealthField) && bits(x.scrollPrev, y.scrollPrev) && bits(x.scroll, y.scroll) && bits(x.treads, y.treads) &&
+         x.recon == y.recon && x.mesh == y.mesh && x.firstBone == y.firstBone && x.boneCount == y.boneCount && x.nextFirstBone == y.nextFirstBone &&
+         x.nextBoneCount == y.nextBoneCount;
+}
+
+void BlendUnitsOnWorkers(const FrameUnit* a, size_t countA, const FrameUnit* b, size_t countB, float t, std::vector<FrameUnit>* out,
+                         uint32_t nextBoneOffset, float farStep) {
+  static const bool off = std::getenv("MOHO64UI_NO_BLEND_WORKERS") != nullptr;
+  static const bool check = std::getenv("MOHO64UI_CHECK_BLEND") != nullptr;
+  // (MOHO64UI_WORKERS_FROM=<units>, checks: on the workers from that many units, for a check on an ordinary game)
+  static const char* fromSaid = std::getenv("MOHO64UI_WORKERS_FROM");
+  static const size_t from = fromSaid ? static_cast<size_t>(std::max(std::atoi(fromSaid), 1)) : kBlendOnWorkers;
+  moho::WorkerPool& pool = WearPool();
+  if (off || countA < from || pool.Threads() <= 1) {
+    BlendUnits(a, countA, b, countB, t, out, nextBoneOffset, farStep);
+    return;
+  }
+  out->resize(countA);
+  FrameUnit* to = out->data();
+  const size_t chunks = (countA + kBlendChunk - 1) / kBlendChunk;
+  const bool walks = b && t > 0;
+  static std::vector<size_t> begins, ends;
+  begins.assign(chunks, 0), ends.assign(chunks, 0);
+  if (walks)
+    for (size_t c = 1; c < chunks; ++c)
+      begins[c] = static_cast<size_t>(std::lower_bound(b, b + countB, a[c * kBlendChunk - 1].id, [](const FrameUnit& u, uint32_t id) { return u.id < id; }) - b);
+  const moho::FpState fp = moho::GetFpState();
+  pool.ParallelFor("render: units blended", countA, kBlendChunk, [&](size_t begin, size_t end, int) {
+    moho::SetFpState(fp);  // (the pool's own state restored after its tasks)
+    for (size_t at = begin; at < end;) {  // (a task is one chunk; without workers, all of them in turn)
+      const size_t chunk = at / kBlendChunk, chunkEnd = std::min(end, (chunk + 1) * kBlendChunk);
+      size_t j = begins[chunk];
+      for (size_t i = at; i < chunkEnd; ++i) {
+        // (BlendUnits' loop body, its `out->push_back(u)` the unit's own place)
+        FrameUnit u = a[i];
+        u.nextFirstBone = u.firstBone;
+        u.nextBoneCount = u.boneCount;
+        u.treads[0] = u.scroll[0];
+        u.treads[1] = u.scroll[1];
+        if (b && t > 0) {
+          while (j < countB && b[j].id < u.id) ++j;
+          if (j < countB && b[j].id == u.id && b[j].blueprint == u.blueprint) {
+            const FrameUnit& v = b[j];
+            float step2 = 0;
+            for (int k = 0; k < 3; ++k) step2 += (v.position[k] - u.position[k]) * (v.position[k] - u.position[k]);
+            if (farStep > 0 && step2 > farStep * farStep) {
+              if (t >= 0.5f) {
+                const float treads[2] = {v.scroll[0], v.scroll[1]};
+                u = v;
+                u.firstBone = u.nextFirstBone = v.firstBone + nextBoneOffset;
+                u.nextBoneCount = v.boneCount;
+                u.treads[0] = treads[0];
+                u.treads[1] = treads[1];
+              }
+              to[i] = u;
+              continue;
+            }
+            for (int k = 0; k < 3; ++k) u.position[k] += (v.position[k] - u.position[k]) * t;
+            Quat q = Nlerp({u.orientation[0], u.orientation[1], u.orientation[2], u.orientation[3]},
+                           {v.orientation[0], v.orientation[1], v.orientation[2], v.orientation[3]}, t);
+            u.orientation[0] = q.x;
+            u.orientation[1] = q.y;
+            u.orientation[2] = q.z;
+            u.orientation[3] = q.w;
+            u.fractionComplete += (v.fractionComplete - u.fractionComplete) * t;
+            u.health += (v.health - u.health) * t;
+            u.nextFirstBone = v.firstBone + nextBoneOffset;
+            u.nextBoneCount = v.boneCount;
+            for (int k = 0; k < 2; ++k) u.treads[k] = v.scrollPrev[k] + (v.scroll[k] - v.scrollPrev[k]) * t;
+          }
+        }
+        to[i] = u;
+      }
+      ends[chunk] = j;
+      at = chunkEnd;
+    }
+  });
+  bool inOrder = true;
+  if (walks)
+    for (size_t c = 1; c < chunks; ++c) inOrder = inOrder && begins[c] == ends[c - 1];
+  static uint64_t frames = 0, redone = 0, unitsChecked = 0, unitsWrong = 0;
+  ++frames;
+  if (!inOrder) {  // (a chunk's walk did not begin where BlendUnits' own stands: all by BlendUnits)
+    ++redone;
+    BlendUnits(a, countA, b, countB, t, out, nextBoneOffset, farStep);
+  }
+  if (check) {
+    static std::vector<FrameUnit> before;
+    BlendUnits(a, countA, b, countB, t, &before, nextBoneOffset, farStep);
+    if (before.size() != out->size()) unitsWrong += std::max(before.size(), out->size());
+    for (size_t i = 0; i < before.size() && i < out->size(); ++i) {
+      ++unitsChecked;
+      if (!SameBlended(before[i], (*out)[i])) ++unitsWrong;
+    }
+    if (frames % 200 == 0)
+      printf("render: blend check: %llu frames blended on the workers (%llu done over by BlendUnits), %llu units compared with BlendUnits', %llu not the same\n",
+             static_cast<unsigned long long>(frames), static_cast<unsigned long long>(redone), static_cast<unsigned long long>(unitsChecked),
+             static_cast<unsigned long long>(unitsWrong));
+  }
+}
+}  // namespace
+
 bool SimFrames::FrameAt(double tick, Frame* out) {
   std::lock_guard<std::mutex> lock(mutex_);
-  out->units.clear();
-  out->bones.clear();
+  // ([supcom-fork] the units' list is not emptied here: BlendUnits empties it itself, and the workers' blend writes each
+  // unit at its place in the list kept; nor the bones': they are set whole below)
   out->projectiles.clear();
   out->beams.clear();
   out->entities.clear();
   out->blend = 0;
   for (size_t i = namesForFrames_.size(); i < names_.size(); ++i) namesForFrames_.push_back(names_[i]);
   out->blueprints = &namesForFrames_;
-  if (beats_.empty()) return false;
+  if (beats_.empty()) {
+    out->units.clear();
+    out->bones.clear();
+    return false;
+  }
   tick = std::clamp(tick, static_cast<double>(beats_.front().tick), static_cast<double>(beats_.back().tick));
   size_t i = 0;
   while (i + 1 < beats_.size() && static_cast<double>(beats_[i + 1].tick) <= tick) ++i;
@@ -942,12 +1193,56 @@ bool SimFrames::FrameAt(double tick, Frame* out) {
   const Beat_* b = i + 1 < beats_.size() ? &beats_[i + 1] : nullptr;
   const float t = b ? static_cast<float>((tick - a.tick) / static_cast<double>(b->tick - a.tick)) : 0;
   out->tick = a.tick;
+  // (measuring only, MOHO64UI_RENDER_SIDEPARTS with MOHO64UI_RENDER_PARTS: this in its parts)
+  static const bool parts = std::getenv("MOHO64UI_RENDER_SIDEPARTS") != nullptr;
+  const char* outerPart = CpuTimes::Current();
+  if (parts) CpuTimes::Part("FrameAt: bones copied");
   // the bones of both beats, this beat's first: the units' spans for the next beat are moved behind them
-  out->bones = a.bones;
-  if (b) out->bones.insert(out->bones.end(), b->bones.begin(), b->bones.end());
+  // ([supcom-fork] G3: 50,000 units. With many bones, copied on the renderer's workers into the list kept from the
+  // frame before - the same list: this beat's bones, then the next's; 0.7 ms a frame on this thread at 50,000 units.
+  // MOHO64UI_NO_BLEND_WORKERS: as before. MOHO64UI_CHECK_BLEND: the list made as before too, every bone compared.)
+  {
+    static const bool bonesOff = std::getenv("MOHO64UI_NO_BLEND_WORKERS") != nullptr;
+    static const bool bonesCheck = std::getenv("MOHO64UI_CHECK_BLEND") != nullptr;
+    constexpr size_t kBonesOnWorkers = 65536, kBonesChunk = 32768;
+    const size_t na = a.bones.size(), nb = b ? b->bones.size() : 0;
+    moho::WorkerPool& pool = WearPool();
+    if (!bonesOff && na + nb >= kBonesOnWorkers && pool.Threads() > 1) {
+      out->bones.resize(na + nb);
+      FrameBone* to = out->bones.data();
+      const FrameBone* fromA = a.bones.data();
+      const FrameBone* fromB = b ? b->bones.data() : nullptr;
+      pool.ParallelFor("render: bones copied", na + nb, kBonesChunk, [&](size_t begin, size_t end, int) {
+        if (begin < na) std::copy(fromA + begin, fromA + std::min(end, na), to + begin);
+        if (end > na) std::copy(fromB + (std::max(begin, na) - na), fromB + (end - na), to + std::max(begin, na));
+      });
+      if (bonesCheck) {
+        static uint64_t frames = 0, bones = 0, wrong = 0;
+        std::vector<FrameBone> before = a.bones;
+        if (b) before.insert(before.end(), b->bones.begin(), b->bones.end());
+        if (before.size() != out->bones.size()) wrong += std::max(before.size(), out->bones.size());
+        for (size_t k = 0; k < before.size() && k < out->bones.size(); ++k) {
+          const FrameBone& x = before[k];
+          const FrameBone& y = out->bones[k];
+          ++bones;
+          if (x.bone != y.bone || std::memcmp(x.position, y.position, sizeof x.position) != 0 || std::memcmp(x.orientation, y.orientation, sizeof x.orientation) != 0 ||
+              x.hidden != y.hidden)
+            ++wrong;
+        }
+        if (++frames % 200 == 0)
+          printf("render: blend check: %llu frames' bones copied on the workers, %llu bones compared with the list made as before, %llu not the same\n",
+                 static_cast<unsigned long long>(frames), static_cast<unsigned long long>(bones), static_cast<unsigned long long>(wrong));
+      }
+    } else {
+      out->bones = a.bones;
+      if (b) out->bones.insert(out->bones.end(), b->bones.begin(), b->bones.end());
+    }
+  }
   out->blend = t;
-  BlendUnits(a.units.data(), a.units.size(), b ? b->units.data() : nullptr, b ? b->units.size() : 0, t, &out->units,
-             static_cast<uint32_t>(a.bones.size()), b ? farStep * static_cast<float>(b->tick - a.tick) : 0);
+  if (parts) CpuTimes::Part("FrameAt: units blended");
+  BlendUnitsOnWorkers(a.units.data(), a.units.size(), b ? b->units.data() : nullptr, b ? b->units.size() : 0, t, &out->units,
+                      static_cast<uint32_t>(a.bones.size()), b ? farStep * static_cast<float>(b->tick - a.tick) : 0);  // ([supcom-fork] BlendUnits, above)
+  if (parts) CpuTimes::Part(outerPart);
   // projectiles: between this beat and the next (a beat is a tenth of a second)
   out->projectiles = a.projectiles;
   const float span = b ? 0.1f * static_cast<float>(b->tick - a.tick) : 0;  // seconds from this beat to the next

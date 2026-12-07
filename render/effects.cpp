@@ -12,6 +12,7 @@
 
 #include "blasts.h"
 #include "build_effects.h"
+#include "cpu_times.h"  // [supcom-fork] (measuring only: Update's parts)
 #include "effect_files.h"
 #include "exhausts.h"  // (unitsfx)
 #include "volfx_log.h"  // (MOHO64_DEBUG_VOLFX)
@@ -212,9 +213,35 @@ void Effects::ReleaseHeld() {
   heldNow_ = 0;
 }
 
+// [supcom-fork] (G3: 50,000 units; effects.h) The place std::lower_bound gives for that id in the frame's units (the first
+// whose id is not smaller). Through the units' ids alone while Update runs with this frame: the search takes its steps by
+// the ids' order only, so it takes the same steps through the list of the ids and ends at the same place.
+std::vector<FrameUnit>::const_iterator Effects::UnitAt(const Frame& frame, uint32_t entity) const {
+  if (unitIdsOf_ != &frame)
+    return std::lower_bound(frame.units.begin(), frame.units.end(), entity, [](const FrameUnit& u, uint32_t id) { return u.id < id; });
+  std::vector<FrameUnit>::const_iterator found;
+  if (unitAtKept_ && unitAtId_ == entity) {  // (the one just looked for: the same place)
+    found = unitAtPlace_;
+  } else {
+    const auto at = std::lower_bound(unitIds_.begin(), unitIds_.end(), entity, [](uint32_t unit, uint32_t id) { return unit < id; });
+    found = frame.units.begin() + (at - unitIds_.begin());
+    unitAtKept_ = true, unitAtId_ = entity, unitAtPlace_ = found;
+  }
+  static const bool check = std::getenv("MOHO64UI_CHECK_EFFECT_UNITS") != nullptr;
+  if (check) {  // (the place found through the units as before, compared; counts in the log)
+    static uint64_t checked = 0, wrong = 0;
+    const auto before = std::lower_bound(frame.units.begin(), frame.units.end(), entity, [](const FrameUnit& u, uint32_t id) { return u.id < id; });
+    if (before != found) ++wrong;
+    if (++checked % 1000000 == 0)
+      printf("render: effects' units check: %llu units looked for by the ids' list, %llu not at the place the search through the units gives (%zu units)\n",
+             static_cast<unsigned long long>(checked), static_cast<unsigned long long>(wrong), frame.units.size());
+  }
+  return found;
+}
+
 bool Effects::Hidden(const Frame& frame, uint32_t entity) const {
   if (entity == kNone) return false;
-  auto unit = std::lower_bound(frame.units.begin(), frame.units.end(), entity, [](const FrameUnit& u, uint32_t id) { return u.id < id; });
+  auto unit = UnitAt(frame, entity);
   if (unit != frame.units.end() && unit->id == entity) return !unit->Seen();
   auto shot = projectileAt_.find(entity);
   if (shot != projectileAt_.end()) return !frame.projectiles[shot->second].seen;
@@ -229,7 +256,7 @@ bool Effects::Hidden(const Frame& frame, uint32_t entity) const {
 // [fogwar] Is that entity in the frame's lists (a unit, a shot, a script's entity with a mesh), so that Hidden can say?
 bool Effects::Listed(const Frame& frame, uint32_t entity) const {
   if (entity == kNone) return false;
-  auto unit = std::lower_bound(frame.units.begin(), frame.units.end(), entity, [](const FrameUnit& u, uint32_t id) { return u.id < id; });
+  auto unit = UnitAt(frame, entity);
   return (unit != frame.units.end() && unit->id == entity) || projectileAt_.count(entity) || entityAt_.count(entity) || beamAt_.count(entity);
 }
 
@@ -240,7 +267,7 @@ bool Effects::Explosion(const FrameEffectEvent& event, const Frame& frame) const
   if (n.size() >= 2 && n[0] == 4 && n[1] == 6 && event.blueprint == "glow_02" && event.text == "ramp_flare_02") return false;
   const uint32_t entity = event.entity;
   if (entity == kNone) return true;
-  auto unit = std::lower_bound(frame.units.begin(), frame.units.end(), entity, [](const FrameUnit& u, uint32_t id) { return u.id < id; });
+  auto unit = UnitAt(frame, entity);
   if (unit != frame.units.end() && unit->id == entity) return unit->dead;
   if (auto shot = projectileAt_.find(entity); shot != projectileAt_.end()) {  // (but a warp-in's light, thrown by its own effect)
     const uint32_t bp = frame.projectiles[shot->second].blueprint;
@@ -253,7 +280,7 @@ bool Effects::Explosion(const FrameEffectEvent& event, const Frame& frame) const
 bool Effects::AttachPoint(const Frame& frame, uint32_t entity, int bone, Vec3* position, Quat* orientation, const Model** remembered) {
   if (entity == kNone) return false;
   // a unit: the frame's units are in entity-id order
-  auto unit = std::lower_bound(frame.units.begin(), frame.units.end(), entity, [](const FrameUnit& u, uint32_t id) { return u.id < id; });
+  auto unit = UnitAt(frame, entity);
   if (unit != frame.units.end() && unit->id == entity) {
     Vec3 unitPosition = V(unit->position);
     Quat unitOrientation = Q(unit->orientation);
@@ -334,7 +361,7 @@ std::string Effects::FactionOfUnit(const std::string& id) {  // [wakes]
 
 float Effects::DyingWidth(const FrameEffectEvent& event, const Frame& frame) {
   if (event.entity == kNone || !frame.blueprints) return 0;
-  auto unit = std::lower_bound(frame.units.begin(), frame.units.end(), event.entity, [](const FrameUnit& u, uint32_t id) { return u.id < id; });
+  auto unit = UnitAt(frame, event.entity);
   if (unit == frame.units.end() || unit->id != event.entity || !unit->dead || unit->blueprint >= frame.blueprints->size()) return 0;
   const Model* model = models_->Unit((*frame.blueprints)[unit->blueprint]);
   if (!model || !model->ok) return 0;
@@ -348,7 +375,7 @@ std::string Effects::FactionOf(const FrameEffectEvent& event, const Frame& frame
   int army = event.army > 0 ? event.army - 1 : -1;  // (the script's army is counted from 1)
   std::string own;
   if (event.entity != kNone) {
-    auto unit = std::lower_bound(frame.units.begin(), frame.units.end(), event.entity, [](const FrameUnit& u, uint32_t id) { return u.id < id; });
+    auto unit = UnitAt(frame, event.entity);
     if (unit != frame.units.end() && unit->id == event.entity) {
       if (unit->blueprint < frame.blueprints->size()) own = FactionOfUnit((*frame.blueprints)[unit->blueprint]);
       if (army < 0) army = static_cast<int>(unit->Army());
@@ -609,7 +636,7 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
     // the faction's own version of the same name.
     if (unitEmitters && event.entity != kNone && frame.blueprints &&
         (f == "CreateAttachedEmitter" || f == "CreateEmitterOnEntity" || f == "CreateEmitterAtBone" || f == "CreateEmitterAtEntity")) {
-      auto unit = std::lower_bound(frame.units.begin(), frame.units.end(), event.entity, [](const FrameUnit& u, uint32_t id) { return u.id < id; });
+      auto unit = UnitAt(frame, event.entity);
       if (unit != frame.units.end() && unit->id == event.entity && unit->blueprint < frame.blueprints->size()) {
         std::string own = models_->EmitterByUnit(event.blueprint, (*frame.blueprints)[unit->blueprint]);
         if (!own.empty()) {
@@ -624,7 +651,7 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
   if (static const bool say = getenv("MOHO64_DEBUG_FXOWN") != nullptr; say && readsBlueprint && frame.blueprints) {
     std::string on = "nothing";
     if (event.entity != kNone) {
-      auto unit = std::lower_bound(frame.units.begin(), frame.units.end(), event.entity, [](const FrameUnit& u, uint32_t id) { return u.id < id; });
+      auto unit = UnitAt(frame, event.entity);
       if (unit != frame.units.end() && unit->id == event.entity && unit->blueprint < frame.blueprints->size()) {
         on = "unit " + (*frame.blueprints)[unit->blueprint];
       } else if (auto shot = projectileAt_.find(event.entity); shot != projectileAt_.end()) {
@@ -799,6 +826,23 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
 
 void Effects::Update(double tick, const Frame& frame) {
   const auto t0 = std::chrono::steady_clock::now();
+  // [supcom-fork] (G3: 50,000 units; effects.h, UnitAt) the frame's units' ids, for as long as this runs
+  static const bool idsOff = std::getenv("MOHO64UI_NO_EFFECT_IDS") != nullptr;
+  struct IdsHeld {
+    const Frame** of;
+    bool* kept;
+    ~IdsHeld() { *of = nullptr, *kept = false; }
+  } idsHeld{&unitIdsOf_, &unitAtKept_};
+  unitAtKept_ = false;
+  if (!idsOff) {
+    unitIds_.resize(frame.units.size());
+    for (size_t i = 0; i < frame.units.size(); ++i) unitIds_[i] = frame.units[i].id;
+    unitIdsOf_ = &frame;
+  }
+  // (measuring only, MOHO64UI_RENDER_SIDEPARTS with MOHO64UI_RENDER_PARTS: this in its parts)
+  static const bool parts = std::getenv("MOHO64UI_RENDER_SIDEPARTS") != nullptr;
+  const char* outerPart = CpuTimes::Current();
+  if (parts) CpuTimes::Part("effects: the frame's lists");
   projectileAt_.clear();
   beamAt_.clear();
   shotGlow_.clear();
@@ -811,6 +855,7 @@ void Effects::Update(double tick, const Frame& frame) {
   if (build_ && build_->On()) build_->TakeSites(frame, models_);  // (buildfx: the units under construction)
 
   if (!held_.empty() || !heldLater_.empty()) ReleaseHeld();  // [heldworld] (the world is shown again)
+  if (parts) CpuTimes::Part("effects: the beat's events applied");
   while (!pending_.empty() && static_cast<double>(pending_.front().tick) <= tick) {
     FrameEffectEvent& event = pending_.front();
     // when the game has run ahead: what began long ago and does not hang on anything is over, or
@@ -841,6 +886,23 @@ void Effects::Update(double tick, const Frame& frame) {
   }
 
   unlistedHidden = 0;  // [fogbeam]
+  if (parts) CpuTimes::Part("effects: each effect placed");
+  if (parts) {  // (measuring only: how many effects there are, of which kinds; in the log now and then)
+    static uint64_t calls = 0;
+    if (++calls % 600 == 0) {
+      size_t emitters = 0, trails = 0, beams = 0, attached = 0, onUnits = 0;
+      for (const auto& [id, e] : effects_) {
+        emitters += e.kind == Kind::Emitter, trails += e.kind == Kind::Trail, beams += e.kind == Kind::Beam || e.kind == Kind::TextureBeam;
+        attached += e.attached;
+        if (e.attached && e.entity != kNone) {
+          const auto unit = UnitAt(frame, e.entity);
+          onUnits += unit != frame.units.end() && unit->id == e.entity;
+        }
+      }
+      printf("render: effects: %zu live (%zu emitters, %zu trails, %zu beams), %zu attached, %zu of them on units; %zu projectiles, %zu entities, %zu units\n",
+             effects_.size(), emitters, trails, beams, attached, onUnits, frame.projectiles.size(), frame.entities.size(), frame.units.size());
+    }
+  }
   for (auto it = effects_.begin(); it != effects_.end();) {
     Effect& e = it->second;
     bool here = false;  // is what it hangs on in this frame
@@ -868,9 +930,11 @@ void Effects::Update(double tick, const Frame& frame) {
     const bool hidden = e.attached && (Hidden(frame, e.entity) || (e.unlistedUnseen && !Listed(frame, e.entity)));
     if (hidden && e.unlistedUnseen) ++unlistedHidden;
     switch (e.kind) {
-      case Kind::Emitter:
+      case Kind::Emitter: {
+        // ([supcom-fork] G3: the emitter found once for Running, Move and Hide below: Particles::PlaceOf)
+        const int place = particles_->PlaceOf(e.handle);
         // one that is not attached and has run out is forgotten (the particle system has ended it)
-        if (!particles_->Running(e.handle)) {
+        if (!particles_->RunningAt(place)) {
           const uint32_t id = it->first;
           ++it;
           End(id);
@@ -878,10 +942,10 @@ void Effects::Update(double tick, const Frame& frame) {
         }
         // [fogwar] (one made at a thing's bone and left there: hidden while the army does not see that thing now, as long
         // as the thing is in the frame; its particles already out live on)
-        if (!e.attached && e.entity != kNone && Listed(frame, e.entity)) particles_->Hide(e.handle, Hidden(frame, e.entity));
+        if (!e.attached && e.entity != kNone && Listed(frame, e.entity)) particles_->HideAt(place, Hidden(frame, e.entity));
         if (e.attached) {
-          particles_->Move(e.handle, e.position, e.orientation);
-          particles_->Hide(e.handle, hidden);
+          particles_->MoveAt(place, e.position, e.orientation);
+          particles_->HideAt(place, hidden);
           // (a glow on a shot in flight: it lights what it passes)
           if (here && !hidden && shotLight > 0) {
             auto shot = projectileAt_.find(e.entity);
@@ -903,6 +967,7 @@ void Effects::Update(double tick, const Frame& frame) {
           }
         }
         break;
+      }
       case Kind::Trail:
         if (!hidden) ribbons_->MoveTrail(e.handle, e.position);
         if (here && !hidden && shotLight > 0) {  // (a glowing trail's head lights as a glow does)
@@ -988,6 +1053,7 @@ void Effects::Update(double tick, const Frame& frame) {
     }
     ++it;
   }
+  if (parts) CpuTimes::Part(outerPart);
   // the shots in flight that glow: one light each, in its glow's colour (at most 400 lights a frame).
   // Only what flies: the slices of light the UEF builds with are "projectiles" too, dozens standing
   // in one place, and would pile their lights on a building site until it is white. And of shots

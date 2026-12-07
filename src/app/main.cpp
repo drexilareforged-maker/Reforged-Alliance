@@ -1560,6 +1560,9 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
 // MOHO64_FINGERPRINT + ".2".
 int RunTimes(const Options& o, Vfs& vfs, const std::vector<std::string>& hookDirs, const std::vector<std::string>& uids,
              const SessionDescription& launched, const std::string* stream) {
+  // [supcom-fork] MOHO64_LAYERS for every way into RunTimes (upstream turns it on in RunSim only, so a --session
+  // run never logged its layer times). Measuring only: layer zones read the clock and write their own counters.
+  if (getenv("MOHO64_LAYERS")) trace::SetLayers(true);
   SessionDescription session = launched;
   // The session's PreGameData into this run's own Game.prefs (mounted in main before the init file), before the
   // rules load: the map folder whose own blueprints they load, from the session (a replay: its own scenario), as

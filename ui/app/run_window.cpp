@@ -1,4 +1,5 @@
 // The host's live mode: the interface in a window, in real time, with the mouse and the keyboard.
+#include <cmath>
 #include <map>
 #include <algorithm>
 #include <chrono>
@@ -14,6 +15,8 @@
 #include "maui/control.h"
 #include "draw/draw.h"
 #include "draw/recorder.h"
+#include "draw/scaled_target.h"
+#include "maui/interface_scale.h"
 #include "maui/input.h"
 #include "maui/font.h"
 #include "script/script_state.h"
@@ -209,14 +212,21 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
   Window::Callbacks cb;
   // (hooks.held: the window holds its picture; the state shown gets no input, and a resize only makes the target anew)
   bool holding = false, resizeOwed = false, resizeOwed1 = false;
+  // [supcom-fork] (the interface's scale, maui/interface_scale.h: the window's pixels divided by it on the way in)
+  auto inUi = [](const UiEvent& e) {
+    UiEvent o = e;
+    const float scale = InterfaceScale(e.head);
+    if (scale != 1.0f) o.x = e.x / scale, o.y = e.y / scale;
+    return o;
+  };
   cb.mouseMove = [&](const UiEvent& e) {
-    if (!holding) MouseMove(current().L(), current().ui(), e);
+    if (!holding) MouseMove(current().L(), current().ui(), inUi(e));
   };
   cb.mouseButton = [&](const UiEvent& e, bool pressed, bool dbl) {
-    if (!holding) MouseButton(current().L(), current().ui(), e, pressed, dbl);
+    if (!holding) MouseButton(current().L(), current().ui(), inUi(e), pressed, dbl);
   };
   cb.mouseWheel = [&](const UiEvent& e) {
-    if (!holding) MouseWheel(current().L(), current().ui(), e);
+    if (!holding) MouseWheel(current().L(), current().ui(), inUi(e));
   };
   cb.key = [&](const UiEvent& e) { return !holding && KeyEvent(current().L(), current().ui(), e); };
   cb.focus = [&](bool inFront) {
@@ -291,6 +301,7 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
   std::unique_ptr<SoftwareTarget> target1;
   RecordingTarget recorder1;
   IncrementalPainter painter1;
+  ScaledPixelStore scaledPixels1;  // [supcom-fork] (the second head's, draw/scaled_target.h)
   long long shown1 = 0;
   int sinceShown1 = 0;
   bool rendered2 = false;             // (head 1 shown by the renderer's second window now)
@@ -302,13 +313,13 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
       return e;
     };
     cb1.mouseMove = [&, onHead1](const UiEvent& e) {
-      if (!holding) MouseMove(current().L(), current().ui(), onHead1(e));
+      if (!holding) MouseMove(current().L(), current().ui(), inUi(onHead1(e)));
     };
     cb1.mouseButton = [&, onHead1](const UiEvent& e, bool pressed, bool dbl) {
-      if (!holding) MouseButton(current().L(), current().ui(), onHead1(e), pressed, dbl);
+      if (!holding) MouseButton(current().L(), current().ui(), inUi(onHead1(e)), pressed, dbl);
     };
     cb1.mouseWheel = [&, onHead1](const UiEvent& e) {
-      if (!holding) MouseWheel(current().L(), current().ui(), onHead1(e));
+      if (!holding) MouseWheel(current().L(), current().ui(), inUi(onHead1(e)));
     };
     cb1.key = cb.key;  // (keys are global; it never has the keyboard, but should the system give it a key)
     cb1.resized = [&](int w, int h) {
@@ -352,18 +363,27 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
   std::string pointerTexture, pointersShown;
   int pointerX = 0, pointerY = 0;
   bool pointerHidden = false, pointerKnown = false;
+  float pointerScale = 1.0f;  // [supcom-fork] (the interface's scale the pointer was made at)
   auto updatePointer = [&](UserState& user) {
     std::string texture;
     int hotX = 0, hotY = 0;
     bool hidden = false;
     if (!CurrentCursor(user.L(), &texture, &hotX, &hotY, &hidden)) return;
-    if (pointerKnown && texture == pointerTexture && hotX == pointerX && hotY == pointerY && hidden == pointerHidden) return;
-    pointerKnown = true, pointerTexture = texture, pointerX = hotX, pointerY = hotY, pointerHidden = hidden;
+    const float scale = InterfaceScale(0);
+    if (pointerKnown && texture == pointerTexture && hotX == pointerX && hotY == pointerY && hidden == pointerHidden && scale == pointerScale) return;
+    pointerKnown = true, pointerTexture = texture, pointerX = hotX, pointerY = hotY, pointerHidden = hidden, pointerScale = scale;
     window.HidePointer(hidden);
     if (window2) window2->HidePointer(hidden);  // ([head2] the same pointer over both windows)
     if (hidden) return;
     static const Image none;
-    const Image& image = texture.empty() ? none : LoadTexture(ScriptState::From(user.L())->vfs(), texture);
+    const Image& original = texture.empty() ? none : LoadTexture(ScriptState::From(user.L())->vfs(), texture);
+    // [supcom-fork] (the pointer as big as the interface: its picture and its hot spot times the scale)
+    Image bigger;
+    if (scale != 1.0f && original.valid()) {
+      ScaleImageCopy(original, scale, &bigger);
+      hotX = static_cast<int>(std::lround(hotX * scale)), hotY = static_cast<int>(std::lround(hotY * scale));
+    }
+    const Image& image = bigger.valid() ? bigger : original;
     bool made = image.valid() && window.SetPointer(image.pixels.data(), image.width, image.height, hotX, hotY);
     if (!made) window.SetPointer(nullptr, 0, 0, 0, 0);
     if (window2 && !(made && window2->SetPointer(image.pixels.data(), image.width, image.height, hotX, hotY)))
@@ -395,6 +415,7 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
   const bool dirtyCheck = std::getenv("MOHO64UI_DIRTY_CHECK") != nullptr;
   RecordingTarget recorder;
   IncrementalPainter painter;
+  ScaledPixelStore scaledPixels;  // [supcom-fork] (draw/scaled_target.h: the pixel blocks' pictures)
   IntRect hostDrawn;  // what the host drew over the interface last frame (its notice)
   long long checkedFrames = 0, wrongFrames = 0;
   long long busyFrames = 0;  // frames shown while a beat ran on its own thread
@@ -525,9 +546,9 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
         heldShown = holding = false;
         std::vector<uint32_t>().swap(heldCopy);
         hostDrawn = IntRect{0, 0, target->Width(), target->Height()};
-        if (resizeOwed && (current().ui().width() != target->Width() || current().ui().height() != target->Height()))
+        if (resizeOwed && (current().ui().windowWidth() != target->Width() || current().ui().windowHeight() != target->Height()))
           current().ui().Resize(target->Width(), target->Height());
-        if (resizeOwed1 && target1 && (current().ui().width(1) != target1->Width() || current().ui().height(1) != target1->Height()))
+        if (resizeOwed1 && target1 && (current().ui().windowWidth(1) != target1->Width() || current().ui().windowHeight(1) != target1->Height()))
           current().ui().Resize(1, target1->Width(), target1->Height());
         resizeOwed = resizeOwed1 = false;
         painter1.Invalidate();
@@ -580,9 +601,22 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
       {
       MOHO_LAYER_ZONE(Ui, "ui: drawing the interface");
       NoteFramePart("drawing the interface");
+      // [supcom-fork] (the interface's scale, maui/interface_scale.h: a new one lays the state shown out again, as a
+      // resize does, and it is drawn through a ScaledTarget)
+      if (user.ui().scaleSerial != InterfaceScaleSerial()) {
+        user.ui().ApplyInterfaceScale(user.L());
+        painter.Invalidate();
+      }
+      const float uiScale = InterfaceScale(0);
+      scaledPixels.NextFrame();
       if (incremental) {
         recorder.Begin(target->Width(), target->Height());
-        user.ui().Render(user.L(), recorder, 0);
+        if (uiScale != 1.0f) {
+          ScaledTarget scaled(recorder, uiScale, &scaledPixels);
+          user.ui().Render(user.L(), scaled, 0);
+        } else {
+          user.ui().Render(user.L(), recorder, 0);
+        }
         parts.recording = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
         if (longFrames.thresholdMs > 0) {
           double slowMs = 0;
@@ -606,7 +640,12 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
         }
       } else {
         target->Clear(clearColor);
-        user.ui().Render(user.L(), *target, 0);
+        if (uiScale != 1.0f) {
+          ScaledTarget scaled(*target, uiScale, &scaledPixels);
+          user.ui().Render(user.L(), scaled, 0);
+        } else {
+          user.ui().Render(user.L(), *target, 0);
+        }
         changed = IntRect{0, 0, target->Width(), target->Height()};
       }
       }
@@ -644,13 +683,26 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
         }
         const uint32_t clear1 = second ? 0x00000000u : 0xff000000u;
         UserState& user1 = current();  // (eachFrame may have replaced the state shown)
+        // [supcom-fork] (the interface's scale on the second head too, maui/interface_scale.h)
+        const float uiScale1 = InterfaceScale(1);
+        scaledPixels1.NextFrame();
         if (incremental) {
           recorder1.Begin(target1->Width(), target1->Height());
-          user1.ui().Render(user1.L(), recorder1, 1);
+          if (uiScale1 != 1.0f) {
+            ScaledTarget scaled1(recorder1, uiScale1, &scaledPixels1);
+            user1.ui().Render(user1.L(), scaled1, 1);
+          } else {
+            user1.ui().Render(user1.L(), recorder1, 1);
+          }
           changed1 = painter1.Paint(recorder1.commands(), *target1, clear1, IntRect{});
         } else {
           target1->Clear(clear1);
-          user1.ui().Render(user1.L(), *target1, 1);
+          if (uiScale1 != 1.0f) {
+            ScaledTarget scaled1(*target1, uiScale1, &scaledPixels1);
+            user1.ui().Render(user1.L(), scaled1, 1);
+          } else {
+            user1.ui().Render(user1.L(), *target1, 1);
+          }
           changed1 = IntRect{0, 0, target1->Width(), target1->Height()};
         }
         if (second) {

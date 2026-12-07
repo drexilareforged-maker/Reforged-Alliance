@@ -317,6 +317,8 @@ size_t Window::ProcessMemory() {
 #endif
 }
 
+size_t Window::ProcessCommitted() { return ProcessMemory(); }  // [supcom-fork] (the resident size: as near as this has)
+
 void Window::SetMode(bool full, int width, int height, const Screen* on) {
   if (!sdl_) return;
   SDL_Window* w = Sdl(sdl_);

@@ -28,6 +28,7 @@
 #include "core/hostfs.h"
 #include "core/log.h"
 #include "net/discovery.h"
+#include "net/gpgnet.h"  // [supcom-fork]
 #include "net/lobby_core.h"
 #include "script/script_state.h"
 #include "sim/replay.h"
@@ -209,6 +210,11 @@ int l_InternalCreateLobby(lua_State* L) {
   lobby->protocol = protocol;
   lobby->owner = UserState::From(L);
   lobby->core = std::make_unique<net::LobbyCore>(std::move(connector), name, uid, maxConnections > 0 ? maxConnections : 16);
+  // [supcom-fork] an online game's lobby (GPGNet, step 6): its peers come from the launcher
+  if (net::GpgNetConnected() && protocol != "None") {
+    lobby->core->SetExternalPeers(true);
+    Logf(LogLevel::Info, "LOBBY: an online lobby: its peers come from the launcher (GPGNet)");
+  }
   lobby->Hook();
   // Inferred: the script object is a new table with the given class as its metatable.
   lua_newtable(L);
@@ -501,7 +507,12 @@ int l_LaunchGame(lua_State* L) {
   // A lobby with peers: every player's program launches the same game (FAF's lobby.lua: the host broadcasts
   // {Type = 'Launch', GameInfo = ...} and calls LaunchGame, each joiner calls it with that table), and the lobby's
   // network goes to the game (0x7c4a8e: the client manager over the lobby's connector).
-  if (lobby->core->Networked()) {
+  // [supcom-fork] (a saved online game resumed is a network game even with nobody else back: its empty seats go to the
+  // AI there, and its orders come from the save; task F)
+  lua_getfield(L, 2, "SC64Resume");
+  const bool resume = lua_istable(L, -1);
+  lua_pop(L, 1);
+  if (lobby->core->Networked() || (resume && lobby->core->HasConnector())) {
     const auto& launchNet = UserState::From(L)->config().launchNetworkSession;
     if (!launchNet) why = "this host cannot start a network game";
     if (!launchNet || !launchNet(L, 2, lobby->core.get(), &why)) {
@@ -530,6 +541,23 @@ int l_LaunchGame(lua_State* L) {
 // table has none). Nothing is returned; a session that cannot start is a script error, as in the
 // original (the briefing's pcall shows it: "Error loading map"). The front end then closes, as
 // after a lobby's launch.
+// [supcom-fork] moho64ui_Rejoin{ File, Uid, Port, Peers = { {Address, Uid}, ... } } (ours, 2026-12-02): this player
+// comes back into a network game under way (GameSession::LaunchRejoin). True, or false and the reason.
+int l_Rejoin(lua_State* L) {
+  luaL_checktype(L, 1, LUA_TTABLE);
+  lua_settop(L, 1);
+  const auto& launch = UserState::From(L)->config().launchRejoin;
+  std::string why = "this host cannot rejoin a game";
+  if (launch && launch(L, 1, &why)) {
+    lua_pushboolean(L, 1);
+    return 1;
+  }
+  Logf(LogLevel::Warning, "moho64ui: rejoining failed: %s", why.c_str());
+  lua_pushboolean(L, 0);
+  lua_pushstring(L, why.c_str());
+  return 2;
+}
+
 int l_LaunchSinglePlayerSession(lua_State* L) {
   luaL_checktype(L, 1, LUA_TTABLE);
   lua_settop(L, 1);
@@ -670,6 +698,7 @@ int l_DiscoveryDestroy(lua_State* L) {
 
 void RegisterLobbyBindings(lua_State* L) {
   SetGlobal(L, "LaunchSinglePlayerSession", l_LaunchSinglePlayerSession);
+  lua_register(L, "moho64ui_Rejoin", l_Rejoin);  // [supcom-fork]
   const char* cls = "CLobby";
   SetGlobal(L, "InternalCreateLobby", l_InternalCreateLobby);
   SetMethod(L, cls, "HostGame", l_HostGame);

@@ -1,0 +1,994 @@
+# FA-Remaster fork: changes
+
+Our fork of FA-Remaster (MIT, upstream commit 7fd310d, 2026-11-27). Upstream's LICENSE is kept in `src/LICENSE`.
+
+- `src/`: the fork's source. Every change is marked `[supcom-fork]` in the code.
+- Upstream copy, never edited: `engines/fa-remaster/7fd310d/src/FA-Remaster-7fd310d3b8cc76e04d9be6d7e7664119e05e07d5`
+- `fork.patch`: the whole diff against upstream. Regenerate it with `py -I tools/forkdiff.py` after every change.
+
+## Rules for every change
+
+1. **Same game.** The fingerprint must stay identical to upstream on both gates, at 16 threads, at 1 thread, and with shuffled turns (`MOHO64_PAR_CHECK=shuffle`):
+   - **G1**, an AI game: `bench/run-gate.ps1`, four AIs on Seton's Clutch, 4,000 beats.
+   - **S1**, the stress battle: `bench/run-faremaster.ps1 -Fingerprint`, 10,000 units.
+2. **The gate must reach the change.** A zone count in `sim.log` proves it.
+3. **Measured faster.** Alternate runs of upstream and the fork, three pairs, at 50,000 units in parallel order. All three pairs must favour the fork.
+4. **Keep the record here:** what changed, the gates, and the timing.
+
+## Builds
+
+| Build | moho64.exe SHA-256 | Changes |
+|---|---|---|
+| upstream 7fd310d | 6b92059a... | none |
+| fork-opt1 | fe652edd... | instrumentation, opt 1 |
+| fork-opt3 | 49e4b31b... | instrumentation, opts 1 to 3 |
+| fork-opt5 | e35fbca9... | instrumentation, opts 1 to 5 |
+
+The game, `build-ui/moho64ui.exe`:
+
+| Build | moho64ui.exe SHA-256 | Changes |
+|---|---|---|
+| ui-1 (2026-11-27) | not recorded | opts 1 to 5 |
+| ui-2 (2026-11-28) | 8075b4fd... | opts 1 to 5, Save no longer hangs |
+| ui-3 (2026-11-28) | 35afcca6... | plus the dragger key fix; area reclaim (Lua files, read at start) |
+| ui-4 (2026-11-28) | aad8a7ed... | plus `moho.UIWorldView:LeftClickOrder`, so the area box takes the press (game fix 2c) |
+| ui-5 (2026-11-28) | 0cf12435... | plus the score screen's moments found as the game is played, and no start-up wait on a direct launch (game fixes 3 and 4) |
+| ui-6 (2026-11-28) | f686026b... | plus the last game's replay kept before the next game writes over it (game fix 5) |
+| ui-7 (2026-11-28) | 14ae5620... | plus `--replay <file>`: a replay played at once (game fix 6) |
+| ui-8 (2026-11-28) | 55c67c13... | plus paused beats at ten a second in a local game, one a frame at most (game fix 7) |
+| ui-9 (2026-11-29) | e403fb08... | plus `--open lan` and `--join <address:port>`, for the launcher's Multiplayer page (game fix 8) |
+| ui-10 (2026-11-29) | 6e3f8e51... | plus the lobby's version check: program, game code, our scripts, the map and the mods matched before a launch (game fix 9) |
+| ui-11 (2026-11-29) | 4bbf64cc... | plus real saved games: Save writes the game so far, Load (and `--load <file>`) continues it live (game fix 10) |
+| ui-12 (2026-11-29) | e1f09b1c... | plus the unit views refilled in place: the interface's per-beat unit refresh 34% cheaper at 50,000 units (opt 6) |
+| ui-13 (2026-11-29) | 194f0496... | plus the renderer's unit listing at 50,000 units (opt 7) and the latency limiter on fast screens and full screen (render fix 1): 50,000 units 8.4 â†’ 21â€“22 FPS at 2560x1440 |
+| ui-15 (2026-11-29) | 6480100a... | plus the beat's sounds decided without whole unit views, and the interface's store walked and swapped (opt 9): 50,000 units at real time in the window, 15.3 / 15.6 FPS full screen |
+| ui-14 (2026-11-29) | be22264c... | plus the frames' upload pages let go of (render fix 2: 18.6 â†’ 5.7 GB at 100,000 units) and the beat's copies for the picture and the interface made faster and on the sim's workers (opt 8: the game's speed in the window at 50,000 units 0.55 â†’ 0.75â€“0.82) |
+| ui-16 (2026-11-30) | 0b274a72... | plus spectating: a game the player watches from its start, his source set, its save continued with him watching on, and a note on how to switch views (game fix 11) |
+| ui-17 (2026-11-30) | 986d4ae5... | plus the launcher's link for online games: `--gpgnet`, GpgNetSend, the launcher's lobby commands, peers named by the launcher (game fix 12) |
+| ui-18 (2026-11-30) | 986d4ae5... | the same program; our lobby script waits for a slow first version check (game fix 13) |
+| ui-19 (2026-11-30) | 4983f714... | plus the units' wear and dirt watched on worker threads (opt 10): 50,000 units 18.1 / 18.2 FPS at real time |
+| ui-20 (2026-11-30) | 46de1a19... | plus the renderer's unit listing and the wear's looks on worker threads, deep tracks by kind, the frame's units blended on the workers, the effects' unit lookups (opt 11, first part): 50,000 units 23.8 / 23.4 FPS at real time |
+| (source, not staged: 2026-12-01 evening) | (the program as ui-30's) | the Reforged AI's new core for Advanced and Extreme: a fair threat map (`ui/data/reforged/threat.lua`), the land army's scored jobs and each unit's own orders five times a second (`command.lua`: focus fire, kiting, the hurt sent back for repair, squads breaking off), the engineers' scored choice of extractor, field or rock; its settings tuned by `tools/ai_tune.py` |
+| ui-37 (2026-12-02) | a9354410... | rejoining a battle under way (game fix 29): the player's game catches up from the battle's replay while the others play on, the lockstep lets them back in at a beat every game agrees on, the AI hands their army back; hotbuild keys and the build icons' keys, the mass markers' size (game fix 28); the Reforged AI as ui-35's (v3) |
+| ui-38 (2026-12-03) | 7f0468dd... | orders for a factory's queued units (game fix 31): Alt and a left click on a queued item, then clicks on the ground, give that item's units their own orders in place of the factory's; the engine of game fix 30 (the AI's slow parts in C++); the Reforged AI as ui-35's (v3) |
+| ui-39 (2026-12-03) | bab6a206... | Alt and a right click on a queued item adds one more at the queue's end as an entry of its own (game fix 32), so each can be given its own orders; the Reforged AI as ui-35's (v3). Promoted to the playable build on the user's word |
+| ui-40 (2026-12-04) | ac2e41bb... | ui-39's game with the Reforged AI v4 as the ladder tests it (the threat map, the army's scored jobs and unit-by-unit orders, the engineers' scored choices, the tuned values, the commander kept behind the base, and rounds 1 to 6's keeps; its slow parts in C++), the strongest we have measured against M28 (median defeat 29:19 over ten games on Seton's Clutch; v3's games there ended at 13 to 23 min); the round 7 to 13 code (the economy modules, the calculator's opening, the fight simulator's gate, the defence graft) in the files but switched off; the engine's `ReforgedFast.Battle3` (the fight simulator) added. Promoted to the playable build on the user's word |
+| ui-41 (2026-12-05) | da70395c... (the release engine, with the scripts' sandbox) | the Reforged AI's development line as scoreboard dev3 measured it (staged from work/ai-ladder/snap-rel41 = snap-dev3 with the interface layer below, release.ps1 -From): adjacency for every structure (the game's own bonus tables read at run time), reclaim (own wrecks first, fields by value), the live economy calculator (budgets by income, extractor and factory upgrades), small-map play (army first against an early rush), the siege answers (spotters first; Aeon umbrella and duel group; UEF set), rounds 7-13 economy and defences (Advanced and Extreme; the lower levels as ui-40); the game's own classic AIs listed again after ours (the lobby's AI list keeps the game's list, ours first); the Key Bindings import from another client's profile removed; the launcher's messages for the battle's display kept for it when the menu's loop reads them first (a server notice sent as the battle began was dropped); game fix 33 (the UEF factories' pause). **Scrubbed** (tools/release_scrub.py, run by release.ps1 -Stage): no comment in the build's scripts, no file serving another script set, the few names of the reference AI renamed; 0 mentions left. Against the reference AI on Seton's Clutch median defeat 29:30 over ten games (ui-40 29:19); against the Rush AI 3 of 4 alive at 40:00 on SCMP_007/016. Promoted on the user's word ("go ahead and push out ui-41") |
+| ui-42 (2026-12-06) | da70395c... (ui-41's release engine, unchanged) | ui-41 with one fix to the Reforged AI's lower levels (Novice, Apprentice, Intermediate share a plain path): Intermediate built no extractor in 6 games of 10 in the AI matrix (tools/ai_matrix run-1), the live game's too. Cause: the factories wanted followed the momentary mass income; a reading of +5 at 0:47 with no extractor made it begin a second factory on the opening's store, and at +1 after it no build finished for minutes, so no engineer came free for an extractor. Now the lower levels size their factories by their extractors' income, as the higher levels do since v3, and a mass stall with energy in store no longer asks for generators. Staged from work/ai-ladder/snap-rel42 = snap-rel41 with that change (ui/data/reforged/ai.lua WantedFactories, NeedPower); the sim fixes and mods unchanged since ui-41 |
+| ui-43 (2026-12-06) | c1a52c08... (the release engine with the interface scale) | the interface scale (Options > Interface Scale 100-250%: the original's layouts drawn bigger with sharp text, the mouse pointer, both heads, the minimap at the window's pixels; maui/interface_scale.h, draw/scaled_target.h, maui/scaled_world_source.h); Reforged or Vanilla (the lobby's ReforgedMode: Vanilla leaves out every Reforged addition, the engine's fixes kept; ui/data/reforged/mode.lua and the data/fixes-stock hooks); the campaign from the launcher (/campaign new|continue|select, ui/data/stock/hook/lua/ui/uimain.lua) and the original's briefing working again (the FAF-era briefing hook emptied); the lower AI levels' light reclaim and navy on ui-42's AI. Staged from work/ai-ladder/snap-rel44 (the source's ui/data with snap-rel43's AI + the navy) |
+| ui-36 (2026-12-01) | a3008249... | the QoL list's in-game parts, ours (game fix 27): score board, economy panel with one-click extractor upgrades, stall warning, Notify, map painting, hotkey labels, commander upgrades on one bar, range rings of any unit under the mouse, strategic icon size, chat mute and cooldown and commands; decapitation, the overflow switch, the reconnect window; UI mods and muted players from the launcher; the server's notice in a running game; the Reforged AI as ui-35's (v3) |
+| ui-35 (2026-12-01) | 5c40dfb2... | live replays, a replay played as its file grows (game fix 25); the score panel's clock says the real game speed beside the one asked for (game fix 26); the Reforged AI as ui-34's (v3: the new core waits for its tuning) |
+| ui-34 (2026-12-01) | f757d8cc... (the program as ui-30's) | the commander's build menu there at the start without a click; engineering drones for every faction as a lobby option, ours; the game speed adjustable from the launcher's lobby (game fix 24) |
+| ui-33 (2026-12-01) | f757d8cc... (the program as ui-30's) | area reclaim on the original's scripts mended (the box stayed on the screen and nothing was reclaimed: the hunt used FAF's `EntityId` field, and the box's bitmaps were left to a dragger OnDestroy the original's class never runs); the build range ring of commanders and engineers, ours (game fix 23); the Reforged AI as in the test build ui-32 and after |
+| ui-32 (2026-12-01, the test build) | f757d8cc... (the program as ui-30's) | the Reforged AI's economy on M28's marks: the spend shared out as M28 shares it (factories on its clock to 21, tier-2 factories before extractor upgrades, no guns before seven minutes, power to its curve), the near fields before the far extractors, the land army held home until it outweighs the enemy by the clock, the hunt in minutes four to seven only, the commander home after seven |
+| ui-31 (2026-12-01) | f757d8cc... (the program as ui-30's) | the Reforged AI version 3: the economy rebuilt (reclaim crews on whole fields and the big wrecks, every mass point of its half, guards on the outer extractors, power and upgrades paced by the store), the Advanced level's commander forward with an escort and its bombers behind its scouts; the lobby's list of AIs is the Reforged AI alone (the user: "just have the reforged AI") |
+| ui-30 (2026-12-01) | f757d8cc... | plus our own attack-move button, reclaim labels, ten more army colours and Share on defeat, all our own scripts on the original's; the units drawn in their lobby colour on the original's scripts (game fix 22) |
+| ui-29 (2026-12-01) | 1b195918... | Reforged on the original game's own scripts only: no FAF code and no M28 in the build; the Reforged AI back in four levels beside the game's own AIs (game fix 21) |
+| ui-28 (2026-12-01) | 6a475c87... (the program as ui-27's) | the Reforged AI left out of the lobbies' lists for now: M28 and the game's own AIs only |
+| ui-27 (2026-11-30) | 6a475c87... (as ui-26: the program is the same; the AI is in data/ and ui/data/) | plus the Reforged AI in levels (Novice to Advanced offered; Extreme in the code, left out of the lists, the user 2026-12-01); ui-26's fix 20 in it (ui-26 was staged, never published). Live 2026-12-01 |
+| ui-26 (2026-11-30) | 6a475c87... | plus a player who quits an online game no longer stops it for the others, and an online game's speed asked for stops at +10 (game fix 20) |
+| ui-25 (2026-11-30) | 447d04f9... | plus the Reforged AI (ours), the engine's switch to the original game's own scripts where the game's files are those, and our first layer for them (game fixes 18 and 19) |
+| ui-24 (2026-11-30) | 394b0d25... | plus an AI taking over a player who leaves, and online games saved and resumed from a launcher lobby (game fixes 16 and 17) |
+| ui-23 (2026-11-30) | 3bdcfb8d... | plus a joiner's connection that comes before the host's game hosts taken up (game fix 15; network code only) |
+| ui-22 (2026-11-30) | cf02b0bb... | ui-21's program; online battles straight from the launcher's lobby, no lobby screen in the game (game fix 14) |
+| ui-21 (2026-11-30) | cf02b0bb... | plus the rest of opt 11 (the wear laid on by the workers, the side passes begun early, the dust's notes, 8 renderer threads) and opt 12 (the interface's store on the sim's workers): 50,000 units 28.1 / 27.7 FPS at real time on a quiet PC (measured as the build before it with 8 threads set); 21â€“24 FPS at 0.92â€“1.00 with the launcher's window or an Ollama model beside it |
+
+Build it with the venv that has Zig: `engines/fa-remaster/7fd310d/venv/Scripts/python.exe ui/build_ui.py --jobs 16 --no-debug`, run from `src/`. The system Python has no `ziglang`. A run with it fails every file and clears `build-ui/obj/flags.json`, which forces a full rebuild next time.
+
+## Changes
+
+### Instrumentation, measuring only
+
+- **`src/app/main.cpp` RunTimes:** `MOHO64_LAYERS=1` now works for `--session` runs. Upstream turned it on only in `RunSim`, so session runs never logged their layer times.
+- **`src/sim/sim.cpp`, parallel entity pass:** layer zones named `ep: ...` around each serial block: pre-pass shells, the snapshot, the prefill, the merges, the commits, A2, D's shared writes, and the economy sum. They read the clock only.
+
+### Opt 1: phase D's shared-writes loop visits only pods and factory builders
+
+- **Where:** `src/sim/sim.cpp`, parallel entity pass, phase D.
+- **Before:** after phase D, a serial loop read every unit of the pass, 50,000 at 50k, just to find pods and factory builders. Both flags are fixed at creation.
+- **After:** each D turn notes its unit's flag in a byte array while the unit is in cache. The loop scans the bytes and visits only flagged turns, in the same order with the same checks. The turn key it leaves behind is reproduced exactly.
+- **Gates, 2026-11-27:**
+  - G1 is identical to upstream at cores, 1 thread, and shuffled. The path ran 45,403 times.
+  - S1 at 10,000 units is identical to upstream.
+- **Timing, measured, 50,000 units, parallel order, all cores, mean ms per tick:**
+
+| Pair | Upstream | Fork | Difference |
+|---|---|---|---|
+| 1 | 31.10 | 30.61 | âˆ’0.49 |
+| 2 | 31.13 | 30.65 | âˆ’0.48 |
+| 3 | 31.07 | 30.64 | âˆ’0.43 |
+| Mean | 31.10 | 30.64 | **âˆ’0.46 (âˆ’1.5%)** |
+
+  p95 went from 39.29 to 38.74. The fork was faster in 3 of 3 pairs.
+
+### Opt 2: memory prefetch in the weapons stage's serial loop (W2)
+
+- **Where:** `src/sim/combat.cpp`, `WeaponsTickParallel`, the W2 loop.
+- **Before:** W2 walks every unit and each of its weapon threads on one thread.
+  - Measured zones at 50k: 7.6 shots per tick costing 0.03 ms. W2 takes about 3.2 ms, nearly all of it visiting idle weapons, `FireTick` returning at "no target".
+  - That is memory misses on the unit, its `weaponThreads` array, and its weapons. Roughly a dozen scattered lines per unit, about 38 MB per tick.
+- **After:** prefetch hints in three stages: the unit 12 ahead, its array 8 ahead, its weapons' lines 4 ahead.
+  - A prefetch reads nothing the simulation sees and can't fault, so the game is the same.
+  - `MOHO64_FORK_W2PREFETCH=0` turns it off.
+- **Measured, same exe, 50k, zones on:** the W2 zone went from 3.15 and 3.21 ms per tick (off) to 2.23 and 2.20 (on), âˆ’0.95 ms. Tick mean went from 33.39 and 33.55 to 32.63 and 32.44.
+
+### Opt 3: memory prefetch in SumUnitEconomy
+
+- **Where:** `src/sim/sim.cpp`, `Sim::SumUnitEconomy`.
+- **Change:** the same kind of hints, 8 adders ahead (the unit's `army` and `econAdd` lines). The order and result of the sums are unchanged. `MOHO64_FORK_ECONPREFETCH=0` turns it off.
+- **Measured, same exe, 50k, zones on:** 0.618 ms per tick off, 0.473 on, âˆ’0.15 ms.
+
+### Opts 1 to 3 together, fork-opt3
+
+- **Gates, 2026-11-27:**
+  - G1 is identical to upstream at cores, 1 thread, and shuffled.
+  - S1 at 10,000 units is identical.
+- **Timing, measured, 50k, parallel order, all cores:**
+  - First set of 3 pairs: upstream 34.42 against fork 32.61 mean, but pair 1 favoured upstream. The PC had background load (VS Code, Discord, NVIDIA Broadcast), with a p99 spike of 92 ms in one fork run. Not used.
+  - Second set of 5 pairs, mean ms per tick:
+
+| Pair | Upstream | Fork | Difference |
+|---|---|---|---|
+| 1 | 34.44 | 32.14 | âˆ’2.31 |
+| 2 | 33.97 | 31.01 | âˆ’2.96 |
+| 3 | 33.44 | 31.09 | âˆ’2.34 |
+| 4 | 33.23 | 30.90 | âˆ’2.34 |
+| 5 | 33.04 | 30.99 | âˆ’2.06 |
+| Median | 33.44 | 31.01 | **âˆ’2.34 (âˆ’7%)** |
+
+  The fork was faster in 5 of 5 pairs.
+- **Honest range: 1.5 to 2.3 ms faster at 50k (5 to 7%).** The parts measured one at a time add up to about 1.56 ms. The pairs show more, probably because the hints hide memory latency better while background programs compete for memory. Upstream ran at 31.1 ms on a quiet PC earlier and 33.4 here.
+
+### Opt 4: memory prefetch in ReconTick's main loop
+
+- **Where:** `src/sim/intel.cpp`, `ReconTick`.
+- **Change:** prefetch hints in two stages: the unit's lines 16 ahead, its blip and intel 8 ahead. `MOHO64_FORK_RECONPREFETCH=0` turns them off. Recon zones added: blip refresh, gone units, ahead list, ahead answers, main loop, new blips.
+- **Measured, same exe, 50k, zones on:**
+  - Main loop: 1,245 and 1,197 ms off, 1,132 and 1,150 on, about âˆ’0.08 ms per tick.
+  - The same hints in the ahead-list loop made it slower (0.37 â†’ 0.44 ms), because that loop reads only three lines a unit. They were taken out there.
+  - The main loop's remaining cost is the threat map's hash lookup and entry write per visible blip, not the unit reads.
+- **Gates:** G1 identical at cores, 1 thread, and shuffled. S1 at 10k identical.
+- Too small to resolve in timing pairs. Measured by zones only.
+
+### Opt 5: W2 passes over idle units without reading them
+
+- **Where:**
+  - `src/sim/combat.cpp`: `W2Idle`, `NoteW2Dirty`, `WeaponsTickParallel`
+  - `src/sim/units.h`: `Unit::w2Index`, `w2Tick`
+  - `src/sim/sim.h`: `Sim::w2Idle`, `w2Dirty`
+- **Idea:** at 50k about 44,000 of 50,000 units have nothing to do in W2. Their weapons have no target and a zero clock, so FireTick returns at once. Visiting them was the whole cost of W2.
+  - Each unit's W1 turn, already on the pool with the unit in cache, notes whether its W2 turn would be a no-op: `W2Idle`, which follows FireTick line by line.
+  - Every write that can change that marks the unit dirty: SetTarget, Weapon:SetEnabled with the fire thread's wake, SetFireState and ToggleFireState, SetDesiredTarget, DeleteWeapons.
+  - W2 passes over units that are idle and not dirty, and prefetches only the units it will visit.
+- **Why it is exact:**
+  - The idle predicate is FireTick's own early-return path.
+  - The idle test happens at the end of the unit's own W1 turn. Other turns change a unit only by messages, run in the commit, and the commit's writes are marked.
+  - FireTick and AcquireTick write only in the unit's own W2 turn, which is then not passed over.
+  - The loop's own write, `weaponThreadPos`, always ends at âˆ’1.
+- **Switches:** `MOHO64_FORK_W2SKIP=0` turns it off. It is also off with `MOHO64_DEBUG_WEAPON`.
+- **Check mode:** `MOHO64_FORK_W2SKIP_CHECK=1` works `W2Idle` out again at every passed-over unit's turn and aborts if a write no mark covers made it false.
+- **Proof, 2026-11-27, check mode on:**
+  - G1, 4,000 beats: 551,760 passes checked at cores, 1 thread, and shuffled. All identical to upstream.
+  - G1, 8,000 beats: 2,509,227 passes checked. Identical to upstream's 8,000-beat game.
+  - S1 at 10k: 7,212,183 passes checked. Identical.
+  - S1 at 50k: 41,200,933 passes checked, about 43,800 a beat. No abort.
+  - G1 in normal mode is also identical.
+- **Measured, same exe, 50k, zones on:** the W2 zone went from 2,096 and 2,078 ms (skip off) to 122 and 120 ms (skip on), so from 2.2 to 0.13 ms per tick. The weapons stage went from 3.45 to 1.49 ms per tick.
+
+### Opts 1 to 5 together, fork-opt5
+
+5 alternating pairs, 50k, parallel order, all cores, mean ms per tick:
+
+| Pair | Upstream | Fork | Difference |
+|---|---|---|---|
+| 1 | 33.59 | 29.21 | âˆ’4.39 |
+| 2 | 33.48 | 29.10 | âˆ’4.38 |
+| 3 | 33.75 | 29.15 | âˆ’4.60 |
+| 4 | 33.56 | 28.92 | âˆ’4.63 |
+| 5 | 33.78 | 29.01 | âˆ’4.77 |
+| Median | 33.59 | 29.10 | **âˆ’4.60 (âˆ’13.7%)** |
+
+The fork was faster in 5 of 5 pairs. Median p95 went from 42.24 to 37.29 ms (âˆ’11.7%).
+
+### Game fix 1: Save no longer hangs (2026-11-28)
+
+The user's first long game: they pressed Save, named it "bang", and the "Saving game..." box never closed.
+
+- **Cause:** upstream's `InternalSaveGame` is a logged stub, since saved games are not built (`docs/ui-roadmap.md`). FAF's save dialog (`saveload.lua`) and Quick Save (`gamemain.lua`) close their box only when the callback runs. The stub never called it.
+- **Change:** `ui/user/special_files.cpp`, `l_InternalSaveGame`:
+  - It keeps the game so far as the replay `replays/<profile>/<save name>.SCFAReplay`. A number is added when the name is taken, so no replay is overwritten.
+  - Then it calls `callback(false, text)`. The dialog shows "Save failed! Saving isn't built into this engine yet. The game so far is kept as the replay "<name>"" and stays usable.
+  - A name with a path separator or `..` falls back to "Saved game".
+  - `CopyCurrentReplay`'s body moved into `KeepCurrentReplay`, shared by both.
+- **Sim untouched:** the interface's state only. The fingerprint gates do not apply.
+- **Test, a launcher-built 5-army session with a scratch user folder:** 8 of 8 checks pass.
+  - The callback runs and reports false.
+  - The replay is kept.
+  - A second save gets "savetest 2".
+  - FAF's Quick Save keeps "quicktest".
+  - `../../escape` becomes "Saved game".
+- **The user's own game:** `LastGame.SCFAReplay` was copied to `bang.SCFAReplay`, with SHA-256 identical. It plays back: 33,491 beats (55:49), 10 armies, launched as the Replays menu does. The background moments scan re-simulated 18,561 ticks at 7.2Ã— game speed before the window closed.
+
+### Game fix 2: area reclaim, and draggers that never ended (2026-11-28)
+
+The user: "I can't select an engineer and hit reclaim then drag over an area". FAF 3841 wrote an area reclaim and then switched it off. It is commented out in `commandmode.lua` `OnReclaimIssued` and in `options.lua`, and its sim callback `ExtendReclaimOrder` returns at once. So it is off in FAF too.
+
+- **How it works now:**
+  - Reclaim mode (the button or its key), then a left press on the ground or on a wreck and a drag. A ring on the ground shows the circle.
+  - On release, the props inside with mass (wrecks, rocks) are queued along a nearest-first route. If the circle holds no mass, its trees are queued instead.
+  - Shift adds to the queue and keeps reclaim mode.
+  - A click without a drag is still the one reclaim order.
+  - Limits: radius 60, 200 props, queue 450 (FAF's limit).
+- **Files:**
+  - `ui/data/lua/areareclaim.lua` (new): the drag, a `UserDecal` ring (the retail AoE ring texture), and `SimCallback RemasterAreaReclaim`.
+  - `ui/data/hook/lua/ui/controls/worldview.lua` (new hook): `WorldView.HandleEvent` hands a left press to it first, then runs as before.
+  - `data/fixes/hook/lua/SimCallbacks.lua` (new sim fix): takes the callback in front of `DoCallback`, finds the props with `GetReclaimablesInRect`, then issues `IssueClearCommands` (unless Shift) and `IssueReclaim`. Every other callback goes to FAF's code unchanged. Can-reclaim is checked through `CommandCapsHash`, as FAF's `Unit.lua` does; plain `CommandCaps` is false in the sim.
+- **Engine bug fixed, `ui/maui/input.cpp`:**
+  - `PostDragger` read its key with `lua_tonumber`. FAF's own draggers pass `'LBUTTON'`, which became 0, and no release matches 0.
+  - So a script dragger never got its release and took every mouse move after it. This also broke FAF's area attack drag (`radial.lua`).
+  - Now `DraggerKeyArg` maps `LBUTTON`, `MBUTTON` and `RBUTTON` to the event codes 1, 2 and 3.
+- **The simulation:** the orders are made in the sim from the sim's state, so every player and every replay of our build makes the same ones. Games that never use the drag are unchanged; the fingerprint gates do not reach this code.
+- **Test:** `ui/tests/area_reclaim.lua`, a launcher-built 5-army session on SCMP_009. 15 of 15 checks pass:
+  - A radius-15 circle queued 54 trees (no mass props there).
+  - A Shift circle added 3 rocks (54 to 57).
+  - The ring was 30 across, and the radius sent was 15.0.
+  - Reclaim mode ends without Shift.
+  - A click is one order, and a drag outside reclaim mode sends nothing.
+
+### Game fix 2b: area reclaim becomes a box and a hunt (2026-11-28, the same day)
+
+The user's design, which replaces the circle above:
+- A square drag "just like selecting all units in an area", not a circle.
+- Engineers go to the nearest item, then the next nearest, whatever its type, "till every item is gone", over areas as big as half the map.
+- Never anything that is a unit, such as friendly extractors.
+- "If I need something specific to reclaim I specifically target it."
+
+- **Interface,** `ui/data/lua/areareclaim.lua`, rewritten:
+  - In reclaim mode, a left drag draws a box on the screen: four 1-pixel edges and a light fill of MAUI bitmaps over the world view, which the mouse passes through.
+  - On release, the box's four corners go to the ground (`UnProject`) and are sent as a four-sided area: `SimCallback RemasterReclaimArea { Corners, Clear }`.
+  - A box under 6 pixels is a click. The circle and its decal are gone.
+- **The hunt,** `data/fixes/hook/lua/SimCallbacks.lua`, rewritten:
+  - Each engineer of the area holds one reclaim order at a time, on the prop in the area nearest to where it stands that no other engineer of the area holds. When every prop left is held, it takes the nearest held one and helps.
+  - The search is a square round the engineer that doubles until the nearest free prop lies within it, so its cost follows how crowded the spot is, not the area's size.
+  - Every half second (5 ticks) the hunt checks the queue, finding its order by `targetId`:
+    - Its order is gone and the queue is empty: it takes the next prop.
+    - The prop still stands with value left: the order failed, the prop is passed over, and after 8 failures in a row that engineer stops.
+    - Its order is gone and other orders are there, or orders were queued behind it: the player took over, and the hunt ends.
+    - Stop: the new hook `ui/data/hook/lua/ui/game/commandmode.lua` sends `RemasterReclaimAreaStop` after the Stop.
+    - The engineer died or changed army, or the area is empty: the hunt ends.
+  - Only `IsProp` with mass or energy left, so never a unit. A wreck made in the area during the hunt is hunted too.
+  - Engineers are kept in a list in the order given, and every pass goes by it. A table keyed by the units goes round in address order, which differs between PCs and replays.
+  - `DebugOn` logs each step.
+- **Tests,** session with `CheatsEnabled = 'true'`:
+  - `ui/tests/area_reclaim.lua`: 20 of 20 checks pass.
+    - The box is drawn, and four corners are sent.
+    - One order at a time; 23 targets in 20 s, all inside the box. The median step from one target to the next was 1.8.
+    - A spawned friendly extractor (ueb1103) and generator (ueb1101) inside the box were never targeted and still stand.
+    - Stop ends the hunt, a Move order ends it, a click is still one order, and a drag outside reclaim mode sends nothing.
+  - `ui/tests/area_reclaim_big.lua`: 6 engineers on a box about 240 Ã— 140 game units (zoom 400). Four of four checks pass:
+    - 6 orders on 6 different props.
+    - 83 targets in 30 s.
+    - A search looked at a median 57 entities and at most 162, over 196 picks.
+
+### Game fix 2c: after a box, back to selecting; the press gives no order of its own (2026-11-28, build ui-4)
+
+- **The user's report:** after a box, the mouse stayed in reclaim mode, and a left click then gave one reclaim order. The user wants it to go "back to select".
+- **Found in the user's log** (`supcom-fork_20261128-100830.log`, ui-3):
+  - The engine gives an order-mode left order at the press, before anyone knows a box follows. On bare ground it gives none. Then only the box's release could end the mode, and with Shift it didn't. FAF's beat ends the mode after Shift is let go only once an order was given. That is the case at 2116.5 s: a press with no order, and a reclaim at the next click, 2121.1 s.
+  - Where the press was over something, it reclaimed that: at 588.9 s the user's own extractor (ueb1103 at 653.5, 463.5), and at 583.8 s an M28 ally's commander. The ally said "Why are you reclaiming my Engineer Commander?". With Shift, that order would have stayed queued before the hunt.
+- **Fix:**
+  - `ui/maui/worldview.cpp`:
+    - The press's order code is now `WorldView::LeftOrderPress`.
+    - New: `WorldView::LeftClickOrder` and the Lua method `moho.UIWorldView:LeftClickOrder(x, y, shift, ctrl)`. It gives the order a left press there gives in the command mode "order", and keeps it for a double click. Outside that mode it returns false. Not in the original.
+  - `ui/data/hook/lua/ui/controls/worldview.lua`: when the box starts, the hook returns true, so the engine gives no order for that press. FAF's own handler still runs.
+  - `ui/data/lua/areareclaim.lua`:
+    - At the release, a box sends the area and always ends the reclaim mode, Shift or not.
+    - A release under 6 pixels is a click: `LeftClickOrder` at the press point. That is the same order as before, ending the mode unless Shift is held.
+    - With an older exe, which has no `LeftClickOrder`, the box doesn't start and the press stays the engine's.
+- **Tests,** both pass on ui-4:
+  - `ui/tests/area_reclaim.lua`: 25 of 25 checks. New:
+    - A Shift box begun on bare ground ends the mode.
+    - A Shift box begun on the friendly extractor gives no order on it, ends the mode, and the extractor still stands.
+    - A plain click ends the mode.
+    - The log shows no press order for any box; the only reclaim order logged is the click's.
+  - `ui/tests/area_reclaim_big.lua`: 4 of 4. 6 engineers on 6 different props, 89 targets in 30 s.
+
+### Game fix 3: the score screen's moments found as the game is played (2026-11-28, build ui-5)
+
+- **Found in the user's log** (`supcom-fork_20261128-133307.log`, ui-4, a 71-minute game of 8 armies): when the game ended, the score screen's moments (commanders killed, experimentals, nukes, the fighting strip) were found by playing the game's replay a second time, headless, on one thread: 884 s. The window fell to about 25 frames a second meanwhile.
+- **Fix:** the same reads, made on the game's own sim after each beat.
+  - `src/sim/moments.h`, `moments.cpp`: the scan's observer becomes `moho::MomentsWatch`, which appends to a `Moments` under its lock. `ScanReplayMoments` uses it too, with the same reads in the same order as before.
+  - `ui/app/game_session.cpp`:
+    - `StartLiveMoments`: a game played, not a replay, gets a watch in `FinishLoad`, after the beats run in the load (29, before anything fights).
+    - `NotePictureBeat` feeds it each beat's hits and impacts before the picture takes them.
+    - At the game's end, `EndLiveMoments` marks the moments complete. The score screen gets them at once, with no "Finding the game's moments" bar.
+    - A played game keeps its hits and impacts without a picture too, so tests without a window get the same moments.
+  - Replays still use the scan: their timeline needs moments ahead of what is shown.
+  - The log line at the game's end gives the watch's cost: beats watched, seconds, ms a beat.
+- **Tests** (ui-5; a 1v1 against FAF's Normal AI on SCMP_009 with cheats, seed 7; M28 as the opponent never lost its commander at its start, so the test's victory never came):
+  - `ui/tests/postgame.lua`, in a window and without one: 32 checks pass and 0 fail each way, up to the score screen's markers. 3 of them are new: complete at the game's end, `scanning` false, the game's length. The watch: 3,727 beats in the window, 3,812 without, 0.001 ms a beat. No replay scan ran. The test then stops at line 308, `hotstats.combo_graph`: FAF 3841 makes `combo_graph` a local of `page_graph`. Pre-existing, and nothing to do with moments.
+  - The scan's own check, on a `moho64` built from the same source (scratch copy): `--scan-moments` of that game's replay, with and without `--scan-off`, gives identical `.scan` fingerprints. It finds the same 4 moments the live watch found, ending at the same beat, 3756.
+
+### Game fix 4: no 11.7 s first frame on a direct launch (2026-11-28, build ui-5)
+
+- **Found in the user's log** (same game): the launcher starts the game with `--session`, so the launch comes in the first frame, 0.9 s into the run. That frame waited for two start-up reader threads: one reads every `.dds` under `/textures/ui` for its size, the other decodes the lobby's faction paintings. Measured in the long-frame line: 11,679 ms of host time, all before the PreGameData line, where the join is. The freeze watch dumped at 10 s, at every launch.
+- **Fix:** `ui/app/main.cpp` `JoinedThread::StopAndJoin`: at a launch, the threads are told to stop before their next file, then joined (`maui/texture_info.cpp` `PrefetchTextureSizes` and `draw/textures.cpp` `DecodeTexturesAhead` take a stop flag). What they didn't take ahead is read when first used, as before they existed. Started from the menus, they are long done and nothing changes.
+- **Measured here** (ui-5, Ryzen 7 7700X, warm file cache, the postgame test's 1v1 on SCMP_009): the wait at the launch is 31 ms, against 259 ms for the same launch on the build before. The user's 11.7 s was a cold start; it can't be repeated here without emptying the file cache.
+
+### Game fix 5: every game's replay kept, not only the last (2026-11-28, build ui-6)
+
+- **Found:** the game writes each game's replay to `replays/<profile>/LastGame.SCFAReplay`, as the original does, so every game before the last was lost unless saved by hand. On 2026-11-28 a test game started from the launcher wrote over the user's own game of 18:46.
+- **Fix:** `ui/app/game_session.cpp` `KeepLastGame`, called by `StartReplayFile` before it opens `LastGame` for the new game:
+  - The old file moves to `Game_<when it was last written>.SCFAReplay` beside it, with its bookmarks file.
+  - The game's Replay dialog and the launcher's Replays page both list it.
+  - A file under 12 KB is left to be written over: a game left in its first seconds, such as a restart.
+  - Nothing is ever deleted.
+- **Test** (ui-6, a scratch profile): a 36,732-byte `LastGame` was kept as `Game_20261128-181217.SCFAReplay`, the time of its last write. The next game's 3,678-byte replay was not kept.
+
+### Game fix 6: `--replay <file>`, for the launcher's Watch (2026-11-28, build ui-7)
+
+- **Why:** the launcher's Replays page could list replays but not play them. The game opened one only from its own Replay dialog.
+- **Change:** `ui/app/main.cpp`: `--replay <file>` opens the replay at start, through `GameSession::LaunchReplay`, as the Replay dialog and the score screen's "watch this moment" do. The front end and its backdrop wait, as for `--session`. A replay that can't be opened brings the main menu up with the reason in its notice line.
+- **Tested** (ui-7, a scratch profile):
+  - A 36,732-byte replay opened ("the replay is 4263 beats long (7:06)", then playing, 0:15 reached in 900 frames without a window).
+  - A missing file: "cannot read ...", and the main menu came up.
+
+### Game fix 7: no stutter after a victory, or while paused, at a raised game speed (2026-11-28, build ui-8)
+
+- **Found in the user's log** (`supcom-fork_20261128-213719.log`, ui-7): the user won at 67:16 of game time, 3,706 units on the map, at a raised speed. From the victory until they quit, every frame took 158â€“225 ms. Its host part was 103â€“125 ms: "(host: the game's beats)", made of ten "(beat: the sync given to the interface's scripts)" of 2.5â€“4.8 ms each, plus each beat's picture update.
+- **Cause:** a paused beat (the game paused, or over: EndGame) moves no game time and runs inline in the frame's loop, not on the beats' thread. The beats due (`due_`, the game speed times the frame's time, capped at 1 s) all ran, up to ten a frame.
+- **Fix:** `ui/app/game_session.cpp`:
+  - `RunDueBeats`: a local game runs one paused beat a frame at most, then lets go of the rest of `due_`.
+  - `AdvanceClock`: while the beats are paused ones, time goes in at 1Ã—, so they come at ten a second, the beat's own rate.
+  - Network games keep the lockstep's pace, replays their stream's, and catching up is unchanged.
+  - Paused beats are still recorded, so a replay plays what was played.
+- **Test** (ui-8, a scratch profile, windowed): a 1v1 at +10 speed (10Ã—: 111 ticks a second), paused 5.13 s of real time, then resumed. The replay holds 643 beats against tick 590 at the end, so about 53 paused beats, ten a second. Before, the same pause at that speed ran about 100 a second, up to ten a frame.
+
+### Game fix 8: `--open lan` and `--join <address:port>`, for the launcher's Multiplayer page (2026-11-29, build ui-9)
+
+- **Why:** upstream's LAN game (frozen since 2026-11-09, but still in the code and in FAF's menu as "Multiplayer LAN") is our step 5's start. The launcher needs to open it without the test-only `--lua` option, which also turns on test file writes.
+- **Change:**
+  - `ui/app/main.cpp`: two options. `--open lan`, and `--join <address:port>` (the port 1 to 65535, the address not empty). A bad value stops the start with a message, as other options do.
+  - `ui/user/notices.cpp/.h`: `SetMenuStart`, and `moho64ui_MenuStart()` handing it to the menu's script once.
+  - `ui/data/hook/lua/ui/menus/main.lua`: once the main menu is made, it asks. `lan` calls FAF's own `ButtonLAN()` (the LAN/IP Connect screen). `join` first sets the screen's own `last_dc_ipaddress` / `last_dc_port` in the profile, so the screen opens with them filled in and Connect is one click away.
+  - The lobby, the game and its network code are upstream's, unchanged.
+- **Checked** (ui-9, a scratch profile, windowed):
+  - `--join 192.168.1.20:16010` opened the LAN/IP Connect screen with both filled in ("SupCom 64: the launcher's start: join 192.168.1.20:16010, the LAN screen opened"), and the profile kept them.
+  - `--open lobby`, `--join 192.168.1.20`, `:16010`, `â€¦:99999` and `host:16x` each stop with exit 2 and their message.
+- **Upstream's network tests on this fork** (ui-8, the same network code). These are `ui/tests/net_game_host.lua` / `net_game_join.lua`, run over loopback without a window, as upstream ran them, each program on a scratch profile. All 13 passed with 0 failed checks:
+  - 2 players
+  - with an AI
+  - a player ejected mid-game, with the host's replay played back identically
+  - a player lost while loading
+  - two true desyncs, caught from their beat and named (`u1` at 250, `rng` at 230)
+  - maxSP
+  - 3,000 beats, with and without an AI
+  - a third player, an observer, a third ejected by vote, and the split eject
+  
+  The fingerprints were equal on every beat both programs ran, leaving out the `lua=` heap counters, as the lockstep's checksum does.
+- **Two copies** (`tools/twocopies.py`, the headless build of these sources):
+  - Copy A watched army 1 on one thread. Copy B watched another army on all 16, with its memory layout shifted.
+  - Identical on all 4,001 beats of the gate's 4-AI game (SCMP_009, seed 1).
+  - Identical on all 641 beats of the 50,000-unit stress battle (SCMP_028, 25,000 a side).
+  - So the fork's speedups don't make each player's copy differ by what it watches, its threads or its memory.
+
+### Game fix 9: the lobby's version check (2026-11-29, build ui-10)
+
+- **Why:** two copies that would play a different game started anyway. Only the desync dialog said so, once the game ran (G5 item 3: build, game code, maps and mods matched by hash before a game starts).
+- **This copy's identity** (`ui/user/identity.cpp/.h`, new). It is made on a thread of its own, from a copy of the file system's mounts, so the menus' own isn't touched. A live window starts it at start-up; otherwise the lobby's first ask does.
+  - **program:** the running exe's bytes.
+  - **code:** every `.lua`, `.bp`, `.scm` and `.sca` the game sees, leaving out `/maps/`, `/mods/`, `/loc/` and `/moho64ui/`.
+  - **ours:** `data/fixes` and `data/ai` (found as the sim finds them), `/moho64ui/`, and our two built-in mods.
+  - A zip entry counts by the CRC-32 from its archive's directory, with nothing unpacked. A folder file counts by its bytes, hashed with `Vfs::HashBytes` (a fast 64-bit hash, not cryptographic: it tells copies apart, it doesn't stop someone faking one).
+  - A cache beside the preferences (`identity_cache.txt`) keeps each folder file's hash by path, size and write time. It is only written for a live window or a given `--prefs`.
+  - Measured here: 10,948 files. The first start read 125.5 MB in 1.0â€“1.1 s (8 s once, with a cold disk and two programs at once). A second start took 0.45 s, reading nothing.
+- **Engine pieces:**
+  - `core/zip`: `Entry::crc32`.
+  - `core/vfs`: `MountList`, a quiet `Mount`, `Identify` (with `HashCache`), `HashBytes`.
+  - `core/hostfs`: `ProgramFile`.
+  - Nothing in the simulation changed: the gate's 4-AI game fingerprint is SAME as fork-opt5's (4,003 lines).
+- **Bindings:** `moho64ui_GameIdentity()`, `moho64ui_ContentId(vdir)` (a map's or a mod's folder: `.lua`, `.bp`, `.scm`, `.sca`, `.scmap`), and `moho64ui_IdentityForTests(part, value)` (test runs only).
+- **The lobby** (`ui/data/hook/lua/ui/lobby/lobby.lua`, our hook; FAF's `lobby.lua` unchanged):
+  - Two message types join FAF's own table of message types. **SC64Identity** goes both ways: the host answers with its own. **SC64Content** carries the joiner's map and mods to the host, each time they change.
+  - Each side says in the chat when the other's copy differs, naming the part: "Joiner's SupCom 64 differs from yours: the game code."
+  - The host's Launch Game refuses while a player's or observer's copy differs, or hasn't been sent yet (an older copy never sends one). Each reason goes in the chat: the program, the game code, our scripts, the map ("doesn't have this map" or "'s copy of this map differs"), or each mod.
+  - A single-player lobby has no one to check.
+  - The lobby's locals are read through its own functions' upvalues. A FAF update that renames them leaves the check out with a warning; it never breaks the lobby.
+- **Tests** (`ui/tests/net_check_host.lua` / `net_check_join.lua`, run by `tools/net_tests.ps1 -Pair check`; FAF's real lobby over UDP, two programs, scratch profiles):
+  - **Same copies:** host 8 checks and joiner 4, all pass; nothing stops the launch.
+  - **`NET_CHECK_MISMATCH = 'code'`:** refused, "Joiner's SupCom 64 differs from yours: the game code." The Launch Game button launched nothing, and the joiner was told. 12 and 5 checks pass.
+  - **`'map'`:** refused, "Joiner's copy of this map differs from yours." 12 and 4 checks pass.
+  - **The network game tests still pass on ui-10:** plain, eject with replay, three with an observer.
+  - **Upstream's lobby tests:** `lobby` (210 checks) and `ai_lobby` pass. `lobby_slots` (4 failed) and `lobby_small` (19 failed) fail the same without our block (`--own`, the block cut out), so those failures were there before.
+
+### Game fix 10: real saved games, the replay route (2026-11-29, build ui-11)
+
+- **Why:** Save kept a replay and said saving wasn't built (game fix 1). Load said the same. The user's long games had no way back.
+- **A save is the game's replay so far:** `special_files.cpp` `InternalSaveGame` writes it as `savegames/<profile>/<name>.SCFASaveGame`, so FAF's Load dialog lists it. Then it calls `callback(true)`.
+  - A network game isn't saved, since its other players couldn't continue it. The callback says so, and every player keeps the replay anyway.
+- **Load continues it live:** `LoadSavedGame` tells the original's saves ("RGMH": they can't be loaded, and say so) from ours, then calls the host's `continueSaved`.
+  - From the front end, it starts at once.
+  - From a game's menu (FAF's Load Game and Quick Load), the save is checked first. Then the running game is left (`RequestSessionLoad`, request 4) and the save continues in a fresh front end, as the score screen's "watch this moment" does.
+- **`GameSession::ContinueSaved`** (`ui/app/game_session.cpp`):
+  - The session comes from the save's header: map, mods, scenario options, armies, seed. The fixes follow the save's mark, and the sim order its options. The focus is the one human army: a save with two or more humans is a network game's, and is refused.
+  - Each beat's orders are the save's own, until they run out (`CommandStream::NextBeatBytes`: the bytes before each Advance). They are recorded and applied through the live path, exactly as the live game applied them, without the replay client's filtering. The player's orders meanwhile are dropped.
+  - `CatchingUp()` includes it: beats run as fast as they go, in a window by time slices as a jump back does, and the paused-beat pacing of game fix 7 steps aside.
+  - No beats run behind the loading screen: they would miss the save's orders.
+  - Then the game is the player's. Its new replay holds the whole game, so it can be saved again.
+- **The game's screen** shows "Loading the saved game: catching up with it. Your orders count once it has." until it has (`moho64ui_SavedGameCatchingUp()`, our gamemain hook).
+- **Sim untouched:** the orders go through the same `ApplyCommands` as any live game's.
+- **Test** (`ui/tests/save_continue.lua`, `tools/save_test.ps1`; a 1v1 against M28 on SCMP_009 from a launcher session, scratch profile, no window):
+  - **play:** the commander walked (an order at tick 70) and the game was saved at tick 150 (4,428 bytes), then played to 300.
+  - **load:** the save was continued from the front end. It caught up ("its 150 beats, tick 150") and played to 300.
+  - The two runs' fingerprints are **equal on all 302 beats**: before the save point, at it, and after.
+  - **ingame:** a new game, at tick 50 `LoadSavedGame` from the game's own state. The game was left, and the save continued. Its fingerprints are also equal to the first run's on all 302 beats.
+  - **`--load <file>`** (the launcher's Continue): continued, caught up at tick 151, live. A file that isn't a save is refused with the reason, and the main menu comes up.
+- **The user's 56-minute game "bang"** (a copy) continued as a save: 33,491 beats (31,101 ticks) caught up in 615.6 s, then live.
+  - Measured here: no window, 16 threads, about 50 ticks a second.
+  - A long game takes minutes to load. The load's speed is a step 3 task.
+
+### Opt 6: the unit views refilled in place (2026-11-29, build ui-12)
+
+- **Found** with `MOHO64UI_SYNC_PROFILE=1` (new, measuring only: the sync's delivery in parts, and `RefreshUserUnits`' parts, logged every 100 beats).
+  - At 50,000 units, headless, the interface's sync took 34.3 ms of each beat. Nearly all of it was `RefreshUserUnits`: the views 19.5 ms, the store 9.3, gone units 1.6, the copies 1.2.
+  - OnSync, the unpacking and OnBeat together took under 0.2 ms.
+- **Change:**
+  - `src/sim/sim_view.cpp` `UnitViews` fills the views already in its vector again in place, every field set, so a kept vector's strings and lists keep their buffers.
+  - `ui/user/user_units.cpp` keeps its vector from beat to beat.
+  - The renderer's picture copy, which keeps its vector too, gains the same way.
+- **Measured** (50,000 units, the refilled stress battle, headless): views 19.5 â†’ 10.1 ms. The sync went 34.3 â†’ 22.7 ms a beat.
+- **Checked:**
+  - The gate's 4-AI fingerprint is SAME as fork-opt5's (4,003 lines), since `UnitViews` only reads the sim.
+  - `tools/save_test.ps1`: all three phases equal on 302 beats.
+  - `tools/net_tests.ps1`: plain, 36 and 23 checks pass, the fingerprints equal.
+
+### Opt 7: the renderer's unit listing at 50,000 units (2026-11-29, build ui-13)
+
+The renderer only: the simulation, and so both gates, are untouched. Every change gives the same picture: the same calls with the same values, in the same order, or the same answer found faster.
+
+- **Found** with `MOHO64UI_RENDER_PARTS=1` and `MOHO64UI_RENDER_UNITPARTS=1` (both new, measuring only, below). At 50,000 units `World::AddFrame`'s unit loop took 60â€“98 ms a frame (with its own timers' cost). The largest parts:
+  - deep tracks 13â€“21 ms, the wear's lookup 10â€“12, the mesh-name tests 10, movement dust 6â€“8;
+  - once a beat, the wear's watch about 22 ms.
+- **Changes** (`render/`):
+  - **Mesh names asked once** (`world.h` `MeshKind`): whether the mesh a script set on a unit is a shield's or a cloak's, kept by its place in `Frame::blueprints`. Each unit's mesh name was copied and lowered three times a frame. That part fell to its timers' floor.
+  - **Deep tracks' and snow tracks' lists by unit** (`deep_tracks.cpp`, `tracks.cpp`): let go of at twice the most units seen of late, never under the old limits (40,000 and 20,000). With fixed limits, a battle of more units emptied them every frame: `walkers_` was refilled with 50,000 entries a frame, and over 20,000 walkers `feet_` lost every step, so walkers left no footprints.
+  - **The side passes** (`world.cpp` `AddFrame`, world.h `kSideUnits`): with 2,000 units or more, three per-unit jobs run on two other threads while the frame's thread lists the units. They are the press into the deep tracks, the movement dust, and the wear's lookup.
+    - Each pass gets its units one at a time, in the frame's order, as the listing gave them.
+    - What each reads once per kind of unit (blueprints, feet, own prints and their pictures on the card, dust kinds) is read first, on the frame's thread (`DeepTracks::Warm`, `MovementDust::Warm`).
+    - The wear found is laid on each unit's model after the listing (`MeshRenderer::WearAt`). The order of the wear rows in the card's buffer changes; each model's own offset is kept, so the picture is the same.
+    - `MOHO64UI_NO_SIDE_PASSES=1` puts it all back on the frame's thread (for comparing, and a way out).
+  - **The wear's watch** (`unit_wear.cpp` `Watch`, once a beat): it no longer goes through every unit for each hit, shot, beam and blast.
+    - A hit's unit is found by its id.
+    - `unitAt` looks among the units listed in the point's square of an 8-unit grid.
+    - Each unit's blasts are those in the squares its reach covers, taken in their order. Sums and the nearest come out the same.
+- **Checked:**
+  - `MOHO64UI_CHECK_SIDE_PASSES=1` (new): 2,800 frames at 50,000 units. The listing's own notes of whom it would have given each pass were equal to the passes' lists every frame, and nothing for a kind was read on the side.
+  - `MOHO64UI_CHECK_WEAR_GRID=1` (new): 12.5 million lookups at 50,000 units, each also made the old way, 0 different.
+  - `tools/save_test.ps1` equal on 302 beats. `tools/net_tests.ps1 -Replay` passes, its fingerprints equal.
+  - The gates weren't rerun: the simulation's code didn't change. The stress harness gained `Sync.StressBenchSpawned` (the interface's copy only). S1 at 10,000 units against fork-opt5-check's run: all 783 beats equal but for the `lua=` heap counter (57,545 against 57,550, the harness's larger script). So S1's reference must be remade with this harness.
+- **Measured** (this PC: Ryzen 7 7700X, RTX 3080, 540 Hz screen; `bench/run-fps.ps1`, full screen at 2560x1440, the refilled battle at real time, timed once every unit is spawned): with render fix 1, below.
+
+### Render fix 1: the latency limiter on a 540 Hz screen, and in full screen (2026-11-29, build ui-13)
+
+- **Found** (`MOHO64_LATENCY_STATS=1`, new: the limiter's own summary at the end of a game). Low Latency, on by default, made the frame wait for the one before (one frame ahead, never trying the way without):
+  - 12 ms a frame at 50,000 units and 6.8 at 5,000.
+  - The frame rate was a third lower than with Low Latency off: 19.1 / 11.5 FPS against 26.1 / 18.2 at 50,000, in a 1600x900 window.
+- **Why:** it never knew the screen's refresh.
+  - A window's frame statistics give this screen's refresh as 1.85 ms (540 Hz), and `RefreshGrid` took nothing under 2 ms for a refresh.
+  - Full screen gave no frame statistics at all (none in 9,350 frames).
+- **Changes** (`render/gfx_latency.h`, `render/gfx_d3d12.cpp`):
+  - Refreshes down to 0.8 ms accepted.
+  - Without statistics, the period is the screen's own rate (`EnumDisplaySettings`, asked every 600 frames).
+  - Where the refresh isn't known at all, the way without is tried too.
+  - The frame-rate keeper (`Keep`) counts frames up to 0.5 s apart (0.1 before). A window ends at 120 frames or 2 s, and a try is due after its frames or as many 120ths of a second, so it works at 15 frames a second.
+  - Screens slower than 500 Hz and frame rates over 60 are as before.
+- **Measured:** 50,000 units in the window 27.5 / 19.0 FPS with Low Latency on (it now keeps two frames ahead and waits 0.5 ms a frame). That is as fast as Low Latency off.
+
+**Opt 7 and render fix 1 together**, fork ui-13 against ui-11 (ui-12 was not timed in the window). Full screen 2560x1440, close / far view, FPS:
+
+| Units | ui-11 | ui-13 |
+|---|---|---|
+| 5,000 | 55.3 / 53.5 | 143.7 / 146.0 |
+| 10,000 | 31.6 / 31.6 | 91.7 / 90.8 |
+| 25,000 | 12.9 / 10.0 | 37.9 / 38.1 |
+| 50,000 | 8.4 / 7.0 | 21.8 / 21.0 |
+| 100,000 | not run | 9.6 / 8.9 (see below) |
+
+- ui-11's runs, and the first ui-13 runs, timed the close view partly while the forces were still spawning. The table's ui-13 numbers are all after the spawn.
+- The game's speed: said here at first to be 1.000Ã— to 50,000, by the harness's BENCH samples. In the window those time the beats by the game's own clock. By the wall clock (ui-14's `fps_camera.lua`) it was real time to 25,000, about 0.55 at 50,000 and 0.3 at 100,000 (opt 8).
+- **Found, not fixed (the next task):**
+  - The renderer's memory grows with the units it draws as models at once, and doesn't come back.
+  - Spawned in the default start view (zoom 160 over a corner of the spawn grid): peak 10.9 GB at 50,000 units (8.8 with the side passes off, so it was there before) and 18.6 GB at 100,000.
+  - With the camera over the battle's middle while they spawn: 3.9 GB at 50,000 and 5.2 GB at 100,000.
+
+### Render fix 2: the frames' upload pages let go of (2026-11-29, build ui-14)
+
+- **Found** with `MOHO64UI_RENDER_MEMORY=1` (new, below): while units spawned in view, the program's memory grew by 650â€“780 MB a second.
+  - The growth was in "bones: matrices made" (+320â€“400 MB a second), "ray tracing scene" (+130â€“260) and "icons, bars" (+160â€“180).
+  - Each writes a per-frame buffer (`WriteBuffer`) that grew a little each frame. The frame's upload allocator (`AllocateIn`) then made a new page of just that size, since the last big one was too small. It never let go of a page.
+- **Change** (`render/gfx_d3d12.cpp`; the same in `gfx_vulkan.cpp`):
+  - A page larger than the usual one is made with half again as much room.
+  - A page that none of its slot's last 60 frames wrote into is let go of, at the slot's start, when the card is done with it.
+- **Measured** (50,000 units spawned in the default view): peak 10.9â€“13.1 â†’ 3.8 GB; 49 pages (439 MB) let go of in the run; the frame rate the same. At 100,000 units: 18.6 â†’ 5.7 GB.
+
+### Opt 8: the beat's copies for the picture and the interface (2026-11-29, build ui-14)
+
+- **Found:** the beat-speed problem.
+  - In the window the game ran at about 0.55 of real time at 50,000 units. The harness's BENCH samples time the beats by the game's own clock there, so they said 1.000. `bench/fps_camera.lua` now gives the speed by the wall clock.
+  - `MOHO64UI_BEAT_LOG`: a beat on its thread took 104â€“120 ms, the sim 45â€“62 of it, the picture's copy of it 56â€“58.
+  - `MOHO64UI_BEAT_PARTS=1` (new): of that copy, poses 29.3 ms, unit views 14.6, the units' frame lines 9.0.
+  - The interface's sync took another 24.7 ms on the main thread before the next beat could begin.
+- **Changes:**
+  - **Poses** (`src/sim/sim_view.cpp`, `UnitPoses`): a skeleton's rest pose at a scale is worked out once a beat instead of for every unit. The scratch lists are kept, and the poses are written into the entries kept from the beat before.
+  - **The picture's views and poses**, and the interface's views (`ui/user/user_units.cpp`): made on the simulation's workers, idle right after its beat (`UnitViews` and `UnitPoses` take a pool), each unit's into its own place.
+  - **The units' frame lines** (`render/sim_frames.cpp`):
+    - Each view's pose and hidden bones are found by walking the three lists together, since they come from the same walk over the units. The two maps of 50,000 entries are used only where that does not hold.
+    - A unit's blueprint and mesh names are looked up only when its place had others last beat.
+    - The beat let go of keeps its lists' room for the next.
+- **Checked:**
+  - `MOHO64_CHECK_POSES=1`: 82 million units' poses, also found the old way, bit for bit the same (serial and on the workers).
+  - `MOHO64UI_CHECK_BEAT_WALK=1`: 79.5 million units' places the same as by the maps.
+  - Gate G1 with the headless build (`f06f7cdf...`): SAME on 4,003 lines.
+  - `tools/save_test.ps1` equal on 302 beats. `tools/net_tests.ps1 -Replay` passes, host and joiner equal on 1,118 beats.
+- **Measured** at 50,000 units, in the window:
+  - The picture's copy went from 57.8 to 20.2 ms a beat.
+  - The interface's views went from 12.1 to 3.4 ms, and its sync from 24.7 to 16.0.
+  - The game's speed went from 0.55 to 0.75â€“0.82. Full screen 2560x1440 (wall-clock speed), close / far:
+    - 25,000: 40.2 / 40.5 FPS at speed 1.00 / 1.00.
+    - 50,000: 19.3 / 17.9 FPS at 0.75 / 0.82.
+    - 100,000: 9.1 / 9.3 FPS at 0.41 / 0.34.
+- **Left** at 50,000: the sim's tick in the window (46â€“62 ms; 36 headless), the interface's store (9.7 ms a beat), and the wait for the frame after a beat ends. The interface's sync must end before the next beat, because its handlers read the live simulation.
+
+### Opt 9: the beat's sounds, and the interface's store (2026-11-29, build ui-15)
+
+- **Found** with `MOHO64UI_BEAT_CYCLE=1` (new, below). At 50,000 units a beat's way round took 193â€“214 ms late in the battle:
+  - 127â€“137 ms on its thread: the sim 58â€“65, the picture's copy 25, and **deciding the beat's sounds 35â€“39**;
+  - 42â€“53 waiting for the host's step;
+  - 21â€“26 finished on the main thread (the interface's sync).
+- **Changes:**
+  - `ui/app/game_session.cpp` `DecideBeatSounds` made whole `UnitViews` of every unit each beat (strings, lists) and used only their ids and places. It now lists just those, from the same units in the same order: the same actions. Sounds 37 â†’ 4 ms a beat.
+  - `ui/user/user_units.cpp` `RefreshUserUnits`: each view's place in the store is found by walking the store (a `std::map` in id order) along the views. `emplace_hint` still finds or makes the right place for a view out of that order.
+  - The beat's view is swapped into the store, not copied (`UnitViews` sets every field of every place again next beat, so the store holds the same views). The store's part stayed at about 9 ms: its time is the walk over 50,000 scattered units, not the lookups or the copies.
+- **Checked:**
+  - `tools/save_test.ps1` equal on 302 beats.
+  - `tools/net_tests.ps1 -Replay` passes.
+  - `tools/ui_tests.ps1` (new: upstream's in-game interface tests on a scratch profile): `game.lua` 219, `pick_select.lua` 11, `dock.lua` 33, `orders_work.lua` 29, `guard_orders.lua` 16 checks, 0 failed.
+  - The sim's code is unchanged since ui-14's gate.
+- **Measured:**
+  - A beat's way round at 50,000: 114â€“120 ms (74â€“76 on its thread, 24â€“28 waiting, 16 finished).
+  - Full screen 2560x1440, close / far, the game's speed by the wall clock:
+    - **50,000: 15.3 / 15.6 FPS at 1.00 / 1.00.**
+    - 100,000: 6.1 / 6.2 FPS at 0.57 / 0.54.
+  - The frame rate at 50,000 is lower than ui-14's (19.3 / 17.9 at 0.75 / 0.82): the game now runs a third more beats a second, each with its picture's update and its sync on the main thread.
+- `MOHO64UI_BEAT_CYCLE=1` (measuring only): a beat's way round, the mean of 100 in the log. Its thread (its start, the sim, the picture, the fingerprint, the sounds), waiting for the host's step, finished here, and the gap to the next beat's start.
+
+### Game fix 11: spectating (2026-11-30, build ui-16)
+
+- **The user asked** (2026-11-29): to take themself out of the armies and watch AIs fight, seeing everything, and to pick a player in the game to see only what that player sees.
+- **What was there:** the engine already ran a game whose player is an observer (FAF's lobby's Go Observer; network observers, `tools/net_tests.ps1`). FAF's score list already switches views: a click on an army's name gives that army's view, and its Observer line gives the whole map. Two things blocked it: the launcher's skirmish page always gave the player a slot, and it launched with `AllowObservers = false`, so a watching player couldn't switch views.
+- **Changes in the fork:**
+  - `ui/app/game_session.cpp`: in a local game with no focus army, the player's command source is set to 0. It is his observer's seat, since a local game's sources are its human armies' owners and then its observers. Before, the value could be left over from the previous network game.
+  - `ui/app/game_session.cpp` `PrepareContinue`: a save with no human army and exactly one command source (the observer's) continues with the player watching, no focus army. Before, it was refused with "it has no player's army".
+  - `ui/data/hook/lua/ui/game/gamemain.lua` `SC64SpectatorNote`: a player who watches a game (not a replay) from its start gets an announcement 3 s in: "You are spectating: you see the whole map. Click a player's name in the score list to see only what they see. Click Observer to see everything again."
+- **The rules for switching views are unchanged:** a player whose army plays can't take another army's view (`ui/tests/focus_refused.lua`, new).
+- **The launcher's side** (not in the fork): a Spectate switch and a "Watch the AIs" preset on the Skirmish page. A session with no slot of the player's names him in `Observers`, and every skirmish now has `AllowObservers = true`, as FAF's lobby has in single-player games.
+- **Checked:** see the step 5 log, 2026-11-30.
+
+### Game fix 12: the launcher's link for online games, GPGNet (2026-11-30, build ui-17)
+
+- **Why:** online play through our own server (step 6). The launcher finds the lobby there and carries the game's traffic through the server's relay. The game must take its orders from the launcher, as the original took GPGNet's and FAF's client still gives them.
+- **Before:** `GpgNetActive()` was always false and `GpgNetSend` did nothing.
+- **Changes:**
+  - `ui/net/gpgnet.{h,cpp}` (new): one TCP stream to the launcher, FAF's GPGNet framing (a command and its arguments, integers and strings).
+  - `ui/app/main.cpp`: `--gpgnet <host:port>` makes the link once the log is open; the scripts see `/gpgnet <host:port>` among their arguments.
+  - `ui/user/basics.cpp`: `GpgNetActive()` says whether the link is up; `GpgNetSend(command, ...)` sends; `moho64ui_GpgNetPoll()` hands over the next message from the launcher.
+  - `ui/data/hook/lua/ui/menus/main.lua` `SC64GpgNetRun`: the launcher's CreateLobby, HostGame, JoinGame, ConnectToPeer and DisconnectFromPeer call FAF's own `lobby.lua`. `Exit` (ours) closes the game when the server's lobby is gone before the game started.
+  - `ui/net/lobby_core.{h,cpp}` `SetExternalPeers`: in an online lobby the host's NewPeer isn't acted on. The launcher names each peer at a local port of its relay link. `ui/user/lobby.cpp` turns it on when the link is up.
+- **Nothing changes without `--gpgnet`:** LAN games, skirmishes and replays run as before. The simulation isn't touched.
+- **Checked:** `tools/online_test.ps1` (the step 6 log): two games through our server and its relay on this PC, equal over 441 and 450 beats.
+
+### Game fix 13: a slow first version check no longer blocks an online game (2026-11-30, build ui-18)
+
+- **Found by** `tools/app_test.ps1` (the step 6 log, 2026-11-30): in one run each fresh copy took over 60 s to make its identity (30.7 s of reading by its own count, against 1.4â€“1.8 s in the run after). The joiner gave up sending it after 60 s, so the host never had it and refused Launch Game for good: "Bob hasn't sent a SupCom 64 version check". A friend's first online game after a fresh install is just that case: no `identity_cache.txt` yet, and every file read for the first time.
+- **Change** (`ui/data/hook/lua/ui/lobby/lobby.lua`, our hook): `SendMine`, and the wait in `OnIdentity` before comparing, wait for this copy's identity for as long as the lobby lasts, not 60 s. When it went out 10 s or more late, the log says so, timed by the PC's clock (`moho64ui_WallSeconds`; the engine's `GetSystemTimeSeconds` is not the PC's clock).
+- **Test** (`ui/tests/net_check_join.lua` / `net_check_host.lua`, new variant `NET_CHECK_SLOW = <seconds>`): the joiner's identity is held back that long through a stand-in for `moho64ui_GameIdentity`. With 75 s, before the change: host 2 failed ("the joiner's identity comes", "nothing of ours stops the launch"), joiner 2 failed, as in the app test. After: host 8 ok and joiner 4 ok; "our version check went out after 74 s". The plain, `'code'` and `'map'` variants still pass (8+4, 12+5, 12+4).
+- The program is unchanged (exe `986d4ae5`, ui-17's), and so is the simulation. The identity's "ours" part changes (our scripts did), so ui-18 and ui-17 copies refuse to play each other, as the check is meant to.
+
+### Game fix 14: online battles straight from the launcher's lobby (2026-11-30, build ui-22)
+
+- **Why:** the user, 2026-11-30: "move the multiplayer lobby to the launcher and not the game. It should be just like skirmish." The lobby (map, options, AIs, each player's start, faction, team and colour, Ready, chat) is now the launcher's, kept on our server (step 6 task E). The game has to start the battle without a lobby screen of its own.
+- **Changes** (Lua only; the program is ui-21's):
+  - `ui/data/lua/sc64_direct.lua` (new, `/moho64ui/lua/sc64_direct.lua`): a lobby object with no screen, after FAF's automatch lobby (`autolobby.lua`) but for our setups, with AIs, options and observers. The host's game gets its launcher's setup (`SC64Setup`: Skirmish's `--session` text, checked by the launcher for a plain table, read here with `loadstring` and nothing else in reach) and hosts. Each joiner joins and connects to the others (the launcher's `ConnectToPeer`), is sent the setup, and answers once connected to all of them with its identity and its copy of the map and mods, as `lobby.lua`'s hook checks them (game fix 9). The host compares: equal, it sends `Launch` with the setup and everyone launches with it, each with its own copy of the mods (`Mods.GetGameMods`, as FAF's lobby). Not equal, or someone not connected in 240 s: `SC64Problem` to the launcher, which calls the start off for everyone. A screen says who the game is connecting to.
+  - `ui/data/hook/lua/ui/menus/main.lua` `SC64GpgNetRun`: CreateLobby with init mode 1 (FAF's automatch kind) makes that lobby; `SC64Setup` (ours) goes to it. Init mode 0 is FAF's `lobby.lua`, as before.
+- **The simulation isn't touched:** the games launch through the same `LaunchGame` as FAF's lobby.
+- **Checked** (`tools/online_test.ps1 -Direct`, new: our server and two games on this PC through the relay, the launcher's online side driving them as the launcher would):
+  - Alice hosts with a classic AI in start 2, Bob joins and is Ready, Alice launches: both games start straight into the battle, 3 armies and the map's 2 civilians, **equal over 445 beats**, the replay in the vault.
+  - `-Mismatch`: Bob's version check says another program. The host's game says "Bob's game differs from the host's: the program and the game code and our scripts", the start is called off, both games close, and both launchers are back in the lobby with that sentence.
+  - `tools/app_test.ps1` (two real launcher windows): the step 6 log.
+
+### Game fix 15: a joiner's connection before the host's game hosts (2026-11-30, build ui-23)
+
+- **Found by** `tools/app_test.ps1`'s second run of game fix 14: the joiner's game stayed at "Connecting to game host..." and the host's at "Waiting for Bob to connect" until the test's guard closed both. From the launcher's lobby every game starts at the same moment, so a joiner's connection can reach the host's game before its HostGame. Over UDP that connection waits for the lobby to accept it (`LobbyCore::OnIncoming`: at a lobby not hosting, "an unknown one is left waiting"), and nothing accepted it once the lobby hosted. Before, the host's game always hosted long before anyone joined.
+- **Change** (`ui/net/lobby_core.{h,cpp}`): a lobby not hosting and not joining keeps such connections (`unclaimed_`); `Host()` accepts them; one closed or failed meanwhile is dropped from the list. Network code only: the simulation isn't touched.
+- **Test:** `tools/online_test.ps1 -Direct -HostDelay 8` (new; `SC64_TEST_HOST_DELAY` makes the host's game host 8 s late, so Bob's connection always comes first): 11 + 11 ok, equal over 446 beats. Also passed with the change: the old flow (`online_test.ps1`: equal over 453 beats), `net_tests.ps1 -Pair game -Replay` (36 + 23 + 3 ok, equal over 814 beats, the replay over 862) and `-Pair check` (8 + 4 ok).
+
+### Game fix 16: an AI takes over a player who leaves (2026-11-30, build ui-24)
+
+- **Why:** the user, 2026-11-30: "have an AI take over someones spot if they leave or disconnect" (step 6 task F).
+- **Before:** a player who left or was disconnected had their army defeated by the game's rule (`AbandonedByPlayer`: DisconnectShare). FAF's lobby option AIReplacement offers only Off; the Adaptive AI keeps its takeover code for AI armies only.
+- **Change** (`data/fixes/hook/lua/aibrain.lua`, new; the engine's script fixes, so live games and their replays alike): with the lobby option `SC64AITakeover = 'on'` (the launcher's "When a Player Leaves: An AI takes over", on by default in online lobbies), a human army abandoned takes the Adaptive AI's class and runs that AI's own takeover (its managers set up from the army as it stands, its skirmish systems started). Everything runs in the simulation, on every player's game at the beat the lockstep ends the player's source.
+- **The launcher's AIs belong to nobody** (OwnerID ""): with the host's command source they were defeated when the host left.
+- **Checked:** `tools/online_test.ps1 -Direct -LeaveAt 150`: Bob quits at tick 150; at tick 155 "the Adaptive AI takes over army 3", a minute later "8 units, brain AI"; Alice's game plays on to tick 1,921. Its replay played back: **equal over all 1,921 beats**, the takeover at the same tick.
+
+### Game fix 17: online games saved, and resumed from a launcher lobby (2026-11-30, build ui-24)
+
+- **Why:** the user, 2026-11-30: saves "like they do in stellaris": the host saves, and the game resumes in a lobby in the launcher where its players take their seats back or an AI plays them.
+- **Saving** (`ui/user/special_files.cpp` InternalSaveGame; the menu hook `ui/data/hook/lua/ui/game/tabs.lua`): an online game of the launcher (the GPGNet link up) is saved as any game, the replay so far; the menu has Save Game in it; the launcher is told (`SC64Saved [file, name]`) and writes the seats beside the save (`<save>.sc64.json`). LAN games of the game's own lobby still aren't saved.
+- **Resuming** (`ui/app/game_session.cpp` `LaunchNetworkResume`, new; `LaunchNetwork` takes it when the configuration has `SC64Resume`): the session and its orders from the save, as `ContinueSaved`, but a network game: one client per source of the save, each with the uid of whoever sits in its seat now (`SC64Resume.Seats`), the empty ones left out from the first live beat (so the AI takes their armies: game fix 16), those that ended in the save left out with no source to end again. Every player's game runs the save's beats on its own, as fast as they go, then the lockstep starts: all games alike, so the same game. `RunDueBeats` takes the save's orders first in a network game (`net_ && resume_`).
+  - Found on the way: a continued save's catch-up ran 50 beats a frame only because `fastForwardTo - tick` wrapped once its first beat had run; a resumed online game is at tick 0 there and ran none. It now asks for 50 (10 in a window) itself. Single-player continues run as before.
+  - Resumed alone: `CLobby:LaunchGame` takes the network launch for a resume even with no peer (`LobbyCore::HasConnector`), so the empty seats go to the AI.
+- **The starting screen** (`ui/data/lua/sc64_direct.lua`): each game is told its own copy of the save (`SC64ResumeFile [file, sha256]`), launches with it, and the host compares every copy's SHA-256 with its own before the battle.
+- **The simulation isn't touched:** the orders are the save's, through the same `ApplyCommands`.
+- **Checked** (`tools/online_test.ps1`, our server and two games on this PC):
+  - `-SaveAt 150`: Alice saves at tick 150 (5,436 bytes), the seats beside it.
+  - `-Resume <it>`: both take their seats back; both games catch up (150 beats) and play on: **equal over 538 beats**, and the resumed game **equal to the original over its first 152 beats**.
+  - `-Resume <it> -ResumeAlone`: Bob away; his client left out from beat 1, "the Adaptive AI takes over army 3" at tick 151, the AI builds; the game plays to tick 900.
+
+### Opt 10: the units' wear and dirt watched on worker threads (2026-11-30, build ui-19)
+
+- **Found** (`MOHO64UI_RENDER_PARTS`, new sub-parts in `render/unit_wear.cpp`; ui-18, 50,000 units, full screen, the far view's 515 frames averaged): the watch of battle scars, snow and dirt took **15.9 ms a frame**, the most after the unit listing (17.5).
+  - Its dirt pass runs on **every frame**, not once a beat: 6.1 ms each.
+  - Its gathering of the beat's units: 9 ms a beat.
+  - Both looked up each of 50,000 units in a hash map. Each record is about 1 KB, with its 900-byte look in the middle, so 50,000 of them don't fit the processor's 32 MB cache, and each unit's fields were a separate memory miss.
+- **Changes** (`render/unit_wear.h/.cpp`, the renderer only; the same results):
+  - **Records found by walking the last pass's list** along this frame's, from where the last was found, 8 places on; the rest by id as before. A record is taken only for its own id, and the list is let go of whenever any record is forgotten. A beat's frames have the same list, and a new beat's is the last with some gone and some added: **99.6% of records were found from the list**.
+  - **The walk tells, without reading the records, whether any record came up twice** (two of a frame's units under one id). It tracks which of the last list's places are taken, each record's own place (`foundAt`), and the few found by id. Where it can't tell, the pass runs one unit at a time, as before.
+  - **The dirt's step and the beat's gathering run on a pool of the renderer's own**: 4 threads, a quarter of the processor's. Each unit touches only its own record, the ground and the weather, in the calling thread's floating-point state. A new unit's set-up reads shared caches (its blueprint's moves, its model), so it is left for after, in the list's order. With 8 threads the close view's game speed fell to 0.96.
+  - **The record's fields the passes use come first**, and the marks and the look last.
+- **Checked** (`MOHO64UI_CHECK_WEAR_FIND=1`, new; 50,000 units, 2,200 passes):
+  - 171,886,951 records found, each also looked up by id: **0 different**.
+  - 88,866,931 dirt steps and 82,121,111 gathered units on the workers were redone on the calling thread from copies of the records, every field compared bit for bit: **0 different**.
+  - 3,926 passes said they gave no record twice, each checked by sorting: 0 wrongly. 3,906 passes ran on the workers and 20 one by one.
+- **Measured** (`bench/run-fps.ps1`, 50,000 units, full screen 2560x1440, this PC):
+  - The watch: 16.4 â†’ **4.7 ms a frame** (dirt 6.1 â†’ 1.3, gathering 6.3 â†’ 1.1, the units' health and snow 2.8 â†’ 2.3).
+  - **18.1 / 18.2 FPS at game speed 0.99 / 1.00**. ui-15 recorded 15.3 / 15.6 at 1.00. Today's ui-18 measured 14.3 / 14.7 with the overlay on, which costs a little.
+- Nothing in the simulation changed.
+
+### Opt 11: the renderer's unit work on worker threads (2026-11-30, builds ui-20 and ui-21)
+
+The renderer only (`render/`): the simulation, and so both gates, are untouched. Every change gives the same picture: the same calls with the same values in the same order, or the same answer found faster. Each has a check mode, run at 50,000 units and on an ordinary watched game.
+
+- **Found** (ui-19, 50,000 units, full screen 2560x1440, `bench/run-fps.ps1 -Overlay` with the new `MOHO64UI_RENDER_SIDEPARTS=1`; the far view's frames averaged, this PC):
+  - The unit listing took **18.7 ms a frame** of the frame's thread: 16.1 listing, then 2.6 waiting for opt 7's side passes.
+  - The side passes took 10.8 ms (deep tracks) and 12.7 ms (dust 4.8, the wear's looks 7.9) on their two threads. So the listing on workers alone gains nothing: the side passes had to come down with it.
+  - The rest of the frame's thread: the beat's events and effects 5.7, the wear's watch 4.1, the frame blended (`FrameAt`) 1.6, the dust's `Prepare` 1.7, the host's frame 8.7 (the beat's sync, 16 ms a beat).
+- **Changes:**
+  1. **The unit listing on the renderer's workers** (`world.cpp`: `World::UnitList`, `ListUnit`, `UnitList::ListApart`, `Take`, `ListUnitsOnWorkers`).
+     - `ListUnit` is the body of `AddFrame`'s loop over the units, moved whole (by a script: `continue` became `return`). It is still how a unit is listed on the frame's thread.
+     - With 4,096 units or more, the units are listed in chunks of 1,024 on `WearPool()`, each chunk into lists of its own. The frame's thread then takes the chunks in the frame's order, so each list of the frame is as `ListUnit`'s calls in that order would have left it.
+     - What only adds to a list of the frame (the unit's models, its symbol, bars and pause mark, where its name goes, what can be pointed at) a worker makes with the same code from the same values: `MeshRenderer::AddTo` and `StrategicIcons::AddTo / AddBarTo / AddMarkTo` call the bodies of `Add`, `AddBar`, `AddMark` (`MakeAdded`, `MakeListed`, `MakeBar`, `MakeMark`), and `TakeListed` / `Take` append.
+     - What keeps something from frame to frame, or hangs on the calls before it (the ground cleared under a structure, a snow track, the hidden outline's mark, lamps, a ship's spray, ripples, what floats, a warp-in let go of), a worker only notes with its values, where the call would do something (its own first tests, asked apart: `Ripples::MayAddHull`, `Water::MayAddAfloat`, `Surf::MayAddShip`). The frame's thread makes the calls, in order.
+     - Everything else stays the frame's thread's: a unit that is dying, selected or pointed at, a building the fog of war remembers, what may ride the waves or lays a wake, a factory's machinery, a cloaked unit, a commander warping in, a shield's shell, and any unit whose kind is asked something for the first time. `ListUnit` lists it at its place in the order. In the stress battle that is 5 to 7 units of 50,000 a frame; in the watched game about 1 in 8.
+  2. **The wear's looks on the listing's workers**, each for its chunk's units (`UnitWear::Look`: a unit's own record alone), where no id comes twice (each id larger than the one before); and **laid on the models on the workers** (`UnitList::LayWear`, `MeshRenderer::WearRoom / WearPlace`: each look's places counted first in the old loop's order, so the frame's lists are the same). The 50,000 `WearAt` calls took 3.9 ms.
+  3. **The deep tracks' pass by kind** (`deep_tracks.cpp`: `DeepTracks::Kind`, `KindOf`, `AddUnit` by kind). `AddUnit` asked five lists by the blueprint's path and the pictures' names for every unit every frame. They are asked once a kind now (`LookKind`: the same lookups in the same order; the rest of `AddUnit` is `AddUnitOf`, unchanged).
+  4. **The frame's units blended on the workers** (`sim_frames.cpp`, `BlendUnitsOnWorkers`: `BlendUnits`' loop in chunks, each unit written at its own place of the list kept; each chunk's walk through the next beat's units begun where a search puts it, and checked against where the chunk before ended), and both beats' bones copied on the workers.
+  5. **The effects' lookups** (`effects.cpp`, `particles.cpp`): a unit of the frame is found by searching the units' ids alone (`Effects::UnitAt`, 200 KB instead of 8 MB of units; the last one found is kept, since an effect asks two or three times); an emitter is found once for `Running`, `Move` and `Hide` (`Particles::PlaceOf`, `RunningAt`, `MoveAt`, `HideAt`).
+  6. **The deep tracks' and the dust's passes begun before the wear's watch**, when every kind of the frame's units has been read for them before (`AddFrame`: `findSideUnits(true)` makes and reads nothing then, and the watch changes nothing it reads). The passes are the same; they get the watch's 4 ms for a start, and the listing no longer waits for them. Their units are found on the workers (`findSideUnitsOnWorkers`).
+  7. **The dust's units not seen let go of by notes** (`movement_dust.cpp`, `goneSince_`): `Prepare` went through every unit kept, every frame (1.7 ms). A unit given the frame before and not now is noted; only the oldest notes are looked at.
+  8. **The renderer's pool: 8 threads** (half of the processor's, 2 to 8; it was a quarter, 2 to 4). The beat's way round now has room for it (opt 12): with 4, 6 and 8 threads alike it had 7 to 13 ms to spare and the sim took 44 to 46 ms. `MOHO64UI_RENDER_THREADS=<n>` sets another count.
+- **Checked.** Each check makes the old way's result too and compares it, bit for bit:
+  - `MOHO64UI_CHECK_UNIT_LIST=1`: after the workers, every unit is listed by `ListUnit` as before; for each unit a worker listed, what `ListUnit` added and called is compared with the chunk's, and `ListUnit` notes when it did for such a unit anything only it does. Then the frame's lists are cut back, the chunks are taken as an unchecked frame takes them (`Take`), and the frame's lists are compared with `ListUnit`'s, whole (`TakeAgain`). Also: each look worked out on a worker, again on the frame's thread; the wear laid on by the workers, against the old loop; the side passes' units, against `findSideUnits`.
+  - `MOHO64UI_CHECK_DEEP_KINDS=1`, `MOHO64UI_CHECK_BLEND=1`, `MOHO64UI_CHECK_EFFECT_UNITS=1`, `MOHO64UI_CHECK_DUST_SWEEP=1`: each kind, blended unit, bone, looked-up unit and frame's let-go units found the old way too.
+  - Counts: below, with opt 12's.
+- **What didn't pay, or wasn't done:**
+  - The effects' unit search through the ids gave only 0.5 ms of the 4.5: a battle of 50,000 units has about 15,000 emitters on units, and each costs a few places of memory (the effect, its unit, its bones, its emitter). The emitter found once gave about as much again. Placing the effects on the workers is the next step there.
+  - The deep tracks by kind gave 10.0 â†’ 8.1 ms on their thread, less than hoped: the rest is the lists by unit (four lookups a unit).
+  - 8 pool threads before change 6: no faster (the deep tracks' pass was what the frame waited for).
+  - Not done: the chunks' models copied into the frame's list on the workers (1.6 ms a frame on the frame's thread; the list's new places would be filled twice), the wear's per-beat watch loop (1.8 ms a frame), the effects on the workers (3.8), the ray-tracing scene (1.7).
+- `bench/run-check-game.ps1` and `bench/check_cover.lua` (new): the check modes on an ordinary game of two AIs watched for four minutes, the view switched between the armies (the fog of war), units selected, the camera moved; `MOHO64UI_WORKERS_FROM=1` makes the workers' paths run from one unit. The stress battle has four kinds of unit, no fog, no buildings and no selection.
+
+### Opt 12: the interface's sync after a beat, on the simulation's workers (2026-11-30, build ui-21)
+
+`ui/user/user_units.cpp` only: the interface's copy of the units. It reads the simulation and changes nothing in it.
+
+- **Found** (`MOHO64UI_SYNC_PROFILE=1`, `MOHO64UI_BEAT_CYCLE=1`, 50,000 units): the sync took 13.6 ms of each beat on the interface's thread: the views 3.2 (on the workers since opt 8), the store 8.3, the gone units 1.0, the copies 1.1. The beat's way round was 100 to 102 ms: no room.
+- **Changes** (`RefreshUserUnits`, `RefreshUnitCopies`; from 4,096 units, with a pool):
+  - **The store's walk on the simulation's workers** (idle between beats). Each view's unit is found by walking the ids of the last refresh's units (`UnitStore::order`, `orderIds`), on the workers, nothing changed yet; views not in the ids' order: the walk as before. Then each unit found that is still the same kind is given its view on the workers (the walk's own comparisons and swap). On the interface's thread, in the views' order: the units no view named are marked gone, new units and ids gone to another unit are handled by the walk's own lines (`byWalk`: they make script tables), and the two lists (a new creator; attached since this beat) are filled.
+  - **The gone units let go of by their ids**, not by going through the whole store.
+  - **The units' recon bits copied on the workers**, and which units' state is to be copied found there; the copies themselves (they ask the scripts' state) after, in the same order.
+- **Checked** (`MOHO64UI_CHECK_REFRESH=1`): the store before and the beat's views are kept; after the refresh every unit's view (every field), its place, its flags and the two lists are compared with what the walk's rules give; no gone unit is left; each unit's recon bits and whether it is copied are found again as the loop finds them.
+- **Measured** (50,000 units): the sync 13.6 â†’ **5.1 ms a beat** (store 8.3 â†’ 1.2, gone 1.0 â†’ 0.0, copies 1.1 â†’ 0.6). The host's frame 8.7 â†’ 3.6 ms a frame.
+
+**Opts 11 and 12 together** (this PC: Ryzen 7 7700X, RTX 3080; `bench/run-fps.ps1`, 50,000 units, full screen 2560x1440, the game's speed by the wall clock):
+
+- **The PC quiet** (before 15:00; close / far view):
+
+| Build | Renderer threads | FPS, close / far | Game speed |
+|---|---|---|---|
+| ui-19 (`4983f714`) | 4 | 18.1 / 18.2 | 0.99 / 1.00 |
+| ui-20 (`46de1a19`): changes 1 to 5 of opt 11 | 4 | 23.8 / 23.4 | 1.00 / 1.00 |
+| `cfe94d3b`: opts 11 and 12 whole, 6 threads | 6 | 26.1 / 26.5, and 26.6 / 26.3 with the overlay on | 1.00 / 0.99, 1.00 / 1.00 |
+| the same, one run between those two | 6 | 21.5 / 20.6 | 1.00 / 1.00 |
+| the same, `MOHO64UI_RENDER_THREADS=4` | 4 | 24.5 / 24.4 | 1.00 / 1.00 |
+| the same, `MOHO64UI_RENDER_THREADS=8`: **ui-21's code and count** | 8 | **28.1 / 27.7** | 1.00 / 1.00 |
+
+- **ui-21 itself (`cf02b0bb`) was measured only with other programs running** (after 15:00). It is `cfe94d3b` with the pool's 8 threads built in and the check's last part (`TakeAgain`), so the 28.1 / 27.7 above is its code, not its program.
+  - From 14:59 to 15:27 an Ollama model held 6.3 GB of the card's 10 GB (8.0 GB in use with no game running; 1.7 GB after it was let go).
+  - From 15:17 the launcher's window was open. With no game running, its two WebView2 processes took one to two of the processor's 16 threads and 14% of the card's 3D time (the whole PC: 12â€“20% of the processor, 14â€“38% of the card). Its page has endless animations (`launcher/ui/styles.css`), drawn at the screen's 540 Hz.
+
+| What ran (all `cf02b0bb`) | Beside it | FPS, close / far | Game speed |
+|---|---|---|---|
+| ui-21 as built (8 threads), three runs | the model; the launcher too for the last two | 21.7 / 21.3, 23.7 / 19.6, 21.1 / 20.6 | 1.00 / 0.98, 1.00 / 0.95, 0.99 / 1.00 |
+| ui-21 as built | the launcher | 22.7 / 21.9 | 0.92 / 0.98 |
+| `MOHO64UI_RENDER_THREADS=4` | the launcher | 20.5 / 18.1 | 0.90 / 0.88 |
+| every change of opts 11 and 12 switched off, 4 threads (ui-19's way) | the launcher | 13.3 / 11.0 | 0.85 / 0.80 |
+
+- So, on this PC: the changes give about half as many frames again in either state (18 â†’ 28 quiet, 12 â†’ 22 beside the launcher). 8 threads beat 4 in both, and for the game's speed too: a shorter frame lets the beat's step come sooner (the beat waited 12â€“13 ms for the host's step with 8 threads, 25â€“26 with 4).
+  - **Not proven:** that the launcher's window is what took the frames in the last three rows. It was the only thing seen using the processor and the card, and ui-19's way fell with it from 18 to 11â€“13 FPS; no run was made with it closed again (it's the user's, and wasn't touched). The one slow run of the quiet table (21.5 / 20.6) has no cause found.
+  - G3's 30 FPS at 50,000 units is **not met**: 28 at best.
+- **A frame's parts** (`cfe94d3b`, 6 threads, the PC quiet, `-Overlay` with `MOHO64UI_RENDER_SIDEPARTS=1`, 917 frames averaged; before â†’ after, ms a frame on the frame's thread):
+  - The unit listing with its waits: 18.7 â†’ **9.1** (on the workers 5.3, the chunks taken 1.8, the wear laid on 1.0, the side passes' units found 0.5, waited for 0.35).
+  - The side passes on their own threads: deep tracks 10.8 â†’ 9.3, dust and wear's looks 12.7 â†’ 6.0 (the looks are the listing's now).
+  - The beat's events and effects: 5.7 â†’ 5.6. The wear's watch: 4.1 â†’ 4.4. The frame blended: 1.6 â†’ 1.2. The dust's `Prepare`: 1.7 â†’ 0.02. Bones 2.1, the ray-tracing scene 2.0.
+  - The host's frame: 8.7 â†’ 3.7. The picture prepared 20.6 and drawn 6.5; the card 14.1 ms a frame.
+  - 8 threads weren't broken into parts.
+- **The beat's way round** (`MOHO64UI_BEAT_CYCLE=1`, the PC quiet, 4, 6 and 8 threads alike): 70.6â€“73.2 ms on its thread (the sim 44.0â€“45.9, the picture's copy 23.3â€“24.2, the sounds 3.2), 10â€“13.6 waiting for the host's step, 5.7â€“6.1 finished (the sync), **7â€“13.5 ms to spare** in each 100. ui-19 had none (100â€“102 ms at the start of this work, 109â€“116 when opt 10 was measured). Beside the launcher the sim took 49â€“52 ms and nothing was spare.
+- **The checks' counts** (ui-21 `cf02b0bb`, every check mode on in one run, 0 different in all):
+  - The stress battle at 50,000 units (window 1600x900, 2,100 frames):
+    - `MOHO64UI_CHECK_UNIT_LIST`: 88,649,924 units listed on the workers (88,649,924 models, 46,176,337 symbols, 77,738 bars and pause marks, 88,649,924 picks, 3,142 calls, 88,649,924 outline marks, 88,649,924 wear places); 15,213 units left to the frame's thread. 2,100 frames' lists taken again as an unchecked frame takes them. 88,661,938 wear looks. The wear laid on in 2,099 frames. The side passes' units in 2,099 frames.
+    - `MOHO64UI_CHECK_DEEP_KINDS`: 88,000,000 kinds (4 kept). `MOHO64UI_CHECK_EFFECT_UNITS`: 56,000,000 lookups. `MOHO64UI_CHECK_BLEND`: 2,000 frames, 83,620,160 units, and 223,646,848 bones in 1,800 frames. `MOHO64UI_CHECK_DUST_SWEEP`: 2,000 frames, 474 units let go.
+    - `MOHO64UI_CHECK_REFRESH`: 1,700 refreshes, 79,566,035 units' views, places and flags; no gone unit left; 79,566,035 units' recon bits.
+  - An ordinary watched game (`bench/run-check-game.ps1`: two M28 AIs, 256 s, 30 rounds of the view switched and units selected, about 100 units, workers from 1 unit; 29,000 frames):
+    - 883,414 units listed on the workers (534,474 models, 164,436 symbols, 154,366 bars and pause marks, 531,657 picks, 270,079 calls, 454,452 outline marks); 128,533 left to the frame's thread. 29,000 frames' lists taken again. 643,476 wear looks.
+    - 1,011,850 blended units; 5,000,000 effect lookups; 29,000 frames of the dust's units (203 let go); 2,400 refreshes of 91,944 units (one with a new creator).
+  - The stress battle has four kinds of unit, no fog, no buildings and no selection; the watched game has those with about 100 units. **No check ran on a real game of thousands of mixed units.**
+- **Tests** (ui-21 `cf02b0bb`): `tools/ui_tests.ps1` 308 checks, 0 failed (219, 11, 33, 29, 16), and again with 4 sim threads, the workers from 1 unit and the refresh check on (0 different in 3,300 refreshes). `tools/net_tests.ps1 -Replay`: host 36 ok, joiner 23 ok, equal over 1,077 beats; the replay equal over 1,124. `tools/save_test.ps1`: 6, 6 and 7 ok, both continued games equal over 302 beats. `bench/run-gate.ps1`: SAME over 4,003 lines as ui-14's run (the headless program isn't rebuilt: nothing it's made of changed).
+
+
+### Switches added with opts 11 and 12 (environment variables, all off by default)
+
+- **Checks** (each makes the old way's result too and counts differences in the log): `MOHO64UI_CHECK_UNIT_LIST`, `MOHO64UI_CHECK_DEEP_KINDS`, `MOHO64UI_CHECK_BLEND`, `MOHO64UI_CHECK_EFFECT_UNITS`, `MOHO64UI_CHECK_DUST_SWEEP`, `MOHO64UI_CHECK_REFRESH`.
+  - `MOHO64UI_WORKERS_FROM=<units>`: the workers' paths (the side passes, the listing, the blend, the store) from that many units, so the checks run on a small game.
+- **Ways out and comparisons** (each puts one change back as it was): `MOHO64UI_NO_LIST_WORKERS`, `MOHO64UI_NO_WEAR_WORKERS`, `MOHO64UI_NO_FIND_WORKERS`, `MOHO64UI_NO_EARLY_SIDE_PASSES`, `MOHO64UI_NO_DEEP_KINDS`, `MOHO64UI_NO_BLEND_WORKERS`, `MOHO64UI_NO_EFFECT_IDS`, `MOHO64UI_NO_DUST_LISTS`, `MOHO64UI_NO_REFRESH_WORKERS`.
+- **Measuring only:**
+  - `MOHO64UI_RENDER_SIDEPARTS=1`, with `MOHO64UI_RENDER_PARTS`: the side passes' own time on their threads ("(side thread) ...", so a sum of the parts counts them twice), and the listing, `FrameAt`, the effects' update and the dust's `Prepare` in their parts.
+  - `MOHO64UI_LIST_STATS=1`: every 120 frames, how many units the workers listed and how many were left to the frame's thread.
+  - `MOHO64UI_RENDER_THREADS=<n>`: the renderer's pool with that many threads (2 to 16).
+
+### Instrumentation added with opt 7 (measuring only, off by default)
+
+- `MOHO64UI_RENDER_PARTS=1`: the renderer's named processor parts, per frame, in the log once a second (`ui/app/game_session.cpp`, top 30). New parts in `World::AddFrame` and `WorldPicture` split the old "units listed".
+- `MOHO64UI_RENDER_UNITPARTS=1`, with the above: the unit loop in 25 parts. Its timers cost about 1.3 ms a part at 50,000 units.
+- `MOHO64UI_NO_SIDE_PASSES`, `MOHO64UI_CHECK_SIDE_PASSES`, `MOHO64UI_CHECK_WEAR_GRID`, `MOHO64_LATENCY_STATS`: above.
+- With ui-14:
+  - `MOHO64UI_RENDER_MEMORY=1`: what the program's committed memory grew by in each of the renderer's parts, once a second (`render/cpu_times.h` `memoryParts`; `Window::ProcessCommitted`).
+  - `MOHO64UI_BEAT_PARTS=1`: `SimFrames::Beat` in parts, a mean over 100 beats.
+  - `MOHO64_CHECK_POSES` and `MOHO64UI_CHECK_BEAT_WALK`: above.
+
+## Candidate list, from the layer zones at 50,000 units in parallel order
+
+| Serial item | ms per tick | Notes |
+|---|---|---|
+| Weapons W2 | ~0.13 after opt 5 | Done |
+| Recon main loop | ~1.2 | The threat map's hash lookup and entry write per visible blip. Could cache each blip's entry. |
+| Lua threads stage | ~2.4 | One Lua state, hard to parallelize |
+| Recon, serial part | ~2.1 | Blips and intel changes in (army, serial) order. S1 has fog off. Why so much? |
+| Commands stage | ~1.6 | Tasks call Lua at every turn |
+| Navigators, serial part | ~1.6 | Snapshot, commit, path budget |
+| AdvanceCoords, serial part | ~1.1 | Placing moved entities |
+| Entity pass: deferred script calls | 0.61 | Lua in key order |
+| Entity pass: SumUnitEconomy | 0.51 | Float sums in creation order. Skipping zero adders would need a signed-zero proof. |
+| Entity pass: pre-pass shells | 0.32 | Mostly Lua |
+
+### Game fix 18: the original game's own scripts, without FAF's (2026-11-30, build ui-25)
+
+The user, 2026-11-30: "run the game's own original scripts from each player's install, with our own layer on top". FAF's game scripts carry no licence; the original scripts are part of the game each player owns.
+
+- `src/sim/sim.cpp`: `CreatePrefetchSet` in the simulation's state (the original `simInit.lua` 232 makes one; FAF's no longer does); `FixesHookFolder(vfs)` takes `data/fixes-stock` when the game's files hold no `/lua/version.lua` (FAF's own file), else `data/fixes` as before; the fireball aliases (they name an emitter file of FAF's) only with FAF's files.
+- `ui/app/main.cpp`: our interface hooks from `/moho64ui/stock/hook` for the original's files, `/moho64ui/hook` for FAF's. `ui/user/identity.cpp`: the same fixes folder in a game's identity.
+- New, ours: `data/fixes-stock/hook/lua` (`system/trashbag.lua`: a trash bag's order; `aibrain.lua`: the Reforged AI's seat, an AI for a player who leaves, a log line at each army's end; `simInit.lua`: the launcher's unit restrictions as category arithmetic, tier 1 too) and `ui/data/stock/hook/lua` (21 of our 24 interface hooks, so far changed where a first run stopped: the key mapper, the game screen's start-up wrap, the menu's sizes, the lobby's AI list; the camera spots left out).
+- With FAF's files nothing changes: `ui_tests.ps1` game.lua 219 ok, dock.lua 33 ok; `online_test.ps1 -Direct` equal over 446 beats.
+- With the original's files (a scratch init file mounting only the Steam install's archives, a scratch profile, no window): the menu and a game come up with no script error; a skirmish plays in the multi-core order. Not done yet: the options dialog, the online start and the rest of the interface checked on these scripts; the launcher's side.
+
+### Game fix 19: the Reforged AI (2026-11-30, build ui-25)
+
+The user, 2026-11-30: "make our own AI called reforged AI". `ui/data/reforged/ai.lua`, ours from nothing (about 780 lines): it asks only the engine, so it plays on either kind of scripts; arrays and sorted lists only, no clock, so every player's game and every replay takes the same steps.
+
+- Every two seconds: a census; one job for each idle engineer and the commander (power, the nearest free mass point, factories, defences, helping); a unit for each idle factory (engineers, then tanks, artillery and anti-air, or fighters and bombers, the best tier it can build); upgrades of extractors and factories; waves that leave home when big enough and go from the nearest enemy building to the next; everyone at home called to enemies near the base.
+- Its seats: the lobby key `reforged`. FAF's scripts: `data/fixes/hook/lua/aibrains/index.lua` and `ui/data/reforged/brain_faf.lua`; the game's lobby lists it first ("AI: Reforged"). The original's scripts: `data/fixes-stock/hook/lua/aibrain.lua`.
+- Games (SCMP_009, seed 4242, no window, against the Rush AI): on the original's scripts it won at 19:11 (211 land units at 18:59, 20 waves sent); on FAF's scripts no error of its own, 160 land units at 18:02, the game still on at 19:00.
+- Version 1 has no navy, transports, scouting, reclaim, shields, missiles or experimentals yet.
+
+### Game fix 20: a player who quits an online game stopped it for everyone (2026-11-30, build ui-26)
+
+The user, after a game with a friend on ui-25: "when I left he told me it froze", and "I sped it up to times 19 and I think it may not have actually been going that fast".
+
+- **What happened.** Every way out of a live game goes through FAF's `SafeQuit` (or the menu's End Game), which calls `SessionEndGame()`. That is an order in the command stream (EndGame: one more beat, then the simulation stands), and in a network game every player's simulation takes every order. So one player quitting ended the simulation for all: the friend's replays in the vault show it (game 1: 3,008 beats in the stream, the game's tick stopped at 2,879, the tick the user left; game 2: 29,613 beats, the tick stopped at 3,892: 103 s of empty beats). Our earlier leave test closed the program without `SafeQuit` and missed it.
+- **Reproduced:** `online_test.ps1 -Direct -LeaveAt 300`, the leaver now quitting through `SafeQuit`: the staying game stood at tick 306 for 200 s (167,747 beats in its stream) until the test killed it.
+- **The fix:** `SessionEndGame` in a network game makes this player leave the lockstep first (`NetBeatExchange::LeaveGame`: every link closed once its queue is out, every other client ejected here), then gives the order, which now ends only this player's own game (the score screen still gets its last beat). The others lose the link, eject the client at once and play on. Files: `ui/net/beat_exchange_net.{h,cpp}`, `ui/user/user_state.h` (`NetGameLink::Leave`), `ui/app/game_session.{h,cpp}` (`NetLeave`), `ui/user/user_units.cpp` (`RequestSessionEnd`).
+- **Speed.** The user's log: +19 asked, 60 s of game time in 15 s of the clock: four times normal speed (in the second game about two times); 9,668 of 20,030 frames "showed the world standing still (the next beat not there yet)". Between two PCs through the relay each beat waits for the other's, five beats ahead, which is what holds it. Asked speeds beyond that only matter once a player is alone: then the game raced as fast as the PC went. A network game's speed asked for now stops at **+10** (`ui/user/session_bindings.cpp` `SetGameSpeedTo`, `ui/user/keymap.cpp`); a game on one PC keeps FAF's +50. Going faster between two PCs would need the orders' delay to grow with the speed: not done.
+- **Checked:** the same test now: the leaver "leaves the game: 1 link(s) closed", the other ejects it at beat 305, "the Adaptive AI takes over army 3", plays on to tick 1,000 and beyond, longest frame 16 ms; with `-Speed 24 -LeaveAt 900`: "adjusting game speed to +10", ejected at 908, on to 1,601. `ui_tests.ps1` game.lua 219 ok, endgame_menu.lua 17 ok (one PC: End Game as before); `online_test.ps1 -Direct` equal over 443 beats.
+- Tests: `tools/online_test.ps1 -Speed N`; `ui/tests/online_direct.lua` leaves through `SafeQuit` and notes its longest frame.
+
+### The Reforged AI in five levels (2026-11-30, build ui-27)
+
+The user: "is there different models of it. Can we do a novice, apprentice, advanced intermediate and extreme".
+
+- `ui/data/reforged/ai.lua` (version 2): one AI, five levels by the lobby key: `reforged_novice`, `reforged_apprentice`, `reforged` (Intermediate, as before), `reforged_advanced`, `reforged_extreme`. A level sets how often it thinks (every 6 s down to 0.8 s), its engineers and factories per income, how far it techs (Novice tech 1 only, Apprentice tech 2) and expands, its first attack's time and wave sizes, and from Advanced on: scouting, shields, up to four experimentals at once, bomber raids on the least defended economy, the commander stepping out of a losing fight, and all waves going for the enemy commander once what is in the field is twice the enemy's known army.
+- Fair play: every level knows only what its army has seen (the engine's `GetUnitsAroundPoint` gives a brain the enemy units it has intel of). **Extreme** plays as Advanced with a quarter more income (`GiveResource` each step), as the original game's own AIx do; said so in the file and the launcher's patch note.
+- Fixes found by the ladder, for every level: a unit can't path to a building's middle (it fills its footprint), so every reachability test of a building failed and targets fell back to the enemy's start (`Reach`: beside it); the home defence re-ordered every unit at home every step to whichever enemy came first, so they turned instead of fighting (now the nearest, given again only when it changes or every ten seconds); a wave at its target was re-ordered every step (now left alone ten seconds); land factories before the air; a factory goes up a tier only with three standing.
+- Keys: `data/fixes/hook/lua/aibrains/index.lua` (FAF's scripts), `data/fixes-stock/hook/lua/aibrain.lua` (the original's: any key beginning with "reforged"); the game lobby's lists (`ui/data/hook` and `ui/data/stock/hook`, `aitypes.lua`); the launcher (`launcher/ui/data.js`, `since: 27`). `data/fixes/hook/lua/aibrain.lua`: a log line at each army's defeat or victory (the ladder reads it).
+- The ladder (headless AI-against-AI games, Seton's Clutch, starts 1 and 2, FAF's scripts, up to 50 game minutes; scratchpad `ladder.ps1`), final code: Apprentice beat Novice 4 of 4 (both sides, two seeds); Intermediate beat Apprentice 4 of 4; Advanced beat Intermediate 3 of 4 (with the earlier home-defence fix, 2 of 2 on seed 777; 1 of 2 on seed 4242); Extreme beat Advanced 3 of 4. Against FAF's Adaptive AI (seed 777): Extreme won from start 1; Intermediate won from start 1; **Advanced lost from both starts**. On the original game's scripts: Extreme beat Novice. No AI script error in any game.
+
+- 2026-12-01, the user: "leave out extreme". Extreme is left out of the lobbies' lists (`ui/data/hook` and `ui/data/stock/hook`, `aitypes.lua`) and the launcher's; its level stays in `ai.lua` and its key in `index.lua`, offered nowhere. ui-27 restaged so, then promoted and published.
+
+### The Reforged AI left out for now (2026-12-01, build ui-28)
+
+The user, after M28 beat Reforged Advanced 3 of 3 and Extreme 2 of 2 on the ladder: "remove reforged for the time being and use m28 and classic". The game lobbies' lists (`ui/data/hook/lua/ui/lobby/aitypes.lua`, `ui/data/stock/hook/lua/ui/lobby/aitypes.lua`) no longer offer it; the launcher's list neither (launcher 0.8.0, which also gives a saved Skirmish slot that names an AI it no longer offers the default AI). Its code stays (`ui/data/reforged/`), and its keys still start it (`data/fixes/hook/lua/aibrains/index.lua`, `data/fixes-stock/hook/lua/aibrain.lua`), so it can come back with a list entry. On FAF's scripts the AI that takes over a player who leaves is FAF's Adaptive AI, as before.
+
+### Game fix 21: Reforged on the original game's own scripts only (2026-12-01, build ui-29)
+
+The user: "we need to remove m28 and everything related to it from the launcher, the same of any FAF scripts ... add back in just reforged AI and classic". From ui-29 a build holds nothing of FAF's and nothing of M28's, and the game runs on the scripts of the player's own install, with our layer on top (game fix 18's stock layer, `data/fixes-stock` and `ui/data/stock/hook`).
+
+- `play/init_play.lua`: mounts the game's own `gamedata\*.scd` (the wildcard: `src/script/mount.cpp`), movies, sounds, maps and fonts, then the player's Documents maps and mods; `hook = { '/schook' }`. No FAF folder.
+- `src/ui/app/main.cpp`: upstream's mount of the M28 variant and `--m28` taken out, and `ui/data/stock/hook/lua/mods.lua`'s swap of M28 for the variant (our mod fixes stay); `ui/tests/m28_variant.lua` moved to the archive. The program's own folder is found by `ui/data/hook` or `ui/data/stock/hook`, so a build without the FAF layer (`ui/data/hook`) still finds `/moho64ui`.
+- `tools/release.ps1`: a build copies `data/fixes-stock`, `ui/data` without `hook`, and the mods but `m28*`. `data/fixes`, `data/ai` and `ui/data/hook` (the layer for FAF's scripts) stay in the source, out of every build. M28 moved to `archive/m28-variant` (its licence with it).
+- `data/fixes-stock/hook/lua/SimCallbacks.lua`: area reclaim on the original's scripts (our FAF-layer version, with what the original lacks: the units the sender may command, `OkayToMessWithArmy`, and `GetArmy()` for FAF's `Army` field).
+- `ui/data/stock/hook/lua/ui/lobby/aitypes.lua`: the Reforged AI back in the list, Novice to Advanced (Extreme in the code, offered nowhere), before the game's own AIs.
+- Tests here (the test build's profile, 2026-12-01): the ui tests on the original scripts, game.lua 213 ok / 5 failed, each a FAF-only feature or test helper (FAF's `CheatSpawnUnit`, attack-move, reclaim labels); an online battle through our relay from the launcher's lobby start, both games equal over 444 beats; a player who quits mid-game: the other's game runs on, the Reforged AI takes the army (army 3), to beat 1000.
+- 50,000 units on the original scripts, measured here (this PC, 1600x900 window, ui-29's program, the 50k scenario at normal speed): 23.2 / 21.6 FPS close / far, real time, peak 4.31 GB; on FAF's scripts the same run was 29.1 / 27.4 FPS, 3.80 GB.
+- Lost with FAF's code: attack-move, reclaim labels, FAF's balance changes and fixes, FAF's 19 colours (the original has 10; launcher 0.9.0 and server 0.3.1 hand out 10), the Share option. Replays and saves made on FAF's scripts (ui-28 and before) do not play on ui-29: their game code differs.
+
+
+### Game fix 22: our own attack-move, reclaim labels, colours and share (2026-12-01, build ui-30)
+
+The user: "write up some scripts to replace the FAF scripts that were removed so we can get those functions back. Just make sure it's your own scripts". Written anew for Reforged on the original game's own scripts and its hook points (its ability order mode and `UserVerifyScript`, its sim callbacks, its Sync, its lobby options, its `TransferUnitsOwnership`), without FAF's code: nothing of FAF's is in them. (FAF's colour file showed its first lines once in a search, by mistake; our ten colours were picked on their own, and none of them is one of its values.)
+
+- **Attack-move button.** `ui/data/reforged/attackmove.lua` (the order mode, the game's own RULEUCC_Script kind, with this file as its `UserVerifyScript`: the click becomes our sim callback, no script order is sent), `ui/data/stock/hook/lua/ui/game/orders.lua` (the button: the game's Move button with our mark, `ui/data/reforged/textures/attack_move_mark.png`, drawn by a script of ours; in a free slot of the panel's second half, for a selection that can move and attack, out when the game's own buttons, ability and drone buttons need the room), `data/fixes-stock/hook/lua/SimCallbacks.lua` (`ReforgedAttackMove`: an aggressive move for the sender's mobile units, cleared first without Shift), the key action `reforged_attack_move` (no key at first) and its tooltip. Alt and a right click was already the engine's (ui/maui/worldview.cpp).
+- **Reclaim labels.** `data/fixes-stock/hook/lua/sim/Prop.lua` (Prop as a class made from the game's, so Wreckage, Tree and TreeGroup have it: the game's Class gives a derived class its base's definition, not fields put in the base later; each beat's `Sync.ReforgedReclaim` tells of the props whose mass changed: made, damaged, gone), `data/fixes-stock/hook/lua/sim/Unit.lua` (a prop partly reclaimed tells of what is left when its reclaimer stops), `ui/data/stock/hook/lua/UserSync.lua` and `ui/data/reforged/reclaimlabels.lua` (a grid of the map kept by the beats; while Ctrl and Shift are held, or always after the key action `reforged_reclaim_labels`, the props in view summed by what lies close on the screen, at most 150 labels of 10 mass or more, worked out again ten times a second and following the camera every frame; "Wrecks appear only once seen" kept).
+- **Colours 11 to 20.** `ui/data/reforged/colors.lua` (ours) added to both of the game's lists by `ui/data/stock/hook/lua/GameColors.lua`. Engine: `ui/user/session_bindings.cpp` `ArmyColorsForWorld` hands the world's picture each army's colour as the interface's scripts have the list, also with Colour Vision off. Before, the picture read `/lua/gamecolors.lua` as text and kept hex colours only (render/sim_frames.cpp); the original's list names four of its ten, so on its scripts (ui-29) every colour after the first was shifted and 7 to 10 came out grey: the launcher's first player, colour 3, blue, was drawn grey.
+- **Share on defeat.** `data/fixes-stock/hook/lua/aibrain.lua` part 3: with the lobby option `ReforgedShare = 'allies'` (the launcher's default; `ui/data/stock/hook/lua/ui/lobby/lobbyOptions.lua` for the game's own lobby) a defeated army's units but its commanders go to a teammate still in the game (a human before an AI, then the most units, then the lower army number) by the game's own `TransferUnitsOwnership`, before the game's rule destroys what is left.
+- Tests here (2026-12-01, `build-ui` f757d8cc, the original's scripts, scratch profiles): `tools/reforged_tests.ps1` (`ui/tests/reforged_features.lua`, a scratch copy of the fixes with two test callbacks no build has) 37 ok, 0 failed; `ui_tests.ps1` game.lua 217 ok, 0 failed (its FAF-only checks now check ours, or what the original has); an online battle from the launcher's lobby (`online_test.ps1 -Direct -RunTo 1000`), both games equal over 1141 beats. A picture: `ui/tests/reforged_picture.lua`.
+- Not rebuilt: FAF's balance changes and its many other fixes and features (their design is theirs; the original's balance is what Reforged plays).
+
+### Game fix 23: area reclaim on the original's scripts, and a build range ring (2026-12-01, build ui-33)
+
+The user: "The addition of the reclaim select and area square isn't working. It just leaves a giant highlighted square on the screen and doesn't select anything. Also I no longer see the commanders influence range for building things."
+
+- **Area reclaim.** Two faults of the move to the original's scripts (ui-29), both in our files:
+  - The hunt (`data/fixes-stock/hook/lua/SimCallbacks.lua`) keyed its claims by the prop's `EntityId` field, which FAF's scripts keep and the original's don't: the first claim, `job.claims[nil] = unit`, stopped the callback ("table index is nil", the user's log of 14:50). Now `IdOf` asks `GetEntityId()` where the field is missing, and the hunt finds its order in the queue by the id as text on both sides (the original's id is a number).
+  - The box (`ui/data/lua/areareclaim.lua`) destroyed its bitmaps in the dragger's `OnDestroy`. The engine's dragger `Destroy` frees the object and runs no script (ui/maui/ui_manager.cpp `l_Dragger_Destroy`); FAF's Dragger class ran `OnDestroy` itself, the original's has none, so the box stayed on the screen for good. Now `Cleanup` runs before `Destroy`, at the release and at a cancel; `OnDestroy` calls the class's own only where there is one.
+  - Test `ui/tests/area_reclaim.lua` on the original's scripts (`tools/reforged_tests.ps1 -Test area_reclaim.lua`): 23 ok, 0 failed, a new check that the box is gone from the screen; 18 targets in 20 s, the median step 3.0; its first box now 40 x 40 (within 10 of the start the original's map has a single prop's middle). The friendly-building part is skipped there (the game's own scripts have no `CheatSpawnUnit`).
+- **Build range ring**, ours: `ui/data/stock/hook/lua/ui/game/rangeoverlayparams.lua`. The engine draws a unit's "Miscellaneous" overlay at its blueprint's `AI.StagingPlatformScanRadius` for the units in the overlay's categories (ui/user/range_rings.cpp); on the original's scripts that was OVERLAYMISC alone, so no builder had one. The hook adds the walking builders (commanders, sub-commanders, engineers, not flying drones) to the overlay's categories and gives their interface blueprints the radius MaxBuildDistance + their footprint + 1 (the engine's build check, sim/build.cpp `InBuildRange`, for the smallest building): 12 for the UEF commander. The interface's blueprints only: the simulation's are another copy, and it reads that radius of no unit that walks. Test `ui/tests/build_range.lua`: 5 ok, 0 failed (48 blueprints given a radius; the selected commander's ring 12.00 at its feet; gone when unselected).
+- Launcher 0.11.1 (`launcher/ui/app.js`): a change on a page no longer scrolls it back to the top; the page and its own lists (the map grid) keep their place, another page starts at its top.
+
+### Game fix 24: the build menu at the start, drones for every faction, the game speed (2026-12-01, build ui-34)
+
+The user: "when the game starts the commander is highlighted but nothing buildable appears unless I click off and reclick the commander", "selecting time slowing or increasing as an option in the lobby is gone and I would like it back", "the little helper drones exclusive to UEF should be made an option in the lobby to apply to every faction".
+
+- **The build menu at the start.** The original's OnFirstUpdate selects the commander once, 3 s after the first frame; each commander's warp-in keeps it unselectable, busy and its orders blocked for its first 2.1 s of game time, and nothing makes the panels again afterwards (the engine re-sends a selection only on `RequestRefreshUI`). On our engine the two need not keep the original's pace, so the one selection was refused (a test run: never selected) or came before the panels could show what the commander builds (the user's game). `ui/data/stock/hook/lua/ui/game/gamemain.lua` `ReforgedStartSelect`: from 3.2 s, once game tick 25 is past and the interface is shown, and while the player has picked nothing else, the selection is made anew, as a click off and back on would. Test `ui/tests/start_build_menu.lua`: 3 ok, 0 failed (selected anew at tick 50; 9 buildable; the construction tab enabled and open).
+- **Engineering drones for every faction**, ours. Lobby option `ReforgedDrones` (`uef`, the original, or `all`; in the launcher and in the game's own lobby, `ui/data/stock/hook/lua/ui/lobby/lobbyOptions.lua`). With `all`, a selection holding a commander of a faction other than the UEF gets a Drone button in the orders panel (`ui/data/stock/hook/lua/ui/game/orders.lua`: the game's Assist picture with the word Drone, before the attack-move button when room is short; tooltip `reforged_drone`). The sim callback `ReforgedDrone` (`data/fixes-stock/hook/lua/SimCallbacks.lua`) pays the UEF commander's own drone upgrade's cost from its blueprint (LeftPod: 120 mass, 2,400 energy, build time 400 at the commander's build rate) by the game's own economy event, as a teleport is paid; the commander goes on working; then the UEF commander's drone (UEA0001) comes out of it, guards (assists) it, and dies with it; two at most. Another faction's drone builds nothing of the UEF's (a build restriction on UEF units): it assists, repairs, reclaims and captures. The UEF commander keeps the game's own upgrades.
+- **Game speed.** The engine always read the original's `GameSpeed` option (sim/session.cpp: `fast` +4, `adjustable` lets the speed keys work); the launcher never offered it and sent `normal`, so + and - did nothing in its games (the original's own single-player games are always adjustable). Launcher 0.11.2: the option Game Speed, Adjustable first, then Normal and Fast (+4); online lobbies take it too (the server takes any option).
+- Test `ui/tests/drones_speed.lua` (an Aeon player, `ReforgedDrones=all`, `GameSpeed=adjustable`; `tools/reforged_tests.ps1` now takes `-Faction` and `-Options`): 10 ok, 0 failed (the speed 0 to +1 and back by the keys' commands; the button; a drone after 46 s, building 0 kinds, guarding its commander; a second; never a third).
+### Game fix 25: live replays, `--replay-live` (2026-12-01, for build ui-35)
+
+The user: "Replay search and live replays." Launcher 0.12.0 and server 0.4.0 carry an online game's replay to anyone who watches, a few minutes behind (server `src/live.rs`): each player's launcher sends its game's replay file as it grows, and a watcher's launcher appends what the server hands out to a file in the replays folder. The engine plays that file as it grows:
+
+- `--replay-live` with `--replay <file>` (`ui/app/main.cpp`, `GameSession::SetLiveReplay`). The replay opens as any replay, then runs ahead to 20 beats short of the newest it has (the replay player's own catch-up, `seekTo_`).
+- `GameSession::LiveReplayMore` (`ui/app/game_session.cpp`), at the start of every frame's beats: a live replay whose stream has reached the end of what it has looks at its file (twice a second at most, by its size), reads what was added, and adds the **whole** messages to the stream (`WholeMessagesEnd`). A message only partly there waits for its rest: the command stream must never read past what is whole, or it ends the replay with an error. Nothing else changes; the stream reads on from where it stopped.
+- The game's own scripts already send each army's result to the launcher (the original's UserSync: `GpgNetSend('GameResult', army, result)`), so ratings needed no change in the game.
+
+### Game fix 26: the real game speed on the score panel's clock (2026-12-01, build ui-35)
+
+The user: "add a count for the real game speed and not just what you adjust the game speed to. So if I set it to twenty as an example, it should be likely less than that and I need it to reflect that like when it did before we removed the FAF scripts." Ours, written on the original's score panel (FAF's files not read): `ui/data/stock/hook/lua/ui/game/score.lua`, a hook of the original's `/lua/ui/game/score.lua`.
+
+- **What it shows.** The original's `_OnBeat` and `NoteGameSpeedChanged` write the clock line as before ("12:34 (+20)"); then ours writes it again with the real speed: "12:34 (+20, real +13)".
+- **How it's measured.** Game time against the PC's clock (`CurrentTime`) over the last three seconds, on the game's own scale: the engine runs 10^(speed/10) times as fast, so +10 is ten times.
+- **Other cases.** With the speed not adjustable, the clock gives the real speed only when the game falls behind ("(real -3)"). Paused, nothing is added. The No Rush countdown is left alone.
+- **Tests.**
+  - `ui/tests/real_speed.lua` (`tools/reforged_tests.ps1 -Test real_speed.lua -Options GameSpeed=adjustable`): 5 ok, 0 failed. It showed "00:01:06 (+10, real +10)" headless, where the frames' fixed time is the clock, and "(+0, real +0)" back at normal speed.
+  - Reforged's other tests on the build: reforged_features 37 ok, drones_speed 10 ok, area_reclaim 23 ok, build_range 5 ok, start_build_menu 3 ok.
+  - `tools/live_replay_test.ps1`: 5 ok.
+
+### Game fix 27: the QoL list's in-game parts (2026-12-01, build ui-36)
+
+The user: "so do ingame info, lobby and game rules, and the launcher and online stuff we haven't done yet" (goals/qol-ideas.md, parts B, C and D). All ours, on the original game's scripts; nothing of FAF's read.
+
+- **Score board** (`ui/data/reforged/hud.lua`): under the original's score panel, a row per army the player may see in full (own and allies'; every army for an observer and in a replay): mass and energy income a second, units, army value (mass built less lost), mass killed. Enemies keep only their score, in the original's panel. From the original's own Sync.Score (`/lua/aibrain.lua` SyncScores; its income stat is per tick, shown times ten).
+- **Economy panel** (`hud.lua`): under the economy bar, the focus army's extractors by tier and how many are upgrading, from the simulation every 2 s (`data/fixes-stock/hook/lua/simInit.lua`, Sync.ReforgedEconomy: read only); Upgrade T1 / Upgrade T2 select the idle ones (UISelectionByCategory), order each kind its UpgradesTo, and put the selection back.
+- **Stall warning** (`hud.lua`): a sound (the original's UI_Menu_Error_01) and a note when mass or energy is out while more is wanted than comes in; at most every 15 s each. The original's flashing bar stays as it was.
+- **Notify** (`data/fixes-stock/hook/lua/sim/Unit.lua`, `hud.lua`): a commander's enhancement start, finish or stop goes in Sync.ReforgedNotify; allies and observers see a note.
+- **Map painting** (`ui/data/reforged/paint.lua`, `SimCallbacks.lua` ReforgedPaint, engine `moho64ui_SetPaint` in `ui/maui/worldview.cpp`): Ctrl, Alt and a right drag draws; the stroke goes through the game's orders, so allies see it at the same beat and the replay keeps it; Ctrl, Alt and a right click wipes your own. Drawn by the engine as the scene's lines; a stroke fades after a minute.
+- **Hotkey labels** (hook of `orders.lua`): each order button's key from the player's bindings (the original tooltip's keyID).
+- **Commander upgrades on one bar** (hook of `construction.lua`): every slot's upgrades on whichever slot tab is chosen.
+- **Range rings of any unit under the mouse** (engine, `ui/user/range_rings.cpp`): pass 4 also for a unit that is not the focus army's, and for an observer; console variable `range_RenderHighlightedAll`, on at first.
+- **Strategic icon size**: the engine's `ui_StrategicIconScale` in the Interface tab (100 to 200%).
+- **Chat** (`ui/data/reforged/chat.lua`, hooks of `taunt.lua` and `gamemain.lua`): /mute, /unmute, /muted, /notify, /report, /ban (the last two through the launcher to the server); 5 lines in 10 s and a taunt in 15 s; a muted player's lines, or lines faster than that, are not shown. The launcher's muted players come with the launch.
+- **Decapitation** (`data/fixes-stock/hook/lua/victory.lua`): Victory 'decapitation': a team plays on until every commander on it is dead.
+- **Overflow switch** (`simInit.lua`): ReforgedOverflow 'on' shares every army's overflow with allies from the start; 'off' never (the brain's SetResourceSharing held off). A game without the option is as before: replays of older builds unchanged.
+- **Reconnect window** (engine: `ui/net/connector_udp.cpp` SetTimeoutMs, `src/sim/session.cpp`, `ui/app/game_session.cpp`): ReforgedReconnect seconds before a quiet link times out (the original's 10 s otherwise).
+- **UI mods and muted players from the launcher** (`ui/data/stock/hook/lua/mods.lua`): `/reforgeduimods uid,uid` and `/reforgedmuted name,name` after the engine's `--`.
+- **The server's notice in a running game**: GPGNet ReforgedNotice from the launcher, shown by `hud.lua`.
+- **Tests.** `ui/tests/reforged_qol.lua` (`tools/reforged_tests.ps1 -Test reforged_qol.lua`): 33 ok; with `-Options 'Victory=decapitation;ReforgedOverflow=off'`: 35 ok. reforged_features 37 ok, real_speed 5 ok.
+
+### Game fix 28: hotbuild keys, keys on the build icons, the mass markers' size (2026-12-02, build ui-37)
+
+The user: "and mass marker key thing" (goals/qol-ideas.md: mass marker size, and keys on the build icons). Ours; FAF's hotbuild not read.
+
+- **Hotbuild** (`ui/data/reforged/hotbuild.lua`; key actions in our hooks of `keymap/keyactions.lua`, `keydescriptions.lua`, `keymapper.lua`): sixteen families (land, air and naval factory, extractor, power and hydrocarbon, storage, fabricator, point defense, anti-air, torpedo, shield, intel, artillery, missiles and missile defense, experimental, and the factories' engineer), each a key action with Alt and a letter at first where that key is free. A press starts placing the family's lowest tier the selection can build (a factory's: queues it, 5 with Shift); again within 2 s, the next. The original's Build Mode (B) is left as it is.
+- **Keys on the build icons** (hook of `construction.lua`, `CommonLogic`'s `SetControlToType`): each icon shows its family's key ("A+E") in its top right corner; the Options' Hotkey Labels turns these and the order buttons' off.
+- **Mass Marker Size** (engine: `render/world.cpp` deposit icons times `World::depositIconScale`, console variable `ui_DepositIconScale` 1 to 3; Options, Interface tab).
+- **Test** (`ui/tests/reforged_qol.lua`, section 9): Alt-E and Alt-F in the key map; Alt-E with the commander places ueb1103; an engineer's power key gives ueb1101, then ueb1102; the extractor's icon shows A+E; Mass Marker Size 200%. 40 ok (42 with decapitation and overflow off).
+
+### Game fix 29: rejoining a battle under way (2026-12-02, build ui-37)
+
+The user: "You pick what you think is best for redoing games and do it". Picked: a true hot-join (only the player coming back catches up; the others play on, waiting a moment at the hand-over), over everyone's games going back through a save. Step 6 part 3.
+
+- **Lockstep** (`src/sim/lockstep.h/.cpp`): a client that left asks to come back; each other client puts a mark in its own next batch (`Lockstep::RejoinMark`, stream type 40, ours). The first mark merged at beat b lets it back in at b + `RejoinLead()` (3 x input delay + 30): every client's transport is told (`BeatExchange::Readmit`), the mark goes into the merged stream with b added, and at the way back its command sources are given back at its place in the order (stream type 41 `ReforgedRestoreSource`, before its batch). A client that never comes stays out.
+- **Simulation** (`src/sim/command_stream.cpp` `RestoreCommandSource`, `Army::headerSources`): the source goes back to the armies its header gave it, and the brain's `OnReforgedRejoin` is called; a replay's client may name the source again. Our `aibrain.lua` hook puts that method on a brain the AI took over: the AI's thread ends, the army is the player's again.
+- **Transport** (`ui/net/beat_exchange_net.h/.cpp`): REJOIN (61) over a new connection; BEAT BASE (62) and the sender's acknowledgements and game speed to a client let back in; each client's `joinFrom`, before which none of its beats is waited for. The returning game asks every three seconds until it is based.
+- **The returning game** (`ui/app/game_session.cpp` `LaunchRejoin`, `RejoinBeatOrders`, `ActivateRejoin`; menu hook's GPGNet `ReforgedRejoin`): built from the battle's replay header (one client per command source, each army's player by its OwnerID); it plays the replay as it grows (whole beats only) as fast as it goes, finds the others' mark for it, plays up to the beat before the way back, then the lockstep starts there with every client's command source as the last beat left it. In a game under way, GPGNet `ReforgedRejoinPeer` (our `hud.lua`) connects to the player coming back (`NetRejoinPeer`; the old link is voted out first if it has not timed out).
+- **Server 0.5.0** (`server/src/lobby.rs` `rejoinable`, `rejoin`; `GET /api/v1/rejoin`, `POST /api/v1/lobbies/{id}/rejoin`; the live replay with `rejoin=1`: all of it, no delay, for a player who was in that battle). `live.rs`: a leaver's game plays on alone a moment after they leave, so their file's last beats are not the battle's: another player's file takes the stream over at once when the leaver's has ended, sent from the start, the stream theirs from the first byte where the two differ (`x-live-sender` names whose it is).
+- **Launcher 0.13.0** (`online/src/session.rs` `DirectRole::Rejoin`; `extra.rs` `follow_live_as`, `LiveSender::hurry`): the returning launcher follows the battle's replay (none of it while the stream is still its own old file), starts the game with `ReforgedRejoin`; the others' launchers, told by the server, send their games `ReforgedRejoinPeer` and send their replay every second for three minutes. The Multiplayer page shows "Your battle is still going" with Rejoin (`online_rejoinable`, `online_rejoin`); `sc64-online rejoin2` for the tests.
+- **Tests.** `tools/online_test.ps1 -Direct -LeaveAt 150 -Rejoin` (the games at the PC's clock, `MOHO64UI_REAL_TIME`): Bob leaves at tick 150, comes back, his game catches up 282 beats and is back at beat 283; the AI lets go of his army on both games at tick 282; his attack-move at tick 900 is carried out. Host 11 ok, Bob's first game 11 ok, the rejoined game 11 ok; **the rejoined game equals Alice's over all 1,122 beats it ran**, no checksum differs, and Alice's game waited under 2 s at the hand-over. **Alice's replay plays back equal over all 1,272 beats.** Found on the way: the replay stream's last beats were the leaver's own (fixed in the server), the returning game's second set-up call dropped every beat after it (fixed), and a hook that added a field to the game's Class broke the AI brain's file (the game's Class takes no new field: now the taken-over brain itself gets it). Regression: online_test -Direct equal over 438 beats; -LeaveAt 150 as ui-35 (the leaver's own game differs from beat 158, as on ui-35).
+
+### Game fix 30: the Reforged AI's slow parts in C++; the tuning's settings; the AI's Stop (2026-12-02, in the source, in no build yet)
+
+The user: "lets just put slower parts in C++, a mix". The AI's decisions stay in its Lua; only the loops measured as slow are done in C++, with the same arithmetic in the same order, so that a game plays out the same.
+
+- **Measured first** (this PC, build-ui before the change, `MOHO64_PROFILE=1 MOHO64_PROFILE_LUATOTAL=<file>`, Reforged Advanced against Reforged Advanced, Seton's Clutch, seed 777, 40 minutes, the original scripts): ticks 484.6 s in all, mean 20.2 ms, p95 108, p99 185, max 458 (a tick has 100 ms at normal speed); Lua 81.5% of the tick time, the AI's threads 378 s. By function (of 376 s sampled): ai.lua's TryReclaim with PropMass 231 s (every prop near an idle engineer, up to three overlapping squares of up to 320, weighed in Lua), threat.lua's Sum and Along 55 s.
+- **`src/sim/reforged_ai.cpp`** (ours; registered in `sim.cpp` with the engine's script fixes, beside `Remastered`): the global `ReforgedFast` with `Props(x0, z0, x1, z1, minMass[, homeX, homeZ, enemies])` (the props GetReclaimablesInRect gives, in its order, not being destroyed, of PropMass at least minMass, as a flat list prop, mass, x, z and its length; with the enemies' starts, less those nearer an enemy than 0.8 of their distance from home), `ThreatSum(T, layers, x, z, r)` and `ThreatAlong(T, layers, x0, z0, x1, z1, r)` (threat.lua's float arithmetic step by step). `ui/data/reforged/ai.lua` (TryReclaim and its cluster) and `threat.lua` (Sum, Along) use them when the table is there (`st.fast`, `T.fast`) and keep their Lua otherwise; the AI's start line says which.
+- **Results, the same game:** ticks 283.7 s in all (-41%), mean 11.8 ms, p95 48.7, p99 75.9, max 284; Lua 69.5%, the AI's threads 180 s. **The game is the same:** all 785 AI log lines of the 40-minute game equal those of the all-Lua run; against the Rush AI (seed 777) the 143 lines equal with the C++ and with it switched off (a test's `ReforgedFast = nil`), both won at tick 9020. The enemy-side filter, added after: equal again; the whole within noise (286.3 s).
+- **The tuning's settings** (run `core-20261201`, `tools/ai_tune.py`; held out on seeds 1 to 3 from both starts: 29.05 to the defaults' 25.89, 4 of 6 better, no win against M28) put into Advanced and Extreme (`Tuned` in ai.lua): landPerMass 7.13, mexEdge 0.94, upgradeSeconds 38, fieldMassPerEngineer 78, steep 3.06, risk 0.307, travel 417. Its airCap 0 is left out: on the original scripts Advanced without an air factory did not beat the Rush AI in 40 minutes; with one it won at 14:44 (the old values 15:45), Extreme at 19:58.
+- **`Stop(brain)`** in ai.lua: ends the AI's step loop and the core's command loop (`st.stopped`, `st.cmdThread`) when a player who left takes their army back (aibrain.lua's LetGo calls it). `tools/online_test.ps1 -Direct -LeaveAt 150 -Rejoin`: 11 ok on every game, the rejoined game equal to the host's over 1,122 beats.
+- Snapshot: `archive/ai-snapshots/ai_v4_tuned_cpp_2026-12-02/`.
+
+### Game fix 31: orders for a factory's queued units (2026-12-03, build ui-38)
+
+The user: "when you have something queued in a factory you can select that queued item and give it commands different than the factory itself. If something individual wasn't selected for a queued item then it just follows the orders the factory has." Our own scripts, on the original game's (stock) hooks; no engine change.
+
+- **The interface** (`ui/data/reforged/queueorders.lua`; the hook `ui/data/stock/hook/lua/ui/game/construction.lua` wraps the panel's `OnClickHandler`): with one factory selected, Alt and a left click on an item of its build queue chooses that item (all of its count). The game goes into an order mode of the abilities' kind (RULEUCC_Script, as the attack-move button), so a click is not the factory's order: a left click on the ground sends that item's units there (Ctrl: an attack-move), Shift adds more points and keeps the mode until it is let go. A click without Alt does what the game's does (left adds, right takes away).
+- **The simulation** (`data/fixes-stock/hook/lua/SimCallbacks.lua`, `ReforgedQueueOrders`): the factory's units are numbered as it begins them (its focus unit watched every tick from the first such order); the item's units (its count, after the units ahead of it in the queue, the one under way the first) are given the item's orders in place of the factory's once finished and rolled out. A unit of another blueprint at that number (the queue changed meanwhile) keeps the factory's orders. Deterministic: only the order's data and the simulation's state decide.
+- **Tests:** `tools/reforged_tests.ps1 -Test reforged_queueorders.lua -Frames 12000` (new, `ui/tests/reforged_queueorders.lua`): a factory with a move rally at A, two tanks then two light bots queued, the bots' item given B: the tanks 0 and 3 from A, the bots 1 and 2 from B; 10 ok, 0 failed. `reforged_features` 37 ok, `reforged_qol` 40 ok.
+- Staged as **ui-38** (exe `7f0468dd`, which is game fix 30's engine) with the Reforged AI of ui-35 (v3), as ui-37 was.
+
+### Game fix 32: one more of a queued item, as an entry of its own (2026-12-03, build ui-39)
+
+The user: "if you hit alt and right click something in queue it now adds that item twice in queue, so not make it so the number goes up but actually adds it again. Example would be engineer, tank, engineer. This allows me to give different directions to different engineers being built in the queue ... Alt left allows me to give a direction and alt right will be to add it to the queue again not just bring up its build count."
+
+- **The engine** (`ui/user/user_units.cpp`, `GetQueueOrders(unit)`, reads only): a factory's build queue as its orders one by one ({order = command id, id = blueprint, count}). The panel's own list (`SetCurrentFactoryForQueueDisplay`) merges orders of the same unit that follow one another, as the original does. The simulation keeps each order apart already (each `IssueBuildFactory` is its own command).
+- **The interface** (`ui/data/reforged/queueorders.lua` `Append` and `Entries`; the construction hook): Alt and a right click on a queue entry issues one more of it at the queue's end and marks its new order (by command id) to be shown apart. While a single selected factory has such a mark, the panel shows its queue by orders (merged as before except at the marks); each entry keeps the engine's place for the game's own clicks and its own offset for Alt and a left click (game fix 31). Marks go when their orders are done or gone. The original's display is untouched otherwise.
+- **Tests:**
+  - `ui/tests/reforged_queueorders_split.lua` (an engineer and a tank queued; Alt and a right click on the engineer twice gives engineer, tank, engineer, engineer, four entries; Alt and a left click on the third and fourth sends them to B and C): 12 ok, 0 failed (the first engineer and the tank at the rally, the others 1 from B and 0 from C);
+  - `reforged_queueorders_click` 11 ok, `reforged_features` 37 ok, `reforged_qol` 40 ok.
+- Staged as ui-39 (exe `bab6a206`) with ui-35's AI (v3), and **promoted to the playable build** on the user's word ("after you do this push it to the playable build"); `play-previous` holds ui-35.
+
+### Game fix 33: the UEF factories' pause while they upgrade (2026-12-04, in the source, in no build yet)
+
+- **What was wrong:** the original game's UEF T2 and T3 air factories and T1 to T3 naval factories (`ueb0202`, `ueb0302`, `ueb0103`, `ueb0203`, `ueb0303`) stop their arm sliders in StopArmsMoving without asking whether the sliders exist. StartArmsMoving makes them, and OnStartBuild runs it for every order except an upgrade, so a factory paused while it upgrades, or before it has built anything, stopped its pause handler half way with "attempt to call method `SetGoal' (a nil value)". It was logged in 12 ladder games, raised by our AI pausing upgrading factories when power runs short. The T1 air factory's own script already checks (`if not self.ArmSlider then return end`).
+- **The fix** (`data/fixes-stock/hook/units/<id>/<id>_script.lua`, the original game's scripts only): each of the five classes is remade from the original with a StopArmsMoving that runs the parent's, then sets the goal only of the sliders that exist. A slider found destroyed is forgotten, so StartArmsMoving makes a new one, and is logged once a game (not seen so far). Nothing of the simulation changes except the animation's sliders.
+- **Checked:** Advanced against Rush on SCMP_007, seed 777, to 18:00 (`taskT-007-777`). Before the fix there were 3 errors (`r14map-def-SCMP_007-777`); with it there are none, and every WATCH and SPY line matches the earlier game's (978 of 978). The FAF script set (data/fixes) is not changed: its own `ueb0302` shows the same error in ladder games, but FAF's files are not read.
+
+### The release engine (2026-12-05, build ui-41)
+
+- The user: "a separate release build and removing the prior is fine". `ui/build_ui.py --no-debug --define REFORGED_RELEASE --out build-release` builds the program players get. With `REFORGED_RELEASE`, it leaves out the option and mounting for another script set's own unit remasters (`--remasters-faf`), the test mod's folder in the game's identity (`/mods/m28-variant/`), and the other script set's name in the log.
+- Two comments inside the embedded render scripts and one shader comment were reworded, in every build.
+- The test program in `build-ui` keeps all of it, for the ladder's tests.
+- `tools/release.ps1 -Stage -EngineFrom build-release` takes the release program: its exe and dll, no debug symbols.
+- **Checked:**
+  - The release exe names neither M28 nor FAF; the only matches are inside a compiled C++ name and a hex table.
+  - The same game on the original scripts, from the test engine with unscrubbed scripts and from the release engine with the scrubbed build, matched in 1,416 of 1,416 SPY, WATCH and fight lines (`tools/ai_ladder/rel_check.ps1`).
+  - The classic AIs played the same games on both engines.
+
+### The scripts' sandbox (2026-12-05, build ui-41)
+
+- **Why:** Lua 5.0's `luaopen_io` also opens `os`. Every map and mod could run programs, delete, rename or open any file, or read the environment on a player's computer, and the launcher passes a lobby's map and mods to every joiner.
+- **What `src/script/script_state.cpp` now removes from every script state:**
+  - from `os`: execute, remove, rename, exit, getenv, tmpname, setlocale;
+  - from `io`: open, popen, lines, input, output, tmpfile.
+- **Kept:** os.clock, date, time and difftime; io.write and io.read on the standard streams; io.stdout; our io.dir. In play, the game's own scripts use only io.dir, io.stdout and os.date; its io.open and os.getenv are only in its developer test files.
+- **The override:** a test build may keep the full library for this repository's test scripts with MOHO64_LUA_FULL_IO=1. The release build never does.
+- **Checked:**
+  - Probed inside a game on both engines: every removed function is nil, and the kept ones are there.
+  - Identity: seed 777 to 20:00 with dev_off.lua, 6 of 6 fight lines.
+  - The release engine and the scrubbed build against the dev3 test engine: 1,416 of 1,416 lines.

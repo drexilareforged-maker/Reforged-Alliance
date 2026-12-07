@@ -44,6 +44,7 @@
 #include "sim/terrain.h"
 
 #ifdef MOHO64UI_WORLD_PICTURE
+#include "render/cpu_times.h"  // [supcom-fork] (MOHO64UI_RENDER_PARTS)
 #include "render/json.h"
 #include "render/remasters.h"
 #include "render/view.h"
@@ -88,6 +89,7 @@ void WorldLooks(render::World& w, const LookSettings& looks, bool photoLook) {
   w.meshes.detail = looks.meshDetail;
   w.tracks.on = looks.snowTracks;
   w.icons.playerScale = looks.iconScale;
+  w.depositIconScale = looks.depositScale;  // (ours: Mass Marker Size)
   w.icons.always = looks.iconsAlways;
   w.bloom = looks.bloom;
   w.bloomIntensity = looks.bloomIntensity;
@@ -1157,6 +1159,18 @@ namespace {
 // A replay's length in beats: its stream's Advances (sim/command_stream.cpp: messages {u8 type, u16 length with the
 // 3 bytes of the header, payload}; type 0 Advance, its payload the u32 count of beats, 1 in every replay seen), read
 // as CommandStream::ApplyUntilAdvance reads them.
+// [supcom-fork] Where a replay's last whole message ends, from `at` on: a growing file's last message may be only
+// partly written (a live replay, GameSession::LiveReplayMore), and the stream must never read past what is whole.
+size_t WholeMessagesEnd(const std::string& data, size_t at) {
+  while (at + 3 <= data.size()) {
+    size_t length = static_cast<unsigned char>(data[at + 1]) | (static_cast<size_t>(static_cast<unsigned char>(data[at + 2])) << 8);
+    if (length < 3) length = 3;
+    if (at + length > data.size()) break;
+    at += length;
+  }
+  return std::min(at, data.size());
+}
+
 uint32_t ReplayBeats(const std::string& data, size_t at) {
   uint64_t beats = 0;
   while (at + 3 <= data.size()) {
@@ -1204,6 +1218,11 @@ struct GameSession::Timeline : ReplayTimelineSource {
   moho::Moments found;  // (the scan's: filled on its thread, under its lock)
   std::atomic<int> scanned{0};
   std::atomic<bool> cancel{false}, scanning{false};
+  // [supcom-fork] a game's moments found as it was played (StartLiveMoments: no scan thread; `found` filled on the
+  // beats' thread by GameSession::liveMoments_): watchedLive for good, live until the game is over (EndLiveMoments).
+  // While live nothing is "being looked for" (scanning stays false: what is there is complete to the last beat) and
+  // every look copies what is new.
+  bool watchedLive = false, live = false;
   std::thread scan;
   std::string kept;  // (what the interface keeps across a jump back: TakeKept)
   // This thread's copy of what the scan found (Moments::CopySince, the new part at each look): the moments, every
@@ -1238,7 +1257,7 @@ struct GameSession::Timeline : ReplayTimelineSource {
     size_t from = buckets.empty() ? 0 : buckets[0].size();
     if (from > 0) --from;
     for (auto& list : buckets) list.resize(std::min(list.size(), from));
-    const bool ended = !scanning;  // (read before the copy: a scan that has ended has appended all it will)
+    const bool ended = !scanning && !live;  // (read before the copy: a scan that has ended has appended all it will)
     bool finished = false;
     int last = 0;
     found.CopySince(moments.size(), from, &moments, &buckets, &last, &finished);
@@ -1452,6 +1471,15 @@ void GameSession::LetGoOfScan(std::unique_ptr<Timeline> scan) {
 // begins (ScanReplayMoments), so the beats the game runs on after that are not in it.
 ReplayTimelineSource* GameSession::GameMoments(bool start) {
   if (play_) return timeline();
+  // [supcom-fork] found as the game is played (StartLiveMoments): handed out when the score screen asks, or once the
+  // game is over, as the scan began then (none before: the score screen's test asks that)
+  if (postgame_ && postgame_->watchedLive) {
+    if (!liveMomentsShown_ && !start && !GameOver()) return nullptr;
+    liveMomentsShown_ = true;
+    if (postgame_->live && sim_ && !BeatRunning()) postgame_->ticks = sim_->tick();  // (the game's length so far)
+    return postgame_.get();
+  }
+  // (a game without the watch: its replay file scanned)
   if (!sim_ || currentReplay.empty() || !replay_ || BeatRunning()) return postgame_.get();  // (a beat on its thread: asked again later)
   const uint32_t now = sim_->tick();
   // (asked again once the game is over, after a scan that read the file while the game still ran: made again)
@@ -1464,6 +1492,53 @@ ReplayTimelineSource* GameSession::GameMoments(bool start) {
     postgame_ = NewScan(currentReplay, modUids_, now, 0, "the game's moments");
   }
   return postgame_.get();
+}
+
+// [supcom-fork] A game played (not a replay): its moments found as it is played, for its score screen. Before
+// (2026-11-28) they were found once the game was over by playing its replay a second time on one thread: 884 s
+// after the user's 71-minute game of 8 armies, the frames down to some 25 a second meanwhile. The watch makes the
+// scan's own reads (moho::MomentsWatch) on this game's sim after each beat (NotePictureBeat); the hits and impacts
+// it needs are kept for a game played even without a picture (the load's flags). From FinishLoad: after the beats
+// run in the load (kAheadTicks, before anything can fight), before the next.
+void GameSession::StartLiveMoments() {
+  liveMoments_.reset();
+  LetGoOfScan(std::move(postgame_));
+  liveMomentsShown_ = false;
+  if (!sim_ || play_ || !sim_->collectHits || !sim_->collectImpacts) return;  // (then the replay's scan, as before)
+  postgame_ = std::make_unique<Timeline>();
+  Timeline& t = *postgame_;
+  t.session = this;
+  t.watchedLive = t.live = true;
+  t.ticks = sim_->tick();
+  t.scanned = static_cast<int>(sim_->tick());
+  postgameAt_ = sim_->tick();
+  liveMoments_ = std::make_unique<moho::MomentsWatch>(*sim_, &t.found);
+  Logf(LogLevel::Info, "moho64ui: the game's moments are found as it is played, from beat %u (for its score screen)", sim_->tick());
+}
+
+// The watch ends (the game over, or the session ending): postgame_ is complete there (finished, its last beat now).
+// Between beats only (GameOver and the session's end wait for a beat on its thread).
+void GameSession::EndLiveMoments(const char* why) {
+  if (!liveMoments_) return;
+  const uint32_t now = sim_ ? sim_->tick() : 0;
+  size_t found = 0;
+  if (postgame_) {
+    Timeline& t = *postgame_;
+    {
+      std::lock_guard<std::mutex> lock(t.found.mutex);
+      t.found.lastTick = std::max(t.found.lastTick, static_cast<int>(now));
+      t.found.finished = true;
+      found = t.found.moments.size();
+    }
+    t.ticks = now;
+    t.scanned = static_cast<int>(now);
+    t.live = false;
+  }
+  const uint64_t beats = liveMoments_->beats();
+  const double secs = liveMoments_->seconds();
+  Logf(LogLevel::Info, "moho64ui: the game's moments (%s): %zu found as it was played, at beat %u; %llu beats watched in %.2f s (%.3f ms a beat)",
+       why, found, now, static_cast<unsigned long long>(beats), secs, beats ? secs * 1000.0 / static_cast<double>(beats) : 0.0);
+  liveMoments_.reset();
 }
 
 bool GameSession::AskWatchMoment(uint32_t tick, const std::string& name, std::string* why) {
@@ -1831,6 +1906,8 @@ class NetLinkOf final : public NetGameLink {
   void Eject(int client) override { session_->NetEject(client); }
   void SendChat(const std::vector<int>& clients, const std::string& message) override { session_->NetChat(clients, message); }
   void RequestSpeed(int rate) override { session_->NetSpeed(rate); }
+  void Leave() override { session_->NetLeave(); }
+  bool RejoinPeer(const std::string& address, int uid) override { return session_->NetRejoinPeer(address, uid); }  // [supcom-fork]
   NetEvents TakeEvents() override { return session_->NetTakeEvents(); }
   void TestSwitch(const std::string& what, uint32_t beat, const std::string& arg) override {
     session_->NetTestSwitch(what, beat, arg);
@@ -1848,7 +1925,438 @@ uint32_t GameSession::InputDelay(int rate) {
 bool GameSession::Launch(lua_State* L, int config, std::string* why) { return LaunchWith(L, config, nullptr, why); }
 
 bool GameSession::LaunchNetwork(lua_State* L, int config, net::LobbyCore* lobby, std::string* why) {
+  if (config < 0) config = lua_gettop(L) + config + 1;
+  lua_getfield(L, config, "SC64Resume");
+  const bool resume = lua_istable(L, -1);
+  lua_pop(L, 1);
+  if (resume) return LaunchNetworkResume(L, config, lobby, why);
   return LaunchWith(L, config, lobby, why);
+}
+
+// The command sources a game's orders ended (CommandSourceTerminated after a SetCommandSource), read from its stream
+// as the sim reads it: [u8 type][u16 length, the header included][payload]; type 1 sets the source (payload u8), type
+// 2 ends the source set last.
+static std::vector<bool> EndedSources(const std::string& data, size_t offset, size_t sources) {
+  std::vector<bool> ended(sources, false);
+  int current = -1;
+  size_t p = offset;
+  while (p + 3 <= data.size()) {
+    const uint8_t type = static_cast<uint8_t>(data[p]);
+    size_t len = static_cast<uint8_t>(data[p + 1]) | (static_cast<size_t>(static_cast<uint8_t>(data[p + 2])) << 8);
+    if (len < 3) len = 3;
+    if (p + len > data.size()) break;
+    if (type == 1) current = len > 3 ? static_cast<uint8_t>(data[p + 3]) : -1;
+    if (type == 2 && current >= 0 && static_cast<size_t>(current) < sources) ended[static_cast<size_t>(current)] = true;
+    // [supcom-fork] (a player who came back: their source given back, sim/command_stream.h kReforgedRestoreSource)
+    if (type == kReforgedRestoreSource && len > 3 && static_cast<uint8_t>(data[p + 3]) < sources) ended[static_cast<uint8_t>(data[p + 3])] = false;
+    p += len;
+  }
+  return ended;
+}
+
+bool GameSession::LaunchNetworkResume(lua_State* L, int config, net::LobbyCore* lobby, std::string* why) {
+  if (sim_ || Loading()) {
+    *why = "a session is running already";
+    return false;
+  }
+  const int top = lua_gettop(L);
+  lua_getfield(L, config, "SC64Resume");
+  const int r = lua_gettop(L);
+  lua_getfield(L, r, "File");
+  const std::string file = lua_isstring(L, -1) ? lua_tostring(L, -1) : "";
+  lua_pop(L, 1);
+  // Seats: the save's owner (the OwnerID its army was played by) -> who plays it now; a seat not named is empty
+  std::map<int, int> seat;
+  lua_getfield(L, r, "Seats");
+  if (lua_istable(L, -1)) {
+    lua_pushnil(L);
+    while (lua_next(L, -2) != 0) {
+      if (lua_isstring(L, -1)) {
+        lua_pushvalue(L, -2);
+        const int from = std::atoi(lua_tostring(L, -1));
+        lua_pop(L, 1);
+        seat[from] = std::atoi(lua_tostring(L, -1));
+      }
+      lua_pop(L, 1);
+    }
+  }
+  lua_settop(L, top);
+  if (file.empty()) {
+    *why = "the resumed game names no saved game";
+    return false;
+  }
+  SessionDescription session;
+  std::vector<std::string> uids;
+  std::string data;
+  if (!PrepareContinue(L, file, why, &session, &uids, &data, true)) return false;
+  const ReplayHeader& h = session.header;
+  // The clients are the save's own, one per command source in its order (the human armies in army order, then its
+  // observers: client i speaks for source i, as LaunchWith made them). Each takes the uid of whoever sits in its seat
+  // now; a seat nobody sits in is a client with no connection, left out from the first live beat.
+  auto net = std::make_unique<Net>();
+  net->clients.resize(h.sources.size());
+  for (size_t i = 0; i < h.sources.size(); ++i) {
+    NetClient& c = net->clients[i];
+    c.client = static_cast<uint8_t>(i);
+    c.sources.push_back(static_cast<int>(i));
+    c.uid = -1;
+    c.name = h.sources[i].name;
+  }
+  int focus = -1;
+  for (size_t a = 0; a < h.armies.size(); ++a) {
+    const ReplayHeader::Army& army = h.armies[a];
+    if (army.sources.empty()) continue;
+    int owner = 0;
+    std::string name;
+    if (PushSerializedLua(L, army.options) && lua_istable(L, -1)) {
+      lua_getfield(L, -1, "OwnerID");
+      owner = lua_isstring(L, -1) ? std::atoi(lua_tostring(L, -1)) : 0;
+      lua_getfield(L, -2, "PlayerName");
+      name = lua_isstring(L, -1) ? lua_tostring(L, -1) : "";
+    }
+    lua_settop(L, top);
+    const size_t s = static_cast<size_t>(army.sources[0]);
+    if (s >= net->clients.size()) continue;
+    auto it = seat.find(owner);
+    if (it == seat.end()) continue;
+    NetClient& c = net->clients[s];
+    c.uid = it->second;
+    c.local = c.uid == lobby->Uid();
+    if (c.local) focus = static_cast<int>(a);
+    Logf(LogLevel::Info, "moho64ui: the resumed game's seat of %s (army %zu, source %zu): uid %d%s", name.c_str(), a + 1, s, c.uid,
+         c.local ? ", this player" : "");
+  }
+  bool inIt = false;
+  for (const NetClient& c : net->clients)
+    if (c.local) inIt = true, net->local = c.client;
+  if (!inIt) {
+    *why = "this player has no seat in the saved game";
+    return false;
+  }
+  session.focusArmy = focus;
+  // (seats that ended in the save, as a player who left before it, are left out with no source to end again)
+  const std::vector<bool> ended = EndedSources(data, h.streamOffset, h.sources.size());
+  net::GameLink link = lobby->TakeForGame();
+  std::vector<net::GameClient> peers;
+  std::vector<LockstepClient> all;
+  std::vector<uint8_t> empty;
+  for (const NetClient& c : net->clients) {
+    std::vector<int> sources = ended[c.client] ? std::vector<int>{} : c.sources;
+    all.push_back(LockstepClient{c.client, sources});
+    if (c.local) continue;
+    auto it = c.uid >= 0 ? link.connByUid.find(c.uid) : link.connByUid.end();
+    peers.push_back(net::GameClient{c.client, it != link.connByUid.end() ? it->second : 0});
+    if (it == link.connByUid.end()) empty.push_back(c.client);
+  }
+  net->exchange = std::make_unique<net::NetBeatExchange>(std::move(link.connector), net->local, std::move(peers),
+                                                         session.adjustableSpeed, session.gameSpeed);
+  net->exchange->TakeEarly(std::move(link.early));
+  for (uint8_t c : empty) {
+    net->exchange->Eject(c, 1);  // (left out from the first live beat: its source ends then, and the AI takes the army)
+    Logf(LogLevel::Info, "moho64ui: the resumed game's client %u (%s) has nobody in its seat%s", c, net->clients[c].name.c_str(),
+         ended[c] ? " (it had left before the save)" : ": left out from the first live beat");
+  }
+  const uint32_t delay = InputDelay(session.gameSpeed);
+  net->lockstep = std::make_unique<Lockstep>(net->exchange.get(), net->local, std::move(all), delay);
+  net->link = std::make_unique<NetLinkOf>(this);
+  Logf(LogLevel::Info, "moho64ui: a saved online game resumed: %zu clients, this one is client %u (uid %d), army %d; input delay %u "
+       "beats; seed %u; its orders first, every player's game alike", net->clients.size(), net->local, lobby->Uid(), focus + 1, delay,
+       h.seed);
+  // Then as ContinueSaved: the save's look options, its stream to catch up from
+  skyNow_ = sky;
+  seed_ = h.seed;
+  if (PushSerializedLua(L, h.scenario) && lua_istable(L, -1)) {
+    lua_getfield(L, -1, "Options");
+    if (lua_istable(L, -1)) ReadLookOptions(L, lua_gettop(L));
+  }
+  lua_settop(L, top);
+  profile_ = ProfileName(L);
+  aheadable_ = false;
+  playData_.clear();
+  play_.reset();
+  resume_.reset();
+  const size_t offset = h.streamOffset;
+  resumeData_ = std::move(data);
+  PrepareSession(session, uids);
+  resume_ = std::make_unique<CommandStream>(resumeData_, offset);
+  net_ = std::move(net);
+  last_ = std::make_unique<SessionDescription>(session);
+  lastUids_ = uids;
+  lastWasReplay_ = false;
+  lastWasNetwork_ = true;
+  return true;
+}
+
+// [supcom-fork] Rejoining a battle under way (ours, 2026-12-02: game_session.h, sim/lockstep.h)
+struct GameSession::Rejoin {
+  std::string file;
+  uint64_t read = 0;             // the file's bytes read so far
+  std::string pending;           // read, not yet a whole beat
+  size_t offset = 0;             // where the stream starts in resumeData_
+  uint32_t lead = 0;             // the lockstep's RejoinLead
+  uint32_t cutAt = 0;            // the stream's beats to play before the lockstep takes over (0: no mark seen yet)
+  uint32_t fromBeat = 0;         // the lockstep's beat this player comes back at
+  bool active = false;
+  std::vector<int> current;      // per command source: the source the game's last beat left its client with (0xff none)
+  std::chrono::steady_clock::time_point looked{}, started{};
+  bool waitTold = false;
+};
+
+bool GameSession::RejoinActive() const { return rejoin_ && rejoin_->active; }
+
+// the end of the last whole beat (an Advance's end) in data from `at`, or `at` when there is none
+static size_t WholeBeatsEnd(const std::string& data, size_t at) {
+  size_t end = at;
+  while (at + 3 <= data.size()) {
+    const int type = static_cast<unsigned char>(data[at]);
+    size_t length = static_cast<unsigned char>(data[at + 1]) | (static_cast<size_t>(static_cast<unsigned char>(data[at + 2])) << 8);
+    if (length < 3) length = 3;
+    if (at + length > data.size()) break;
+    at += length;
+    if (type == 0) end = at;
+  }
+  return end;
+}
+
+bool GameSession::LaunchRejoin(lua_State* L, int config, std::string* why) {
+  if (config < 0) config = lua_gettop(L) + config + 1;
+  if (sim_ || Loading()) {
+    *why = "a session is running already";
+    return false;
+  }
+  const int top = lua_gettop(L);
+  auto str = [&](const char* k) {
+    lua_getfield(L, config, k);
+    std::string v = lua_isstring(L, -1) ? lua_tostring(L, -1) : "";
+    lua_pop(L, 1);
+    return v;
+  };
+  const std::string file = str("File");
+  const int myUid = std::atoi(str("Uid").c_str());
+  const int port = std::atoi(str("Port").c_str());
+  std::vector<std::pair<std::string, int>> peerList;
+  lua_getfield(L, config, "Peers");
+  if (lua_istable(L, -1)) {
+    for (int i = 1;; ++i) {
+      lua_rawgeti(L, -1, i);
+      if (!lua_istable(L, -1)) {
+        lua_pop(L, 1);
+        break;
+      }
+      lua_rawgeti(L, -1, 1);
+      lua_rawgeti(L, -2, 2);
+      if (lua_isstring(L, -2) && lua_isnumber(L, -1)) peerList.emplace_back(lua_tostring(L, -2), static_cast<int>(lua_tonumber(L, -1)));
+      lua_pop(L, 3);
+    }
+  }
+  lua_settop(L, top);
+  if (file.empty() || port <= 0 || port > 65535) {
+    *why = "rejoining needs the game's replay so far and a port";
+    return false;
+  }
+  SessionDescription session;
+  std::vector<std::string> uids;
+  std::string data;
+  if (!PrepareContinue(L, file, why, &session, &uids, &data, true)) return false;
+  const ReplayHeader& h = session.header;
+  // The clients are the game's own, one per command source in its order (client i speaks for source i, as LaunchWith
+  // made them); each army's player is its OwnerID, the players' ids on our server.
+  auto net = std::make_unique<Net>();
+  net->clients.resize(h.sources.size());
+  for (size_t i = 0; i < h.sources.size(); ++i) {
+    NetClient& c = net->clients[i];
+    c.client = static_cast<uint8_t>(i);
+    c.sources.push_back(static_cast<int>(i));
+    c.name = h.sources[i].name;
+  }
+  int focus = -1;
+  for (size_t a = 0; a < h.armies.size(); ++a) {
+    const ReplayHeader::Army& army = h.armies[a];
+    if (army.sources.empty()) continue;
+    int owner = -1;
+    if (PushSerializedLua(L, army.options) && lua_istable(L, -1)) {
+      lua_getfield(L, -1, "OwnerID");
+      owner = lua_isstring(L, -1) ? std::atoi(lua_tostring(L, -1)) : -1;
+    }
+    lua_settop(L, top);
+    const size_t s = static_cast<size_t>(army.sources[0]);
+    if (s >= net->clients.size()) continue;
+    net->clients[s].uid = owner;
+    if (owner == myUid) {
+      net->clients[s].local = true;
+      net->local = static_cast<uint8_t>(s);
+      focus = static_cast<int>(a);
+    }
+  }
+  if (focus < 0) {
+    *why = "this player had no army in that game";
+    return false;
+  }
+  session.focusArmy = focus;
+  std::unique_ptr<net::Connector> connector = net::MakeUdpConnector(static_cast<uint16_t>(port));
+  if (!connector) {
+    *why = "the game's port " + std::to_string(port) + " could not be opened";
+    return false;
+  }
+  if (session.reconnectSeconds > 0) connector->SetTimeoutMs(session.reconnectSeconds * 1000);
+  connector->SetLocalUid(myUid);
+  std::vector<net::GameClient> peers;
+  std::vector<LockstepClient> all;
+  for (const NetClient& c : net->clients) {
+    all.push_back(LockstepClient{c.client, c.sources});
+    if (c.local) continue;
+    int conn = 0;
+    for (const auto& [address, uid] : peerList) {
+      net::Address at;
+      if (uid == c.uid && net::Address::Parse(address, 0, &at)) conn = connector->Connect(at);
+    }
+    peers.push_back(net::GameClient{c.client, conn});
+  }
+  const std::vector<bool> ended = EndedSources(data, h.streamOffset, h.sources.size());
+  std::vector<uint8_t> gone;
+  for (const NetClient& c : net->clients)
+    if (!c.local && ended[c.client]) gone.push_back(c.client);
+  net->exchange = std::make_unique<net::NetBeatExchange>(std::move(connector), net->local, std::move(peers),
+                                                         session.adjustableSpeed, session.gameSpeed);
+  net->exchange->BeginRejoin(gone);
+  const uint32_t delay = InputDelay(session.gameSpeed);
+  net->lockstep = std::make_unique<Lockstep>(net->exchange.get(), net->local, std::move(all), delay);
+  net->link = std::make_unique<NetLinkOf>(this);
+  auto r = std::make_unique<Rejoin>();
+  r->file = file;
+  r->read = data.size();
+  r->offset = h.streamOffset;
+  r->lead = net->lockstep->RejoinLead();
+  r->current.assign(h.sources.size(), 0xff);
+  r->started = r->looked = std::chrono::steady_clock::now();
+  // (only whole beats go to the stream: the rest waits for the file to grow)
+  const size_t whole = WholeBeatsEnd(data, h.streamOffset);
+  r->pending = data.substr(whole);
+  data.resize(whole);
+  Logf(LogLevel::Info, "moho64ui: rejoining the network game: %zu clients, this one is client %u (uid %d), army %d; %zu "
+       "player(s) still in it; input delay %u beats; the replay so far: %zu bytes, %u beats",
+       net->clients.size(), net->local, myUid, focus + 1, peerList.size(), delay, data.size(), ReplayBeats(data, h.streamOffset));
+  // Then as ContinueSaved: the game's look options, its stream to catch up from
+  skyNow_ = sky;
+  seed_ = h.seed;
+  if (PushSerializedLua(L, h.scenario) && lua_istable(L, -1)) {
+    lua_getfield(L, -1, "Options");
+    if (lua_istable(L, -1)) ReadLookOptions(L, lua_gettop(L));
+  }
+  lua_settop(L, top);
+  profile_ = ProfileName(L);
+  aheadable_ = false;
+  playData_.clear();
+  play_.reset();
+  resume_.reset();
+  resumeData_ = std::move(data);
+  PrepareSession(session, uids);
+  resume_ = std::make_unique<CommandStream>(resumeData_, h.streamOffset);
+  net_ = std::move(net);
+  rejoin_ = std::move(r);
+  last_ = std::make_unique<SessionDescription>(session);
+  lastUids_ = uids;
+  lastWasReplay_ = false;
+  lastWasNetwork_ = true;
+  return true;
+}
+
+// The game's replay grown since it was last looked at (at most every 300 ms): its whole beats to the stream.
+void GameSession::RejoinMore() {
+  Rejoin& r = *rejoin_;
+  const auto now = std::chrono::steady_clock::now();
+  if (now - r.looked < std::chrono::milliseconds(300)) return;
+  r.looked = now;
+  const auto st = hostfs::Stat(r.file);
+  if (!st || st->size <= r.read) return;
+  auto bytes = hostfs::ReadFile(r.file);
+  if (!bytes || bytes->size() <= r.read) return;
+  r.pending.append(*bytes, static_cast<size_t>(r.read), std::string::npos);
+  r.read = bytes->size();
+  const size_t whole = WholeBeatsEnd(r.pending, 0);
+  if (whole == 0) return;
+  resumeData_.append(r.pending, 0, whole);
+  r.pending.erase(0, whole);
+}
+
+// The next beat's orders while catching up: true with them; false when the stream has none yet (it grows), or when the
+// beats before this player's way back have all been played (the lockstep then takes over).
+bool GameSession::RejoinBeatOrders(std::string* orders) {
+  Rejoin& r = *rejoin_;
+  net_->exchange->RejoinTick();
+  RejoinMore();
+  if (r.cutAt && resume_->beats() >= r.cutAt) {
+    ActivateRejoin();
+    return false;
+  }
+  if (!resume_->NextBeatBytes(orders)) {
+    if (!r.waitTold && std::chrono::steady_clock::now() - r.started > std::chrono::seconds(20)) {
+      r.waitTold = true;
+      Logf(LogLevel::Info, "moho64ui: rejoining: caught up with the replay so far (%u beats)%s", resume_->beats(),
+           r.cutAt ? ": waiting for its last beats before the way back" : ": waiting for the others to let this player back in");
+    }
+    return false;
+  }
+  // (the beat's command sources as it leaves them, and the others' mark for this player)
+  const uint32_t at = resume_->beats();
+  std::vector<int> named(r.current.size(), 0);
+  int cur = -1;
+  size_t p = 0;
+  const std::string& d = *orders;
+  while (p + 3 <= d.size()) {
+    const int type = static_cast<unsigned char>(d[p]);
+    size_t len = static_cast<unsigned char>(d[p + 1]) | (static_cast<size_t>(static_cast<unsigned char>(d[p + 2])) << 8);
+    if (len < 3) len = 3;
+    if (p + len > d.size()) break;
+    if (type == 1) {
+      cur = len > 3 ? static_cast<unsigned char>(d[p + 3]) : -1;
+      if (cur >= 0 && static_cast<size_t>(cur) < named.size()) named[static_cast<size_t>(cur)] = 1;
+    } else if (type == 2 && cur >= 0 && static_cast<size_t>(cur) < named.size()) {
+      named[static_cast<size_t>(cur)] = 2;
+    } else if (type == kReforgedRejoinMark && len >= 8 && static_cast<unsigned char>(d[p + 3]) == net_->local && !r.cutAt) {
+      uint32_t b = 0;
+      std::memcpy(&b, d.data() + p + 4, 4);
+      r.fromBeat = b + r.lead;
+      r.cutAt = at + r.lead - 1;
+      Logf(LogLevel::Info, "moho64ui: rejoining: the others let this player back in at their beat %u (marked at their beat %u, the "
+           "replay's beat %u): %u more beats to catch up", r.fromBeat, b, at, r.lead - 1);
+    }
+    p += len;
+  }
+  for (size_t s = 0; s < r.current.size(); ++s) r.current[s] = named[s] == 1 ? static_cast<int>(s) : 0xff;
+  return true;
+}
+
+// The way back reached: the lockstep from this player's beat on, as every other player's has it then.
+void GameSession::ActivateRejoin() {
+  Rejoin& r = *rejoin_;
+  const std::vector<bool> ended = EndedSources(resumeData_, r.offset, net_->clients.size());
+  std::vector<uint8_t> gone;
+  std::vector<int> current(net_->clients.size(), 0xff);
+  for (const NetClient& c : net_->clients) {
+    if (!c.local && ended[c.client]) gone.push_back(c.client);
+    current[c.client] = c.client < r.current.size() ? r.current[c.client] : 0xff;
+  }
+  net_->exchange->BeginRejoin(gone);
+  net_->lockstep->BeginRejoin(gone, current, r.fromBeat);
+  net_->exchange->Activate(r.fromBeat);
+  net_->lockstep->StartAt(r.fromBeat);
+  r.active = true;
+  Logf(LogLevel::Info, "moho64ui: rejoining: caught up (the replay's %u beats, tick %u): back in the game from beat %u",
+       resume_->beats(), sim_ ? sim_->tick() : 0u, r.fromBeat);
+  resume_.reset();
+  resumeData_.clear();
+  resumeData_.shrink_to_fit();
+}
+
+bool GameSession::NetRejoinPeer(const std::string& address, int uid) {
+  if (!net_ || !net_->exchange) return false;
+  net::Address at;
+  if (!net::Address::Parse(address, 0, &at)) return false;
+  for (const NetClient& c : net_->clients)
+    if (!c.local && c.uid == uid) return net_->exchange->ConnectRejoiner(c.client, at);
+  Logf(LogLevel::Warning, "moho64ui: a player (uid %d) asks to come back, but has no seat in this game", uid);
+  return false;
 }
 
 // (lobby: a network game's lobby; nullptr: a local game)
@@ -1952,6 +2460,10 @@ bool GameSession::LaunchWith(lua_State* L, int config, net::LobbyCore* lobby, st
       if (it == link.connByUid.end())
         Logf(LogLevel::Warning, "moho64ui: the network game's client %u (%s, uid %d) has no connection", c.client, c.name.c_str(),
              c.uid);
+    }
+    if (session.reconnectSeconds > 0 && link.connector) {  // (ours: the lobby's reconnect window)
+      link.connector->SetTimeoutMs(session.reconnectSeconds * 1000);
+      Logf(LogLevel::Info, "moho64ui: a quiet link times out after %d s (the lobby's reconnect window)", session.reconnectSeconds);
     }
     net->exchange = std::make_unique<net::NetBeatExchange>(std::move(link.connector), net->local, std::move(peers),
                                                            session.adjustableSpeed, session.gameSpeed);
@@ -2209,6 +2721,18 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
   profile_ = ProfileName(L);
   aheadable_ = false;
   playData_ = std::move(*data);
+  // [supcom-fork] a live replay: only its whole messages now; what follows them waits for the rest (LiveReplayMore)
+  live_ = liveNext_;
+  liveNext_ = false;
+  livePending_.clear();
+  if (live_) {
+    liveFile_ = file;
+    liveRead_ = playData_.size();
+    const size_t whole = WholeMessagesEnd(playData_, h->streamOffset);
+    livePending_ = playData_.substr(whole);
+    playData_.resize(whole);
+    liveLooked_ = std::chrono::steady_clock::now();
+  }
   play_.reset();
   PrepareSession(session, uids);
   play_ = std::make_unique<CommandStream>(playData_, h->streamOffset);
@@ -2216,6 +2740,11 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
   seekTo_ = 0;
   seekBack_ = false;
   back_ = BackClock{};
+  if (live_) {  // (a live game opens where it is now: the beats it has, run as fast as they go)
+    const uint32_t now = ReplayBeats(playData_, h->streamOffset);
+    seekTo_ = now > 20 ? now - 20 : 0;
+    Logf(LogLevel::Info, "moho64ui: a live replay: it runs ahead to beat %u, then plays as its file grows", seekTo_);
+  }
   StartMomentScan(*h, file, uids);
   // (the score screen's "watch this moment", AskWatchMoment: its bookmark beside the replay's own, and the replay
   // runs ahead to ten seconds before it; a moment past the replay's end is its end)
@@ -2240,6 +2769,167 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
   return true;
 }
 
+// [supcom-fork] Saved games, the replay route (game_session.h ContinueSaved): the save read and checked, and the
+// session made from its header as a live game's.
+bool GameSession::PrepareContinue(lua_State* L, const std::string& file, std::string* why, SessionDescription* session,
+                                  std::vector<std::string>* uids, std::string* data, bool network) {
+  auto bytes = hostfs::ReadFile(file);
+  if (!bytes) {
+    *why = "cannot read " + file;
+    return false;
+  }
+  auto h = ReadReplayHeader(*bytes, why);
+  if (!h) return false;
+  if (const std::string cannot = ReplayCannotStart(L, *vfs_, *h); !cannot.empty()) {
+    *why = "the saved game cannot start: " + cannot;
+    return false;
+  }
+  int human = -1, humans = 0;
+  for (size_t i = 0; i < h->armies.size(); ++i)
+    if (!h->armies[i].sources.empty()) human = static_cast<int>(i), ++humans;
+  // ([supcom-fork] A game the player watched, SupCom 64 2026-11-29: no army of his, his seat an observer's, the record's
+  // one command source: he watches on, no focus army, as it started. Without even that seat there is nobody's to take.)
+  if (humans == 0 && h->sources.size() != 1) {
+    *why = "it has no player's army";
+    return false;
+  }
+  if (humans > 1 && !network) {
+    *why = "it is a network game's, with " + std::to_string(humans) + " players: resume it online from the launcher, or watch it as a replay";
+    return false;
+  }
+  *session = SessionDescription{};
+  session->header = *h;
+  session->replay = false;  // (a live game: the player's own from the save's end)
+  session->focusArmy = human;
+  session->createReplay = true;
+  const int top = lua_gettop(L);
+  if (PushSerializedLua(L, h->scenario) && lua_istable(L, -1)) {
+    lua_getfield(L, -1, "Options");
+    if (lua_istable(L, -1)) {
+      // (as the lobby's launch reads them, SessionFromGameConfig: 'fast' 4, else 0; 'adjustable' changeable)
+      lua_getfield(L, -1, "GameSpeed");
+      const std::string speed = lua_isstring(L, -1) ? lua_tostring(L, -1) : "";
+      lua_pop(L, 1);
+      session->gameSpeed = speed == "fast" ? 4 : 0;
+      session->adjustableSpeed = speed == "adjustable";
+      lua_getfield(L, -1, "ReforgedReconnect");  // (ours: the lobby's reconnect window, SessionFromGameConfig's)
+      const int reconnect = lua_isstring(L, -1) ? std::atoi(lua_tostring(L, -1)) : 0;
+      lua_pop(L, 1);
+      session->reconnectSeconds = reconnect >= 10 && reconnect <= 600 ? reconnect : 0;
+      // (the game was played with the engine's script fixes when its record carries their mark: then it goes on so)
+      lua_getfield(L, -1, "RemasterFixes");
+      session->fixes = lua_isstring(L, -1) && std::string(lua_tostring(L, -1)) == "on" ? 1 : 0;
+      lua_pop(L, 1);
+    }
+  }
+  lua_settop(L, top);
+  uids->clear();
+  if (PushSerializedLua(L, h->mods) && lua_istable(L, -1)) {
+    for (int i = 1;; ++i) {
+      lua_rawgeti(L, top + 1, i);
+      if (!lua_istable(L, -1)) break;
+      lua_getfield(L, -1, "uid");
+      if (lua_isstring(L, -1)) uids->push_back(lua_tostring(L, -1));
+      lua_pop(L, 2);
+    }
+  }
+  lua_settop(L, top);
+  *data = std::move(*bytes);
+  return true;
+}
+
+bool GameSession::CanContinue(lua_State* L, const std::string& file, std::string* why) {
+  SessionDescription session;
+  std::vector<std::string> uids;
+  std::string data;
+  return PrepareContinue(L, file, why, &session, &uids, &data);
+}
+
+bool GameSession::ContinueSaved(lua_State* L, const std::string& file, std::string* why) {
+  if (sim_ || Loading()) {
+    *why = "a session is running already";
+    return false;
+  }
+  SessionDescription session;
+  std::vector<std::string> uids;
+  std::string data;
+  if (!PrepareContinue(L, file, why, &session, &uids, &data)) return false;
+  skyNow_ = sky;
+  seed_ = session.header.seed;
+  const int top = lua_gettop(L);
+  if (PushSerializedLua(L, session.header.scenario) && lua_istable(L, -1)) {
+    lua_getfield(L, -1, "Options");
+    if (lua_istable(L, -1)) ReadLookOptions(L, lua_gettop(L));
+  }
+  lua_settop(L, top);
+  profile_ = ProfileName(L);
+  aheadable_ = false;  // (no beats behind the loading screen: they would run without the save's orders)
+  playData_.clear();
+  play_.reset();
+  resume_.reset();
+  const size_t offset = session.header.streamOffset;
+  const size_t bytes = data.size();
+  resumeData_ = std::move(data);
+  PrepareSession(session, uids);
+  resume_ = std::make_unique<CommandStream>(resumeData_, offset);
+  last_ = std::make_unique<SessionDescription>(session);
+  lastUids_ = uids;
+  lastWasReplay_ = false;
+  lastWasNetwork_ = false;
+  Logf(LogLevel::Info, "moho64ui: continuing the saved game %s (%zu bytes, %zu armies, the player's army %d): its own "
+       "orders first, as fast as they go", file.c_str(), bytes, session.header.armies.size(), session.focusArmy + 1);
+  return true;
+}
+
+bool GameSession::Resuming() const { return (rejoin_ && !RejoinActive()) || (resume_ && !resume_->AtEnd()); }
+
+void GameSession::ResumeBeatOrders(std::string* orders) {
+  if (!resume_) return;
+  if (resume_->NextBeatBytes(orders)) return;
+  Logf(LogLevel::Info, "moho64ui: the saved game has caught up (its %u beats, tick %u): the game is the player's now",
+       resume_->beats(), sim_ ? sim_->tick() : 0u);
+  resume_.reset();
+  resumeData_.clear();
+  resumeData_.shrink_to_fit();
+}
+
+// [supcom-fork] The last game's replay kept before the next game writes over it. The original keeps only LastGame, so
+// every game before the last was lost unless saved by hand (2026-11-28: a test game started from the launcher wrote
+// over the user's own last game). Moved to Game_<when it was last written>.SCFAReplay beside it, its bookmarks file
+// with it, so the game's Replay dialog and the launcher's Replays page list it. One under kKeepMinBytes is left to be
+// written over: a game left in its first seconds (a restart). Nothing is deleted here.
+static void KeepLastGame(const std::filesystem::path& folder) {
+  namespace fs = std::filesystem;
+  constexpr uintmax_t kKeepMinBytes = 12 * 1024;
+  std::error_code ec;
+  const fs::path last = folder / "LastGame.SCFAReplay";
+  const uintmax_t size = fs::file_size(last, ec);
+  if (ec || size < kKeepMinBytes) return;
+  const fs::file_time_type when = fs::last_write_time(last, ec);
+  if (ec) return;
+  const auto sys = std::chrono::time_point_cast<std::chrono::system_clock::duration>(
+      when - fs::file_time_type::clock::now() + std::chrono::system_clock::now());
+  const std::time_t t = std::chrono::system_clock::to_time_t(sys);
+  std::tm tm{};
+#ifdef _WIN32
+  localtime_s(&tm, &t);
+#else
+  localtime_r(&t, &tm);
+#endif
+  char stem[40];
+  std::strftime(stem, sizeof stem, "Game_%Y%m%d-%H%M%S", &tm);
+  fs::path to = folder / (std::string(stem) + ".SCFAReplay");
+  for (int n = 2; fs::exists(to, ec) && n < 1000; ++n) to = folder / (std::string(stem) + "_" + std::to_string(n) + ".SCFAReplay");
+  fs::rename(last, to, ec);
+  if (ec) {
+    Logf(LogLevel::Warning, "moho64ui: the last game's replay could not be kept as %s: %s", TextOf(to).c_str(), ec.message().c_str());
+    return;
+  }
+  const std::string marks = ReplayBookmarksFile(TextOf(last));
+  if (hostfs::IsFile(marks)) fs::rename(PathOf(marks), PathOf(ReplayBookmarksFile(TextOf(to))), ec);
+  Logf(LogLevel::Info, "moho64ui: the last game's replay kept as %s (%ju bytes)", TextOf(to.filename()).c_str(), size);
+}
+
 // The replay file of a game being played (LastGame), the original's format (the header as the
 // engine's ReadReplayHeader reads it, sim/replay.cpp, then the command stream): so the game's
 // Replay dialog lists it and the original game could open it too.
@@ -2250,6 +2940,7 @@ void GameSession::StartReplayFile(const SessionDescription& session, const Sim& 
   std::error_code ec;
   const std::filesystem::path folder = PathOf(userDir) / "replays" / PathOf(profile_);
   std::filesystem::create_directories(folder, ec);
+  KeepLastGame(folder);  // [supcom-fork] (the game before this one, kept)
   const std::filesystem::path file = folder / "LastGame.SCFAReplay";
   replay_ = OpenForWriting(file);
   if (!replay_) {
@@ -2330,7 +3021,9 @@ void GameSession::End() {
   if (stream_) std::fclose(stream_), stream_ = nullptr;
   if (fp_) fp_->End(fpBeats_), fp_.reset();
   if (replay_) std::fclose(replay_), replay_ = nullptr;
+  EndLiveMoments("the session ends");  // [supcom-fork] (before the sim and postgame_ go: the watch reads one, writes the other)
   play_.reset();
+  resume_.reset(), resumeData_.clear();  // [supcom-fork] (a saved game left while it caught up)
   LetGoOfScan(std::move(postgame_));  // (a played game's moments' scan stops: GameMoments)
   if (!relaunching_) {  // (the replay closes: its moments' scan stops, a jump under way with it)
     // (Let go of, not waited for, as the played game's scan above: a scan still loading its copy of the game looks
@@ -2556,6 +3249,9 @@ void GameSession::BeginLoad() {
     // hits, impacts and health changes, for the looks that answer them (marks on units, water ripples, blast waves;
     // about 1% of a beat's time; the renderer's request of 2026-10-18: render/world_picture.h)
     sim->collectHits = sim->collectImpacts = sim->collectHealth = wantPicture;
+    // [supcom-fork] a game played keeps its hits and impacts without a picture too: its moments are found from them
+    // as it is played (StartLiveMoments; NotePictureBeat takes the lists when no picture does)
+    if (!loadSession_->replay) sim->collectHits = sim->collectImpacts = true;
     sim->collectSounds = sounds != nullptr;  // what the scripts play in the world, as a list per beat
     sim->collectShakes = true;               // and the camera shakes they ask for (PostCameraShake)
 #endif
@@ -2802,6 +3498,7 @@ bool GameSession::FinishLoad(std::string* why) {
     loadSim_.reset();
     play_.reset();
     playData_.clear();
+    resume_.reset(), resumeData_.clear();  // [supcom-fork]
     return false;
   }
   const SessionDescription& session = *described;
@@ -2837,6 +3534,11 @@ bool GameSession::FinishLoad(std::string* why) {
   PostPrints(*sim_);  // (what the scripts printed while the session started: the original's setup sync)
   pendingSync_.clear();
   if (session.focusArmy >= 0 && session.focusArmy < static_cast<int>(h.armies.size())) commandSource_ = h.armies[session.focusArmy].source;
+  // [supcom-fork] A local game the player watches (SupCom 64, 2026-11-29: no army of his, every army an AI's, he an
+  // observer of the game's table): his source is the first, as a local game's sources are its human armies' owners and
+  // then its observers (sim/session.cpp) and it has no human army. Set, not left from the game before (a network game's
+  // own source, below), so that his orders and the focus army's rules name his own seat.
+  else if (!net_) commandSource_ = 0;
   // (a network game: this client's own source, the one AssignCommandSource gave its owner, CLobby::LaunchGame 0x7c46b8 /
   // 0x7c497d; a player's is its army's, an observer's commands no army (its orders reach every sim and are dropped
   // there, Sim::IssueCommand 0x749290); without this an observer's orders named source 0, the host's, and the
@@ -2850,9 +3552,11 @@ bool GameSession::FinishLoad(std::string* why) {
   armies_ = h.armies.size();
   seed_ = h.seed;
   due_ = 0;
+  pausedBeats_ = false;  // [supcom-fork]
   if (!recordsOpen_) OpenRecords(session, *sim_);  // (aheadInLoad: opened at the hand-over, the beats in them)
   recordsOpen_ = false;  // (the next game's are its own)
   if (loadAhead_) TakeLoadAhead();
+  StartLiveMoments();  // [supcom-fork] (a game played: its moments found as it is played, for its score screen)
   // A replay played back with MOHO64_FINGERPRINT set: its fingerprint there too, line for line as the recorded game's
   // .fp (a measurement with the hashing's cost in it, and a check of the playback against the game; ours)
   fpPlayback_ = false;
@@ -4614,11 +5318,15 @@ bool GameSession::LoadInterfaceRules(lua_State* userState, Sim* sim, const std::
 
 // (--fast-forward's beat, or the replay timeline's jump: seekTo_; a jump back waits for the restart)
 bool GameSession::CatchingUp() const {
-  return sim_ && !BeatRunning() && sim_->tick() < std::max(fastForwardTo, seekBack_ ? 0u : seekTo_);
+  // ([supcom-fork] a continued save too, until its orders are all run: Resuming)
+  return sim_ && !BeatRunning() && (sim_->tick() < std::max(fastForwardTo, seekBack_ ? 0u : seekTo_) || Resuming());
 }
 
 void GameSession::AdvanceClock(double seconds) {
-  due_ = std::min(1.0, due_ + seconds * std::pow(10.0, pace.rate / 10.0));  // (game time: the pace's rate, WLD_GetSimRate 0x88d0b0)
+  // [supcom-fork] (a local game paused, or over: its paused beats at the beat's own rate, ten a second, whatever the
+  // game speed; RunDueBeats)
+  const double rate = pausedBeats_ && !net_ && !play_ ? 1.0 : std::pow(10.0, pace.rate / 10.0);
+  due_ = std::min(1.0, due_ + seconds * rate);  // (game time: the pace's rate, WLD_GetSimRate 0x88d0b0)
   lastFrameSeconds_ = seconds;
 }
 
@@ -4648,6 +5356,50 @@ void GameSession::StatsLines(std::vector<std::string>* lines) const {
   const render::WorldPicture* picture = windowPicture_ ? &windowPicture_->picture : picture_ ? &picture_->picture : nullptr;
   if (!picture) return;
   const render::WorldPicture::Stats& s = picture->LastStats();
+  // [supcom-fork] MOHO64UI_RENDER_PARTS=1 (measuring only, 2026-11-29, G3's frame rate): the renderer's named parts of
+  // a frame's processor time (render/cpu_times.h, as the renderer's own viewer's --timings), summed since the last time
+  // the overlay asked (once a second), logged largest first and begun again. Divide by the frames drawn meanwhile (the
+  // overlay's frame line) for a frame's.
+  static const bool partsWanted = std::getenv("MOHO64UI_RENDER_PARTS") != nullptr;
+  if (partsWanted) {
+    render::CpuTimes::on = true;
+    auto parts = render::CpuTimes::parts;
+    render::CpuTimes::parts.clear();
+    std::sort(parts.begin(), parts.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+    std::string said;
+    char part[160];
+    for (size_t i = 0; i < parts.size() && i < 30; ++i) {
+      std::snprintf(part, sizeof part, "%s%s %.1f", i ? " | " : "", parts[i].first ? parts[i].first : "?", parts[i].second);
+      said += part;
+    }
+    if (!said.empty()) Logf(LogLevel::Info, "moho64ui: render parts in the last second (ms in all): %s", said.c_str());
+  }
+  // [supcom-fork] MOHO64UI_RENDER_MEMORY=1 (measuring only, 2026-11-29: the renderer's memory with many models in view):
+  // what the program's committed memory grew by in each of the renderer's parts (render/cpu_times.h, memoryParts), and
+  // in all, logged once a second, the largest first
+  static const bool memoryWanted = std::getenv("MOHO64UI_RENDER_MEMORY") != nullptr;
+  if (memoryWanted) {
+    render::CpuTimes::on = true;
+    render::CpuTimes::memoryNow = [] { return static_cast<uint64_t>(Window::ProcessCommitted()); };
+    static auto lastSaid = std::chrono::steady_clock::now();
+    const auto now = std::chrono::steady_clock::now();
+    if (now - lastSaid >= std::chrono::seconds(1)) {
+      lastSaid = now;
+      auto parts = render::CpuTimes::memoryParts;
+      render::CpuTimes::memoryParts.clear();
+      double all = 0;
+      for (const auto& p : parts) all += p.second;
+      std::sort(parts.begin(), parts.end(), [](const auto& a, const auto& b) { return std::fabs(a.second) > std::fabs(b.second); });
+      std::string said;
+      char part[160];
+      for (size_t i = 0; i < parts.size() && i < 12; ++i) {
+        std::snprintf(part, sizeof part, "%s%s %+.1f", i ? " | " : "", parts[i].first ? parts[i].first : "?", parts[i].second);
+        said += part;
+      }
+      Logf(LogLevel::Info, "moho64ui: render memory in the last second: %+.1f MB in all, now %.0f MB: %s", all,
+           static_cast<double>(Window::ProcessCommitted()) / 1048576.0, said.c_str());
+    }
+  }
   char buf[256];
   std::snprintf(buf, sizeof buf, "world picture: wait %.2f   prepare %.2f   draw %.2f   end %.2f ms   card %.2f ms", s.waitMs, s.prepareMs,
                 s.drawMs, s.endMs, s.gpuMs);
@@ -4673,8 +5425,33 @@ void GameSession::StatsLines(std::vector<std::string>* lines) const {
 #endif
 }
 
+// [supcom-fork] A live replay at the end of what it has: its file looked at (twice a second at most), and the whole
+// messages that came added to the stream. Nothing else changes: the stream reads on from where it stopped.
+void GameSession::LiveReplayMore() {
+  if (!live_ || !play_ || !play_->AtEnd()) return;
+  const auto now = std::chrono::steady_clock::now();
+  if (now - liveLooked_ < std::chrono::milliseconds(500)) return;
+  liveLooked_ = now;
+  const auto st = hostfs::Stat(liveFile_);
+  if (!st) {
+    Logf(LogLevel::Warning, "moho64ui: the live replay %s can't be looked at", liveFile_.c_str());
+    return;
+  }
+  if (st->size <= liveRead_) return;
+  auto bytes = hostfs::ReadFile(liveFile_);
+  if (!bytes || bytes->size() <= liveRead_) return;
+  livePending_.append(*bytes, static_cast<size_t>(liveRead_), std::string::npos);
+  liveRead_ = bytes->size();
+  const size_t whole = WholeMessagesEnd(livePending_, 0);
+  Logf(LogLevel::Debug, "moho64ui: the live replay grew to %llu bytes: %zu bytes of whole messages added", static_cast<unsigned long long>(liveRead_), whole);
+  if (whole == 0) return;
+  playData_.append(livePending_, 0, whole);
+  livePending_.erase(0, whole);
+}
+
 // The beats due now (due_), one after another; true when one was begun on its thread (the caller then stops).
 bool GameSession::RunDueBeats(bool catchingUp) {
+  LiveReplayMore();
   // On its own thread one beat runs at a time, and it starts early by about as long as the last
   // took: it is done when the picture's moment reaches it (the moment may then lie a little
   // before the beats run: due_ below 0).
@@ -4719,17 +5496,36 @@ bool GameSession::RunDueBeats(bool catchingUp) {
     // player's go out to the others for a later beat), and a beat whose orders are not all in waits: the frame goes
     // on without it (the picture keeps drawing, the interface runs).
     std::string orders;
-    if (net_) {
+    if (net_ && rejoin_ && !RejoinActive()) {  // [supcom-fork] rejoining: the game's replay so far, then the lockstep
+      if (takeOrders) (void)takeOrders();
+      if (!RejoinBeatOrders(&orders)) {
+        due_ = 0;
+        if (!window) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        break;
+      }
+    } else if (net_ && resume_) {  // [supcom-fork] a resumed online game (task F): the save's orders, each game on its own
+      // (every player's game runs the same saved beats, as fast as they go; the lockstep starts once they have run, and
+      // a game done first waits there for the others' first live beat)
+      if (takeOrders) (void)takeOrders();
+      ResumeBeatOrders(&orders);
+    } else if (net_) {
       if (!NetEveryoneReady()) {  // (the time waited does not pile up, as a replay's viewer's hold)
         due_ = 0;
         break;
       }
       if (takeOrders) net_->lockstep->Queue(takeOrders());
+      for (uint8_t back : net_->exchange->TakeRejoinAsks()) {  // [supcom-fork] (a player who left asks to come back)
+        net_->lockstep->Queue(Lockstep::RejoinMark(back));
+        Logf(LogLevel::Info, "moho64ui: client %d asks to come back into the game: marked in our orders", back);
+      }
       if (!NetBeatOrders(&orders)) {
         due_ += 0.1;
         if (!window) std::this_thread::sleep_for(std::chrono::milliseconds(1));  // (a run without a window: no spinning)
         break;
       }
+    } else if (resume_) {  // [supcom-fork] a continued save: the beat's orders are the save's; the player's dropped
+      if (takeOrders) (void)takeOrders();
+      ResumeBeatOrders(&orders);
     } else if (takeOrders) {
       orders = takeOrders();
     }
@@ -4747,11 +5543,25 @@ bool GameSession::RunDueBeats(bool catchingUp) {
       FingerprintBeat();
       NetAfterBeat();
       MaxSimRate();  // (a paused beat has no time: nothing goes in)
+      pausedBeats_ = true;
+      // [supcom-fork] A paused beat (the game paused, or over: EndGame) moves no game time, and runs here in the
+      // frame, not on the beats' thread. At a raised game speed the beats due piled up and ran one after another,
+      // each with its picture's update and its sync to the interface's scripts: 10 a frame (due_'s cap), 160-225 ms
+      // frames for the whole time after the user's victory of 2026-11-28 21:37. A local game now runs one a frame at
+      // most, at ten a second (AdvanceClock). A network game keeps the lockstep's pace, a replay its stream's.
+      if (!net_ && !catchingUp) {
+        NoteBeat();
+        DeliverBeatSync();
+        due_ = std::min(due_, 0.0);
+        break;
+      }
     } else if (onThread) {
+      pausedBeats_ = false;
       Record(CommandWriter::AdvanceMessage(1));
       StartBeatOnThread();
       return true;
     } else {
+      pausedBeats_ = false;
       TimedTick();
       NoteBeatTime();
       NetDigest();
@@ -5209,7 +6019,7 @@ void GameSession::NetCompareParts(uint8_t client, const std::string& bytes) {
 void GameSession::NetReady() {
   if (!net_ || net_->readySent) return;
   net_->readySent = true;
-  net_->lockstep->Start();
+  if (!rejoin_) net_->lockstep->Start();  // ([supcom-fork] a rejoining game's starts at its own beat: ActivateRejoin)
   net_->exchange->SendReady();
   Logf(LogLevel::Info, "moho64ui: this program's game screen is up: READY sent to the other players");
 }
@@ -5249,6 +6059,19 @@ std::vector<GameSession::NetClient> GameSession::NetClients() const {
 }
 
 NetGameLink* GameSession::netLink() const { return net_ ? net_->link.get() : nullptr; }
+
+// [supcom-fork] Game fix 20 (2026-11-30; the user's online game: "when I left he told me it froze"). A player who
+// quits a game goes through FAF's SafeQuit, which calls SessionEndGame() before it closes the program; the menu's
+// End Game does the same before the score screen. SessionEndGame is an order in the command stream (EndGame: the
+// simulation runs one more beat and stands), and in a network game every player's simulation takes every order:
+// one player quitting stopped the world for all the others, their games running on empty beats for ever. Here
+// this player leaves the lockstep first (NetBeatExchange::LeaveGame), so the order ends only this player's own
+// game; the others eject this client at once and play on (the game's rule for a player who left, or the AI).
+void GameSession::NetLeave() {
+  if (!net_ || !net_->exchange) return;
+  Logf(LogLevel::Info, "moho64ui: this player ends their game: leaving the network game first, so that it goes on for the others");
+  net_->exchange->LeaveGame();
+}
 
 void GameSession::NetEject(int client) {
   if (!net_) return;
@@ -5327,6 +6150,7 @@ bool GameSession::RunningAhead() const { return aheadTo_ != 0; }
 
 void GameSession::Advance(double seconds) {
   if (!sim_) return;
+  if (liveMoments_ && GameOver()) EndLiveMoments("the game is over");  // [supcom-fork] (complete now: no second playing)
   if (!postgame_ && !play_ && GameOver()) GameMoments(false);  // (the game's moments looked for from its end on, for the score screen)
   if (net_) {  // (a network game's speed: the one its clients agreed on, held down by every client's maxSP)
     pace.asked = net_->exchange->Rate();
@@ -5363,14 +6187,16 @@ void GameSession::Advance(double seconds) {
   SeekReached();
   const bool catchingUp = CatchingUp();
   if (catchingUp && back_.to && back_.aheadFrom < 0) back_.aheadFrom = BackSeconds(), back_.aheadTick = sim_->tick();
-  if (catchingUp && rewinding_ && window) {
+  if (catchingUp && (rewinding_ || Resuming()) && window) {  // ([supcom-fork] a continued save catches up so too)
     // A jump back held in a window (Rewind): nothing is drawn meanwhile, so each frame runs as many beats as fit in
     // kHeldChunkMs (in steps of up to 10, each beat's sync given to the interface's scripts as it comes), the window
     // still answering the system and the note's progress moving on between them. (Without a window, 50 a frame as
     // below: the tests' frames stay as they were.)
     const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(kHeldChunkMs);
     for (;;) {
-      due_ = std::min<uint32_t>(std::max(fastForwardTo, seekTo_) - sim_->tick(), 10) * 0.1 + 0.01;
+      // ([supcom-fork] a continued save has no beat to reach, only its orders to run: as many as fit, task F. Before,
+      // the subtraction wrapped for it once its first beat had run; a resumed online game runs that one here too.)
+      due_ = (Resuming() ? 10u : std::min<uint32_t>(std::max(fastForwardTo, seekTo_) - sim_->tick(), 10)) * 0.1 + 0.01;
       RunDueBeats(true);
       GiveBeatSync();
       if (!CatchingUp() || (play_ && play_->AtEnd()) || std::chrono::steady_clock::now() >= until) break;
@@ -5379,7 +6205,7 @@ void GameSession::Advance(double seconds) {
     return;
   }
   if (catchingUp) {  // (--fast-forward, for measurements, or a jump of the replay timeline: up to 50 beats a frame until that beat)
-    due_ = std::min<uint32_t>(std::max(fastForwardTo, seekTo_) - sim_->tick(), 50) * 0.1 + 0.01;
+    due_ = (Resuming() ? 50u : std::min<uint32_t>(std::max(fastForwardTo, seekTo_) - sim_->tick(), 50)) * 0.1 + 0.01;
   } else {
     AdvanceClock(seconds);  // (after a long stall, catch up by at most a second of beats)
   }
@@ -5418,6 +6244,21 @@ void GameSession::GiveBeatSync() {
 // The tick and the picture's copy of it on the beats' thread (the renderer's viewer does the same:
 // render/live_sim.cpp); nothing here touches the simulation until FinishBeat.
 void GameSession::StartBeatOnThread() {
+  {  // [supcom-fork] (MOHO64UI_BEAT_CYCLE, measuring only: game_session.h)
+    static const bool cycle = std::getenv("MOHO64UI_BEAT_CYCLE") != nullptr;
+    if (cycle && finishEndAt_ != std::chrono::steady_clock::time_point{}) {
+      cycleGap_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - finishEndAt_).count();
+      if (++cycleBeats_ == 100) {
+        Logf(LogLevel::Info, "moho64ui: a beat's way round, the mean of 100: %.1f ms on its thread (its start %.1f, the sim %.1f, the picture %.1f, "
+             "the fingerprint %.1f, the sounds %.1f), %.1f waiting for the host's step, %.1f finished here (its sync given), %.1f to the next one's "
+             "start: %.1f in all",
+             cycleThread_ / 100, cycleStart_ / 100, cycleSim_ / 100, cyclePicture_ / 100, cycleFingerprint_ / 100, cycleSounds_ / 100, cycleWait_ / 100,
+             cycleFinish_ / 100, cycleGap_ / 100, (cycleThread_ + cycleWait_ + cycleFinish_ + cycleGap_) / 100);
+        cycleThread_ = cycleWait_ = cycleFinish_ = cycleGap_ = 0, cycleBeats_ = 0;
+        cycleStart_ = cycleSim_ = cyclePicture_ = cycleFingerprint_ = cycleSounds_ = 0;
+      }
+    }
+  }
   beatFrom_ = sim_->tick();
   if (!worker_) worker_ = std::make_unique<BeatWorker>();
   beatToFinish_ = true;
@@ -5428,6 +6269,7 @@ void GameSession::StartBeatOnThread() {
   worker_->Start([this, decideSounds] {
     using Clock = std::chrono::steady_clock;
     const auto ts = Clock::now();
+    workerStartedAt_ = ts;  // [supcom-fork] (MOHO64UI_BEAT_CYCLE)
     { const moho::ui::BeatScope watched(sim_->tick() + 1); sim_->Tick(); }  // (the freeze watch: user/events.h)
     NoteBeatTime();
     NetDigest();  // (a network game's 50th beat: its digest here, right after the beat)
@@ -5445,6 +6287,7 @@ void GameSession::StartBeatOnThread() {
     // off the frames; played here at FinishBeat)
     if (decideSounds) DecideBeatSounds(*sim_, &beatSounds_), beatSoundsDecided_ = true;
     workerSoundSeconds_ = std::chrono::duration<double>(Clock::now() - ts2).count();
+    workerDoneAt_ = Clock::now();  // [supcom-fork] (MOHO64UI_BEAT_CYCLE)
   });
 }
 
@@ -5474,6 +6317,20 @@ void GameSession::WatchBeat() {
 }
 
 void GameSession::FinishBeat() {
+  const auto finishFrom = std::chrono::steady_clock::now();  // [supcom-fork] (MOHO64UI_BEAT_CYCLE)
+  struct CycleNote {  // (at its end: the beat's times round, game_session.h)
+    GameSession& s;
+    std::chrono::steady_clock::time_point from;
+    ~CycleNote() {
+      const auto now = std::chrono::steady_clock::now();
+      auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
+      s.cycleThread_ += ms(s.beatBegunAt_, s.workerDoneAt_), s.cycleWait_ += ms(s.workerDoneAt_, from), s.cycleFinish_ += ms(from, now);
+      s.cycleStart_ += ms(s.beatBegunAt_, s.workerStartedAt_);
+      s.cycleSim_ += s.workerSimSeconds_ * 1000, s.cyclePicture_ += s.workerPictureSeconds_ * 1000;
+      s.cycleFingerprint_ += s.workerFingerprintSeconds_ * 1000, s.cycleSounds_ += s.workerSoundSeconds_ * 1000;
+      s.finishEndAt_ = now;
+    }
+  } cycleNote{*this, finishFrom};
   beatToFinish_ = false;
   NetAfterBeat();
   MaxSimRate();
@@ -5555,6 +6412,11 @@ int GameSession::OwnArmy() const { return sim_ && !sim_->isReplay ? sim_->focusA
 
 void GameSession::NotePictureBeat() {
   g_crashTick = sim_->tick();  // (a crash's line in the log names the beat: src/core/crash.h)
+  // [supcom-fork] the game's moments, from this beat's hits and impacts before the picture takes them (StartLiveMoments)
+  if (liveMoments_) {
+    liveMoments_->Beat(*sim_, sim_->hitEvents, sim_->impactEvents);
+    if (postgame_) postgame_->scanned.store(static_cast<int>(sim_->tick()), std::memory_order_relaxed);
+  }
 #ifdef MOHO64UI_WORLD_PICTURE
   if (picture_) {
     picture_->picture.Beat(*sim_);  // (it takes the beat's effect events too)
@@ -5659,10 +6521,19 @@ void GameSession::DecideBeatSounds(const Sim& sim, std::vector<SoundAction>* out
     friendly[static_cast<size_t>(a.index - 1)] = a.index == focus || ally;
   }
   auto isFriendly = [&](int army) { return army >= 1 && army <= static_cast<int>(friendly.size()) && friendly[static_cast<size_t>(army - 1)]; };
-  std::vector<UnitView> units;  // in entity-id order
-  UnitViews(sim, &units);
+  // [supcom-fork] (G3: 50,000 units) only each unit's id and place: the units UnitViews lists, in its order (the
+  // simulation's, entity-id order), without making whole views. The views took most of this function's 35-39 ms a
+  // beat at 50,000 units, on the beats' thread (measured 2026-11-29, MOHO64UI_BEAT_CYCLE).
+  struct UnitPlace {
+    uint32_t id;
+    float position[3];
+  };
+  std::vector<UnitPlace> units;  // in entity-id order
+  units.reserve(sim.units().size());
+  for (const Unit* u : sim.units())
+    if (!u->destroyQueued) units.push_back({u->id, {u->position.x, u->position.y, u->position.z}});
   auto isUnit = [&](uint32_t id) {
-    auto it = std::lower_bound(units.begin(), units.end(), id, [](const UnitView& u, uint32_t v) { return u.id < v; });
+    auto it = std::lower_bound(units.begin(), units.end(), id, [](const UnitPlace& u, uint32_t v) { return u.id < v; });
     return it != units.end() && it->id == id;
   };
   auto seen = [&](uint32_t entity, const float place[3]) {
@@ -5705,7 +6576,7 @@ void GameSession::DecideBeatSounds(const Sim& sim, std::vector<SoundAction>* out
   // Running sounds follow their units (those the sound system had when the beat began, and ours started in it);
   // another army's start and end as it comes into sight and leaves it.
   std::sort(startedHere.begin(), startedHere.end());
-  for (const UnitView& u : units) {
+  for (const UnitPlace& u : units) {
     auto it = foreignLoops_.find(u.id);
     if (it != foreignLoops_.end())
       for (int i = 0; i < 3; ++i) it->second.position[i] = u.position[i];
@@ -5734,12 +6605,24 @@ void GameSession::ApplyBeatSounds(const std::vector<SoundAction>& actions) {
   }
 }
 
+// [supcom-fork] A continued save's first beat: what its stream holds before the first Advance, recorded and applied
+// as a live game's orders (a live game records none there, so this is mostly nothing)
+void GameSession::ResumeFirstBeat() {
+  if (!resume_ || net_) return;
+  std::string orders;
+  ResumeBeatOrders(&orders);
+  if (orders.empty()) return;
+  Record(orders);
+  if (!ApplyCommands(*sim_, orders)) Logf(LogLevel::Warning, "moho64ui: an order of the saved game was not understood by the simulation");
+}
+
 void GameSession::RunFirstBeat() {
   if (worker_) worker_->Wait();
   if (!sim_ || sim_->tick() != 0) return;
   if (net_) return;  // (a network game's beat 1 waits for every client's READY, after the game's screen: RunDueBeats)
   // (A replay's first beat is its stream's first: what came before the first Advance, then it.)
   if (play_ && !play_->AtEnd()) play_->ApplyUntilAdvance(*sim_);
+  ResumeFirstBeat();  // [supcom-fork] (a continued save's: the same, applied as a live game's and recorded)
   if (Fingerprinting()) fp_->Beat(*sim_, 0);  // (beat 0: the state Start left)
   { const moho::ui::BeatScope watched(sim_->tick() + 1); sim_->Tick(); }  // (the freeze watch: user/events.h)
   NetDigest();
@@ -5759,6 +6642,7 @@ void GameSession::StartFirstBeat() {
   if (worker_) worker_->Wait();
   if (!sim_ || sim_->tick() != 0 || net_) return;  // (as RunFirstBeat)
   if (play_ && !play_->AtEnd()) play_->ApplyUntilAdvance(*sim_);  // (as RunFirstBeat)
+  ResumeFirstBeat();  // [supcom-fork] (as RunFirstBeat)
   if (Fingerprinting()) fp_->Beat(*sim_, 0);
   if (!worker_) worker_ = std::make_unique<BeatWorker>();
   firstBeatToFinish_ = true;

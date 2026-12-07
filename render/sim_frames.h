@@ -128,6 +128,10 @@ class SimFrames {
 
   mutable std::mutex mutex_;
   std::deque<Beat_> beats_;            // the newest few
+  // [supcom-fork] (G3: 50,000 units) the oldest beat let go of, kept for its lists' room: the next Beat fills them again
+  // (cleared first) instead of new ones - some 9 MB of fresh memory a beat at 50,000 units otherwise
+  Beat_ spare_;
+  bool haveSpare_ = false;
   // (shell curve) for the pair of beats FrameAt was last asked about: each of the first's projectiles' place in the
   // next's list (-1: not there). Made once per pair, not per frame; FrameAt checks the id at each use.
   std::vector<int32_t> shellNext_;

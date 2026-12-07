@@ -4,8 +4,12 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <cstdlib>        // [supcom-fork] (MOHO64_CHECK_POSES)
+#include <functional>     // [supcom-fork] (UnitPoses' rest poses)
+#include <unordered_map>  // [supcom-fork]
 
 #include "core/log.h"
+#include "core/workers.h"  // [supcom-fork] (UnitViews', UnitPoses' workers)
 
 #include "sim/ai_brain.h"
 #include "sim/blueprints.h"
@@ -63,6 +67,9 @@ EconomyTotals EconomyTotalsOf(const Sim& sim, int army) {
 
 // The unit's caps without the sim's Lua (ui request 26): its own when a script changed them (u+0x488 / +0x48c),
 // else its blueprint's as CopyToSim read them; the same numbers LiveCommandCaps / UnitToggleCaps give.
+// [supcom-fork] (UnitViews, UnitPoses) from this many units, their views and poses are made on the pool's workers
+constexpr size_t kParallelViews = 2048;
+
 static uint32_t ViewCommandCaps(const Unit* u) {
   if (u->commandCaps >= 0) return static_cast<uint32_t>(u->commandCaps);
   return u->blueprint ? u->blueprint->commandCaps : 0;
@@ -72,8 +79,12 @@ static uint32_t ViewToggleCaps(const Unit* u) {
   return u->blueprint ? u->blueprint->toggleCaps : 0;
 }
 
-void UnitViews(const Sim& sim, std::vector<UnitView>* out) {
-  out->clear();
+void UnitViews(const Sim& sim, std::vector<UnitView>* out, WorkerPool* pool) {
+  // [supcom-fork] The views already in `out` are filled again in place, every field set whatever it held, so that a
+  // caller who keeps its vector from beat to beat (the interface's RefreshUserUnits, the picture's copy) no longer
+  // makes each view's strings and lists anew (2026-11-29, G3: at 50,000 units the interface's views took 19.5 ms of
+  // each beat). A fresh vector gets the same views as before.
+  size_t n = 0;
   out->reserve(sim.units().size());
   // (who carries a shield: the shield entity is attached to its owner)
   std::vector<uint32_t> shielded;
@@ -114,9 +125,15 @@ void UnitViews(const Sim& sim, std::vector<UnitView>* out) {
     if (l == "Orbit") return 32;
     return 0;
   };
-  for (const Unit* u : sim.units()) {
-    if (u->destroyQueued) continue;
-    UnitView v;
+  // ([supcom-fork] G3: 50,000 units) each unit's view in its own place in `out`, in the units' order: with a pool and many
+  // units, on its workers (each reads the simulation and writes its own view alone); the same list either way
+  std::vector<const Unit*> live;
+  live.reserve(sim.units().size());
+  for (const Unit* u : sim.units())
+    if (!u->destroyQueued) live.push_back(u);
+  while (out->size() < live.size()) out->emplace_back();
+  n = live.size();
+  auto fill = [&](const Unit* u, UnitView& v) {
     v.layer = layerBits(u->layer);
     v.attached = u->parentId != 0;
     {
@@ -124,6 +141,7 @@ void UnitViews(const Sim& sim, std::vector<UnitView>* out) {
       auto r = std::equal_range(parents.begin(), parents.end(), me);
       v.attachedCount = static_cast<int>(r.second - r.first);
       auto k = std::lower_bound(kids.begin(), kids.end(), me, [](const Kid& a, uint32_t p) { return a.parent < p; });
+      v.attachedUnits.clear();
       for (; k != kids.end() && k->parent == me; ++k) v.attachedUnits.push_back(k->id);
     }
     v.parent = idOf(u->parentId);
@@ -133,6 +151,7 @@ void UnitViews(const Sim& sim, std::vector<UnitView>* out) {
     for (int i = 0; i < 8; ++i) v.intel[i] = u->intelAttr[i];
     v.id = u->id;
     if (u->blueprint) v.blueprint = u->blueprint->id;
+    else v.blueprint.clear();
     v.army = u->army ? u->army->index : 0;
     v.position[0] = u->position.x;
     v.position[1] = u->position.y;
@@ -163,11 +182,12 @@ void UnitViews(const Sim& sim, std::vector<UnitView>* out) {
     // ui request 37: the weapons as Unit::Sync 0x6abcc0 copies them (WeaponView in sim/sim_view.h)
     v.categoryIndex = u->blueprint ? u->blueprint->entityIndex : -1;
     v.autoSurfaceMode = u->autoSurfaceMode;
+    v.weapons.resize(u->weapons.size());
     if (!u->weapons.empty()) {
-      v.weapons.resize(u->weapons.size());
       for (size_t i = 0; i < u->weapons.size(); ++i) {
         const UnitWeapon* w = u->weapons[i];
         WeaponView& wv = v.weapons[i];
+        wv = WeaponView{};  // (a view filled again: its weapon's fields from their defaults, as a new one's)
         wv.layerCaps = w->layerCaps;
         // (0x6ac067 / 0x6ac081: the override unless 0 > it; the blueprint's when it is below 0)
         if (w->bp) {
@@ -178,8 +198,15 @@ void UnitViews(const Sim& sim, std::vector<UnitView>* out) {
         wv.onlyAllow = w->onlyAllowSet;
       }
     }
-    out->push_back(std::move(v));
+  };
+  if (pool && pool->Threads() > 1 && live.size() >= kParallelViews) {
+    pool->ParallelFor("views: units", live.size(), 256, [&](size_t b, size_t e, int) {
+      for (size_t i = b; i < e; ++i) fill(live[i], (*out)[i]);
+    });
+  } else {
+    for (size_t i = 0; i < live.size(); ++i) fill(live[i], (*out)[i]);
   }
+  out->resize(n);  // (views left over from a beat with more units go)
 }
 
 bool CategorySetHas(const Sim& sim, int set, int categoryIndex) {
@@ -466,16 +493,24 @@ void PropsSeen(Sim& sim, std::vector<PropSeenView>* out) {
 
 namespace {
 
-// The bones of e whose transform in the entity's frame differs from the rest pose.
-void PosedBones(const Entity* e, std::vector<BonePose>* out) {
-  out->clear();
-  if (!e->skeleton) return;
-  const auto& bones = e->skeleton->bones();
+// [supcom-fork] (G3: 50,000 units) A skeleton's rest pose at a scale, in the entity's frame: what PosedBones compares a
+// pose with. It depends on the skeleton and the scale alone, so UnitPoses works it out once a beat for each pair instead
+// of for every unit (the same sums in the same order: the same numbers). And the scratch PosedBones works in, kept
+// from unit to unit. At 50,000 units UnitPoses took 29 ms of each beat, most of it the rest poses again and four
+// lists allocated for every unit (measured 2026-11-29, MOHO64UI_BEAT_PARTS).
+struct RestPose {
+  std::vector<Vec3> p;
+  std::vector<Quat> q;
+};
+struct PoseScratch {
+  std::vector<Vec3> rp, pp;
+  std::vector<Quat> rq, pq;
+};
+
+void MakeRestPose(const Skeleton& skeleton, float s, std::vector<Vec3>* rp, std::vector<Quat>* rq) {
+  const auto& bones = skeleton.bones();
   const size_t n = bones.size();
-  if (e->poseQ.size() != n || e->poseP.size() != n) return;  // no pose kept: the rest pose
-  const float s = e->meshScale * e->scale[0];
-  std::vector<Vec3> rp(n), pp(n);
-  std::vector<Quat> rq(n), pq(n);
+  rp->resize(n), rq->resize(n);
   for (size_t i = 0; i < n; ++i) {
     const Bone& b = bones[i];
     const int par = b.parent;
@@ -483,13 +518,41 @@ void PosedBones(const Entity* e, std::vector<BonePose>* out) {
     const Vec3 restLocal{b.localPos.x * s, b.localPos.y * s, b.localPos.z * s};
     if (hasParent) {
       const size_t p = static_cast<size_t>(par);
-      rp[i] = vm::Add(rp[p], vm::RotateM(rq[p], restLocal));
-      rq[i] = vm::ComposeQ(rq[p], b.localRot);
+      (*rp)[i] = vm::Add((*rp)[p], vm::RotateM((*rq)[p], restLocal));
+      (*rq)[i] = vm::ComposeQ((*rq)[p], b.localRot);
+    } else {
+      (*rp)[i] = restLocal;
+      (*rq)[i] = b.localRot;
+    }
+  }
+}
+
+// The bones of e whose transform in the entity's frame differs from the rest pose. ([supcom-fork] `rest`: its rest
+// pose at its scale, already worked out (UnitPoses); null: worked out here. `scratch`: lists to work in; null: its own.)
+void PosedBones(const Entity* e, std::vector<BonePose>* out, const RestPose* rest = nullptr, PoseScratch* scratch = nullptr) {
+  out->clear();
+  if (!e->skeleton) return;
+  const auto& bones = e->skeleton->bones();
+  const size_t n = bones.size();
+  if (e->poseQ.size() != n || e->poseP.size() != n) return;  // no pose kept: the rest pose
+  const float s = e->meshScale * e->scale[0];
+  PoseScratch own;
+  PoseScratch& w = scratch ? *scratch : own;
+  if (!rest) MakeRestPose(*e->skeleton, s, &w.rp, &w.rq);
+  const std::vector<Vec3>& rp = rest ? rest->p : w.rp;
+  const std::vector<Quat>& rq = rest ? rest->q : w.rq;
+  std::vector<Vec3>& pp = w.pp;
+  std::vector<Quat>& pq = w.pq;
+  pp.resize(n), pq.resize(n);
+  for (size_t i = 0; i < n; ++i) {
+    const Bone& b = bones[i];
+    const int par = b.parent;
+    const bool hasParent = par >= 0 && static_cast<size_t>(par) < i;  // (.scm lists a parent before its children)
+    if (hasParent) {
+      const size_t p = static_cast<size_t>(par);
       pp[i] = vm::Add(pp[p], vm::RotateM(pq[p], e->poseP[i]));
       pq[i] = vm::ComposeQ(pq[p], e->poseQ[i]);
     } else {
-      rp[i] = restLocal;
-      rq[i] = b.localRot;
       pp[i] = e->poseP[i];
       pq[i] = e->poseQ[i];
     }
@@ -524,18 +587,74 @@ bool UnitPoseOf(const Sim& sim, uint32_t unitId, std::vector<BonePose>* out) {
   return false;
 }
 
-void UnitPoses(const Sim& sim, std::vector<UnitPose>* out) {
-  out->clear();
-  std::vector<BonePose> bones;
+void UnitPoses(const Sim& sim, std::vector<UnitPose>* out, WorkerPool* pool) {
+  // [supcom-fork] (RestPose, above) each skeleton's rest pose at each scale once a beat; the poses written into the
+  // entries `out` already holds (their lists keep their room from beat to beat, as UnitViews' do); the same list as
+  // before, unit by unit
+  struct Key {
+    const Skeleton* skeleton;
+    uint32_t scale;  // (the float's bits: the same scale is the same rest pose)
+    bool operator==(const Key& o) const { return skeleton == o.skeleton && scale == o.scale; }
+  };
+  struct KeyHash {
+    size_t operator()(const Key& k) const { return std::hash<const void*>()(k.skeleton) ^ (static_cast<size_t>(k.scale) * 0x9e3779b97f4a7c15ull); }
+  };
+  std::unordered_map<Key, RestPose, KeyHash> rests;
+  // (each live unit with its rest pose, found here, before any worker reads them)
+  std::vector<std::pair<const Unit*, const RestPose*>> items;
+  items.reserve(sim.units().size());
   for (const Unit* u : sim.units()) {
     if (u->destroyQueued) continue;
-    PosedBones(u, &bones);
-    if (bones.empty()) continue;
-    UnitPose p;
-    p.id = u->id;
-    p.bones.swap(bones);
-    out->push_back(std::move(p));
+    const RestPose* rest = nullptr;
+    if (u->skeleton && u->poseQ.size() == u->skeleton->bones().size() && u->poseP.size() == u->skeleton->bones().size()) {
+      const float s = u->meshScale * u->scale[0];
+      uint32_t bits;
+      std::memcpy(&bits, &s, sizeof bits);
+      auto [it, fresh] = rests.try_emplace(Key{u->skeleton, bits});
+      if (fresh) MakeRestPose(*u->skeleton, s, &it->second.p, &it->second.q);
+      rest = &it->second;
+    }
+    items.emplace_back(u, rest);
   }
+  // (each unit's pose in its own place in `out`; with a pool and many units on its workers, each with its own scratch)
+  while (out->size() < items.size()) out->emplace_back();
+  const bool parallel = pool && pool->Threads() > 1 && items.size() >= kParallelViews;
+  std::vector<PoseScratch> scratch(parallel ? static_cast<size_t>(pool->Threads()) : 1);
+  auto pose = [&](size_t i, int worker) {
+    UnitPose& p = (*out)[i];
+    PosedBones(items[i].first, &p.bones, items[i].second, &scratch[static_cast<size_t>(worker)]);
+    p.id = items[i].first->id;
+  };
+  if (parallel) {
+    pool->ParallelFor("views: poses", items.size(), 256, [&](size_t b, size_t e, int w) {
+      for (size_t i = b; i < e; ++i) pose(i, w);
+    });
+  } else {
+    for (size_t i = 0; i < items.size(); ++i) pose(i, 0);
+  }
+  {  // (MOHO64_CHECK_POSES, checks: each unit's pose also found the old way, its rest pose its own, compared bit for bit)
+    static const bool check = std::getenv("MOHO64_CHECK_POSES") != nullptr;
+    static uint64_t checked = 0, wrong = 0;
+    if (check)
+      for (size_t i = 0; i < items.size(); ++i) {
+        std::vector<BonePose> old;
+        PosedBones(items[i].first, &old);
+        const std::vector<BonePose>& now = (*out)[i].bones;
+        const bool same = old.size() == now.size() && (old.empty() || std::memcmp(old.data(), now.data(), old.size() * sizeof(BonePose)) == 0);
+        ++checked;
+        if (!same) ++wrong;
+        if (checked % 500000 == 0 || (!same && wrong <= 5))
+          Logf(LogLevel::Info, "moho64: poses checked: %llu units, %llu not the same", static_cast<unsigned long long>(checked), static_cast<unsigned long long>(wrong));
+      }
+  }
+  // (those at rest left out, the others kept in the units' order; the places let go of keep their lists' room)
+  size_t n = 0;
+  for (size_t i = 0; i < items.size(); ++i) {
+    if ((*out)[i].bones.empty()) continue;
+    if (n != i) std::swap((*out)[n], (*out)[i]);
+    ++n;
+  }
+  out->resize(n);
 }
 
 void NoteCopiedPose(Sim& sim, const Unit* from, const Entity* to, bool withUnitTransform) {

@@ -13,6 +13,7 @@
 #include "user/keymap.h"
 #include "user/events.h"
 #include "user/notices.h"
+#include "user/identity.h"  // [supcom-fork]
 #include "user/retest.h"
 
 #include "core/log.h"
@@ -250,6 +251,7 @@ UserState::UserState(Vfs* vfs, Config config) : config_(std::move(config)) {
   RegisterUserClasses(L);
   RegisterPrefsBindings(L);
   RegisterNoticeBindings(L);
+  RegisterIdentityBindings(L);  // [supcom-fork] the LAN lobby's version check (user/identity.h)
   RegisterEventBindings(L);
   RegisterCardMemoryBindings(L);
   RegisterReportBindings(L);

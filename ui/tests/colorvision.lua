@@ -132,7 +132,10 @@ ForkThread(function()
     end
     check("Off again: every army's colours as at first", same, true)
     check("Off again: the icons keep the armies' own colours", table.getn(moho64ui_IconColors()), 0)
-    check("Off again: the units keep the game's own colours", table.getn(moho64ui_ModelColors()), 0)
+    -- ([supcom-fork] 2026-12-01: with Colour Vision off the picture is handed the game's own list's colours too, as the
+    -- scripts have them, rather than reading the list as text itself: ui/user/session_bindings.cpp ArmyColorsForWorld)
+    local models = moho64ui_ModelColors()
+    check("Off again: the units take the game's own colours", table.getn(models) == count and math.abs(models[1] - Num(off[1].icon)) < 512, true)
     check("Off again: a ping's colour shown as it is", ping.RemasterPingColorShown({ Owner = 0, Color = off[1].color }), nil)
     LOG("TEST done: " .. failed .. " failed")
 end)

@@ -20,6 +20,7 @@
 // see enemies within their vision / radar / sonar / omni radii; allies share what they see.
 #include "core/dmath.h"
 #include "core/workers.h"
+#include "core/trace.h"  // [supcom-fork] MOHO_LAYER_SCOPE
 #include "sim/combat.h"
 #include "sim/write_trap.h"
 
@@ -1582,6 +1583,14 @@ void DecayBlacklist(Sim& sim, UnitWeapon* w) {
 // becomes 0, and a suspended thread is linked back into the attacker's run list at its "new" end. So it runs after
 // every other task of the unit from then on, in this pass too when the stage is running: a weapon that was once
 // switched off (an unpacking launcher) fires in the very beat its acquire task hands it a target.
+// [supcom-fork] opt 5: a change that can wake the unit's W2 turn (see Sim::w2Idle). A unit not in this beat's
+// weapons stage (w2Tick from another beat) is not looked at. Called on the sim's thread, or by a pool turn for its
+// own unit only (a byte of its own, no other thread writes it).
+static void NoteW2Dirty(Sim& sim, const Unit* u) {
+  if (u && u->w2Tick == sim.tick() && u->w2Index < sim.w2Dirty.size()) sim.w2Dirty[u->w2Index] = 1;
+}
+
+// ([supcom-fork] opt 5: its two callers, SetTarget and Weapon:SetEnabled, mark the unit with NoteW2Dirty)
 static void WakeFireThread(UnitWeapon* w) {
   if (!w->fireSuspended) return;
   w->fireSuspended = false;
@@ -1703,6 +1712,7 @@ UnitWeapon* TargetWeapon(Sim& sim, Unit* u, const AiTarget& t);  // (below)
 // UnitWeapon::SetTarget 0x6d5f30
 static void SetTarget(Sim& sim, UnitWeapon* w, const AiTarget& nt) {
   if (w->target == nt) return;
+  NoteW2Dirty(sim, w->unit);  // [supcom-fork] opt 5: the target changes, and the fire thread may wake
   bool had = w->target.type != 0, has = nt.type != 0;
   if (had && !has) WeaponCall(sim, w, "OnLostTarget");
   if (has) DecayBlacklist(sim, w);
@@ -2419,6 +2429,7 @@ int AcquireTick(Sim& sim, UnitWeapon* w) {
 // and its fire task, woken by the SetTarget before the shot, suspends again at once (0x6d3ed6..0x6d3ee0).
 void FireNow(Sim& sim, UnitWeapon* w) {
   if (w->unit->stunned) return;
+  MOHO_LAYER_SCOPE(Sim, "w: shots (OnFire)");  // [supcom-fork] measuring only: count = shots
   WeaponCall(sim, w, "OnFire");
   ++sim.firesSeen;
   ++w->shots;
@@ -2499,7 +2510,88 @@ void WeaponsStageDebug(Sim& sim) {
 // unit only, its writes into others and its script calls messages, its draws keyed (tl_drawTurn); the commit, in the
 // turns' order; then W2, every unit's threads one after another as before, the acquire threads W1 ran left out.
 static bool AcquireOnPool(const UnitWeapon* w) { return w->bp && w->bp->targetType != 1; }
+
+// [supcom-fork] opt 2: W2's memory prefetch. W2 is one thread walking every unit of the stage (50,000 in 50k) and
+// each weapon thread of each, and for most of them FireTick returns at once (no target): the time is the misses on
+// the unit, its weaponThreads array and its weapons, scattered in memory. These hints fetch them a few units ahead.
+// A prefetch reads nothing the simulation sees and writes nothing (an x86 prefetch of any address cannot fault), so
+// the game is the same with them or without; MOHO64_FORK_W2PREFETCH=0 turns them off for a comparison in one build.
+// Stage 1 (kW2Unit ahead): the unit's lines that W2 reads. Stage 2 (kW2Array ahead): its weaponThreads array, whose
+// pointer stage 1 brought in. Stage 3 (kW2Weapon ahead): the lines of each weapon FireTick reads, whose pointers
+// stage 2 brought in.
+namespace {
+constexpr size_t kW2Unit = 12, kW2Array = 8, kW2Weapon = 4;
+inline void W2FetchUnit(const Unit* u) {
+  __builtin_prefetch(u, 0, 3);
+  __builtin_prefetch(&u->destroyQueued, 0, 3);
+  __builtin_prefetch(&u->combatGone, 0, 3);
+  __builtin_prefetch(&u->weaponThreads, 1, 3);  // (weaponThreadPos beside it is written)
+  __builtin_prefetch(&u->fireState, 0, 3);
+}
+inline void W2FetchArray(const Unit* u) {
+  if (!u->weaponThreads.empty()) __builtin_prefetch(u->weaponThreads.data(), 0, 3);
+}
+inline void W2FetchWeapons(const Unit* u) {
+  for (const auto& [w, acquire] : u->weaponThreads) {
+    __builtin_prefetch(w, 0, 3);              // (the script object's head: HasLuaObject)
+    __builtin_prefetch(&w->bp, 0, 3);         // (enabled, bp)
+    __builtin_prefetch(&w->target, 0, 3);
+    __builtin_prefetch(&w->fireClock, 1, 3);  // (fireClock is written; fireSuspended beside it)
+  }
+}
+bool W2PrefetchOn() {
+  static const bool on = !(getenv("MOHO64_FORK_W2PREFETCH") && !strcmp(getenv("MOHO64_FORK_W2PREFETCH"), "0"));
+  return on;
+}
+
+// [supcom-fork] opt 5: W2 passes over the units whose turn would do nothing, without reading them.
+// W2Idle(u): the unit's W2 turn, run now, writes nothing and calls nothing. It follows W2's loop and FireTick line by
+// line: a destroyed or gone unit is passed over; a thread without blueprint or script object is passed over; a fire
+// thread is idle when it is suspended (not run), or when its clock is 0 (no count-down), it is enabled and not manual
+// fire (else FireTick suspends it: a write) and either the unit holds fire (FireTick returns before the target) or
+// it has no target at all (type 0: HasTarget answers false without a read); an acquire thread is idle when the pool
+// ran it in W1 (AcquireOnPool), it is manual fire, or it is not due (tick < nextAcquire). The loop's own writes,
+// weaponThreadPos from 0 up and back to -1, leave it at -1, where every W2 turn leaves it.
+// Each unit's W1 turn notes W2Idle (Sim::w2Idle) at its end, its own state then final for W1 (other turns write it
+// only by messages, run in the commit). From then on every write that can make it false marks the unit
+// (NoteW2Dirty: SetTarget, Weapon:SetEnabled with the wake, SetFireState / ToggleFireState, SetDesiredTarget,
+// DeleteWeapons); FireTick and AcquireTick write only in the unit's own W2 turn, which is then not passed over.
+// MOHO64_FORK_W2SKIP=0 turns it off. MOHO64_FORK_W2SKIP_CHECK=1 works W2Idle out again at every passed-over unit's
+// turn and aborts if it is false (a write that no mark covers). Off with MOHO64_DEBUG_WEAPON (FireTick's log lines).
+bool W2Idle(Sim& sim, Unit* u) {
+  if (u->destroyQueued || u->combatGone) return true;
+  for (const auto& [w, acquire] : u->weaponThreads) {
+    if (!w->bp || !w->HasLuaObject()) continue;
+    if (!acquire) {
+      if (w->fireSuspended) continue;
+      if (w->fireClock != 0) return false;
+      if (!w->enabled || w->bp->manualFire) return false;
+      if (u->fireState == 1) continue;
+      if (w->target.type != 0) return false;
+      continue;
+    }
+    if (AcquireOnPool(w) || w->bp->manualFire || sim.tick() < w->nextAcquire) continue;
+    return false;
+  }
+  return true;
+}
+bool W2SkipOn() {
+  static const bool on = !(getenv("MOHO64_FORK_W2SKIP") && !strcmp(getenv("MOHO64_FORK_W2SKIP"), "0")) &&
+                         !getenv("MOHO64_DEBUG_WEAPON");
+  return on;
+}
+bool W2SkipCheck() {
+  static const bool on = getenv("MOHO64_FORK_W2SKIP_CHECK") && strcmp(getenv("MOHO64_FORK_W2SKIP_CHECK"), "0");
+  return on;
+}
+}  // namespace
+
 static void WeaponsTickParallel(Sim& sim, const std::vector<Unit*>& units) {
+  const bool skipOn = W2SkipOn();  // [supcom-fork] opt 5
+  if (skipOn) {
+    sim.w2Idle.assign(units.size(), 0);
+    sim.w2Dirty.assign(units.size(), 0);
+  }
   // (a unit's combat data, made at its first read: before the pool reads it.) It was made by a walk of every unit
   // of the stage (50k: 0.9 ms a beat, and after the first beat no unit lacked it; 2026-11-20). u->combat is written by
   // CB alone and never reset, and CB of a unit that has it reads only; every unit of the lists was in the last walk's
@@ -2507,6 +2599,7 @@ static void WeaponsTickParallel(Sim& sim, const std::vector<Unit*>& units) {
   // data are the pending ones without it, made in the walk's order (by army, then creation: the stage's order).
   // MOHO64_CBWALK_CHECK=1 makes the walk of every unit's list beside and compares.
   {
+    MOHO_LAYER_SCOPE(Sim, "w: combat data for new units");  // [supcom-fork] measuring only
     std::vector<Unit*> pend = sim.TakeCombatPendingW();
     std::vector<Unit*> lack;
     for (Unit* u : pend)
@@ -2530,7 +2623,10 @@ static void WeaponsTickParallel(Sim& sim, const std::vector<Unit*>& units) {
     }
     for (Unit* u : lack) (void)CB(u);
   }
-  sim.EnsureUnitGrid();
+  {
+    MOHO_LAYER_SCOPE(Sim, "w: EnsureUnitGrid");  // [supcom-fork] measuring only
+    sim.EnsureUnitGrid();
+  }
   {
     std::optional<wtrap::Phase> trap;  // (MOHO64_PAR_WRITETRAP: the turns)
     if (wtrap::On()) trap.emplace(sim.tick(), "weapons acquire");
@@ -2549,11 +2645,48 @@ static void WeaponsTickParallel(Sim& sim, const std::vector<Unit*>& units) {
         w->nextAcquire = sim.tick() + static_cast<uint32_t>(std::max(1, r));
         if (u->destroyQueued || u->combatGone) break;
       }
+      if (skipOn) {  // [supcom-fork] opt 5: the unit's own fields and its own byte, at its turn's end
+        u->w2Index = static_cast<uint32_t>(i);
+        u->w2Tick = sim.tick();
+        sim.w2Idle[i] = W2Idle(sim, u) ? 1 : 0;
+      }
       tl_drawTurn = nullptr;
     });
   }
-  sim.RunDeferredScriptCalls();
-  for (size_t i = 0; i < units.size(); ++i) {
+  {
+    MOHO_LAYER_SCOPE(Sim, "w: acquire commit (deferred calls)");  // [supcom-fork] measuring only
+    sim.RunDeferredScriptCalls();
+  }
+  MOHO_LAYER_SCOPE(Sim, "w: W2 fire threads (serial)");  // [supcom-fork] measuring only
+  const bool prefetch = W2PrefetchOn();                  // [supcom-fork] opt 2
+  const bool skipCheck = skipOn && W2SkipCheck();        // [supcom-fork] opt 5
+  const size_t n = units.size();
+  // ([supcom-fork] opt 5: a unit to pass over, as things stand now; a mark made later in the loop is seen at its turn)
+  auto passOver = [&](size_t j) { return skipOn && sim.w2Idle[j] && !sim.w2Dirty[j]; };
+  if (prefetch) {
+    for (size_t j = 0; j < n && j < kW2Unit; ++j) if (!passOver(j)) W2FetchUnit(units[j]);
+    for (size_t j = 0; j < n && j < kW2Array; ++j) if (!passOver(j)) W2FetchArray(units[j]);
+    for (size_t j = 0; j < n && j < kW2Weapon; ++j) if (!passOver(j)) W2FetchWeapons(units[j]);
+  }
+  for (size_t i = 0; i < n; ++i) {
+    if (prefetch) {  // [supcom-fork] opt 2: hints only (see W2FetchUnit); opt 5: not for the units passed over
+      if (i + kW2Unit < n && !passOver(i + kW2Unit)) W2FetchUnit(units[i + kW2Unit]);
+      if (i + kW2Array < n && !passOver(i + kW2Array)) W2FetchArray(units[i + kW2Array]);
+      if (i + kW2Weapon < n && !passOver(i + kW2Weapon)) W2FetchWeapons(units[i + kW2Weapon]);
+    }
+    if (passOver(i)) {  // [supcom-fork] opt 5
+      if (skipCheck) {
+        MOHO_LAYER_SCOPE(Sim, "w: W2 units passed over (check mode)");  // (its count)
+        Unit* c = units[i];
+        if (!W2Idle(sim, c) || c->weaponThreadPos != -1) {
+          Logf(LogLevel::Error, "moho64 MOHO64_FORK_W2SKIP_CHECK: unit %u (stage index %zu) passed over at beat %u "
+               "but its W2 turn is not idle", c->id, i, sim.tick());
+          fprintf(stderr, "moho64 MOHO64_FORK_W2SKIP_CHECK: unit %u not idle at beat %u\n", c->id, sim.tick());
+          abort();
+        }
+      }
+      continue;
+    }
     Unit* u = units[i];
     if (u->destroyQueued || u->combatGone) continue;
     wtrap::Turn trapTurn(u);
@@ -2604,6 +2737,7 @@ static void SetDesiredTarget(Sim& sim, Unit* u, const AiTarget& t) {
   // auto-initiated attack) names the unit: its missiles lose their target the moment the unit dies (seen: one
   // zig-zag draw less in the beat an interceptor died), where a blip's outlive the unit.
   u->desiredTarget = t;
+  NoteW2Dirty(sim, u);  // [supcom-fork] opt 5: every weapon's nextAcquire (and targets) change below
   bool has = HasTarget(sim, t);
   for (UnitWeapon* w : u->weapons) {
     if (!w->bp) continue;
@@ -3729,6 +3863,7 @@ int l_aim_SetPrecedence(lua_State* L) {
 namespace {
 // The attacker and its weapons are deleted (~CAiAttackerImpl 0x5d6bc0: each weapon's dtor at 0x5d6c60).
 void DeleteWeapons(Sim& sim, Unit* u) {
+  NoteW2Dirty(sim, u);  // [supcom-fork] opt 5 (it only makes the unit more idle; marked all the same)
   u->weaponsHeld = false;
   for (UnitWeapon* w : u->weapons) {
     w->target = AiTarget{};
@@ -5062,6 +5197,7 @@ int l_SetFireState(lua_State* L) {
     else s = std::atoi(n);
   }
   u->fireState = s;
+  NoteW2Dirty(*S(L), u);  // [supcom-fork] opt 5
   return 0;
 }
 int l_GetFireState(lua_State* L) {
@@ -5071,6 +5207,7 @@ int l_GetFireState(lua_State* L) {
 int l_ToggleFireState(lua_State* L) {
   Unit* u = U(L);
   u->fireState = (u->fireState + 1) % 3;
+  NoteW2Dirty(*S(L), u);  // [supcom-fork] opt 5
   return 0;
 }
 // Unit:SetStunned(seconds) 0x6c68e0: a number of beats, not a flag: lua_tonumber x 10.0 (0x6c69a5, a float product:
@@ -5240,6 +5377,7 @@ int l_w_ResetTarget(lua_State* L) {
 int l_w_SetEnabled(lua_State* L) {
   UnitWeapon* w = W(L);
   w->enabled = lua_toboolean(L, 2) != 0;
+  NoteW2Dirty(*S(L), w->unit);  // [supcom-fork] opt 5: enabled changes, and the fire thread may wake
   if (w->enabled) WakeFireThread(w);  // 0x6d7e98
   lua_settop(L, 1);
   return 1;

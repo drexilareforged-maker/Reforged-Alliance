@@ -13,10 +13,14 @@
 // script call, a Lua object or a random draw). No Lua runs for it, nothing is written into the sim. The game it
 // plays is the same beat for beat as without it: moho64 --scan-moments with MOHO64_FINGERPRINT, once as it is and
 // once with --scan-off, gives the same fingerprint files, the lua part included (tools/twocopies.py --compare).
+//
+// MomentsWatch [supcom-fork] makes the same reads on a game as it is played, on its own Sim: the score screen's
+// moments of a game played need no second playing of its replay (below).
 #pragma once
 #include <atomic>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -25,6 +29,10 @@
 #include "sim/entity.h"  // Vec3
 
 namespace moho {
+
+class Sim;
+struct HitEvent;
+struct ImpactEvent;
 
 // One moment. tick: the game tick (Sim::tick()) after the beat it happened in: a host that seeks there by playing
 // until Sim::tick() reaches it shows the beat right after. army: 0-based, the sim's index (Lua's army number - 1;
@@ -148,5 +156,35 @@ struct ScanArgs {
 // beat). Returns true when the replay was played to its end (or to args.ticks); false when it could not start
 // (out->error says why) or was cancelled.
 bool ScanReplayMoments(const ScanArgs& args, Moments* out, std::atomic<int>* tick, const std::atomic<bool>* cancel);
+
+// [supcom-fork] A game's moments found as it is played: the reads ScanReplayMoments makes after each beat (it uses
+// this too), made on the game's own Sim. Before, the score screen's moments of a game played were found by playing
+// its replay a second time once the game was over, on one thread: 884 s after a 71-minute game of 8 armies (the
+// user's, 2026-11-28), the frames down to some 25 a second meanwhile.
+// Made after Sim::Start and before the beats it is to see: what it takes as the start (the armies already out of the
+// game, the kill counts so far) is the sim's then. Beat after every beat (Tick or PausedBeat), on the thread that
+// runs the beats and between beats, with that beat's hits and impacts (Sim::collectHits and collectImpacts set before
+// the first beat) before anything takes them. It appends to *out under out->mutex, as the scan does, so a reader on
+// another thread uses Moments::CopySince. It only reads the simulation: the game plays the same with it or without.
+class MomentsWatch {
+ public:
+  MomentsWatch(const Sim& sim, Moments* out);
+  ~MomentsWatch();
+  MomentsWatch(const MomentsWatch&) = delete;
+  MomentsWatch& operator=(const MomentsWatch&) = delete;
+  void Beat(const Sim& sim, const std::vector<HitEvent>& hits, const std::vector<ImpactEvent>& impacts);
+  uint64_t beats() const { return beats_; }
+  double seconds() const { return seconds_; }  // (the time its Beats took, for the log)
+
+  class Observer;  // (moments.cpp)
+
+ private:
+  std::unique_ptr<Observer> observer_;
+  Moments* out_;
+  std::vector<Moment> moments_;  // (a beat's, before they go to *out)
+  std::vector<FightBucket> fights_;
+  uint64_t beats_ = 0;
+  double seconds_ = 0;
+};
 
 }  // namespace moho

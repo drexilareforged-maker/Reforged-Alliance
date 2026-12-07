@@ -84,7 +84,8 @@ void Tracks::Add(uint32_t id, Vec3 position, float radius) {
   }
   stamps_.push_back({position.x, position.z, radius});
   last = {position.x, position.z, frame_};
-  if (last_.size() > 40000) last_.clear();  // (ids pile up over a long game)
+  ++treadersNow_;  // [supcom-fork] (tracks.h, Begin)
+  if (last_.size() > std::max<size_t>(40000, 2 * treadersSeen_)) last_.clear();  // (ids pile up over a long game)
 }
 
 bool Tracks::AddPrint(uint32_t id, Vec3 centre, float sizeX, float sizeZ, float heading, const std::string& texture) {

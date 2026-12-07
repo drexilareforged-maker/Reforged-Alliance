@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <limits>
@@ -65,6 +66,10 @@ const float kDegrees = 0.0174533f, kPi = 3.14159265f;
 // zoom). The original moves by frame, so its speed goes with the frame rate; here it is by time,
 // at what the original does at 60 frames a second.
 const float kPanSpeed = 1.0f, kPanFramesPerSecond = 60.0f;
+// OURS (Reforged, 2026-12-01; the QoL list's "Map painting"): the strokes painted on the map that the player sees now,
+// as lines on the ground, set whole by the interface's /moho64ui/reforged/paint.lua (moho64ui_SetPaint) and drawn with
+// the scene's other lines in every world view of a game.
+std::vector<WorldLine> g_paint;
 const int kKeyCtrl = 308, kKeyAlt = 309, kKeyLeft = 316, kKeyUp = 317, kKeyRight = 318, kKeyDown = 319;
 // Turning with the keys (the same frame function): Insert and Delete, ui_KeyboardRotateSpeed a
 // frame (10), ui_KeyboardRotateAccelerateMultiplier times that with Ctrl (2); with Space and the
@@ -1188,6 +1193,7 @@ class WorldView : public Control {
     if (hasSim && !queued.empty()) {
       for (const WorldGhost& site : queued) SiteOutline(L, site, 0xff10d010u, &scene.lines);
     }
+    if (hasSim) scene.lines.insert(scene.lines.end(), g_paint.begin(), g_paint.end());  // (ours: map painting)
     scene.borders = user->mapBorders;
     scene.lifeBars = LifeBarsShown(L);
     scene.lifeBarsOnEnemies = user->lifeBarsOnEnemies;
@@ -1639,6 +1645,9 @@ class WorldView : public Control {
   // size: after the window is resized, until the next drawing (and in a headless run, which draws nothing until
   // asked), the place is worked out from the map laid over the rectangle as the picture is made to fill it.
   int minimapW_ = 0, minimapH_ = 0;
+  // [supcom-fork] (2026-12-06, the interface's scale) the scale the minimap's picture was last drawn at: drawn that many
+  // times bigger, in the window's own pixels, so that it is sharp; the renderer's points on it divided by it
+  float minimapScale_ = 1.0f;
   bool MinimapDrawnAt(const Rect& r) const {
     return minimapW_ == static_cast<int>(r.x1 - r.x0) && minimapH_ == static_cast<int>(r.y1 - r.y0);
   }
@@ -1689,9 +1698,14 @@ class WorldView : public Control {
           if (ViewCorners(L, v, o.corners)) outlines.push_back(o);
         }
       }
-      if (const uint32_t* pixels = UserState::From(L)->config().world->DrawMinimap(w, h, resources)) {
-        target.DrawPixels(pixels, w, h, static_cast<int>(r.x0), static_cast<int>(r.y0));
-        minimapW_ = w, minimapH_ = h;
+      // [supcom-fork] (the interface's scale: the map drawn at the window's pixels, DrawTarget::DrawPixelsBelow)
+      const float scale = target.Scale();
+      const int pw = scale != 1.0f ? std::max(1, static_cast<int>(std::lround(w * scale))) : w;
+      const int ph = scale != 1.0f ? std::max(1, static_cast<int>(std::lround(h * scale))) : h;
+      if (const uint32_t* pixels = UserState::From(L)->config().world->DrawMinimap(pw, ph, resources)) {
+        if (scale != 1.0f) target.DrawPixelsBelow(pixels, pw, ph, r.x0, r.y0);
+        else target.DrawPixels(pixels, w, h, static_cast<int>(r.x0), static_cast<int>(r.y0));
+        minimapW_ = w, minimapH_ = h, minimapScale_ = scale != 1.0f ? static_cast<float>(pw) / static_cast<float>(w) : 1.0f;
       }
       for (const Outline& o : outlines) DrawMainViewOutline(L, target, r, o.corners);
       return;
@@ -1747,7 +1761,7 @@ class WorldView : public Control {
     float at[4][2];
     for (int i = 0; i < 4; ++i) {
       if (!source->MinimapProject(world[i], &at[i][0], &at[i][1])) return;
-      at[i][0] += map.x0, at[i][1] += map.y0;
+      at[i][0] = map.x0 + at[i][0] / minimapScale_, at[i][1] = map.y0 + at[i][1] / minimapScale_;  // [supcom-fork]
     }
     target.SetClip(map);
     for (int i = 0; i < 4; ++i) {
@@ -1773,7 +1787,7 @@ class WorldView : public Control {
     Rect r;
     if (MinimapRect(L, &r)) {
       float x = 0, y = 0;
-      if (MinimapDrawnAt(r) && UserState::From(L)->config().world->MinimapProject(world, &x, &y)) *sx = r.x0 + x, *sy = r.y0 + y;
+      if (MinimapDrawnAt(r) && UserState::From(L)->config().world->MinimapProject(world, &x, &y)) *sx = r.x0 + x / minimapScale_, *sy = r.y0 + y / minimapScale_;
       else MinimapLaidProject(L, r, world, sx, sy);
       return;
     }
@@ -1801,7 +1815,7 @@ class WorldView : public Control {
     Camera* c = GetCameraObject(L, cameraName);
     Rect r;
     if (MinimapRect(L, &r)) {
-      if (!MinimapDrawnAt(r) || !UserState::From(L)->config().world->MinimapGroundAt(sx - r.x0, sy - r.y0, world))
+      if (!MinimapDrawnAt(r) || !UserState::From(L)->config().world->MinimapGroundAt((sx - r.x0) * minimapScale_, (sy - r.y0) * minimapScale_, world))
         MinimapLaidUnproject(L, r, sx, sy, world);
       return;
     }
@@ -1901,6 +1915,33 @@ class WorldView : public Control {
     // makes no task of it (IssueReclaimTask 0x61ef60 needs a live entity: engine main 1dded52).
     if (order == "Reclaim" && !miniMap && IssueReclaimAtPlace(L, leftAt_, std::max(1.0f, MapUnitsOf(L, 14)), clear)) return true;
     return IssueToSelection(L, order, leftAt_[0], leftAt_[1], leftAt_[2], clear);
+  }
+  // A left press's order in the command mode "order" (`name` its RULEUCC_ name): kept (above) and given. `press`: a
+  // press, not a double click's second. (Also [supcom-fork] LeftClickOrder's, below.)
+  bool LeftOrderPress(lua_State* L, const std::string& name, float x, float y, const float world[3], bool shift, bool ctrl, bool press) {
+    leftOrder_ = name.substr(8);
+    leftUnder_ = miniMap || leftOrder_ == "Script" ? 0xffffffffu : UnitUnder(L, x, y);
+    for (int i = 0; i < 3; ++i) leftAt_[i] = world[i];
+    leftShift_ = shift, leftCtrl_ = ctrl;
+    leftHovered_ = miniMap ? 0xffffffffu : HoveredWaypoint(L);  // (0x81fbeb: the action's +0x58)
+    leftX_ = x, leftY_ = y;
+    leftOrderPress_ = press;
+    return IssueLeftOrder(L, false);
+  }
+  // [supcom-fork] The order a left press at (x, y) on the screen gives in the script's command mode "order", given
+  // now; false (nothing given) outside that mode. For our area reclaim (ui/data/lua/areareclaim.lua): in the reclaim
+  // mode its drag takes the left press, so that a press that begins a box gives no order of its own (before, the press
+  // gave its one reclaim at once, on the unit under it too: a friendly extractor, an ally's commander; with Shift that
+  // stayed queued before the hunt). A press let go without a drag is a click: the drag gives its order here, as the
+  // press would have, and keeps it for a double click after it, as the press does.
+  bool LeftClickOrder(lua_State* L, float x, float y, bool shift, bool ctrl) {
+    if (dead() || inputLocked) return false;
+    std::string mode, name;
+    CommandMode(L, &mode, &name);
+    if (mode != "order" || name.rfind("RULEUCC_", 0) != 0) return false;
+    float world[3];
+    Unproject(L, x, y, world);
+    return LeftOrderPress(L, name, x, y, world, shift, ctrl, true);
   }
   // Where a place of the world is on the screen by the picture last drawn, and how many map units a pixel is
   // there (the original's w(p), dot(cam+0x2a4, p) + cam+0x2b0: the place's depth along the view times
@@ -2650,14 +2691,7 @@ class WorldView : public Control {
     if (mode == "order" && name.rfind("RULEUCC_", 0) == 0) {
       // An order chosen by its button or key (the original's action kind 1, 0x81f91c), given at the press
       // (IssueLeftOrder) and kept for a double click after it.
-      leftOrder_ = name.substr(8);
-      leftUnder_ = miniMap || leftOrder_ == "Script" ? 0xffffffffu : UnitUnder(L, e.x, e.y);
-      for (int i = 0; i < 3; ++i) leftAt_[i] = world[i];
-      leftShift_ = e.shift, leftCtrl_ = e.ctrl;
-      leftHovered_ = miniMap ? 0xffffffffu : HoveredWaypoint(L);  // (0x81fbeb: the action's +0x58)
-      leftX_ = e.x, leftY_ = e.y;
-      leftOrderPress_ = e.type == EventType::ButtonPress;
-      return IssueLeftOrder(L, false);
+      return LeftOrderPress(L, name, e.x, e.y, world, e.shift, e.ctrl, e.type == EventType::ButtonPress);
     }
     if (!mode.empty() || miniMap) return false;
     // A waypoint of the order lines under the mouse (Shift held): the left button drags it (the original's
@@ -2801,6 +2835,14 @@ int l_ViewHasHighlightCommand(lua_State* L) {
 // the selection's moves could be turned into a patrol at (user_units.cpp HoveredWaypointOffer, ToPatrol).
 int l_ViewShowConvertToPatrolCursor(lua_State* L) {
   lua_pushboolean(L, View(L)->convertToPatrol_);
+  return 1;
+}
+// [supcom-fork] bool moho.UIWorldView:LeftClickOrder(x, y, shift, ctrl): not in the original. The order a left press at
+// (x, y) on the screen gives in the command mode "order", given now (WorldView::LeftClickOrder); false outside it.
+int l_ViewLeftClickOrder(lua_State* L) {
+  WorldView* v = View(L);
+  const float x = static_cast<float>(luaL_checknumber(L, 2)), y = static_cast<float>(luaL_checknumber(L, 3));
+  lua_pushboolean(L, v->LeftClickOrder(L, x, y, lua_toboolean(L, 4) != 0, lua_toboolean(L, 5) != 0));
   return 1;
 }
 // GetRightMouseButtonOrder(): the order a right click would give where the mouse is now (its
@@ -3185,6 +3227,52 @@ int l_MapBorderAdd(lua_State* L) {
 }
 int l_MapBorderClear(lua_State* L) {
   UserState::From(L)->mapBorders.clear();
+  return 0;
+}
+// OURS: moho64ui_SetPaint(strokes): the painted strokes shown from now on, replacing those before ({} or nil: none).
+// Each stroke { color = "AARRGGBB", width = pixels, points = { x1, y1, z1, x2, y2, z2, ... } } is drawn as the lines
+// between its points, at most 20000 lines in all.
+int l_SetPaint(lua_State* L) {
+  g_paint.clear();
+  if (!lua_istable(L, 1)) return 0;
+  const size_t kMost = 20000;
+  for (int i = 1; g_paint.size() < kMost; ++i) {
+    lua_rawgeti(L, 1, i);
+    if (!lua_istable(L, -1)) {
+      lua_pop(L, 1);
+      break;
+    }
+    const int stroke = lua_gettop(L);
+    lua_getfield(L, stroke, "color");
+    uint32_t color = 0xffffffffu;
+    if (lua_isstring(L, -1)) color = static_cast<uint32_t>(std::strtoul(lua_tostring(L, -1), nullptr, 16));
+    lua_pop(L, 1);
+    lua_getfield(L, stroke, "width");
+    const float width = lua_isnumber(L, -1) ? std::max(0.5f, std::min(12.0f, static_cast<float>(lua_tonumber(L, -1)))) : 2.0f;
+    lua_pop(L, 1);
+    lua_getfield(L, stroke, "points");
+    if (lua_istable(L, -1)) {
+      const int pts = lua_gettop(L);
+      std::vector<float> v;
+      for (int k = 1;; ++k) {
+        lua_rawgeti(L, pts, k);
+        if (!lua_isnumber(L, -1)) {
+          lua_pop(L, 1);
+          break;
+        }
+        v.push_back(static_cast<float>(lua_tonumber(L, -1)));
+        lua_pop(L, 1);
+      }
+      for (size_t k = 0; k + 5 < v.size() && g_paint.size() < kMost; k += 3) {
+        WorldLine l;
+        for (int c = 0; c < 3; ++c) l.a[c] = v[k + c], l.b[c] = v[k + 3 + c];
+        l.color = color;
+        l.width = width;
+        g_paint.push_back(l);
+      }
+    }
+    lua_pop(L, 2);  // (the points, the stroke)
+  }
   return 0;
 }
 // moho64ui_OrderEtas() -> the time-left texts the main world view draws now, each {text, x, y, state}
@@ -4406,6 +4494,7 @@ void RegisterWorldViewBindings(lua_State* L) {
   SetMethod(L, view, "SetHighlightEnabled", l_ViewSet<&WorldView::highlight>);
   SetMethod(L, view, "HasHighlightCommand", l_ViewHasHighlightCommand);
   SetMethod(L, view, "ShowConvertToPatrolCursor", l_ViewShowConvertToPatrolCursor);
+  SetMethod(L, view, "LeftClickOrder", l_ViewLeftClickOrder);  // [supcom-fork]
   SetMethod(L, view, "GetRightMouseButtonOrder", l_ViewRightMouseButtonOrder);
   SetMethod(L, view, "Project", l_ViewProject);
   SetMethod(L, view, "ZoomScale", l_ViewZoomScale);
@@ -4449,6 +4538,8 @@ void RegisterWorldViewBindings(lua_State* L) {
   SetGlobal(L, "MapBorderAdd", l_MapBorderAdd);
   SetGlobal(L, "MapBorderClear", l_MapBorderClear);
   lua_register(L, "moho64ui_MapBorders", l_MapBorders);
+  lua_register(L, "moho64ui_SetPaint", l_SetPaint);  // (ours: map painting)
+  g_paint.clear();  // (a new interface state: a new game, or the menu)
   lua_register(L, "moho64ui_BuildGhosts", l_BuildGhostsForTests);
   lua_register(L, "moho64ui_HandedGhosts", l_HandedGhostsForTests);
   lua_register(L, "moho64ui_OrderEtas", l_OrderEtasForTests);

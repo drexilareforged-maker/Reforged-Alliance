@@ -27,6 +27,10 @@
 //   60 DESYNC PARTS {the bytes the game gives}: after a checksum differs, this copy's parts of that beat's state to the
 //      client whose checksum differs, so that each side can say which parts differ (GameSession::NetAfterBeat; Chris
 //      approved, 2026-10-30). An earlier build of ours logs it as a type it ignores.
+//   61 REJOIN {u8 client} (ours, 2026-12-02): a client that left asks, over a new connection, to come back (each
+//      other client then marks it in its orders: sim/lockstep.h).
+//   62 BEAT BASE {i32 n} (ours): sent to a client let back in before anything else: "my next Advance closes my beat
+//      n + 1" (Advances count up from where the receiver stands; a newcomer's count starts here).
 #pragma once
 
 #include <chrono>
@@ -76,6 +80,11 @@ class NetBeatExchange final : public BeatExchange {
   // client asked for (GetMostExpiredEjectRequest 0x53cc20), on every client the same, once every client still in the
   // game has asked (until then the beats wait: a client that did not ask still waits for its beats).
   void RequestEject(uint8_t client);
+  // [supcom-fork] This program leaves the game (game fix 20, 2026-11-30): every link is closed once what is queued
+  // for it has gone out, so every other client loses its link to this one and ejects it at once (Handle: Lost), as
+  // when this program closes; and every other client is ejected here, so this program's own game runs on alone to
+  // its end (its EndGame order, the last beat, the score). Nothing of it reaches the other players' games.
+  void LeaveGame();
   // READY: this program's game screen is up (0x53e4b0); EveryoneReady: every client is ready or ejected (0x53e560).
   void SendReady();
   bool EveryoneReady();
@@ -117,6 +126,20 @@ class NetBeatExchange final : public BeatExchange {
   // A test's switch: from now on nothing is sent or taken in (the connector is no longer polled), as a program that
   // stopped answering.
   void FreezeForTests();
+
+  // [supcom-fork] Rejoining a battle under way (ours, 2026-12-02; sim/lockstep.h).
+  // In a game under way: a client that left comes back over a new connection to `at` (the launcher's relay port for
+  // it). Nothing is sent to it until Readmit; its REJOIN requests come out of TakeRejoinAsks.
+  bool ConnectRejoiner(uint8_t client, const Address& at);
+  std::vector<uint8_t> TakeRejoinAsks();
+  void Readmit(uint8_t client, uint32_t fromBeat) override;
+  // In the rejoining game: the clients out of the game already (none of their beats is waited for), and every other
+  // peer taken as ready; REJOIN goes to each peer as its connection is made, and again every three seconds from
+  // RejoinTick until Activate. Activate(beat): this client's beats start at `beat` (its first SendLocal), the peers'
+  // as each one's BEAT BASE said.
+  void BeginRejoin(const std::vector<uint8_t>& gone);
+  void RejoinTick();
+  void Activate(uint32_t beat);
   // A test's switch: the next beat of ours that holds orders (SendLocal with bytes) goes to `client` alone, and then
   // this program freezes (FreezeForTests): the other peers are one beat of ours short of it, the case of the eject's
   // last beat (ReadyForBeat).
@@ -138,6 +161,9 @@ class NetBeatExchange final : public BeatExchange {
     std::vector<std::pair<uint8_t, uint32_t>> requests;  // eject requests against it: (requester, n) (client+0xc4)
     int maxSP = 50;
     bool lost = false;                      // its connection ended
+    uint32_t joinFrom = 0;                  // (ours) back in the game from this beat: none of its beats before it
+    bool rejoining = false;                 // (ours) a rejoin connection made, not yet let back in
+    bool based = true;                      // (ours, the rejoining game) its BEAT BASE has come
     std::chrono::steady_clock::time_point heard = std::chrono::steady_clock::now();  // last message from it
   };
   void Pump();                                   // (under mu_) the connector's events in
@@ -174,6 +200,9 @@ class NetBeatExchange final : public BeatExchange {
   std::vector<std::pair<uint8_t, std::string>> desyncParts_;
   std::vector<std::pair<uint8_t, int>> rateNotes_;
   std::vector<uint8_t> disconnects_;
+  std::vector<uint8_t> rejoinAsks_;            // (ours)
+  bool rejoinPending_ = false;                 // (ours, the rejoining game: not yet active)
+  std::chrono::steady_clock::time_point askedAt_{};
 };
 
 }  // namespace moho::net

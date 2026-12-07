@@ -223,6 +223,11 @@ class UiManager {
   // takes the size (CMauiFrame::SetBounds 0x796550), then uimain.OnApplicationResize(head, width, height)
   // (MAUI_OnApplicationResize 0x83d9c0: FAF's deselects).
   void OnResize(lua_State* L, int head, int width, int height);
+  // [supcom-fork] OURS (2026-12-06, maui/interface_scale.h): the sizes above are the window's pixels; a head's frame
+  // takes them divided by the head's interface scale. A new scale is taken up by laying every head out again at its
+  // window's size (OnResize: uimain.OnApplicationResize hears the frame's new size).
+  void ApplyInterfaceScale(lua_State* L);
+  unsigned scaleSerial = 0;  // [supcom-fork] the interface scale's serial its frames were last sized by (InterfaceScaleSerial)
   Frame* GetFrame(int head) const;
   int NumFrames() const { return static_cast<int>(frames_.size()); }
   bool initialized() const { return !frames_.empty(); }
@@ -275,11 +280,15 @@ class UiManager {
  private:
   std::vector<Frame*> frames_;
   std::vector<std::pair<int, int>> sizes_;  // each head's size in pixels (its frame's), head 0 first
+  std::vector<std::pair<int, int>> windowSizes_;  // [supcom-fork] each head's window's size (sizes_ times its scale)
 
  public:
   // A head's size in pixels (head 0 without `head`; 0 for a head that has none).
   int width(int head = 0) const { return head >= 0 && head < static_cast<int>(sizes_.size()) ? sizes_[static_cast<size_t>(head)].first : 0; }
   int height(int head = 0) const { return head >= 0 && head < static_cast<int>(sizes_.size()) ? sizes_[static_cast<size_t>(head)].second : 0; }
+  // [supcom-fork] A head's window's size in pixels (its frame's times the interface's scale, maui/interface_scale.h).
+  int windowWidth(int head = 0) const { return head >= 0 && head < static_cast<int>(windowSizes_.size()) ? windowSizes_[static_cast<size_t>(head)].first : 0; }
+  int windowHeight(int head = 0) const { return head >= 0 && head < static_cast<int>(windowSizes_.size()) ? windowSizes_[static_cast<size_t>(head)].second : 0; }
   // The mouse at the screen's edge moves the view (set by a host whose window fills the screen
   // and keeps the mouse inside; in a window on the desktop the mouse just leaves).
   bool edgeScroll = false;

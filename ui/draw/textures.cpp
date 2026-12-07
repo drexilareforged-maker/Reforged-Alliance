@@ -448,9 +448,10 @@ TexturesAhead& Ahead() {
 }
 }  // namespace
 
-void DecodeTexturesAhead(const Vfs* vfs, const std::vector<std::string>& vpaths) {
+void DecodeTexturesAhead(const Vfs* vfs, const std::vector<std::string>& vpaths, const std::atomic<bool>* stop) {
   TexturesAhead& ahead = Ahead();
   for (const std::string& vpath : vpaths) {
+    if (stop && stop->load(std::memory_order_relaxed)) return;  // [supcom-fork] (draw.h)
     const std::string key = Vfs::Normalize(vpath);
     {
       std::lock_guard<std::mutex> lock(ahead.lock);

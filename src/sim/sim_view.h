@@ -10,6 +10,7 @@
 namespace moho {
 
 class Sim;
+class WorkerPool;  // [supcom-fork] (core/workers.h: UnitViews', UnitPoses' workers)
 
 struct ArmyView {
   int index = 0;         // 1-based, as the scripts count armies
@@ -541,7 +542,9 @@ std::vector<ArmyView> ArmyViews(const Sim& sim);
 // army: 1-based; an army that does not exist gives zeros.
 EconomyTotals EconomyTotalsOf(const Sim& sim, int army);
 // Every unit the simulation holds (those waiting to be destroyed left out), in entity-id order.
-void UnitViews(const Sim& sim, std::vector<UnitView>* out);
+// ([supcom-fork] `pool`: with one and many units, the views filled on its workers, each unit's into its own place: the
+// same list. Only while nothing else uses the simulation or the pool: right after a beat, before the next.)
+void UnitViews(const Sim& sim, std::vector<UnitView>* out, WorkerPool* pool = nullptr);
 // The simulation's category sets that WeaponView::disallow / onlyAllow name (ui request 37), each distinct set
 // once: it only grows, and an index always names the same set. CategorySetHas: whether the blueprint with that
 // categoryIndex (UnitView::categoryIndex, CategoryIndexOf) is in set `set`; false for -1, an unknown set or index.
@@ -554,7 +557,7 @@ int CategoryIndexOf(const Sim& sim, const std::string& blueprintId);
 // The posed bones of one unit (false: no such unit; an empty list: it stands in its rest pose), and of every
 // unit that has any, in entity-id order. Read once per beat, after Tick().
 bool UnitPoseOf(const Sim& sim, uint32_t unitId, std::vector<BonePose>* out);
-void UnitPoses(const Sim& sim, std::vector<UnitPose>* out);
+void UnitPoses(const Sim& sim, std::vector<UnitPose>* out, WorkerPool* pool = nullptr);  // ([supcom-fork] `pool`: as UnitViews')
 // The projectiles in flight (creation order) and the beams that are on.
 // Hidden bones of every unit that has any (see UnitHiddenBones). Take it once per beat, beside UnitPoses.
 void HiddenBones(const Sim& sim, std::vector<UnitHiddenBones>* out);

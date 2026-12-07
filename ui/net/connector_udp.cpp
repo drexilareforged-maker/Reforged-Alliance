@@ -245,6 +245,13 @@ class UdpCore {
     if (!c || !c->heard) return -1.0;
     return static_cast<double>(clock_.Now() - c->lastRecv) * 0.001;
   }
+  // OURS (Reforged, 2026-12-01: the QoL list's "a longer reconnect window"): how long a connection may stay quiet
+  // before it times out, from now on; the original's 10 s until this is called (a game's lobby option
+  // ReforgedReconnect). A player whose line drops for longer than 10 s and less than this comes back into the game.
+  void SetTimeoutMs(int ms) {
+    std::lock_guard<std::mutex> g(mu_);
+    timeout_ = static_cast<int64_t>(ms) * 1000;
+  }
 
  private:
   Conn* Find(int id) {
@@ -408,7 +415,7 @@ class UdpCore {
         }
         return c.lastSend + kHandshakeRepeat;
       case Established:
-        if (now - c.lastRecv > kTimeout) {  // ("connection timed out.")
+        if (now - c.lastRecv > timeout_) {  // ("connection timed out.")
           c.state = TimedOut;
           return SendData(c, now, sent);
         }
@@ -448,7 +455,7 @@ class UdpCore {
           if (c.state == Established) {
             if (!c.unacked.empty()) wake = std::min(wake, c.unacked.front().resendAt);
             if (c.sendBy != 0 && (c.inResponseTo != 0 || !c.outPipe.empty() || c.needsFlush)) wake = std::min(wake, c.sendBy);
-            wake = std::min(wake, c.lastRecv + kTimeout + 1);
+            wake = std::min(wake, c.lastRecv + timeout_ + 1);
           }
           return wake;
         }
@@ -738,6 +745,7 @@ class UdpCore {
   bool shuttingDown_ = false;
   int64_t shutdownAt_ = 0;
   int dropPerMille_ = 0;
+  int64_t timeout_ = kTimeout;  // (ours: SetTimeoutMs)
   uint32_t dropSeed_ = 1;
   // MOHO64_NET_DELAY_MS / MOHO64_NET_JITTER_MS (a test's switch): datagrams received and not yet taken in, by time
   struct Held {
@@ -766,6 +774,7 @@ class UdpConnector final : public Connector {
   int32_t PeerUid(int) const override { return -1; }
   double PingMs(int conn) const override { return core_->PingMs(conn); }
   double QuietMs(int conn) const override { return core_->QuietMs(conn); }
+  void SetTimeoutMs(int ms) override { core_->SetTimeoutMs(ms); }
   void Accept(int conn) override { core_->Accept(conn); }
   bool BothEndsConnect() const override { return true; }
 

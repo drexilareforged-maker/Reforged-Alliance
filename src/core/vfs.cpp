@@ -29,13 +29,13 @@ void Vfs::AddFile(const std::string& vpath, FileRef ref) {
   }
 }
 
-bool Vfs::Mount(const std::string& hostPath, const std::string& mountPoint) {
+bool Vfs::Mount(const std::string& hostPath, const std::string& mountPoint, bool quiet) {
   std::string resolved = hostfs::Resolve(hostPath);
   std::string mp = Normalize(mountPoint);
   if (mp.back() != '/') mp += '/';
   std::string display = hostfs::DisplayPath(hostPath);
   if (resolved.empty()) return false;
-  Logf(LogLevel::Info, "DISK: AddSearchPath: '%s', mounted as '%s'", display.c_str(), mp.c_str());
+  if (!quiet) Logf(LogLevel::Info, "DISK: AddSearchPath: '%s', mounted as '%s'", display.c_str(), mp.c_str());
   MountPoint m;
   m.display = display;
   m.hostPath = resolved;
@@ -71,7 +71,7 @@ bool Vfs::Mount(const std::string& hostPath, const std::string& mountPoint) {
   }
   m.zip = ZipArchive::Open(resolved);
   if (!m.zip) {
-    Logf(LogLevel::Warning, "DISK: unable to open archive '%s'", display.c_str());
+    if (!quiet) Logf(LogLevel::Warning, "DISK: unable to open archive '%s'", display.c_str());
     return false;
   }
   mounts_.push_back(std::move(m));
@@ -177,6 +177,98 @@ std::string Vfs::ToLocal(std::string_view path) const {
     }
   }
   return Normalize(p);
+}
+
+// [supcom-fork] the version check's pieces (vfs.h)
+std::vector<std::pair<std::string, std::string>> Vfs::MountList() const {
+  std::vector<std::pair<std::string, std::string>> out;
+  for (const auto& m : mounts_)
+    if (!m.memory) out.emplace_back(m.hostPath, m.mountPoint);
+  return out;
+}
+
+namespace {
+// 64 x 64 -> 128 bits, folded: the mixing step of HashBytes
+inline uint64_t Fold(uint64_t a, uint64_t b) {
+  const unsigned __int128 r = static_cast<unsigned __int128>(a) * b;
+  return static_cast<uint64_t>(r) ^ static_cast<uint64_t>(r >> 64);
+}
+inline uint64_t Word(const unsigned char* p) {  // (little-endian, whatever the machine's own order)
+  uint64_t w = 0;
+  for (int i = 7; i >= 0; --i) w = (w << 8) | p[i];
+  return w;
+}
+constexpr uint64_t kH0 = 0xa0761d6478bd642full, kH1 = 0xe7037ed1a0b428dbull, kH2 = 0x8ebc6af09c88c6e3ull;
+}  // namespace
+
+uint64_t Vfs::HashBytes(std::string_view bytes, uint64_t seed) {
+  const auto* p = reinterpret_cast<const unsigned char*>(bytes.data());
+  size_t n = bytes.size();
+  uint64_t h = Fold(seed ^ kH0, static_cast<uint64_t>(n) ^ kH1);
+  while (n >= 16) {
+    h = Fold(Word(p) ^ kH1 ^ h, Word(p + 8) ^ kH2);
+    p += 16, n -= 16;
+  }
+  unsigned char tail[16] = {};
+  for (size_t i = 0; i < n; ++i) tail[i] = p[i];
+  h = Fold(Word(tail) ^ kH1 ^ h, Word(tail + 8) ^ kH2 ^ static_cast<uint64_t>(n));
+  return Fold(h ^ kH0, kH2);
+}
+
+Vfs::Identity Vfs::Identify(std::string_view dir, const std::vector<std::string>& exts,
+                            const std::vector<std::string>& skip, const std::atomic<bool>* stop,
+                            HashCache* cache) const {
+  Identity out;
+  std::string d = Normalize(dir);
+  if (d.back() != '/') d += '/';
+  uint64_t h = kH2;
+  for (auto it = files_.lower_bound(d); it != files_.end(); ++it) {
+    if (stop && stop->load(std::memory_order_relaxed)) break;
+    const std::string& p = it->first;
+    if (p.compare(0, d.size(), d) != 0) break;
+    bool skipped = false;
+    for (const std::string& s : skip) skipped = skipped || p.compare(0, s.size(), s) == 0;
+    if (skipped) continue;
+    if (!exts.empty()) {
+      const size_t dot = p.rfind('.'), slash = p.rfind('/');
+      if (dot == std::string::npos || (slash != std::string::npos && dot < slash)) continue;
+      const std::string_view ext(p.c_str() + dot);
+      bool wanted = false;
+      for (const std::string& e : exts) wanted = wanted || ext == e;
+      if (!wanted) continue;
+    }
+    const FileRef& f = it->second;
+    const MountPoint& m = mounts_[f.mount];
+    uint64_t content = 0;
+    if (m.memory) {
+      content = HashBytes(m.text, 1), out.bytesHashed += m.text.size();
+    } else if (m.zip) {
+      content = Fold(static_cast<uint64_t>(m.zip->Entries()[f.entry].crc32) ^ kH0, 2);
+    } else {
+      const std::string host = m.hostPath + "/" + f.relHost;
+      int64_t when = 0;
+      const HashCache::Entry* kept = nullptr;
+      if (cache) {  // (the file's write time: a look at its directory entry, not an open)
+        std::error_code ec;
+        const auto t = fs::last_write_time(fs::u8path(host), ec);
+        when = ec ? 0 : static_cast<int64_t>(t.time_since_epoch().count());
+        auto hit = cache->entries.find(host);
+        if (when != 0 && hit != cache->entries.end() && hit->second.size == f.size && hit->second.writeTime == when)
+          kept = &hit->second;
+      }
+      if (kept) {
+        content = kept->hash, ++out.cached;
+      } else if (auto bytes = hostfs::ReadFile(host)) {
+        content = HashBytes(*bytes, 1), out.bytesHashed += bytes->size();
+        if (cache && when != 0) cache->entries[host] = {f.size, when, content};
+      }
+    }
+    h = Fold(h ^ HashBytes(p), kH1 ^ f.size);
+    h = Fold(h ^ content, kH2);
+    ++out.files;
+  }
+  out.id = h;
+  return out;
 }
 
 std::string Vfs::ChunkName(std::string_view vpath) const {

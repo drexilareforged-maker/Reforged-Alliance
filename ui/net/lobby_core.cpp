@@ -44,6 +44,11 @@ void LobbyCore::Host() {
   if (connector_) connector_->SetLocalUid(uid_);
   nonce_ = static_cast<uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count());
   if (hooks.hosting) hooks.hosting();
+  // [supcom-fork] (an online battle from the launcher's lobby, game fix 15: every game starts at once, so a joiner's
+  // connection can come before this game hosts; it was left waiting, and nothing took it after)
+  if (connector_)
+    for (int conn : unclaimed_) connector_->Accept(conn);
+  unclaimed_.clear();
 }
 
 // JoinGame (0x7c1da0): the connection to the host; Join goes once it is made (OnConnectionMade 0x7c5ca0).
@@ -168,6 +173,8 @@ void LobbyCore::OnIncoming(int conn) {
       return;
     }
   }
+  // [supcom-fork] (not joining: a lobby that will host, its joiner early; game fix 15)
+  if (!joining_) unclaimed_.push_back(conn);
 }
 
 void LobbyCore::OnMade(int conn, bool incoming) {
@@ -214,12 +221,14 @@ void LobbyCore::OnFailed(int conn) {
     outgoingPeers_.erase(it);
   }
   pending_.erase(conn);
+  unclaimed_.erase(std::remove(unclaimed_.begin(), unclaimed_.end(), conn), unclaimed_.end());
 }
 
 // A connection lost (Reconnect 0x7c5ed0): the host lost -> ConnectionFailed("HostLeft"); at the host, the lost peer
 // is ejected ("Disconnected") and everyone told; between two joiners, the host's DeletePeer decides.
 void LobbyCore::OnLost(int conn) {
   pending_.erase(conn);
+  unclaimed_.erase(std::remove(unclaimed_.begin(), unclaimed_.end(), conn), unclaimed_.end());
   if (!host_ && conn == hostConn_) {
     hostConn_ = 0;
     if (Peer* h = PeerByConn(conn)) h->conn = 0, h->state = State::Disconnected;
@@ -306,6 +315,7 @@ void LobbyCore::OnMessage(int conn, const Message& m) {
       a.port = r.U16();
       const int uid = r.I32();
       if (!r.Ok()) return;
+      if (externalPeers_) return;  // [supcom-fork] (GPGNet: the launcher's ConnectToPeer names this peer, SetExternalPeers)
       ConnectToPeer(a, name, uid);
       return;
     }

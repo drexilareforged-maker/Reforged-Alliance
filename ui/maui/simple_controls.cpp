@@ -1,5 +1,6 @@
 // Border, Histogram and Movie.
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <cstdint>
 #include <map>
@@ -250,7 +251,9 @@ class Movie : public Control {
       if (backdrop->DrawsToWindow()) {
         // (The window's picture shows the map under the interface: the movie's part is left to it
         // but for the veil, and the window round the movie black, as it shows without a world.)
-        const int veil = backdrop->Show(r.x0, r.y0, r.x1, r.y1);
+        // [supcom-fork] (the window's pixels: the interface's scale, draw/scaled_target.h)
+        const float scale = target.Scale();
+        const int veil = backdrop->Show(r.x0 * scale, r.y0 * scale, r.x1 * scale, r.y1 * scale);
         const float W = static_cast<float>(target.Width()), H = static_cast<float>(target.Height());
         const float x0 = static_cast<float>(x), y0 = static_cast<float>(y), x1 = static_cast<float>(x + w), y1 = static_cast<float>(y + h);
         if (y0 > 0) target.FillRect({0, 0, W, y0}, 0xff000000u);
@@ -258,6 +261,12 @@ class Movie : public Control {
         if (x0 > 0) target.FillRect({0, y0, x0, y1}, 0xff000000u);
         if (x1 < W) target.FillRect({x1, y0, W, y1}, 0xff000000u);
         if (veil > 0) target.FillRect({x0, y0, x1, y1}, static_cast<uint32_t>(std::min(veil, 255)) << 24);
+        return;
+      }
+      // [supcom-fork] (the interface's scale: the picture asked at the window's pixels and drawn as they are)
+      if (const float scale = target.Scale(); scale != 1.0f) {
+        const int pw = std::max(1, static_cast<int>(std::lround(w * scale))), ph = std::max(1, static_cast<int>(std::lround(h * scale)));
+        if (const uint32_t* pixels = backdrop->Latest(pw, ph)) target.DrawPixelsBelow(pixels, pw, ph, r.x0, r.y0);
         return;
       }
       if (const uint32_t* pixels = backdrop->Latest(w, h)) target.DrawPixels(pixels, w, h, x, y);

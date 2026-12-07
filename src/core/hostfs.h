@@ -62,6 +62,8 @@ bool RenameOver(std::string_view from, std::string_view to);
 
 // The folder of the running program (forward slashes, UTF-8), "" when the system does not say.
 std::string ProgramFolder();
+// [supcom-fork] The running program's own file (forward slashes, UTF-8), "" when the system does not say.
+std::string ProgramFile();
 
 std::string ToLower(std::string_view s);
 

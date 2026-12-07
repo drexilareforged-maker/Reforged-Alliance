@@ -69,6 +69,22 @@ class Lockstep {
   // is fine).
   void AfterBeat(const std::string& digest);
 
+  // [supcom-fork] Rejoining a battle under way (ours, 2026-12-02). A client that was left out asks the others to let it
+  // back in (the transport's rejoin request); each of them puts a mark in its own next batch (RejoinMark). The first
+  // mark for that client merged at beat b sets its way back: from beat b + RejoinLead() it is in the game again (the
+  // transport told to wait for its batches from then: BeatExchange::Readmit), and at its place in that beat's order its
+  // command sources are given back (a ReforgedRestoreSource for each, before its batch). The mark goes into the merged
+  // stream with b added ({client, b}), so the rejoining client, catching up from the game's replay, finds the beat it
+  // comes in at. A client that never comes (ejected again) stays out; nothing is given back.
+  static std::string RejoinMark(uint8_t client);
+  uint32_t RejoinLead() const { return 3 * delay_ + 30; }
+  // The rejoining client's own lockstep, before its first beat: these clients are out of the game already (their
+  // sources ended: no termination is written for them again), each client's command source now as the game's last
+  // merged beat had it (`current`: client -> source, 0xff none), and this client comes back at `fromBeat`; then
+  // StartAt sends this client's first beats (fromBeat .. fromBeat + delay - 1, empty) instead of Start.
+  void BeginRejoin(const std::vector<uint8_t>& gone, const std::vector<int>& current, uint32_t fromBeat);
+  void StartAt(uint32_t beat);
+
   uint32_t nextBeat() const { return next_; }   // the beat Ready() is waiting for (1-based)
   uint32_t rejected() const { return rejected_; }
   // Checksum differences found so far (the desync dialog's list); cleared by the caller as it shows them.
@@ -89,6 +105,8 @@ class Lockstep {
   // none, its messages are dropped); a client whose batches stopped (ejected) has had its sources terminated
   std::vector<int> current_;
   std::vector<bool> gone_;
+  std::vector<std::vector<int>> origSources_;  // (ours) each client's sources as the game began, for a rejoin
+  std::vector<uint32_t> rejoinAt_;             // (ours) the beat a gone client comes back at (0: none)
   // peers' checksums of beats we have not run yet (they travel beside the orders, not after them as the original's)
   std::vector<std::pair<uint8_t, BeatChecksum>> early_;
 };

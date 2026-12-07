@@ -490,12 +490,16 @@ void DeepTracks::Begin(Vec3 target, double clock) {
     }
     l.originX = ox, l.originZ = oz;
   }
-  if (moving_.size() > 40000) moving_.clear();  // (ids pile up over a long game)
-  if (feet_.size() > 20000) feet_.clear();
-  if (printers_.size() > 40000) printers_.clear();
-  if (lines_.size() > 20000) lines_.clear();
-  if (walkers_.size() > 40000) walkers_.clear();
-  if (unitPrints_.size() > 40000) unitPrints_.clear();  // [hdprints]
+  // ([supcom-fork] the most units seen of late, twice over: deep_tracks.h, unitsSeen_)
+  unitsSeen_ = std::max(unitsNow_, unitsSeen_ - unitsSeen_ / 64);
+  unitsNow_ = 0;
+  const size_t most = std::max<size_t>(40000, 2 * unitsSeen_), fewer = std::max<size_t>(20000, 2 * unitsSeen_);
+  if (moving_.size() > most) moving_.clear();  // (ids pile up over a long game)
+  if (feet_.size() > fewer) feet_.clear();
+  if (printers_.size() > most) printers_.clear();
+  if (lines_.size() > fewer) lines_.clear();
+  if (walkers_.size() > most) walkers_.clear();
+  if (unitPrints_.size() > most) unitPrints_.clear();  // [hdprints]
 }
 
 const std::vector<uint32_t>& DeepTracks::FootBones(const Model* model, const std::string& blueprintPath) {
@@ -608,36 +612,103 @@ const DeepTracks::Picture& DeepTracks::PictureOf(const std::string& name, bool h
   return p;
 }
 
+// [hdprints] a kind's own prints (copied from its model once, by its blueprint)
+const DeepTracks::OwnPrints& DeepTracks::OwnOf(const Model* model, const std::string& blueprintPath) {
+  auto f = ownPrints_.find(blueprintPath);
+  if (f == ownPrints_.end()) {
+    OwnPrints o;
+    auto copy = [](const Model::Print& from, OwnPrint* to) { to->texture = from.texture, to->width = from.width, to->length = from.length; };
+    copy(model->prints.tread, &o.tread);
+    copy(model->prints.tyre, &o.tyre);
+    copy(model->prints.foot, &o.foot);
+    f = ownPrints_.emplace(blueprintPath, std::move(o)).first;
+    if (debug_)
+      printf("render: deep tracks: %s's own prints: tread %s, tyre %s, foot %s\n", blueprintPath.c_str(), f->second.tread.texture.c_str(),
+             f->second.tyre.texture.c_str(), f->second.foot.texture.c_str());
+  }
+  return f->second;
+}
+
+void DeepTracks::Warm(const Model* model, const std::string& blueprintPath) {  // [supcom-fork] (deep_tracks.h)
+  FootBones(model, blueprintPath);
+  if (!on || !atlas_) return;
+  Info(blueprintPath);
+  if (!model || !model->prints.Any()) return;
+  const OwnPrints& own = OwnOf(model, blueprintPath);
+  if (!own.foot.texture.empty()) PictureOf(own.foot.texture, true);
+  const OwnPrint* band = !own.tread.texture.empty() ? &own.tread : !own.tyre.texture.empty() ? &own.tyre : nullptr;
+  if (band) PictureOf(band->texture, true);
+}
+
+// [supcom-fork] (G3: 50,000 units; deep_tracks.h, Kind) What AddUnit looked up of the unit's kind before anything else, by
+// the same lookups in the same order: its blueprint's answers; its own prints, where its model brings them (by its
+// blueprint, copied once); its pictures, where it has them and they could be read.
+DeepTracks::KindLooked DeepTracks::LookKind(const Model* model, const std::string& blueprintPath) {
+  KindLooked k;
+  k.info = &Info(blueprintPath);
+  k.own = model && model->prints.Any() ? &OwnOf(model, blueprintPath) : nullptr;
+  k.sole = k.own && !k.own->foot.texture.empty() ? &PictureOf(k.own->foot.texture, true) : nullptr;
+  if (k.sole && !k.sole->texture) k.sole = nullptr;
+  k.band = k.own ? (!k.own->tread.texture.empty() ? &k.own->tread : !k.own->tyre.texture.empty() ? &k.own->tyre : nullptr) : nullptr;
+  k.bandPicture = k.band ? &PictureOf(k.band->texture, true) : nullptr;
+  if (k.bandPicture && !k.bandPicture->texture) k.bandPicture = nullptr;
+  return k;
+}
+
+const DeepTracks::Kind* DeepTracks::KindOf(const Model* model, const std::string& blueprintPath) {
+  if (!on || !atlas_) return nullptr;  // (AddUnit looks nothing up then)
+  auto [it, fresh] = kinds_.try_emplace(std::make_pair(model, blueprintPath));
+  if (fresh) {
+    Kind& kind = it->second;
+    kind.looked = LookKind(model, blueprintPath);
+    kind.footBones = &FootBones(model, blueprintPath);
+    kind.model = model;
+    kind.path = blueprintPath;
+  }
+  return &it->second;
+}
+
+const std::vector<uint32_t>& DeepTracks::FootBones(const Kind& kind) const { return *kind.footBones; }
+
 void DeepTracks::AddUnit(uint32_t id, const std::string& blueprintPath, Vec3 position, const Quat& orientation, Vec3 size, const Vec3* feet,
                          int footCount, const Model* model, const float* footTurns) {
   if (!on || !atlas_) return;
-  const UnitInfo& info = Info(blueprintPath);
+  AddUnitOf(id, blueprintPath, LookKind(model, blueprintPath), position, orientation, size, feet, footCount, footTurns);
+}
+
+void DeepTracks::AddUnit(uint32_t id, const Kind& kind, Vec3 position, const Quat& orientation, Vec3 size, const Vec3* feet, int footCount,
+                         const Model* model, const float* footTurns) {
+  if (!on || !atlas_) return;
+  // (MOHO64UI_CHECK_DEEP_KINDS, checks: the kind looked up again as before, each answer compared; its feet's bones too)
+  static const bool check = std::getenv("MOHO64UI_CHECK_DEEP_KINDS") != nullptr;
+  if (check) {
+    static uint64_t checked = 0, wrong = 0;
+    const KindLooked again = LookKind(model, kind.path);
+    const KindLooked& k = kind.looked;
+    if (model != kind.model || again.info != k.info || again.own != k.own || again.sole != k.sole || again.band != k.band || again.bandPicture != k.bandPicture ||
+        &FootBones(model, kind.path) != kind.footBones)
+      ++wrong;
+    if (++checked % 2000000 == 0)
+      printf("render: deep tracks' kinds check: %llu units' kinds looked up again, %llu not the same (%zu kinds kept)\n", static_cast<unsigned long long>(checked),
+             static_cast<unsigned long long>(wrong), kinds_.size());
+  }
+  AddUnitOf(id, kind.path, kind.looked, position, orientation, size, feet, footCount, footTurns);
+}
+
+// (AddUnit from where its kind is looked up: as it was)
+void DeepTracks::AddUnitOf(uint32_t id, const std::string& blueprintPath, const KindLooked& kind, Vec3 position, const Quat& orientation, Vec3 size,
+                           const Vec3* feet, int footCount, const float* footTurns) {
+  ++unitsNow_;  // [supcom-fork] (deep_tracks.h)
+  const UnitInfo& info = *kind.info;
   walkers_[id] = info.walks;
   // [hdprints] its own prints, where its model brings them (by its blueprint, copied once; by the unit, for the prints its
   // scripts lay: AddPrint)
-  const OwnPrints* own = nullptr;
-  if (model && model->prints.Any()) {
-    auto f = ownPrints_.find(blueprintPath);
-    if (f == ownPrints_.end()) {
-      OwnPrints o;
-      auto copy = [](const Model::Print& from, OwnPrint* to) { to->texture = from.texture, to->width = from.width, to->length = from.length; };
-      copy(model->prints.tread, &o.tread);
-      copy(model->prints.tyre, &o.tyre);
-      copy(model->prints.foot, &o.foot);
-      f = ownPrints_.emplace(blueprintPath, std::move(o)).first;
-      if (debug_)
-        printf("render: deep tracks: %s's own prints: tread %s, tyre %s, foot %s\n", blueprintPath.c_str(), f->second.tread.texture.c_str(),
-               f->second.tyre.texture.c_str(), f->second.foot.texture.c_str());
-    }
-    own = &f->second;
-    unitPrints_[id] = own;
-  }
+  const OwnPrints* own = kind.own;
+  if (own) unitPrints_[id] = own;
   // (its pictures, where it has them and they could be read)
-  const Picture* sole = own && !own->foot.texture.empty() ? &PictureOf(own->foot.texture, true) : nullptr;
-  if (sole && !sole->texture) sole = nullptr;
-  const OwnPrint* band = own ? (!own->tread.texture.empty() ? &own->tread : !own->tyre.texture.empty() ? &own->tyre : nullptr) : nullptr;
-  const Picture* bandPicture = band ? &PictureOf(band->texture, true) : nullptr;
-  if (bandPicture && !bandPicture->texture) bandPicture = nullptr;
+  const Picture* sole = kind.sole;
+  const OwnPrint* band = kind.band;
+  const Picture* bandPicture = kind.bandPicture;
   if (debug_ && frame_ % 60 == 0)
     printf("render: deep tracks: unit %u (%s): hovers %d flies %d walks %d, %d feet, at %.2f,%.2f, %.2f over the ground %.2f, prints %d\n", id, blueprintPath.c_str(),
            info.hovers, info.flies, info.walks, footCount, position.x, position.z, position.y, groundHeight ? groundHeight(position.x, position.z) : 0.0f,

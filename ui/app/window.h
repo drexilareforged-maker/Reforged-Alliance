@@ -86,6 +86,8 @@ class Window {  // (the host's window: one, or with the second head two, docs/ui
   static int RefreshRate();
   // The program's memory in use (its working set), in bytes; 0 when not known.
   static size_t ProcessMemory();
+  // [supcom-fork] The program's committed private memory, bytes (its pagefile usage); 0 where not known.
+  static size_t ProcessCommitted();
   // The system's handle of the window: an HWND on Windows; elsewhere (SDL builds) the Window itself,
   // whose Vulkan surface the renderer's picture asks for (render::WorldPicture::UseHostSurface);
   // nullptr before Create.

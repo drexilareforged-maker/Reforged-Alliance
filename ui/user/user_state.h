@@ -78,6 +78,10 @@ class NetGameLink {
   virtual void Eject(int client) = 0;                 // 0-based, not the local one (EjectSessionClient's checks are its own)
   virtual void SendChat(const std::vector<int>& clients, const std::string& message) = 0;  // 0-based; SerializeLua bytes
   virtual void RequestSpeed(int rate) = 0;            // SetGameSpeed
+  virtual void Leave() = 0;                           // [supcom-fork] SessionEndGame: this player leaves (game fix 20)
+  // [supcom-fork] A player who left comes back (ours, 2026-12-02): connect to them at `address` (the launcher's relay
+  // port for them); `uid` names them. GameSession::NetRejoinPeer. False when there is no such player out of the game.
+  virtual bool RejoinPeer(const std::string& /*address*/, int /*uid*/) { return false; }
   virtual NetEvents TakeEvents() = 0;
   // moho64ui_NetTestForTests: "freeze" (from now on this program sends and hears nothing, as one that stopped
   // answering), "corrupt" (its checksum of `beat` changed: a desync; with `arg` a part's name, that part of its state
@@ -112,11 +116,17 @@ class UserState {
     // Starts a single-player session (LaunchSinglePlayerSession: the campaign's operations) from
     // FAF's single-player table at stack index `info`; false with the reason. Unset: none starts.
     std::function<bool(lua_State* L, int info, std::string* why)> launchSinglePlayer;
+    // [supcom-fork] Rejoining a battle under way (ours, 2026-12-02): GameSession::LaunchRejoin, from the table at
+    // stack index `config` (moho64ui_Rejoin: the menu's GPGNet ReforgedRejoin).
+    std::function<bool(lua_State* L, int config, std::string* why)> launchRejoin;
     // The player's own files (replays, saved games): their folder (special_files.cpp), and the
     // host's replay hooks: start a session from a replay file (LaunchReplaySession; unset: none
     // can be started from this state) and the replay file of the game running or last played.
     std::string userDir;
     std::function<bool(lua_State* L, const std::string& file, std::string* why)> launchReplay;
+    // [supcom-fork] LoadSavedGame of one of our saves (a replay so far): continue it live (game_session.h
+    // ContinueSaved; from a game's state: that game is left first, RequestSessionLoad). Unset: none here.
+    std::function<bool(lua_State* L, const std::string& file, std::string* why)> continueSaved;
     std::function<std::string()> currentReplay;
     // Whether a launched game is loading (the front end's WorldIsLoading(); unset: never).
     std::function<bool()> worldLoading;
@@ -448,6 +458,14 @@ void RequestSessionRestart();
 // The host leaves the running game for its replay between two frames (TakeSessionRequest gives 3; the score
 // screen's "watch this moment": GameSession::AskWatchMoment keeps which replay and where).
 void RequestSessionWatch();
+// [supcom-fork] The host leaves the running game for a saved game between two frames (TakeSessionRequest gives 4; the
+// game's menu's Load Game): the save is continued in a front end's state made anew. TakeSessionLoadFile: its file,
+// once.
+void RequestSessionLoad(const std::string& file);
+std::string TakeSessionLoadFile();
+// [supcom-fork] Whether a continued save is still catching up (moho64ui_SavedGameCatchingUp(), for the game's
+// screen's note): the host gives the question (main.cpp).
+void SetSavedGameCatchingUp(std::function<bool()> query);
 // The world interface provider and a running session's facts (session_bindings.cpp).
 void RegisterSessionBindings(lua_State* L);
 // Units as the interface sees them, selection (user_units.cpp). RefreshUserUnits brings them up
@@ -835,6 +853,9 @@ struct LookSettings {
   // Intensity, ren_BloomBlurKernelScale 1.0..1.7; World::bloom, bloomIntensity). From the next frame.
   float iconScale = 1.0f;
   bool iconsAlways = false;
+  // OURS (Reforged): the mass and hydrocarbon markers' icons from far up, times this (ui_DepositIconScale, 1 to 3;
+  // the renderer's World::depositIconScale)
+  float depositScale = 1.0f;
   // The cinematics' and the score screen's switches (console UI_NisRenderIcons, ren_SelectBoxes,
   // ren_Oblivion; gamemain.lua's NIS mode, score.lua): the strategic icons, the selection marks, the
   // world itself (off: black under the interface). WorldPicture::SetStrategicIcons,

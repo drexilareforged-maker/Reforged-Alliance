@@ -371,6 +371,24 @@ float StringAdvance(const std::string& family, int size, const std::string& text
 void DrawString(DrawTarget& target, const std::string& family, int size, const std::string& text, float x, float baseline,
                 uint32_t color, float maxAdvance) {
   auto& f = Font(family, size);
+  // [supcom-fork] OURS (2026-12-06, the interface's scale: draw/scaled_target.h): the glyphs of the font `scale` times
+  // bigger, in the pixels below, each at its place by this font's measures (the scripts' layout, TextAdvance, stays the
+  // same: a string's width is the original's times the scale, give or take a pixel per glyph), so that the text is as
+  // sharp as the window's pixels, not a small font's glyphs stretched.
+  const float scale = target.Scale();
+  if (scale != 1.0f) {
+    auto& big = Font(family, std::max(1, static_cast<int>(std::lround(static_cast<float>(size) * scale))));
+    const int top = static_cast<int>(std::floor(baseline * scale - big.metrics.ascent + 0.5f));
+    float at = 0;
+    for (wchar_t ch : Decode(text)) {
+      const float adv = CharAdvance(f, ch);
+      if (maxAdvance >= 0 && at + adv > maxAdvance) break;
+      const GlyphMask& g = Glyph(big, ch);
+      if (g.width) target.DrawGlyph(g, static_cast<int>(std::floor((x + at) * scale + 0.5f)) + g.left, top + g.top, color);
+      at += adv;
+    }
+    return;
+  }
   int lineTop = static_cast<int>(std::floor(baseline - f.metrics.ascent + 0.5f));
   float pen = 0;
   for (wchar_t ch : Decode(text)) {

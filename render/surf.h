@@ -408,6 +408,10 @@ class Surf {
   // the lifted waves it rides (World::RideWaves; 0 on the flat sheet): the spray leaves the sea where it meets the bow.
   void AddShip(uint32_t id, const std::string& blueprint, const Model* model, Vec3 position, const Quat& orientation, float rise = 0,
                float slopeX = 0, float slopeZ = 0);
+  // [supcom-fork] (G3: 50,000 units) AddShip's first tests, which keep nothing: false, and AddShip does nothing for it
+  // (World::AddFrame's unit listing asks on its worker threads; AddShip itself, which reads the kind and keeps the
+  // ship, stays the frame's thread's)
+  bool MayAddShip(const std::string& blueprint, const Model* model, Vec3 position) const;
   // Before the scene's pass: spray thrown on the rocks where a wave arrives now, what is over let go of, the rest
   // handed to the card (its shader made the first time).
   void Prepare(const View& view);

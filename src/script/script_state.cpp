@@ -1,6 +1,7 @@
 #include "script/script_state.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -46,6 +47,37 @@ int ScriptPanic(lua_State* L) {
   Logf(LogLevel::Error, "unprotected script error (the program ends): %s", msg ? msg : "(error object is not a string)");
   return 0;
 }
+
+// [supcom-fork] The scripts' sandbox (2026-12-05, before open sign-up: maps and mods are scripts, and the launcher
+// hands a lobby's map and mods to every player who joins it). Lua 5.0's luaopen_io opens the os library too
+// (third_party/lua/liolib.c): left in, any map or mod could run a program, delete or rename a file, open any file or
+// read the environment on a player's computer. Taken out of every state's io and os tables: os.execute, remove,
+// rename, exit, getenv, tmpname, setlocale; io.open, popen, lines, input, output, tmpfile. Kept: os.clock, date,
+// time, difftime; io.write/read on the standard streams, io.stdout and our io.dir (core_bindings.cpp). What the game's
+// own scripts use in play is io.dir, io.stdout and os.date (its io.open and os.getenv are only in its developer test
+// files, lua/tests). A test build may keep the whole library for this repository's own test scripts with
+// MOHO64_LUA_FULL_IO=1; the release build (REFORGED_RELEASE) never does.
+void ClearFields(lua_State* L, const char* lib, const char* const* names) {
+  lua_pushstring(L, lib);
+  lua_rawget(L, LUA_GLOBALSINDEX);
+  if (lua_istable(L, -1)) {
+    for (const char* const* n = names; *n; ++n) {
+      lua_pushstring(L, *n);
+      lua_pushnil(L);
+      lua_rawset(L, -3);
+    }
+  }
+  lua_pop(L, 1);
+}
+void SandboxScripts(lua_State* L) {
+#ifndef REFORGED_RELEASE
+  if (const char* e = std::getenv("MOHO64_LUA_FULL_IO"); e && e[0] == '1') return;
+#endif
+  static const char* const kOs[] = {"execute", "remove", "rename", "exit", "getenv", "tmpname", "setlocale", nullptr};
+  static const char* const kIo[] = {"open", "popen", "lines", "input", "output", "tmpfile", nullptr};
+  ClearFields(L, "os", kOs);
+  ClearFields(L, "io", kIo);
+}
 }  // namespace
 
 ScriptState::ScriptState(Kind kind, Vfs* vfs) : kind_(kind), vfs_(vfs) {
@@ -66,6 +98,7 @@ ScriptState::ScriptState(Kind kind, Vfs* vfs) : kind_(kind), vfs_(vfs) {
   luaopen_string(L_);
   luaopen_math(L_);
   luaopen_debug(L_);
+  SandboxScripts(L_);
   lua_settop(L_, 0);
   lua_pushstring(L_, "moho64.state");  // (a fixed string, not &kStateKey: an address key hashes differently each run)
   lua_pushlightuserdata(L_, this);

@@ -636,7 +636,7 @@ function WaitFor(x)
   WaitTicks(1)
 end
 
--- the game's blueprint of a unit, as its blueprint loading makes it (FAF's /lua/system/blueprints.lua
+-- the game's blueprint of a unit, as its blueprint loading makes it (the scripts' /lua/system/blueprints.lua
 -- on this one blueprint), with what the engine adds
 __fxUnitBps = {}
 function __fxUnitBlueprint(id, path)

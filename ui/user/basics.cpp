@@ -8,12 +8,15 @@
 #include <map>
 #include <mutex>
 #include <random>
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/log.h"
 #include "core/vfs.h"
 #include "maui/control.h"
+#include "net/gpgnet.h"  // [supcom-fork]
 #include "script/script_state.h"
 #include "sim/sim.h"
 #include "user/bindings.h"
@@ -391,6 +394,21 @@ bool ExitRequested() { return g_exitRequested; }
 void RequestExit() { g_exitRequested = true; }
 void RequestSessionRestart() { g_sessionRequest = 2; }
 void RequestSessionWatch() { g_sessionRequest = 3; }
+namespace {
+std::string g_loadFile;  // [supcom-fork] (RequestSessionLoad)
+std::function<bool()> g_catchingUp;
+int l_SavedGameCatchingUp(lua_State* L) {
+  lua_pushboolean(L, g_catchingUp && g_catchingUp());
+  return 1;
+}
+}  // namespace
+void RequestSessionLoad(const std::string& file) { g_loadFile = file, g_sessionRequest = 4; }
+std::string TakeSessionLoadFile() {
+  std::string file;
+  file.swap(g_loadFile);
+  return file;
+}
+void SetSavedGameCatchingUp(std::function<bool()> query) { g_catchingUp = std::move(query); }
 int TakeSessionRequest() {
   int request = g_sessionRequest;
   g_sessionRequest = 0;
@@ -401,6 +419,7 @@ void RegisterBasicBindings(lua_State* L) {
   SetGlobal(L, "ExitApplication", l_ExitApplication);
   SetGlobal(L, "ExitGame", l_ExitGame);
   SetGlobal(L, "RestartSession", l_RestartSession);
+  SetGlobal(L, "moho64ui_SavedGameCatchingUp", l_SavedGameCatchingUp);  // [supcom-fork]
   SetGlobal(L, "CurrentTime", l_CurrentTime);
   SetGlobal(L, "GetSystemTimeSeconds", l_CurrentTime);
   SetGlobal(L, "GetSystemTime", l_GetSystemTime);
@@ -434,8 +453,53 @@ void RegisterBasicBindings(lua_State* L) {
     return 1;
   };
   static const lua_CFunction kNothing = [](lua_State*) -> int { return 0; };
-  for (const char* name : {"SessionIsActive", "SessionIsReplay", "WorldIsPlaying", "GpgNetActive"})
+  for (const char* name : {"SessionIsActive", "SessionIsReplay", "WorldIsPlaying"})
     SetGlobal(L, name, kFalse);
+  // [supcom-fork] GPGNet (step 6, 2026-11-30; ui/net/gpgnet.h): the launcher's link, made by --gpgnet <host:port>, in
+  // every state (the front end's lobby and the game's scripts both send). GpgNetActive(): the link is up.
+  // GpgNetSend(command, ...): numbers that are whole go as integers, the rest as strings, as the original's.
+  // moho64ui_GpgNetPoll() -> the next message from the launcher, {command, arg1, ...}, or nil (our menu hook's).
+  // (each in parentheses: SetGlobal is a macro, and a comma in the body would end its argument)
+  SetGlobal(L, "GpgNetActive", ([](lua_State* S) -> int {
+    lua_pushboolean(S, net::GpgNetConnected() ? 1 : 0);
+    return 1;
+  }));
+  SetGlobal(L, "GpgNetSend", ([](lua_State* S) -> int {
+    net::GpgNetMessage m;
+    m.command = luaL_checkstring(S, 1);
+    for (int i = 2; i <= lua_gettop(S); ++i) {
+      net::GpgNetArg a;
+      if (lua_type(S, i) == LUA_TNUMBER) {
+        const double v = lua_tonumber(S, i);
+        if (v == static_cast<double>(static_cast<int32_t>(v))) a.isInt = true, a.i = static_cast<int32_t>(v);
+        else a.s = lua_tostring(S, i);
+      } else if (lua_type(S, i) == LUA_TBOOLEAN) {
+        a.isInt = true, a.i = lua_toboolean(S, i) ? 1 : 0;
+      } else {
+        a.s = lua_isstring(S, i) ? lua_tostring(S, i) : "";
+      }
+      m.args.push_back(std::move(a));
+    }
+    net::GpgNetSendMessage(m);
+    return 0;
+  }));
+  lua_register(L, "moho64ui_GpgNetPoll", ([](lua_State* S) -> int {
+    net::GpgNetMessage m;
+    if (!net::GpgNetPoll(&m)) {
+      lua_pushnil(S);
+      return 1;
+    }
+    lua_newtable(S);
+    lua_pushstring(S, m.command.c_str());
+    lua_rawseti(S, -2, 1);
+    int n = 1;
+    for (const auto& a : m.args) {
+      if (a.isInt) lua_pushnumber(S, a.i);
+      else lua_pushlstring(S, a.s.data(), a.s.size());
+      lua_rawseti(S, -2, ++n);
+    }
+    return 1;
+  }));
   // WorldIsLoading(): from the launch call until the world is loaded (FA exe 0x88df50: the session
   // states Preload and Loading); FAF's loading screen shows its tips while it says so.
   SetGlobal(L, "WorldIsLoading", [](lua_State* S) -> int {
@@ -443,7 +507,7 @@ void RegisterBasicBindings(lua_State* L) {
     lua_pushboolean(S, loading && loading() ? 1 : 0);
     return 1;
   });
-  SetGlobal(L, "GpgNetSend", kNothing);
+  (void)kNothing;
   // moho64ui_MenuFlight() -> the main menu's flight as it stands (the host's own function for tests, app/menu_flight.h:
   // {state, map, tick, moment, loops, endTick, paused, fallbackReason, mode, ...}); nil without one.
   lua_register(L, "moho64ui_MenuFlight", [](lua_State* S) -> int {

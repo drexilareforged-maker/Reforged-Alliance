@@ -155,6 +155,39 @@ class StrategicIcons {
     float thick;
   };
   std::vector<Bar> bars_;
+  // [supcom-fork] (Add's, AddBar's and AddMark's own: what each lists, in `out`; false: nothing, as they list nothing)
+  bool MakeListed(Listed* out, const Kind* kind, Vec3 position, Vec3 color, bool selected, bool blip, bool known) const;
+  bool MakeBar(Bar* out, Vec3 position, float fraction, float widthPixels, int kind, float drop, float thick) const;
+  bool MakeMark(Listed* out, int icon, Vec3 position, float lift) const;
+  static bool AnchorOf(const std::vector<Bar>& bars, size_t from, float pixel, float* x, float* y);  // (BarsAnchor's own)
+
+ public:
+  // [supcom-fork] (G3: 50,000 units) Symbols, bars and marks listed apart, for a caller that lists its units on several
+  // threads at once (World::AddFrame's unit listing): each thread lists into its own (AddTo, AddBarTo, AddMarkTo: Add,
+  // AddBar and AddMark themselves, the same values; BarsAnchorIn: BarsAnchor among its own bars), and the frame's thread
+  // takes them in the units' order (Take): the frame's lists are then as the calls in that order would have left them.
+  struct Apart {
+    std::vector<Listed> listed, marks;
+    std::vector<Bar> bars;
+    void Clear() { listed.clear(), marks.clear(), bars.clear(); }
+  };
+  void AddTo(Apart* to, const Kind* kind, Vec3 position, Vec3 color, bool selected = false, bool blip = false, bool known = false) const;
+  void AddBarTo(Apart* to, Vec3 position, float fraction, float widthPixels, int kind = 0, float drop = 0, float thick = 4) const;
+  void AddMarkTo(Apart* to, int icon, Vec3 position, float lift) const;
+  bool BarsAnchorIn(const Apart& in, size_t from, float* x, float* y) const { return AnchorOf(in.bars, from, pixel_, x, y); }
+  void Take(const Apart& from, size_t listed0, size_t listed1, size_t bars0, size_t bars1, size_t marks0, size_t marks1);
+  size_t ListedCount() const { return listed_.size(); }
+  size_t MarkCount() const { return marks_.size(); }
+  // (checks: MOHO64UI_CHECK_UNIT_LIST) whether the frame's symbols, bars and marks from those places on are `from`'s in
+  // those stretches and no more, every field
+  bool SameAs(size_t listedAt, size_t barsAt, size_t marksAt, const Apart& from, size_t listed0, size_t listed1, size_t bars0, size_t bars1,
+              size_t marks0, size_t marks1) const;
+  // (checks) the frame's symbols, bars and marks from those places on copied to `to`; and the frame's lists cut back to
+  // those lengths: the check takes the workers' lists again as an unchecked frame takes them, and compares
+  void CopyApart(size_t listedFrom, size_t barsFrom, size_t marksFrom, Apart* to) const;
+  void Cut(size_t listed, size_t bars, size_t marks);
+
+ private:
   int Icon(const std::string& name, const char* suffix = "_rest");
   int Load(const std::string& key, const std::string& path, int size = 0);  // into the symbols' texture; known by `key`
 

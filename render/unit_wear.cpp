@@ -8,14 +8,44 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <thread>
 
+#include "core/fpenv.h"    // [supcom-fork] (G3: the dirt's step on worker threads)
+#include "core/workers.h"
+#include "cpu_times.h"  // [supcom-fork] (G3: the watch's own parts, measuring only)
 #include "dds.h"
 #include "models.h"
 #include "scmap.h"
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
 namespace render {
+
+// [supcom-fork] (G3: 50,000 units) The worker threads the dirt's step runs on with many units: a pool of the renderer's
+// own (the simulation's is its beat's), made the first time it is wanted: half of the processor's threads, 2 to 8. (It
+// was a quarter, 2 to 4, with opt 10, so as to take few from the simulation's beat: 8 threads then made the game run
+// at 0.96 in the close view, the beat's way round having no time to spare. Since opts 11 and 12 it has 7 to 13 ms to
+// spare at 50,000 units, measured 2026-11-30 on a 16-thread processor with 4, 6 and 8 threads alike - the sim's own
+// time 44 to 46 ms with each - and the frames a second were 24.5, 26.3 and 27.9; unit_wear.h, WearPool.)
+// (MOHO64UI_RENDER_THREADS=<n>: that many instead, 2 to 16: for measuring, and a way down should a game's speed want it)
+moho::WorkerPool& WearPool() {
+  static moho::WorkerPool pool([] {
+    const char* asked = std::getenv("MOHO64UI_RENDER_THREADS");
+    const int n = asked ? std::atoi(asked) : 0;
+    return n >= 2 ? std::min(n, 16) : std::clamp(static_cast<int>(std::thread::hardware_concurrency()) / 2, 2, 8);
+  }());
+  return pool;
+}
+
 namespace {
+
+constexpr size_t kDirtOnWorkers = 4096;  // (fewer units: each on the calling thread, as before)
+constexpr size_t kFindAhead = 8;  // (Find: how far along the last pass's list a unit is looked for before by its id)
+// (MOHO64UI_CHECK_WEAR_FIND, checks: each record Find takes from the list also looked up by its id, compared; each unit
+// the dirt's step ran on a worker for stepped again here from a copy of its record before, every field compared bit for
+// bit. Counts in the log every 200 of the dirt's passes.)
+const bool kFindCheck = std::getenv("MOHO64UI_CHECK_WEAR_FIND") != nullptr;
+uint64_t findChecked = 0, findFromList = 0, findWrong = 0, stepChecked = 0, stepWrong = 0, checkPasses = 0, repeatChecked = 0, repeatWrong = 0;
+uint64_t passesOnWorkers = 0, passesOneByOne = 0, gatherChecked = 0, gatherWrong = 0;
 
 bool Has(const std::string& s, const char* word) { return s.find(word) != std::string::npos; }
 
@@ -406,6 +436,7 @@ void UnitWear::Watch(const Frame& frame, double clock, float snowing, float snow
   haveTick_ = true;
   if (restarted) {
     units_.clear();
+    ++forgotten_;  // [supcom-fork] (Find's list let go of)
     shots_.clear();
     told_.clear();
   }
@@ -426,6 +457,7 @@ void UnitWear::Watch(const Frame& frame, double clock, float snowing, float snow
     std::vector<const HitEvent*> told;  // the hits told on it (Tell) since the last beat
     float firing = 0;  // how much it fired this beat (its snow shakes off)
   };
+  CpuTimes::Part("wear: units gathered");  // [supcom-fork] (G3's frame rate, measuring only: MOHO64UI_RENDER_PARTS)
   std::vector<Here> here;
   here.reserve(frame.units.size());
   // its box from its model (without one a stand-in)
@@ -449,12 +481,27 @@ void UnitWear::Watch(const Frame& frame, double clock, float snowing, float snow
       boxOf(h);
     }
   };
-  for (const FrameUnit& f : frame.units) {
+  // ([supcom-fork] G3: 50,000 units) each unit's record found along the last pass's list (Find), then each unit as before:
+  // on the worker threads with many units, when the walk shows that no record came up twice (each unit's own record and
+  // place among `here` then; its model only looked up, never made), else one by one
+  const size_t count = frame.units.size();
+  FindBegin(count);
+  passUnits_.assign(count, nullptr);
+  herePlace_.assign(count, 0);
+  uint32_t live = 0;
+  for (size_t i = 0; i < count; ++i) {
+    const FrameUnit& f = frame.units[i];
     if (f.dead) continue;
-    Unit& u = units_[f.id];
+    passUnits_[i] = &Find(i, f.id);
+    herePlace_[i] = live++;
+  }
+  auto gather = [&](size_t i, Unit& u, Here& h) {
+    const FrameUnit& f = frame.units[i];
     const bool fresh = u.blueprint != f.blueprint;
     if (fresh) {  // (first seen, or another unit under the id: a new one)
+      const uint32_t foundAt = u.foundAt, watchPass = u.watchPass, dirtPass = u.dirtPass;  // ([supcom-fork] the walk's own, kept)
       u = Unit{};
+      u.foundAt = foundAt, u.watchPass = watchPass, u.dirtPass = dirtPass;
       u.blueprint = f.blueprint;
       // a unit fresh from the factory has no snow; one there from the start has what lies everywhere
       u.snow = f.fractionComplete < 1 || f.beingBuilt ? 0.0f : 1.0f;
@@ -463,17 +510,101 @@ void UnitWear::Watch(const Frame& frame, double clock, float snowing, float snow
     }
     if (const Model* made = modelOf(f.blueprint, false)) u.model = made;  // (made already; else when it is hit)
     u.seen = clock;
-    Here h{};
+    h = Here{};
     h.f = &f;
     h.u = &u;
     h.position = {f.position[0], f.position[1], f.position[2]};
     h.turn = {f.orientation[0], f.orientation[1], f.orientation[2], f.orientation[3]};
     boxOf(h);
-    here.push_back(h);
+  };
+  bool once = !findRepeat_;
+  if (once && live >= kDirtOnWorkers) {
+    ++passesOnWorkers;
+    here.resize(live);
+    static std::vector<Unit> before;  // (MOHO64UI_CHECK_WEAR_FIND: the records before, without their marks and look)
+    if (kFindCheck) {
+      before.assign(count, Unit{});
+      for (size_t i = 0; i < count; ++i)
+        if (passUnits_[i]) {
+          before[i] = *passUnits_[i];
+          before[i].marks.clear();
+        }
+    }
+    const moho::FpState fp = moho::GetFpState();
+    WearPool().ParallelFor("render: units' wear gathered", count, 1024, [&](size_t begin, size_t end, int) {
+      moho::SetFpState(fp);  // (this thread's floating-point state: the same sums)
+      for (size_t i = begin; i < end; ++i)
+        if (Unit* u = passUnits_[i]) {
+          u->foundAt = static_cast<uint32_t>(i);
+          gather(i, *u, here[herePlace_[i]]);
+        }
+    });
+    if (kFindCheck) {  // (each unit gathered again here from its copy: the record's and its entry's every field compared)
+      auto same = [](const auto& a, const auto& b) { return std::memcmp(&a, &b, sizeof a) == 0; };
+      for (size_t i = 0; i < count; ++i) {
+        const Unit* got = passUnits_[i];
+        if (!got) continue;
+        Unit t = before[i];
+        Here h2{};
+        gather(i, t, h2);
+        const Here& h = here[herePlace_[i]];
+        ++gatherChecked;
+        if (!same(t.blueprint, got->blueprint) || !same(t.snow, got->snow) || !same(t.health, got->health) || !same(t.most, got->most) ||
+            !same(t.model, got->model) || !same(t.seen, got->seen) || h.f != h2.f || h.u != got || !same(h.position, h2.position) ||
+            !same(h.turn, h2.turn) || !same(h.lo, h2.lo) || !same(h.hi, h2.hi) || !same(h.radius, h2.radius) || !same(h.centre, h2.centre))
+          ++gatherWrong;
+      }
+    }
+  } else {
+    ++passesOneByOne;
+    ++watchPass_;
+    once = true;
+    for (size_t i = 0; i < count; ++i) {
+      if (!passUnits_[i]) continue;
+      Unit& u = *passUnits_[i];
+      if (u.watchPass == watchPass_) once = false;  // (its record came up before in this pass)
+      u.watchPass = watchPass_;
+      u.foundAt = static_cast<uint32_t>(i);
+      Here h{};
+      gather(i, u, h);
+      here.push_back(h);
+    }
   }
-  for (const HitEvent& t : told_)
-    for (Here& h : here)
-      if (h.f->id == t.unit) h.told.push_back(&t);
+  FindEnd(once);
+  // ([supcom-fork] G3: 50,000 units. Many hits on many units: each hit's unit found by its id, each id's units in their
+  // order - the same lists as going through every unit for every hit, which a battle's beat at 50,000 units made some
+  // tens of millions of comparisons of)
+  // (MOHO64UI_CHECK_WEAR_GRID, checks: each list and unit found below by its id or its square also found the old way,
+  // compared; counts in the log every 50 beats)
+  static const bool gridCheck = std::getenv("MOHO64UI_CHECK_WEAR_GRID") != nullptr;
+  static uint64_t gridChecked = 0, gridWrong = 0;
+  CpuTimes::Part("wear: hits and shots found");  // [supcom-fork] (measuring only)
+  if (told_.size() * here.size() > 200000) {
+    std::unordered_map<uint32_t, uint32_t> firstOf;
+    firstOf.reserve(here.size());
+    std::vector<uint32_t> nextOf(here.size(), UINT32_MAX);
+    for (size_t i = here.size(); i-- > 0;) {
+      auto [it, fresh] = firstOf.try_emplace(here[i].f->id, static_cast<uint32_t>(i));
+      if (!fresh) nextOf[i] = it->second, it->second = static_cast<uint32_t>(i);
+    }
+    for (const HitEvent& t : told_) {
+      auto it = firstOf.find(t.unit);
+      if (it == firstOf.end()) continue;
+      for (uint32_t i = it->second; i != UINT32_MAX; i = nextOf[i]) here[i].told.push_back(&t);
+    }
+    if (gridCheck)
+      for (const Here& h : here) {
+        std::vector<const HitEvent*> old;
+        for (const HitEvent& t : told_)
+          if (h.f->id == t.unit) old.push_back(&t);
+        ++gridChecked;
+        if (old != h.told) ++gridWrong;
+      }
+  } else {
+    for (const HitEvent& t : told_)
+      for (Here& h : here)
+        if (h.f->id == t.unit) h.told.push_back(&t);
+  }
   // where on the model at rest a shot through a point of the world along a way lies: in the unit's own frame, the
   // first part of the model it meets on that line (its hit shape, each part as its bone is posed), or, where the line
   // misses the model (the game's collision box is larger), the first part toward the model's middle from the point;
@@ -545,12 +676,74 @@ void UnitWear::Watch(const Frame& frame, double clock, float snowing, float snow
       if (!posed[b]) consider(b, local, localWay);
     *rest = OntoBox(*rest, Normalize(*restWay), lo, hi);
   };
+  // ([supcom-fork] G3: 50,000 units) The units by where they stand, for unitAt: a grid of kCell world units, each unit
+  // listed in every square its sphere reaches with the largest pad asked for (kMostPad), in their order, so that the one a
+  // point lies on is looked for among the few in its square (made the first time it is asked for, with many units: each
+  // shot and beam went through every unit, some hundred million tests a beat at 50,000). The same tests in the same
+  // order on those that can pass them: the same unit found.
+  constexpr float kCell = 8.0f, kMostPad = 2.5f;
+  struct Grid {
+    bool made = false, on = false;
+    float x0 = 0, z0 = 0;
+    int w = 0, h = 0;
+    std::vector<uint32_t> start, items;  // (each square's list: items[start[k] .. start[k + 1]])
+    // (a square's column or row: -1 before the first, n past the last; never a number too large to hold)
+    static int Cell(float v, float origin, int n) {
+      const float f = std::floor((v - origin) / kCell);
+      return !(f >= 0) ? -1 : f >= static_cast<float>(n) ? n : static_cast<int>(f);
+    }
+    int CellX(float x) const { return Cell(x, x0, w); }
+    int CellZ(float z) const { return Cell(z, z0, h); }
+  } grid;
+  auto finite = [](Vec3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
+  auto makeGrid = [&] {
+    grid.made = true;
+    if (here.size() < 256) return;  // (few: each looked at, as before)
+    float x0 = 1e30f, z0 = 1e30f, x1 = -1e30f, z1 = -1e30f;
+    for (const Here& h : here) {
+      if (!finite(h.centre) || !std::isfinite(h.radius)) continue;
+      const float r = h.radius + kMostPad;
+      x0 = std::min(x0, h.centre.x - r), x1 = std::max(x1, h.centre.x + r);
+      z0 = std::min(z0, h.centre.z - r), z1 = std::max(z1, h.centre.z + r);
+    }
+    if (x0 > x1 || (x1 - x0) / kCell > 4096 || (z1 - z0) / kCell > 4096) return;  // (none placed, or spread too far: as before)
+    grid.x0 = x0, grid.z0 = z0;
+    grid.w = static_cast<int>(std::floor((x1 - x0) / kCell)) + 1, grid.h = static_cast<int>(std::floor((z1 - z0) / kCell)) + 1;
+    grid.start.assign(static_cast<size_t>(grid.w) * grid.h + 1, 0);
+    auto span = [&](const Here& h, int* a, int* b, int* c, int* d) {
+      const float r = h.radius + kMostPad;
+      *a = std::clamp(grid.CellX(h.centre.x - r), 0, grid.w - 1), *b = std::clamp(grid.CellX(h.centre.x + r), 0, grid.w - 1);
+      *c = std::clamp(grid.CellZ(h.centre.z - r), 0, grid.h - 1), *d = std::clamp(grid.CellZ(h.centre.z + r), 0, grid.h - 1);
+    };
+    for (const Here& h : here) {
+      if (!finite(h.centre) || !std::isfinite(h.radius)) continue;
+      int a, b, c, d;
+      span(h, &a, &b, &c, &d);
+      for (int z = c; z <= d; ++z)
+        for (int x = a; x <= b; ++x) ++grid.start[static_cast<size_t>(z) * grid.w + x + 1];
+    }
+    for (size_t k = 1; k < grid.start.size(); ++k) grid.start[k] += grid.start[k - 1];
+    grid.items.resize(grid.start.back());
+    std::vector<uint32_t> fill(grid.start.begin(), grid.start.end() - 1);
+    for (size_t i = 0; i < here.size(); ++i) {
+      const Here& h = here[i];
+      if (!finite(h.centre) || !std::isfinite(h.radius)) continue;
+      int a, b, c, d;
+      span(h, &a, &b, &c, &d);
+      for (int z = c; z <= d; ++z)
+        for (int x = a; x <= b; ++x) grid.items[fill[static_cast<size_t>(z) * grid.w + x]++] = static_cast<uint32_t>(i);
+    }
+    grid.on = true;
+  };
   // the unit a point of the world lies on: inside its box (a little larger: the game's collision box is), the
   // nearest middle; null: none
-  auto unitAt = [&](Vec3 p, float pad) -> Here* {
+  // ([supcom-fork] two ways: through the units listed in its square, in their order (the grid, above), or through all of
+  // them (few units, or a pad larger than the grid's); with MOHO64UI_CHECK_WEAR_GRID both, compared)
+  auto unitAmong = [&](Vec3 p, float pad, const uint32_t* list, size_t count) -> Here* {
     Here* found = nullptr;
     float nearest = 1e30f;
-    for (Here& h : here) {
+    for (size_t j = 0; j < count; ++j) {
+      Here& h = here[list ? list[j] : j];
       const Vec3 d = p - h.centre;
       if (Dot(d, d) > (h.radius + pad) * (h.radius + pad)) continue;
       const Vec3 local = Rotate(Conjugate(h.turn), p - h.position);
@@ -560,6 +753,23 @@ void UnitWear::Watch(const Frame& frame, double clock, float snowing, float snow
         nearest = far;
         found = &h;
       }
+    }
+    return found;
+  };
+  auto unitAt = [&](Vec3 p, float pad) -> Here* {
+    if (!grid.made) makeGrid();
+    if (!grid.on || pad > kMostPad) return unitAmong(p, pad, nullptr, here.size());
+    Here* found = nullptr;
+    if (finite(p)) {  // (else no unit's tests pass for it)
+      const int cx = grid.CellX(p.x), cz = grid.CellZ(p.z);
+      if (cx >= 0 && cz >= 0 && cx < grid.w && cz < grid.h) {  // (else beyond every unit's reach)
+        const size_t k = static_cast<size_t>(cz) * grid.w + cx;
+        found = unitAmong(p, pad, grid.items.data() + grid.start[k], grid.start[k + 1] - grid.start[k]);
+      }
+    }
+    if (gridCheck) {
+      ++gridChecked;
+      if (found != unitAmong(p, pad, nullptr, here.size())) ++gridWrong;
     }
     return found;
   };
@@ -608,6 +818,65 @@ void UnitWear::Watch(const Frame& frame, double clock, float snowing, float snow
     if (snow || grime)  // ([grime] as a shot's)
       if (Here* h = unitAt(from, 1.0f)) h->firing += 0.2f;  // (a beam's unit: its heat)
   }
+  // ([supcom-fork] G3: 50,000 units) The blasts by where they are, for the units round them below: a grid of kCell world
+  // units, each blast in its square; a unit's blasts within a reach are those of the squares that reach covers, taken in
+  // their order (each unit went through every blast of the beat). The same tests in the same order on those that can pass
+  // them: the same sums and the same nearest. With few blasts or units, each looked at, as before.
+  struct BlastGrid {
+    bool on = false;
+    float x0 = 0, z0 = 0;
+    int w = 0, h = 0;
+    std::vector<uint32_t> start, items;
+  } bg;
+  if (blasts.size() >= 32 && here.size() >= 256) {
+    float x0 = 1e30f, z0 = 1e30f, x1 = -1e30f, z1 = -1e30f;
+    for (const Blast& b : blasts)
+      if (finite(b.at)) x0 = std::min(x0, b.at.x), x1 = std::max(x1, b.at.x), z0 = std::min(z0, b.at.z), z1 = std::max(z1, b.at.z);
+    if (x0 <= x1 && (x1 - x0) / kCell <= 4096 && (z1 - z0) / kCell <= 4096) {
+      bg.x0 = x0, bg.z0 = z0;
+      bg.w = static_cast<int>(std::floor((x1 - x0) / kCell)) + 1, bg.h = static_cast<int>(std::floor((z1 - z0) / kCell)) + 1;
+      bg.start.assign(static_cast<size_t>(bg.w) * bg.h + 1, 0);
+      auto cellOf = [&](Vec3 p) {
+        return static_cast<size_t>(std::clamp(Grid::Cell(p.z, bg.z0, bg.h), 0, bg.h - 1)) * bg.w + static_cast<size_t>(std::clamp(Grid::Cell(p.x, bg.x0, bg.w), 0, bg.w - 1));
+      };
+      for (const Blast& b : blasts)
+        if (finite(b.at)) ++bg.start[cellOf(b.at) + 1];
+      for (size_t k = 1; k < bg.start.size(); ++k) bg.start[k] += bg.start[k - 1];
+      bg.items.resize(bg.start.back());
+      std::vector<uint32_t> fill(bg.start.begin(), bg.start.end() - 1);
+      for (size_t i = 0; i < blasts.size(); ++i)
+        if (finite(blasts[i].at)) bg.items[fill[cellOf(blasts[i].at)]++] = static_cast<uint32_t>(i);
+      bg.on = true;
+    }
+  }
+  std::vector<uint32_t> nearBlasts;  // (blastsNear's, kept for each unit)
+  // the blasts that may lie within `reach` of a point, in their order (all of them without the grid)
+  auto blastsNear = [&](Vec3 at, float reach, auto&& each) {
+    if (!bg.on) {
+      for (const Blast& b : blasts) each(b);
+      return;
+    }
+    if (!finite(at) || !(reach >= 0)) return;  // (no blast's test passes for it)
+    const int a = std::max(0, Grid::Cell(at.x - reach, bg.x0, bg.w)), b = std::min(bg.w - 1, Grid::Cell(at.x + reach, bg.x0, bg.w));
+    const int c = std::max(0, Grid::Cell(at.z - reach, bg.z0, bg.h)), d = std::min(bg.h - 1, Grid::Cell(at.z + reach, bg.z0, bg.h));
+    if (a > b || c > d) return;
+    nearBlasts.clear();
+    for (int z = c; z <= d; ++z)
+      for (int x = a; x <= b; ++x) {
+        const size_t k = static_cast<size_t>(z) * bg.w + x;
+        nearBlasts.insert(nearBlasts.end(), bg.items.begin() + bg.start[k], bg.items.begin() + bg.start[k + 1]);
+      }
+    std::sort(nearBlasts.begin(), nearBlasts.end());
+    if (gridCheck) {  // (every blast within reach among them: the callers' tests pass for no other)
+      ++gridChecked;
+      for (size_t i = 0; i < blasts.size(); ++i)
+        if (Length(blasts[i].at - at) < reach && !std::binary_search(nearBlasts.begin(), nearBlasts.end(), static_cast<uint32_t>(i))) {
+          ++gridWrong;
+          break;
+        }
+    }
+    for (uint32_t i : nearBlasts) each(blasts[i]);
+  };
   if (frame.beams.size() + frame.projectiles.size() == 0 && shots_.size() > 20000) shots_.clear();
   if (frame.tick % 100 == 0)  // (shots gone for half a minute are forgotten)
     for (auto it = shots_.begin(); it != shots_.end();)
@@ -623,6 +892,7 @@ void UnitWear::Watch(const Frame& frame, double clock, float snowing, float snow
     *way = Length(side - local) > 1e-3f ? Rotate(h.turn, Normalize(side - local)) : Vec3{0, -1, 0};
   };
   // each unit: what its health did, its burning, its snow
+  CpuTimes::Part("wear: each unit's health, snow, grime");  // [supcom-fork] (measuring only)
   for (Here& h : here) {
     Unit& u = *h.u;
     const FrameUnit& f = *h.f;
@@ -683,13 +953,13 @@ void UnitWear::Watch(const Frame& frame, double clock, float snowing, float snow
           const Blast* near = nullptr;
           if (on.empty()) {
             float nearest = 3 + h.radius * 1.5f;
-            for (const Blast& b : blasts) {
+            blastsNear(h.centre, nearest, [&](const Blast& b) {  // ([supcom-fork] those that may be within it, in their order)
               const float d = Length(b.at - h.centre);
               if (d < nearest) {
                 nearest = d;
                 near = &b;
               }
-            }
+            });
           }
           if (on.empty() && (near || share >= 0.03f)) {
             Vec3 at, way;
@@ -730,11 +1000,11 @@ void UnitWear::Watch(const Frame& frame, double clock, float snowing, float snow
       const float lost = u.health >= 0 && f.maxHealth > 0 ? std::max(u.health - f.health, 0.0f) / most : 0.0f;
       if (grime && u.built) {
         float near = 0;  // (blasts round it, the nearer the more; a blast's earth thrown up is dust, its smoke soot)
-        for (const Blast& b : blasts) {
-          if (b.kind != Explosive && b.kind != Fire) continue;
+        blastsNear(h.centre, 3 + h.radius * 1.5f, [&](const Blast& b) {  // ([supcom-fork] those that may be within reach, in their order)
+          if (b.kind != Explosive && b.kind != Fire) return;
           const float reach = 3 + h.radius * 1.5f, d = Length(b.at - h.centre);
           if (d < reach) near += 1 - d / reach;
-        }
+        });
         u.combat = std::clamp(u.combat - dt / 30 + lost * 3 + h.firing * 0.04f + near * 0.15f, 0.0f, 1.0f);
         // (some four minutes of hard fighting to its most soot, a little more for dust; every blast near adds its own)
         u.gSoot = std::min(1.0f, u.gSoot + dt * u.combat * 0.004f + near * 0.02f + lost * 0.25f + dt * u.burn * 0.01f);
@@ -764,11 +1034,11 @@ void UnitWear::Watch(const Frame& frame, double clock, float snowing, float snow
         u.snow = 0;
       } else {
         // blasts near shake it off, the nearer the more
-        for (const Blast& b : blasts) {
-          if (b.kind != Explosive) continue;
+        blastsNear(h.centre, 3 + h.radius * 1.5f, [&](const Blast& b) {  // ([supcom-fork] those that may be within reach, in their order)
+          if (b.kind != Explosive) return;
           const float reach = 3 + h.radius * 1.5f, d = Length(b.at - h.centre);
           if (d < reach) u.snow -= 0.6f * (1 - d / reach);
-        }
+        });
         u.snow -= h.firing * 0.05f;
         // moving: shaken toward what packed snow stays on its flat tops (none when fast, or flying)
         const bool flying = (f.layer & 0x10) != 0;
@@ -787,14 +1057,85 @@ void UnitWear::Watch(const Frame& frame, double clock, float snowing, float snow
     }
   }
   told_.swap(later);
+  if (gridCheck && frame.tick % 50 == 0)  // ([supcom-fork] MOHO64UI_CHECK_WEAR_GRID, above)
+    printf("render: wear grid: at beat %u, %llu looked for both ways, %llu not the same (%zu units, %zu blasts this beat, grid %s)\n", frame.tick,
+           static_cast<unsigned long long>(gridChecked), static_cast<unsigned long long>(gridWrong), here.size(), blasts.size(), grid.on ? "made" : "not made");
   // the dead and those long not seen are forgotten
+  CpuTimes::Part("wear: the dead forgotten");  // [supcom-fork] (measuring only)
   for (const FrameUnit& f : frame.units)
     if (f.dead) {
       auto it = units_.find(f.id);
-      if (it != units_.end() && clock - it->second.seen > 10) units_.erase(it);
+      if (it != units_.end() && clock - it->second.seen > 10) units_.erase(it), ++forgotten_;  // ([supcom-fork] Find's list let go of)
     }
   if (frame.tick % 50 == 0)
-    for (auto it = units_.begin(); it != units_.end();) it = clock - it->second.seen > 60 || clock < it->second.seen - 1 ? units_.erase(it) : std::next(it);
+    for (auto it = units_.begin(); it != units_.end();)
+      if (clock - it->second.seen > 60 || clock < it->second.seen - 1) it = units_.erase(it), ++forgotten_;
+      else ++it;
+}
+
+// [supcom-fork] (G3: 50,000 units) unit_wear.h, Find. A pass's units are looked for along the last pass's list from where
+// the last one was found, a few places on (those between gone since); one not there by its id (a new unit, or one out of
+// the last list's order), and the walk goes on from where that record stood in the last list.
+void UnitWear::FindBegin(size_t count) {
+  if (foundGood_ != forgotten_) {  // (a record forgotten since: nothing of the old list is taken)
+    found_.clear();
+    foundOnce_ = true;
+  }
+  foundNext_.assign(count, Found{});
+  foundTaken_.assign(found_.size(), 0);
+  foundLooked_.clear();
+  findRepeat_ = !foundOnce_;  // (an old list that gave a record twice proves nothing: taken as a repeat)
+  findCursor_ = 0;
+}
+
+void UnitWear::FindTake(size_t place) {
+  if (foundTaken_[place]) findRepeat_ = true;
+  foundTaken_[place] = 1;
+}
+
+// (the record's own place, Unit::foundAt, is the pass's to write for each unit it takes: one by one, or on the workers)
+UnitWear::Unit& UnitWear::Find(size_t index, uint32_t id) {
+  Unit* u = nullptr;
+  for (size_t k = findCursor_, end = std::min(found_.size(), findCursor_ + kFindAhead); k < end; ++k)
+    if (found_[k].unit && found_[k].id == id) {
+      u = found_[k].unit;
+      findCursor_ = k + 1;
+      FindTake(k);
+      break;
+    }
+  if (!u) {
+    u = &units_[id];
+    const uint32_t at = u->foundAt;
+    if (at < found_.size() && found_[at].unit == u && found_[at].id == id) {  // (in the last list, further on)
+      findCursor_ = at + 1;
+      FindTake(at);
+    } else if (!findRepeat_) {  // (not in it: only another found by id can be the same record)
+      constexpr size_t kLookedMost = 256;
+      if (foundLooked_.size() >= kLookedMost || std::find(foundLooked_.begin(), foundLooked_.end(), u) != foundLooked_.end()) findRepeat_ = true;
+      else foundLooked_.push_back(u);
+    }
+  } else if (kFindCheck) {
+    ++findFromList;
+    auto it = units_.find(id);
+    if (it == units_.end() || &it->second != u) ++findWrong;
+  }
+  if (kFindCheck) ++findChecked;
+  foundNext_[index] = {id, u};
+  return *u;
+}
+
+void UnitWear::FindEnd(bool once) {
+  if (kFindCheck && once) {  // (the check: no record given twice by a pass that says it gave none twice)
+    std::vector<Unit*> given;
+    for (const Found& f : foundNext_)
+      if (f.unit) given.push_back(f.unit);
+    std::sort(given.begin(), given.end());
+    if (std::adjacent_find(given.begin(), given.end()) != given.end()) ++repeatWrong;
+    ++repeatChecked;
+  }
+  found_.swap(foundNext_);
+  foundOnce_ = once;
+  foundGood_ = forgotten_;
 }
 
 const WearLook* UnitWear::Look(uint32_t id, double clock, const Model* drawn) {
@@ -944,12 +1285,119 @@ void UnitWear::Dirt(const Frame& frame, double clock, const DirtWeather& weather
   const float rain = std::clamp(weather.rain, 0.0f, 1.0f), groundWet = std::clamp(weather.wet, 0.0f, 1.0f);
   const float sun = std::clamp(weather.sun, 0.0f, 1.0f), lying = std::clamp(weather.snowLying, 0.0f, 1.0f);
   const float pace = std::max(weather.pace, 0.0f);
-  for (const FrameUnit& f : frame.units) {
-    if (f.dead) continue;  // (a dying unit keeps what it had)
-    Unit& u = units_[f.id];
-    const Vec3 at{f.position[0], f.position[1], f.position[2]};
-    const bool built = f.fractionComplete >= 1 && !f.beingBuilt;
-    u.seen = clock;
+  CpuTimes::Part("wear: dirt, each unit");  // [supcom-fork] (measuring only)
+  // [supcom-fork] (G3: 50,000 units) Each unit as before. Its record found along the last pass's list (Find), on this
+  // thread; then, with many units and when the walk shows no record came up twice, the units on the worker threads (each
+  // touches only its own record, the ground and the weather; in this thread's floating-point state: the same sums),
+  // where a new one (what it is given reads its blueprint's moves, read once a kind, and its model: shared) is left for
+  // after them, here, in the list's order. Else one by one, as before.
+  const DirtNow now{rain, groundWet, sun, lying, pace, weather.waterLevel};
+  const size_t count = frame.units.size();
+  FindBegin(count);
+  passUnits_.assign(count, nullptr);
+  for (size_t i = 0; i < count; ++i)
+    if (!frame.units[i].dead) passUnits_[i] = &Find(i, frame.units[i].id);  // (a dying unit keeps what it had)
+  bool once = !findRepeat_;
+  if (once && count >= kDirtOnWorkers) {
+    ++passesOnWorkers;
+    // (the check's copies of the records before the step: without their marks and look, which the step leaves alone)
+    static std::vector<Unit> before;
+    if (kFindCheck) {
+      before.assign(count, Unit{});
+      for (size_t i = 0; i < count; ++i)
+        if (passUnits_[i]) {
+          before[i] = *passUnits_[i];
+          before[i].marks.clear();
+        }
+    }
+    moho::WorkerPool& pool = WearPool();
+    static std::vector<std::vector<uint32_t>> left;  // (each worker's new units, for after)
+    left.resize(static_cast<size_t>(pool.Threads()));
+    for (auto& l : left) l.clear();
+    const moho::FpState fp = moho::GetFpState();
+    pool.ParallelFor("render: units' dirt", count, 1024, [&](size_t begin, size_t end, int worker) {
+      moho::SetFpState(fp);  // (the pool's own state restored after its tasks)
+      for (size_t i = begin; i < end; ++i) {
+        Unit* u = passUnits_[i];
+        if (!u) continue;
+        const FrameUnit& f = frame.units[i];
+        u->seen = clock;
+        u->foundAt = static_cast<uint32_t>(i);
+        if (u->dirtBlueprint != f.blueprint || clock < u->dirtClock - 1 || !u->box) {  // (as DirtFresh asks)
+          left[static_cast<size_t>(worker)].push_back(static_cast<uint32_t>(i));
+          continue;
+        }
+        DirtStep(f, *u, clock, now);
+      }
+    });
+    std::vector<uint32_t> after;
+    for (const auto& l : left) after.insert(after.end(), l.begin(), l.end());
+    std::sort(after.begin(), after.end());
+    if (kFindCheck) {  // (each unit stepped on a worker stepped again here from its copy, every field compared)
+      std::vector<uint8_t> isAfter(count, 0);
+      for (uint32_t i : after) isAfter[i] = 1;
+      auto same = [](const auto& a, const auto& b) { return std::memcmp(&a, &b, sizeof a) == 0; };
+      for (size_t i = 0; i < count; ++i) {
+        const Unit* got = passUnits_[i];
+        if (!got || isAfter[i]) continue;
+        Unit t = before[i];
+        t.seen = clock;
+        DirtStep(frame.units[i], t, clock, now);
+        ++stepChecked;
+        if (!same(t.dirtClock, got->dirtClock) || !same(t.dirtPlace, got->dirtPlace) || !same(t.dirtSpeed, got->dirtSpeed) || !same(t.wet, got->wet) ||
+            !same(t.mud, got->mud) || !same(t.mudWet, got->mudWet) || !same(t.dust, got->dust) || !same(t.sandy, got->sandy) ||
+            !same(t.front, got->front) || !same(t.gDust, got->gDust) || !same(t.gCaked, got->gCaked) || !same(t.gSoot, got->gSoot) ||
+            !same(t.splash, got->splash) || !same(t.seen, got->seen))
+          ++stepWrong;
+      }
+    }
+    for (uint32_t i : after) {
+      DirtFresh(frame.units[i], *passUnits_[i], clock, groundWet, modelOf, frame);
+      DirtStep(frame.units[i], *passUnits_[i], clock, now);
+    }
+  } else {
+    ++passesOneByOne;
+    ++dirtPass_;
+    once = true;
+    for (size_t i = 0; i < count; ++i) {
+      Unit* u = passUnits_[i];
+      if (!u) continue;
+      if (u->dirtPass == dirtPass_) once = false;  // (its record came up before in this pass)
+      u->dirtPass = dirtPass_;
+      u->foundAt = static_cast<uint32_t>(i);
+      u->seen = clock;
+      DirtFresh(frame.units[i], *u, clock, groundWet, modelOf, frame);
+      DirtStep(frame.units[i], *u, clock, now);
+    }
+  }
+  FindEnd(once);
+  if (kFindCheck && ++checkPasses % 200 == 0)
+    printf("render: wear find check: %llu passes (%llu on the workers, %llu one by one), records %llu found (%llu from the last list), %llu not "
+           "the same; dirt steps on the workers %llu checked, %llu not the same; units gathered on the workers %llu checked, %llu not the same; "
+           "%llu passes said to give no record twice, %llu wrongly (this pass: %zu units)\n",
+           static_cast<unsigned long long>(checkPasses), static_cast<unsigned long long>(passesOnWorkers), static_cast<unsigned long long>(passesOneByOne),
+           static_cast<unsigned long long>(findChecked), static_cast<unsigned long long>(findFromList), static_cast<unsigned long long>(findWrong),
+           static_cast<unsigned long long>(stepChecked), static_cast<unsigned long long>(stepWrong), static_cast<unsigned long long>(gatherChecked),
+           static_cast<unsigned long long>(gatherWrong), static_cast<unsigned long long>(repeatChecked), static_cast<unsigned long long>(repeatWrong), count);
+  CpuTimes::Part("wear: dirt, the unseen forgotten");  // [supcom-fork] (measuring only)
+  static const bool debug = std::getenv("MOHO64_DEBUG_DIRT") != nullptr;
+  if (debug && static_cast<int64_t>(clock) / 5 != static_cast<int64_t>(dirtSwept_) / 5)
+    printf("render: unit dirt at %.1f s (rain %.2f, ground wet %.2f, sun %.2f): %s\n", clock, rain, groundWet, sun, DirtSummary().c_str());
+  // (those long not seen are forgotten, as Watch does; units told straight by SetDirt are kept)
+  if (static_cast<int64_t>(clock) / 5 != static_cast<int64_t>(dirtSwept_) / 5) {
+    dirtSwept_ = clock;
+    for (auto it = units_.begin(); it != units_.end();)
+      if (it->second.dirtBlueprint != kToldDirt && (clock - it->second.seen > 60 || clock < it->second.seen - 1)) it = units_.erase(it), ++forgotten_;
+      else ++it;
+  }
+}
+
+// [supcom-fork] (Dirt's first half for one unit, on the calling thread: as it was)
+void UnitWear::DirtFresh(const FrameUnit& f, Unit& u, double clock, float groundWet, const std::function<const Model*(uint32_t, bool)>& modelOf,
+                         const Frame& frame) {
+  const Vec3 at{f.position[0], f.position[1], f.position[2]};
+  const bool built = f.fractionComplete >= 1 && !f.beingBuilt;
+  {
     if (u.dirtBlueprint != f.blueprint || clock < u.dirtClock - 1) {
       // first seen, another unit under its id, or the game played again from earlier: a unit fresh from the factory
       // is dry and clean, one there from the start as wet as the ground
@@ -973,9 +1421,19 @@ void UnitWear::Dirt(const Frame& frame, double clock, const DirtWeather& weather
         u.hi = m->boundsMax * m->scale;
         u.box = true;
       }
+  }
+}
+
+// [supcom-fork] (Dirt's second half for one unit, on any thread: as it was; it reads its own record, the ground and the
+// weather, and writes its own record only)
+void UnitWear::DirtStep(const FrameUnit& f, Unit& u, double clock, const DirtNow& w) const {
+  const float rain = w.rain, groundWet = w.groundWet, sun = w.sun, lying = w.lying, pace = w.pace;
+  const Vec3 at{f.position[0], f.position[1], f.position[2]};
+  const bool built = f.fractionComplete >= 1 && !f.beingBuilt;
+  {
     const float step = static_cast<float>(std::clamp(clock - u.dirtClock, 0.0, 0.5));
     u.dirtClock = clock;
-    if (step <= 0) continue;
+    if (step <= 0) return;
     // its speed (a jump of more than 20 world units in a step: put there, not driven)
     const float moved = Length(at - u.dirtPlace);
     u.dirtPlace = at;
@@ -984,11 +1442,11 @@ void UnitWear::Dirt(const Frame& frame, double clock, const DirtWeather& weather
     const float dt = step * pace;
     if (!built) {  // (under construction: as it comes out of the factory)
       u.wet = u.mud = u.dust = 0;
-      continue;
+      return;
     }
     // under water (an amphibious unit on the bottom, or wading): soaked, and the water washes it
     const bool onGround = u.moves == Rolls || u.moves == Walks;
-    const bool underWater = (f.layer & 6u) != 0 || (onGround && at.y < weather.waterLevel - 0.05f);
+    const bool underWater = (f.layer & 6u) != 0 || (onGround && at.y < w.waterLevel - 0.05f);
     // its wetness: soaked within a quarter of a minute of rain; dry in some three minutes, faster as it drives (the
     // wind of it) and in sun
     if (underWater) u.wet = 1;
@@ -1045,15 +1503,6 @@ void UnitWear::Dirt(const Frame& frame, double clock, const DirtWeather& weather
     u.mud = std::max(0.0f, u.mud - dt * (dry * dry / 480 * (1 + 0.15f * std::min(v, 4.0f)) + rain / 90 + (underWater ? 0.2f : 0.0f)));
     // its dust: blown off slowly, washed off by rain or water within seconds
     u.dust = std::max(0.0f, u.dust - dt * (1.0f / 400 + rain / 15 + (underWater ? 0.3f : 0.0f)));
-  }
-  static const bool debug = std::getenv("MOHO64_DEBUG_DIRT") != nullptr;
-  if (debug && static_cast<int64_t>(clock) / 5 != static_cast<int64_t>(dirtSwept_) / 5)
-    printf("render: unit dirt at %.1f s (rain %.2f, ground wet %.2f, sun %.2f): %s\n", clock, rain, groundWet, sun, DirtSummary().c_str());
-  // (those long not seen are forgotten, as Watch does; units told straight by SetDirt are kept)
-  if (static_cast<int64_t>(clock) / 5 != static_cast<int64_t>(dirtSwept_) / 5) {
-    dirtSwept_ = clock;
-    for (auto it = units_.begin(); it != units_.end();)
-      it = it->second.dirtBlueprint != kToldDirt && (clock - it->second.seen > 60 || clock < it->second.seen - 1) ? units_.erase(it) : std::next(it);
   }
 }
 

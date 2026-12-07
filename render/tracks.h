@@ -41,6 +41,11 @@ class Tracks {
   void Begin() {
     stamps_.clear();
     ++frame_;
+    // [supcom-fork] (G3: 50,000 units) where each thing last trod is let go of at twice the most things that trod of late,
+    // never under 40,000 (ids pile up over a long game): at 40,000 alone, a battle of more units than that emptied it
+    // within each frame, and their tracks between frames were lost
+    treadersSeen_ = std::max(treadersNow_, treadersSeen_ - treadersSeen_ / 64);
+    treadersNow_ = 0;
   }
   // Something stands or moves on the ground there, treading a disc of that radius. `id` says which
   // thing it is (a unit's id): the way it has come since the frame before is trodden too, so a fast
@@ -90,6 +95,7 @@ class Tracks {
   std::unordered_map<uint32_t, Last> last_;          // where each thing was when it last trod
   std::unordered_map<uint32_t, uint32_t> printers_;  // the units that lay their own prints
   uint32_t frame_ = 0;
+  size_t treadersNow_ = 0, treadersSeen_ = 0;  // [supcom-fork] (Begin)
   std::vector<Vertex> vertices_;
 };
 

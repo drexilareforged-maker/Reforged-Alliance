@@ -203,7 +203,22 @@ struct Page {
   uint8_t* cpu = nullptr;
   D3D12_GPU_VIRTUAL_ADDRESS gpu = 0;
   size_t size = 0;
+  // [supcom-fork] (TrimPages) whether the frame just recorded wrote into it, and for how many of its slot's frames in a
+  // row none has
+  bool used = false;
+  uint32_t idle = 0;
 };
+// [supcom-fork] (G3: 50,000 units) A frame's upload pages held for long: a page none of its slot's last kPageIdleFrames
+// frames wrote into is let go of. A page larger than the usual one is made with half again as much room as it was made
+// for (kPageGrowth). Before, a buffer that grew a little every frame - the bones' matrices, the ray tracing scene's
+// instances, the icons while 50,000 units came into view - made a new page of just its size each frame, none ever let
+// go of: the program's memory grew by some 750 MB a second while units spawned in view, to 10.9 GB at 50,000 and 18.6
+// GB at 100,000 (measured 2026-11-29, MOHO64UI_RENDER_MEMORY).
+constexpr uint32_t kPageIdleFrames = 60;
+constexpr size_t PageSizeFor(size_t pageSize, size_t size) {
+  const size_t want = size > pageSize ? size + size / 2 : pageSize;
+  return (want + 65535) / 65536 * 65536;
+}
 
 struct Span {
   uint8_t* cpu = nullptr;
@@ -494,6 +509,10 @@ class D3D12Device final : public Device {
   bool NextList(ID3D12GraphicsCommandList** list, ID3D12GraphicsCommandList4** list4);
   void SetUp(ID3D12GraphicsCommandList* list, const DrawSet& s);
   Span AllocateIn(std::vector<Page>& pages, size_t& page, size_t& offset, size_t pageSize, size_t size, size_t align);
+  // [supcom-fork] (kPageIdleFrames) a slot's pages at its frame's start, the card done with them: each page's use counted,
+  // and those idle for long let go of (into the slot's garbage, gone the next time it comes round)
+  void TrimPages(std::vector<Page>& pages);
+  uint64_t pagesLetGo_ = 0, pageBytesLetGo_ = 0;  // (MOHO64_LATENCY_STATS's line at the end: how many and how much)
 
   // (photomode) SetPhotoWindow: the picture and the depth a frame draws its window into while it is on, their size;
   // binding them as the window's pass (BeginFrame, BeginPass)
@@ -853,6 +872,10 @@ class D3D12Device final : public Device {
   std::atomic<double> presenterPeriod_{0};
   LatencyRecord latencyRecord_;
   LatencyCost cost_;  // (the measure's: what the limiter's own work and waits took)
+  // [supcom-fork] (RefreshPeriod: the screen's own rate where the frame statistics give none, asked every 600 frames)
+  double RefreshPeriod();
+  double screenPeriod_ = 0;
+  uint64_t screenAsked_ = 0;
 };
 
 // [mcrec] Recording on several threads (gfx.h, BeginParallel). A recorder: the device's draw calls into a list of its own,
@@ -995,6 +1018,14 @@ D3D12Device::~D3D12Device() {
     latencyRecord_.Print(latency_ ? "Direct3D 12 (low latency)" : "Direct3D 12", vsync_ ? grid_.Period() * Interval() : 0, grid_.Period());
     fprintf(stderr, "render: Direct3D 12: the frame statistics asked for %ld times, not given %ld\n", statsAsked_, statsMissing_);
     if (latency_) limiter_.Print("Direct3D 12"), cost_.Print("Direct3D 12");
+  }
+  if (getenv("MOHO64_LATENCY_STATS"))  // [supcom-fork] (TrimPages: the frames' upload pages let go of)
+    fprintf(stderr, "render: Direct3D 12: frame upload pages let go of when idle: %llu (%.0f MB)\n", static_cast<unsigned long long>(pagesLetGo_),
+            static_cast<double>(pageBytesLetGo_) / 1048576.0);
+  if (!measureLatency && latency_ && getenv("MOHO64_LATENCY_STATS")) {  // [supcom-fork] (how the limiter ran, in a game's log: G3's frame rate)
+    fprintf(stderr, "render: Direct3D 12: the frame statistics asked for %ld times, not given %ld; the refresh's period %.3f ms by them, %.3f ms by the screen's rate\n",
+            statsAsked_, statsMissing_, grid_.Period() * 1000, screenPeriod_ * 1000);
+    limiter_.Print("Direct3D 12"), cost_.Print("Direct3D 12");
   }
   if (latencyWait_) CloseHandle(latencyWait_);
   if (fenceEvent_) CloseHandle(fenceEvent_);
@@ -1628,7 +1659,7 @@ void D3D12Device::LimitFrames(bool justInTime) {
   const double t0 = Now();
   TakeWork();
   const double t1 = Now();
-  limiter_.Pace(vsync_, grid_.Period() * Interval());
+  limiter_.Pace(vsync_, RefreshPeriod() * Interval());
   // (the object counts the frames that may still begin, as a semaphore: a higher frame latency adds to its count at
   // once, a lower one takes nothing away (as Wine's notes on it say too), so what was let ahead before is taken back
   // here (latencyDebt_), as it comes free, by waits that do not wait)
@@ -1648,7 +1679,7 @@ void D3D12Device::LimitFrames(bool justInTime) {
   latencyTicket_ = true;  // (this frame's waits done: BeginFrame does not wait again)
   const double t2 = Now();
   TakeStatistics();
-  limiter_.Pace(vsync_, grid_.Period() * Interval());
+  limiter_.Pace(vsync_, RefreshPeriod() * Interval());
   nextDeadline_ = vsync_ ? Deadline() : 0;
   nextPaced_ = false;
   const double now = Now();
@@ -1666,6 +1697,28 @@ void D3D12Device::LimitFrames(bool justInTime) {
 // after a refresh, with the picture handed over last still a whole interval from being shown). A window the
 // compositor leaves out (one that fills the screen) is shown a refresh sooner; the deadline is then a refresh early,
 // which costs that refresh but misses none.
+// [supcom-fork] (G3) The time between refreshes for the limiter: as the frame statistics show it, else the screen's own
+// rate, asked of the system now and then (the window may move to another screen). A window the compositor leaves out
+// gets no statistics: full screen at 2560x1440 here, none in 9,350 frames, and the limiter, not knowing the period, kept
+// one frame ahead and waited 6.8 ms a frame for the one before (69 frames a second at 5,000 units against 130 with
+// statistics; measured 2026-11-29).
+double D3D12Device::RefreshPeriod() {
+  const double period = grid_.Period();
+  if (period > 0) return period;
+  if (screenAsked_++ % 600 == 0) {
+    screenPeriod_ = 0;
+    MONITORINFOEXW mi = {};
+    mi.cbSize = sizeof mi;
+    DEVMODEW dm = {};
+    dm.dmSize = sizeof dm;
+    HMONITOR screen = hwnd_ ? MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST) : nullptr;
+    if (screen && GetMonitorInfoW(screen, &mi) && EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency > 1 &&
+        dm.dmDisplayFrequency < 2000)
+      screenPeriod_ = 1.0 / static_cast<double>(dm.dmDisplayFrequency);  // (0 and 1: "the hardware's default", not known)
+  }
+  return screenPeriod_;
+}
+
 double D3D12Device::Deadline() const {
   const double period = grid_.Period();
   if (!statsPresent_ || period <= 0) return 0;
@@ -1710,6 +1763,12 @@ void D3D12Device::TakeStatistics() {
   }();
   // (Now()'s clock: steady_clock is QPC's)
   const double sync = static_cast<double>(st.SyncQPCTime.QuadPart) / qpcPerSecond;
+  {  // [supcom-fork] (MOHO64_LATENCY_STATS: some of the statistics as given, for the refresh's period)
+    static const bool told = getenv("MOHO64_LATENCY_STATS") != nullptr;
+    if (told && (statsAsked_ <= 40 || statsAsked_ % 2000 == 0))
+      fprintf(stderr, "render: Direct3D 12: frame statistics %ld: present %u, present refresh %u, sync refresh %u, sync time %.6f s, the period %.3f ms\n",
+              statsAsked_, st.PresentCount, st.PresentRefreshCount, st.SyncRefreshCount, sync, grid_.Period() * 1000);
+  }
   grid_.Refresh(st.SyncRefreshCount, sync);
   // (the time between pictures with vsync: the refresh's, or its multiple with an interval; the presenter's thread,
   // while frame generation is on: the main thread's limiter takes it from there)
@@ -2137,6 +2196,20 @@ Span D3D12Device::Allocate(size_t size, size_t align) {
   return AllocateIn(f.pages, f.page, f.offset, kPageSize, size, align);
 }
 
+void D3D12Device::TrimPages(std::vector<Page>& pages) {  // [supcom-fork] (kPageIdleFrames)
+  for (Page& p : pages) {
+    p.idle = p.used ? 0 : p.idle + 1;
+    p.used = false;
+  }
+  auto idle = [](const Page& p) { return p.idle >= kPageIdleFrames; };
+  for (Page& p : pages)
+    if (idle(p)) {
+      ++pagesLetGo_, pageBytesLetGo_ += p.size;
+      Retire(p.resource.Get());
+    }
+  pages.erase(std::remove_if(pages.begin(), pages.end(), idle), pages.end());
+}
+
 // [mcrec] (the frame's own pages, or a recorder's: Allocate's work, on any thread for a recorder's)
 Span D3D12Device::AllocateIn(std::vector<Page>& pages, size_t& page, size_t& offset, size_t pageSize, size_t size, size_t align) {
   for (;;) {
@@ -2145,6 +2218,7 @@ Span D3D12Device::AllocateIn(std::vector<Page>& pages, size_t& page, size_t& off
       size_t at = (offset + align - 1) / align * align;
       if (at + size <= p.size) {
         offset = at + size;
+        p.used = true;  // [supcom-fork] (TrimPages)
         return {p.cpu + at, p.gpu + at, p.resource.Get(), at};
       }
       ++page;
@@ -2152,7 +2226,7 @@ Span D3D12Device::AllocateIn(std::vector<Page>& pages, size_t& page, size_t& off
       continue;
     }
     Page p;
-    p.size = std::max(pageSize, (size + 65535) / 65536 * 65536);
+    p.size = PageSizeFor(pageSize, size);  // ([supcom-fork] with room to grow: PageSizeFor)
     D3D12_HEAP_PROPERTIES hp = HeapProps(D3D12_HEAP_TYPE_UPLOAD);
     D3D12_RESOURCE_DESC rd = BufferResourceDesc(p.size);
     HRESULT hr = device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
@@ -3359,6 +3433,7 @@ void D3D12Device::BeginFrame(const float clearColor[4]) {
   LetGo(&f.garbage);  // [bgload] (was f.garbage.clear(): on the releaser's thread now)
   for (const auto& r : f.freedRanges) FreeRange(static_cast<int>(r[0]), r[1], r[2]);
   f.freedRanges.clear();
+  TrimPages(f.pages);  // [supcom-fork] (the card is done with this slot's last frame: kPageIdleFrames)
   f.page = f.offset = 0;
   render::Mark("Direct3D 12: descriptors of texture sets in a frame", f.descriptorsUsed, kRingDescriptors / kFrames);
   f.descriptorsUsed = 0;
@@ -3370,6 +3445,7 @@ void D3D12Device::BeginFrame(const float clearColor[4]) {
     for (size_t i = 0; i < f.moreUsed; ++i) f.moreAllocators[i]->Reset();
     f.moreUsed = 0;
     for (FrameSlot::RecorderRoom& r : f.recorders) {
+      TrimPages(r.pages);  // [supcom-fork] (as the frame's own pages)
       r.page = r.offset = 0;
       r.tables.clear();
     }

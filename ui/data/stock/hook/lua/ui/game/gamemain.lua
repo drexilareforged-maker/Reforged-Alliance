@@ -1,0 +1,275 @@
+-- FA Remastered: the first-start graphics check (Chris, 2026-10-18: "if the PC can't hold 60 fps, turn ray tracing
+-- off first, then step the preset down, and say so once"; "Make sure it does a pop up asking if the player wants to
+-- lower settings"). This program's own, not the original's (this file is a hook: the program reads it after the
+-- game's /lua/ui/game/gamemain.lua, which stays as it is). Every remastered look starts on at its highest; once per
+-- profile, in the player's first game (not a replay), when the game has settled, the graphics card's time per frame
+-- of the world's picture is measured (the host's moho64ui_MeasureFrameCost: the median of 120 frames, the card's own
+-- time, not the frame interval that vertical sync holds at the screen's rate). Above 16.7 ms (60 frames a second) a
+-- dialog asks whether to lower the settings. Only on "Lower settings": Ray Tracing goes first, then the Remastered
+-- Preset one level at a time (options.lua's RemasterLowerStep), measured again after each step, until the card keeps
+-- up or Low is reached (never Off, the original's look); then one note says what was changed. The changes go in as the
+-- Options dialog's OK puts them in (optionslogic SetCurrent: each option's own `set`, the remaster_* console commands,
+-- and the profile's options saved), so they stand as the player's own choice. Either way the profile's options then
+-- hold remaster_first_start_check = 1 and the check never runs again for that profile. Without the host's measurement
+-- (another program) nothing runs; a run without a window never finishes one (the card draws no frames), so it never
+-- asks.
+local RemasterUIUtil = import("/lua/ui/uiutil.lua")
+
+-- What the check is doing and what it showed, for the tests: state 'waiting', 'measuring', 'asking', 'lowering',
+-- 'fast' (no question), 'nothing' (slow, but nothing left to lower: no question), 'kept', 'lowered'; ms (the first
+-- measurement), question and note (the dialogs' texts), dialog and noteDialog (the popups), steps (each step's
+-- changes and the time measured after it).
+RemasterFirstStart = { state = 'off', steps = {} }
+
+local remasterCheckKey = 'remaster_first_start_check'
+local remasterBudgetMs = 1000 / 60
+local remasterLevelNames = { [0] = "Off", "Low", "Medium", "High", "Ultra", "Custom" }
+
+local function RemasterLog(text)
+    LOG("FA Remastered: the first-start graphics check: " .. text)
+end
+
+-- The check has run for this profile: noted in its options (beside the Options menu's own keys; the menu's Reset
+-- drops it with the rest, and the check then runs once more).
+local function RemasterCheckDone()
+    local Prefs = import("/lua/user/prefs.lua")
+    local profileOptions = Prefs.GetFromCurrentProfile('options') or {}
+    profileOptions[remasterCheckKey] = 1
+    Prefs.SetToCurrentProfile('options', profileOptions)
+    SavePreferences()
+end
+
+-- The card's milliseconds a frame: a new measurement, waited for (the host's frames give it).
+local function RemasterMeasure()
+    RemasterFirstStart.state = 'measuring'
+    moho64ui_MeasureFrameCost()
+    local ms
+    repeat
+        WaitSeconds(0.1)
+        ms = moho64ui_FrameCost()
+    until ms
+    return ms
+end
+
+-- Ray Tracing off first, then the Remastered Preset a level at a time, measured after each step; then the note.
+local function RemasterLower(ms)
+    local logic = import("/lua/options/optionslogic.lua")
+    local looks = import("/lua/options/options.lua")
+    RemasterFirstStart.state = 'lowering'
+    local rayTracingOff, level = false, nil
+    while ms > remasterBudgetMs do
+        local current = logic.GetCurrent()
+        local changes, stepLevel = looks.RemasterLowerStep(current)
+        if not changes then break end
+        for key, value in changes do current[key] = value end
+        logic.SetCurrent(current)  -- (the Options dialog's OK: each changed option's `set`, then the profile saved)
+        if changes.remaster_ray_tracing == 0 then rayTracingOff = true end
+        level = stepLevel or level
+        ms = RemasterMeasure()
+        table.insert(RemasterFirstStart.steps, { changes = changes, ms = ms })
+        RemasterLog(string.format("%s; the card now takes %.2f ms a frame",
+            stepLevel and ("the Remastered Preset lowered to " .. remasterLevelNames[stepLevel]) or "Ray Tracing turned off", ms))
+    end
+    local named = logic.GetCurrent().remaster_preset
+    local changed = {}
+    if rayTracingOff then table.insert(changed, "Ray Tracing is now off") end
+    if level then
+        if named == level then
+            table.insert(changed, "the Remastered Preset is at " .. remasterLevelNames[level])
+        else
+            table.insert(changed, "the remastered looks are lowered to the " .. remasterLevelNames[level] .. " level")
+        end
+    end
+    local text = "To keep the game smooth, " .. table.concat(changed, " and ") .. ". "
+    if ms > remasterBudgetMs then
+        text = text .. string.format("Your graphics card still takes %.0f ms a frame: Render Scale in Options > Remastered can make it faster. ", ms)
+    else
+        text = text .. string.format("Your graphics card now takes %.0f ms a frame. ", ms)
+    end
+    text = text .. "Options > Remastered changes it back."
+    RemasterFirstStart.note = text
+    RemasterFirstStart.state = 'lowered'
+    RemasterLog(text)
+    RemasterFirstStart.noteDialog = RemasterUIUtil.ShowInfoDialog(GetFrame(0), text, "<LOC _Ok>")
+end
+
+function RemasterFirstStartCheck()
+    if not moho64ui_MeasureFrameCost or SessionIsReplay() then return end
+    if (import("/lua/user/prefs.lua").GetFromCurrentProfile('options') or {})[remasterCheckKey] then return end
+    -- (settled: the loading screen is gone when the game's first frame runs this; the opening camera glide to the
+    -- commander, StartupSequence above, is over after 2.5 s; and no cinematic shows)
+    RemasterFirstStart.state = 'waiting'
+    while GetGameTimeSeconds() < 5 or IsNISMode() do WaitSeconds(0.5) end
+    local ms = RemasterMeasure()
+    RemasterFirstStart.ms = ms
+    if ms <= remasterBudgetMs then
+        RemasterLog(string.format("the card takes %.2f ms a frame: fast enough for 60 frames a second", ms))
+        RemasterCheckDone()
+        RemasterFirstStart.state = 'fast'
+        return
+    end
+    local logic = import("/lua/options/optionslogic.lua")
+    if not import("/lua/options/options.lua").RemasterLowerStep(logic.GetCurrent()) then
+        RemasterLog(string.format("the card takes %.2f ms a frame, but the remastered looks are as low as they go: no question", ms))
+        RemasterCheckDone()
+        RemasterFirstStart.state = 'nothing'
+        return
+    end
+    while IsNISMode() do WaitSeconds(0.5) end
+    local text = string.format("Your graphics card takes %.0f ms a frame; 60 frames a second need under 16.7. Lowering the settings keeps the game smooth: Ray Tracing goes first, then the Remastered Preset one level at a time.", ms)
+    RemasterFirstStart.question = text
+    RemasterFirstStart.state = 'asking'
+    RemasterLog(string.format("the card takes %.2f ms a frame: asking", ms))
+    -- (the game runs on behind it, as behind the game's own dialogs; Enter lowers, Escape keeps)
+    RemasterFirstStart.dialog = RemasterUIUtil.QuickDialog(GetFrame(0), text,
+        "Lower settings", function()
+            RemasterLog("the player chose to lower the settings")
+            RemasterCheckDone()
+            ForkThread(RemasterLower, ms)
+        end,
+        "Keep", function()
+            RemasterLog("the player kept the settings")
+            RemasterCheckDone()
+            RemasterFirstStart.state = 'kept'
+        end,
+        nil, nil, true, { escapeButton = 2, enterButton = 1, worldCover = false })
+end
+
+-- FA Remastered: a game whose first beats ran behind the loading screen (the host sets moho64ui_aheadTick, the tick
+-- the game's screen came at: Chris, 2026-10-28, "move the AI's work into the load"; ui/app/game_session.h Aheadable).
+-- FAF's StartupSequence (the rumble, a second's look at the start, the camera's one-second glide to the commander,
+-- then tries to select it until game tick 50) was made for a screen at tick 1, its glide over before the commander
+-- warps in at tick 30. Here it starts at once: the rumble and the glide as the screen comes, so the glide ends as the
+-- warp-in begins, and the tries to select the commander go on until 50 ticks after the screen came. Ours; any other
+-- game keeps FAF's own.
+-- [supcom-fork] (the original game's own gamemain.lua has no StartupSequence: its opening glide is part of its
+-- OnFirstUpdate, and stays as it is. SupCom 64 step 7, 2026-11-30.)
+if rawget(getfenv(1), 'StartupSequence') then
+local RemasterGameStartupSequence = StartupSequence
+StartupSequence = function(avatars)
+    local from = rawget(_G, 'moho64ui_aheadTick')
+    if not from then return RemasterGameStartupSequence(avatars) end
+    PlaySound(Sound { Bank = "AmbientTest", Cue = "AMB_Planet_Rumble_zoom" })
+    UIZoomTo(avatars, 1)
+    WaitSeconds(1.5)
+    while true do
+        WaitSeconds(0.1)
+        if not gameUIHidden then
+            SelectUnits(avatars)
+            if not table.empty(GetSelectedUnits() or {}) then return end
+        end
+        if GameTick() > from + 50 then return end
+    end
+end
+end
+
+-- FA Remastered: the replay timeline (ours: /moho64ui/lua/timeline.lua), made while a replay plays once the game's
+-- screen is there (also after the timeline's jump back, which makes the interface anew).
+-- [supcom-fork] A saved game continued (SupCom 64, the replay route, 2026-11-29: the host plays the save's own orders
+-- as fast as they go, then the game is the player's): a line at the screen's top while it catches up, as the player's
+-- orders meanwhile are not taken. It goes once the game has caught up.
+function SC64SavedGameNote()
+    if not rawget(_G, 'moho64ui_SavedGameCatchingUp') or not moho64ui_SavedGameCatchingUp() then return end
+    local UIUtil = import('/lua/ui/uiutil.lua')
+    local LayoutHelpers = import('/lua/maui/layouthelpers.lua')
+    local line = UIUtil.CreateText(GetFrame(0), "Loading the saved game: catching up with it. Your orders count once it has.", 18, UIUtil.bodyFont)
+    line:SetColor('FFE8C048')
+    line:SetDropShadow(true)
+    line:DisableHitTest()
+    line.Depth:Set(function() return GetFrame(0):GetTopmostDepth() + 10 end)
+    LayoutHelpers.AtHorizontalCenterIn(line, GetFrame(0))
+    LayoutHelpers.AtTopIn(line, GetFrame(0), 90)
+    LOG("SupCom 64: the saved game catches up")
+    while moho64ui_SavedGameCatchingUp() do WaitSeconds(0.25) end
+    line:Destroy()
+    LOG("SupCom 64: the saved game has caught up at tick " .. tostring(GameTick()))
+end
+
+-- [supcom-fork] Spectating (SupCom 64, the user, 2026-11-29: "a spectate option so I can watch them all fight while
+-- being able to see everything", and "select a player in game so I can only see what they see"): a game the player
+-- watches from its start (the launcher's skirmish with no slot of his, or FAF's lobby's Go Observer) shows the whole
+-- map; FAF's score list then gives each army's view (a click on its name: the console's SetFocusArmy) and the whole
+-- map again (its Observer line). Said once as the game comes up, as players may not know the score list does it.
+-- Not in a replay (its own army list says so).
+SC64Spectating = { told = false }
+function SC64SpectatorNote()
+    if SessionIsReplay() or not IsObserver() then return end
+    WaitSeconds(3)  -- (after the opening glide)
+    if SessionIsGameOver() then return end
+    SC64Spectating.told = true
+    LOG("SupCom 64: the player watches the game as an observer")
+    local announced = pcall(function()
+        import("/lua/ui/game/announcement.lua").CreateAnnouncement(
+            "You are spectating: you see the whole map",
+            nil,
+            "Click a player's name in the score list to see only what they see. Click Observer to see everything again.")
+    end)
+    if not announced then print("You are spectating. Click a player's name in the score list to see only what they see.") end
+end
+
+-- [supcom-fork] The commander's build menu at the start (2026-12-01; the user: "when the game starts the commander is
+-- highlighted but nothing buildable appears unless I click off and reclick the commander"). The original's
+-- OnFirstUpdate selects the commander once, three seconds after the first frame. Here the first frame and the warp-in
+-- do not keep the original's pace: the commander may still be warping in then (unselectable, busy, its orders blocked
+-- for its first 2.1 s), so the one selection is refused, or made before the panels can show what it builds, and nothing
+-- makes them again. So once the warp-in is over (game tick 25) and while the player has picked nothing else, the
+-- selection is made anew, as a click off and back on would: the orders and construction panels are made from it.
+function ReforgedStartSelect()
+    if SessionIsReplay() or (IsObserver and IsObserver()) then return end
+    WaitSeconds(3.2)   -- (after the original's own selection)
+    for i = 1, 150 do
+        local avatars = GetArmyAvatars() or {}
+        if avatars[1] and GameTick() >= 25 and not gameUIHidden then
+            local mine = {}
+            for _, a in avatars do mine[a:GetEntityId()] = true end
+            for _, u in (GetSelectedUnits() or {}) do
+                if not mine[u:GetEntityId()] then return end   -- (the player has picked something else)
+            end
+            SelectUnits({})
+            SelectUnits(avatars)
+            if (GetSelectedUnits() or {})[1] then
+                LOG(string.format("Reforged: the commander selected anew at game tick %d, its build menu made", GameTick()))
+                return
+            end
+        end
+        WaitSeconds(0.1)
+    end
+end
+
+local RemasterGameOnFirstUpdate = OnFirstUpdate
+function OnFirstUpdate()
+    RemasterGameOnFirstUpdate()
+    ForkThread(ReforgedStartSelect)
+    ForkThread(RemasterFirstStartCheck)
+    ForkThread(SC64SavedGameNote)  -- [supcom-fork]
+    ForkThread(SC64SpectatorNote)  -- [supcom-fork]
+    if SessionIsReplay() and rawget(_G, 'moho64ui_ReplayTimeline') then
+        import("/moho64ui/lua/timeline.lua").Create()
+    end
+end
+
+-- [supcom-fork] Reforged's in-game information (ours, 2026-12-01: the score board, the economy panel, the stall warning,
+-- Notify, the notices; /moho64ui/reforged/hud.lua), made once the game's own interface is up.
+do
+    local OnFirstUpdateBeforeHud = OnFirstUpdate
+    function OnFirstUpdate()
+        OnFirstUpdateBeforeHud()
+        -- (not in a Vanilla game: /moho64ui/reforged/mode.lua)
+        local ok, why = pcall(function() if not import('/moho64ui/reforged/mode.lua').Vanilla() then import('/moho64ui/reforged/hud.lua').Create() end end)
+        if not ok then WARN("Reforged in-game information: " .. tostring(why)) end
+    end
+end
+
+-- [supcom-fork] Reforged's chat rules for what comes in (ours, 2026-12-01; /moho64ui/reforged/chat.lua): a muted
+-- player's chat and taunts, and lines faster than the chat's cooldown, are not shown. The engine hands every message
+-- to this module's ReceiveChat (ui/user/session_bindings.cpp), which the game's own hands on by its tag.
+do
+    local ReceiveChatBeforeReforged = ReceiveChat
+    function ReceiveChat(sender, data)
+        local hidden = false
+        local ok, why = pcall(function() hidden = import('/moho64ui/reforged/chat.lua').Hidden(sender, data) end)
+        if not ok then WARN("Reforged chat: " .. tostring(why)) end
+        if hidden then return end
+        return ReceiveChatBeforeReforged(sender, data)
+    end
+end

@@ -20,6 +20,7 @@
 
 #include "core/hostfs.h"
 #include "core/log.h"
+#include "net/gpgnet.h"  // [supcom-fork]
 #include "script/lua.hpp"
 #include "user/bindings.h"
 #include "user/replay_timeline.h"
@@ -253,34 +254,109 @@ int l_RemoveProfileDirectories(lua_State* L) {
   return 0;
 }
 
-// CopyCurrentReplay(profile, name): the replay of the game running or last played is kept under a
-// name (the game's "Save Replay" dialog).
-int l_CopyCurrentReplay(lua_State* L) {
-  const std::string profile = luaL_checkstring(L, 1), name = luaL_checkstring(L, 2);
-  lua_settop(L, 2);
-  lua_pushstring(L, "Replay");
-  const std::string to = FileOf(L, 1);
+// The replay of the game running or last played, written as the file `to` (its bookmarks with it);
+// false and why when there is none or it cannot be written. `who` names the caller in the log.
+bool KeepCurrentReplay(lua_State* L, const std::string& to, const char* who, std::string* why) {
   const auto& current = UserState::From(L)->config().currentReplay;
   const std::string from = current ? current() : std::string();
   auto data = from.empty() ? std::nullopt : hostfs::ReadFile(from);
   if (!data) {
-    Logf(LogLevel::Warning, "moho64ui: CopyCurrentReplay: there is no replay of a game to keep");
-    return 0;
+    *why = "there is no replay of a game to keep";
+    Logf(LogLevel::Warning, "moho64ui: %s: %s", who, why->c_str());
+    return false;
   }
   std::error_code ec;
   fs::create_directories(PathOf(to).parent_path(), ec);
   if (!hostfs::WriteFile(to, *data)) {
-    Logf(LogLevel::Warning, "moho64ui: CopyCurrentReplay: cannot write %s", to.c_str());
-    return 0;
+    *why = "cannot write " + to;
+    Logf(LogLevel::Warning, "moho64ui: %s: %s", who, why->c_str());
+    return false;
   }
   Logf(LogLevel::Info, "moho64ui: the replay is kept as %s", to.c_str());
   // (ours: the player's bookmarks of that replay go with it, when the file beside it is that replay's:
   // user/replay_timeline.h ReplayBookmarksFile)
   const std::string digest = ReplayDigest(*data);
   std::vector<ReplayBookmark> bookmarks;
+  std::string bookmarkWhy;
+  if (LoadReplayBookmarks(from, digest, &bookmarks, &bookmarkWhy) && !bookmarks.empty() &&
+      !SaveReplayBookmarks(to, digest, bookmarks, &bookmarkWhy))
+    Logf(LogLevel::Warning, "moho64ui: %s: the bookmarks: %s", who, bookmarkWhy.c_str());
+  return true;
+}
+
+// CopyCurrentReplay(profile, name): the replay of the game running or last played is kept under a
+// name (the game's "Save Replay" dialog).
+int l_CopyCurrentReplay(lua_State* L) {
+  luaL_checkstring(L, 1);
+  luaL_checkstring(L, 2);
+  lua_settop(L, 2);
+  lua_pushstring(L, "Replay");
+  const std::string to = FileOf(L, 1);
   std::string why;
-  if (LoadReplayBookmarks(from, digest, &bookmarks, &why) && !bookmarks.empty() && !SaveReplayBookmarks(to, digest, bookmarks, &why))
-    Logf(LogLevel::Warning, "moho64ui: CopyCurrentReplay: the bookmarks: %s", why.c_str());
+  KeepCurrentReplay(L, to, "CopyCurrentReplay", &why);
+  return 0;
+}
+
+// [supcom-fork] InternalSaveGame(filename, friendlyName, callback) (FAF's saveload.lua DoSave and
+// gamemain.lua QuickSave): the original writes a saved game and later calls callback(worked, errmsg);
+// both dialogs show "Saving game..." until the callback runs. Upstream left it a stub (saved games are
+// not built: docs/ui-roadmap.md), so the callback never ran and the "Saving game..." box stayed up for
+// good (the player's game of 2026-11-27).
+// Ours (SupCom 64, the replay route, 2026-11-29): a saved game is the game's replay so far, written as the save
+// (savegames/<profile>/<name>.SCFASaveGame, the dialog having asked before one is overwritten); LoadSavedGame
+// continues it live (ui/app/game_session.h ContinueSaved). Then callback(true). A network game is not saved (its
+// other players could not continue it): callback(false, why), and every player keeps the game's replay anyway.
+// (Before 2026-11-29 the game so far was kept as a replay, and the callback said saving wasn't built.)
+int l_InternalSaveGame(lua_State* L) {
+  const std::string file = luaL_checkstring(L, 1);
+  std::string name = lua_isstring(L, 2) ? lua_tostring(L, 2) : std::string();
+  // The profile is the save's folder (savegames/<profile>/<name>.SCFASaveGame: GetSpecialFilePath).
+  std::string profile = TextOf(PathOf(file).parent_path().filename());
+  const auto plain = [](const std::string& s) {
+    return !s.empty() && s.size() < 200 && s.find_first_of("/\\:*?\"<>|") == std::string::npos && s.find("..") == std::string::npos;
+  };
+  if (!plain(profile)) profile = "Default";
+  if (!plain(name)) name = "Saved game";
+  const char* extension = nullptr;
+  // (written only into the saved games' folder, whatever path the script gave)
+  const std::string to = FolderOf(L, "SaveGame", &extension) + profile + "/" + name + "." + extension;
+  bool network = false;
+  lua_getglobal(L, "SessionIsMultiplayer");
+  if (lua_isfunction(L, -1) && lua_pcall(L, 0, 1, 0) == 0) network = lua_toboolean(L, -1) != 0;
+  lua_pop(L, 1);
+  std::string why, text;
+  bool worked = false;
+  // [supcom-fork] (an online game of the launcher's lobby, task F, 2026-11-30: saved as any game, the replay so far; the
+  // launcher, told, writes the seats beside it and resumes it in a lobby of its own. A LAN game of the game's own
+  // lobby still isn't: nothing would resume it.)
+  const bool online = network && net::GpgNetConnected();
+  if (network && !online) {
+    text = "A LAN game can't be saved: its other players couldn't continue it. Every player keeps its replay.";
+  } else if (KeepCurrentReplay(L, to, "InternalSaveGame", &why)) {
+    worked = true;
+    if (online) {
+      net::GpgNetMessage m;
+      m.command = "SC64Saved";
+      net::GpgNetArg path, label;
+      path.s = to;
+      label.s = name;
+      m.args = {path, label};
+      net::GpgNetSendMessage(m);
+    }
+  } else {
+    text = "The game could not be saved: " + why + ".";
+  }
+  Logf(LogLevel::Info, "moho64ui: InternalSaveGame %s: %s", to.c_str(), worked ? "saved (the game's replay so far)" : text.c_str());
+  if (lua_isfunction(L, 3)) {
+    lua_pushvalue(L, 3);
+    lua_pushboolean(L, worked ? 1 : 0);
+    if (worked) lua_pushnil(L);
+    else lua_pushstring(L, text.c_str());
+    if (lua_pcall(L, 2, 0, 0) != 0) {
+      Logf(LogLevel::Warning, "moho64ui: InternalSaveGame: the callback failed: %s", lua_isstring(L, -1) ? lua_tostring(L, -1) : "?");
+      lua_pop(L, 1);
+    }
+  }
   return 0;
 }
 
@@ -324,19 +400,21 @@ int l_WriteFileForTests(lua_State* L) {
 // false and the code: "CantOpen" (not opened), "InvalidFormat" (a short or wrong header),
 // "WrongVersion"; another exception false, "InternalError" and its text; both are logged as
 // "Loading save game "<file>" failed: <text>".
-// Ours stops after the fixed header: the engine cannot restore a simulation from a saved game
-// yet, so a save that passes it gives false, "InternalError" and that reason (OURS, until saved
-// games are built: docs/ui-roadmap.md); the archive's version is not read.
+// The original's own saves (that header) cannot be loaded here: false, "InternalError" and the reason (the engine
+// cannot restore a simulation from the original's archive). [supcom-fork] Ours (InternalSaveGame: a replay, 2026-11-29)
+// are continued: the host's continueSaved starts them (from the front end at once; from a game's menu after that game
+// is left: user_state.h RequestSessionLoad) and true comes back; one that cannot start gives false, "InternalError"
+// and why.
 int l_LoadSavedGame(lua_State* L) {
   if (lua_gettop(L) != 1)
     return luaL_error(L, "%s\n  expected %d args, but got %d", "bool LoadSavedGame(filename)", 1, lua_gettop(L));
   const std::string file = luaL_checkstring(L, 1);
-  const auto failed = [&](const char* code, const char* text) {
-    Logf(LogLevel::Info, "Loading save game \"%s\" failed: %s", file.c_str(), text);
+  const auto failed = [&](const char* code, const std::string& text) {
+    Logf(LogLevel::Info, "Loading save game \"%s\" failed: %s", file.c_str(), text.c_str());
     lua_pushboolean(L, 0);
     lua_pushstring(L, code);
     if (std::strcmp(code, "InternalError") != 0) return 2;
-    lua_pushstring(L, text);
+    lua_pushstring(L, text.c_str());
     return 3;
   };
 #ifdef _WIN32
@@ -346,15 +424,22 @@ int l_LoadSavedGame(lua_State* L) {
 #endif
   if (!f) return failed("CantOpen", "Save/Load error CantOpen");
   std::vector<unsigned char> header(0x2028);
-  const bool whole = std::fread(header.data(), header.size(), 1, f) == 1;
+  const size_t got = std::fread(header.data(), 1, header.size(), f);
   std::fclose(f);
   static const unsigned char kGuid[16] = {0x3a, 0xb4, 0x42, 0xfa, 0x15, 0x1f, 0x70, 0x4f,
                                           0xb0, 0x8f, 0x3e, 0x7c, 0x02, 0x5b, 0xbc, 0x68};
   static const unsigned char kMagic[8] = {'R', 'G', 'M', 'H', 1, 0, 0, 0};  // "RGMH", then 1
-  if (!whole || std::memcmp(header.data(), kMagic, sizeof kMagic) != 0 ||
-      std::memcmp(header.data() + 0x18, kGuid, sizeof kGuid) != 0)
-    return failed("InvalidFormat", "Save/Load error InvalidFormat");
-  return failed("InternalError", "this engine cannot load a saved game yet");
+  if (got >= sizeof kMagic && std::memcmp(header.data(), kMagic, sizeof kMagic) == 0) {
+    if (got < header.size() || std::memcmp(header.data() + 0x18, kGuid, sizeof kGuid) != 0)
+      return failed("InvalidFormat", "Save/Load error InvalidFormat");
+    return failed("InternalError", "this is a save of the original game, which this engine cannot load");
+  }
+  const auto& go = UserState::From(L)->config().continueSaved;
+  std::string why = "this host cannot load a saved game here";
+  if (!go || !go(L, file, &why)) return failed("InternalError", why);
+  Logf(LogLevel::Info, "moho64ui: LoadSavedGame %s: the saved game is continued", file.c_str());
+  lua_pushboolean(L, 1);
+  return 1;
 }
 
 }  // namespace
@@ -367,6 +452,7 @@ void RegisterSpecialFileBindings(lua_State* L) {
   SetGlobal(L, "RemoveSpecialFile", l_RemoveSpecialFile);
   SetGlobal(L, "RemoveProfileDirectories", l_RemoveProfileDirectories);
   SetGlobal(L, "CopyCurrentReplay", l_CopyCurrentReplay);
+  SetGlobal(L, "InternalSaveGame", l_InternalSaveGame);  // [supcom-fork]
   SetGlobal(L, "LaunchReplaySession", l_LaunchReplaySession);
   SetGlobal(L, "LoadSavedGame", l_LoadSavedGame);
   lua_register(L, "moho64ui_WriteFileForTests", l_WriteFileForTests);

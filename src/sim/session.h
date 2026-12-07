@@ -39,6 +39,9 @@ struct SessionDescription {
   // the players may change the speed. The simulation does not use either.
   int gameSpeed = 0;
   bool adjustableSpeed = false;
+  // OURS (Reforged): the lobby option ReforgedReconnect, the seconds a network game's link may stay quiet before it
+  // times out (0: the original's 10). The simulation does not use it.
+  int reconnectSeconds = 0;
   // The single-player table's createReplay (the session info +0x24, WLD_SetupSessionInfo 0x88cfc6): whether the
   // host records the game. A lobby's game is always recorded. The simulation does not use it.
   bool createReplay = true;

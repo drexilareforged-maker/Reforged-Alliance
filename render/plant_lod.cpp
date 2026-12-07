@@ -282,7 +282,7 @@ const char kPlantModelShader[] = R"hlsl(
 Texture2D<float4> modelInstances : register(t15);
 Texture2D<uint> modelCounters : register(t16);
 Texture2D modelAlbedo : register(t17);   // sRGB values; alpha its coverage
-Texture2D modelNormals : register(t18);  // FAF's layout: x in green, y in alpha (as the models', mesh_renderer.cpp)
+Texture2D modelNormals : register(t18);  // the models' layout: x in green, y in alpha (mesh_renderer.cpp)
 Texture2D modelSpec : register(t19);     // LabPBR: r metal, g roughness, a how much light comes through
 Texture2D modelAo : register(t20);       // r: ambient occlusion
 // lodInfo[3]: x this draw's list (kind * 4 + level), y its mesh's height (model units), z 1 = it has its material (modelSpec)

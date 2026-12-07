@@ -35,6 +35,7 @@ namespace {
 
 constexpr int kNoSource = 0xff;
 constexpr uint8_t kAdvance = 0, kSetCommandSource = 1, kCommandSourceTerminated = 2;
+constexpr uint8_t kRejoinMark = 40, kRestoreSource = 41;  // (ours: sim/command_stream.h kReforgedRejoinMark / ...Restore...)
 constexpr uint32_t kKeepBeats = 128;  // (the original keeps 128 beats of digests: sim + 0xb0, "we only have data for")
 
 void Frame(std::string* out, uint8_t type, const std::string& payload) {
@@ -69,6 +70,41 @@ Lockstep::Lockstep(BeatExchange* exchange, uint8_t local, std::vector<LockstepCl
             [](const LockstepClient& a, const LockstepClient& b) { return a.client < b.client; });
   current_.assign(clients_.size(), kNoSource);
   gone_.assign(clients_.size(), false);
+  for (const LockstepClient& c : clients_) origSources_.push_back(c.sources);
+  rejoinAt_.assign(clients_.size(), 0);
+}
+
+std::string Lockstep::RejoinMark(uint8_t client) {
+  std::string m;
+  Frame(&m, kRejoinMark, std::string(1, static_cast<char>(client)));
+  return m;
+}
+
+void Lockstep::BeginRejoin(const std::vector<uint8_t>& gone, const std::vector<int>& current, uint32_t fromBeat) {
+  for (size_t i = 0; i < clients_.size(); ++i) {
+    const uint8_t id = clients_[i].client;
+    if (std::find(gone.begin(), gone.end(), id) != gone.end()) {
+      gone_[i] = true;
+      clients_[i].sources.clear();
+      current_[i] = kNoSource;
+    } else if (id < current.size()) {
+      current_[i] = current[id];
+    }
+    if (id == local_) {
+      gone_[i] = true;  // (its sources ended when it left: given back at fromBeat, as on every other client)
+      clients_[i].sources.clear();
+      current_[i] = kNoSource;
+      rejoinAt_[i] = fromBeat;
+    }
+  }
+  Logf(LogLevel::Info, "lockstep: rejoining: this client (%d) comes back at beat %u; %zu client(s) out of the game", local_,
+       fromBeat, gone.size());
+}
+
+void Lockstep::StartAt(uint32_t beat) {
+  next_ = beat;
+  sentForNext_ = false;
+  for (uint32_t b = beat; b < beat + delay_; ++b) ex_->SendLocal(b, std::string());
 }
 
 void Lockstep::Start() {
@@ -97,6 +133,19 @@ bool Lockstep::Ready(std::string* merged) {
       ++at;
     }
     const ClientBatch* batch = at < batches.size() && batches[at].client == c.client ? &batches[at++] : nullptr;
+    if (gone_[i] && rejoinAt_[i] == next_) {
+      rejoinAt_[i] = 0;
+      if (batch) {  // (ours) back in the game: its sources given back at its place in the order, then its batch
+        gone_[i] = false;
+        c.sources = origSources_[i];
+        current_[i] = kNoSource;
+        for (int s : c.sources) Frame(merged, kRestoreSource, std::string(1, static_cast<char>(s)));
+        Logf(LogLevel::Info, "lockstep: beat %u: client %d is back in the game, its %zu command source(s) given back", next_,
+             c.client, c.sources.size());
+      } else {
+        Logf(LogLevel::Info, "lockstep: beat %u: client %d was to come back, but did not: it stays out", next_, c.client);
+      }
+    }
     if (gone_[i]) continue;
     if (!batch) {
       // left out from this beat on (ejected): its sources terminated, at its place in the order (0x53c830)
@@ -133,6 +182,20 @@ bool Lockstep::Ready(std::string* merged) {
       const size_t start = p;
       p += len;
       if (type == kAdvance) continue;  // (the beat's own: the transport counts them; the sim gets none from here)
+      if (type == kRejoinMark) {  // (ours, any client's, whatever its source: see the header)
+        const int who = len > 3 ? static_cast<uint8_t>(d[start + 3]) : kNoSource;
+        for (size_t k = 0; k < clients_.size(); ++k) {
+          if (clients_[k].client != who || !gone_[k] || rejoinAt_[k] != 0 || who == c.client) continue;
+          rejoinAt_[k] = next_ + RejoinLead();
+          std::string payload(1, static_cast<char>(who));
+          for (int sh = 0; sh < 32; sh += 8) payload.push_back(static_cast<char>((next_ >> sh) & 0xff));
+          Frame(merged, kRejoinMark, payload);
+          ex_->Readmit(static_cast<uint8_t>(who), rejoinAt_[k]);
+          Logf(LogLevel::Info, "lockstep: beat %u: client %d asks to come back (client %d's mark): from beat %u", next_, who,
+               c.client, rejoinAt_[k]);
+        }
+        continue;
+      }
       if (type == kSetCommandSource) {
         const int s = len > 3 ? static_cast<uint8_t>(d[start + 3]) : kNoSource;
         if (std::find(c.sources.begin(), c.sources.end(), s) != c.sources.end()) {

@@ -80,12 +80,17 @@ class LobbyCore {
   std::string MakeValidPlayerName(int uid, const std::string& name) const;
   std::vector<PeerInfo> Peers() const;
   bool HasPeer(int uid) const { return peers_.count(uid) != 0; }
+  // [supcom-fork] Peers named from outside (GPGNet, step 6): the launcher's ConnectToPeer gives each joiner the others,
+  // at an address of its own PC (a local port of its relay link), so the host's NewPeer, which names an address as
+  // the host sees it, is not acted on.
+  void SetExternalPeers(bool on) { externalPeers_ = on; }
 
   void Pump();  // each frame: the connector's events, the lobby's messages
 
   // A network lobby: a connector and at least one peer (the original's LaunchGame asks the connector,
   // lobby+0x78 vtable+8; INFERRED: a host alone on TCP / UDP plays a local game, as with "None").
   bool Networked() const { return connector_ && !peers_.empty(); }
+  bool HasConnector() const { return connector_ != nullptr; }  // [supcom-fork] (a resumed game alone: task F)
   // The launch: the network goes to the game (GameLink); the lobby has none after it.
   GameLink TakeForGame();
 
@@ -117,6 +122,7 @@ class LobbyCore {
   int uid_ = -1;
   int maxConnections_ = 16;
   bool host_ = false, joining_ = false;
+  bool externalPeers_ = false;  // [supcom-fork]
   int hostConn_ = 0;  // (joiner: the connection to the host)
   int hostUid_ = -1;
   int nextUid_ = 0;
@@ -124,6 +130,7 @@ class LobbyCore {
   std::map<int, Peer> peers_;            // by uid
   std::map<int, int> pending_;           // incoming connections, not joined yet: conn -> 0
   std::map<int, int> outgoingPeers_;     // conn -> the uid it is for (ConnectToPeer)
+  std::vector<int> unclaimed_;           // [supcom-fork] incoming (UDP) before HostGame, nobody's: accepted by Host()
   std::set<int> lastEstablished_;
   std::vector<ConnEvent> early_;  // (the game's messages heard before the launch: GameLink)
 };

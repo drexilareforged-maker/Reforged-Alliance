@@ -485,9 +485,10 @@ int l_LooksForTests(lua_State* L) {
   lua_pushnumber(L, Pacing().frameMs);
   lua_rawset(L, -3);
   const CameraControls& keys = CameraKeys();
-  const char* numbers[7] = {"iconScale", "bloomIntensity", "zoomAmount", "panSpeed", "panFast", "turnSpeed", "turnFast"};
-  const double numberValues[7] = {looks.iconScale, looks.bloomIntensity, keys.zoomAmount, keys.panSpeed, keys.panFast, keys.turnSpeed, keys.turnFast};
-  for (int i = 0; i < 7; ++i) {
+  const char* numbers[8] = {"iconScale", "bloomIntensity", "zoomAmount", "panSpeed", "panFast", "turnSpeed", "turnFast", "depositScale"};
+  const double numberValues[8] = {looks.iconScale, looks.bloomIntensity, keys.zoomAmount, keys.panSpeed, keys.panFast, keys.turnSpeed, keys.turnFast,
+                                  looks.depositScale};
+  for (int i = 0; i < 8; ++i) {
     lua_pushstring(L, numbers[i]);
     lua_pushnumber(L, numberValues[i]);
     lua_rawset(L, -3);
@@ -1266,6 +1267,7 @@ ConVarNow ConVarOf(lua_State* L, const std::string& key) {
   else if (key == "GRAPHICS_FIDELITY") set("graphics_Fidelity", 'i', looks.fidelity);
   else if (key == "SHADOW_FIDELITY") set("shadow_Fidelity", 'i', looks.shadows);
   else if (key == "UI_STRATEGICICONSCALE") set("ui_StrategicIconScale", 'f', looks.iconScale);
+  else if (key == "UI_DEPOSITICONSCALE") set("ui_DepositIconScale", 'f', looks.depositScale);  // (ours)
   else if (key == "UI_ALWAYSRENDERSTRATEGICICONS") set("ui_AlwaysRenderStrategicIcons", 'b', looks.iconsAlways);
   else if (key == "UI_NISRENDERICONS") set("ui_NisRenderIcons", 'b', looks.strategicIcons);
   else if (key == "REN_SELECTBOXES") set("ren_SelectBoxes", 'b', looks.selectionMarks);
@@ -1344,8 +1346,12 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
   }
   // The speed keys' commands (FA exe 0x88d1b0, 0x88d280, 0x88d220, 0x88e150): one step up to at
   // most 50, one step down to at least -10, back to 0, or a number brought into those bounds.
+  // [supcom-fork] (2026-11-30, the user's online games at +19 to +30: a network game's speed goes to +10 at most, ten
+  // times normal speed. Between two PCs over the internet the game ran at about four times whatever was asked, the
+  // beats waiting for each other's; and a player left alone with +30 asked had the game race as fast as the PC went.)
+  const int top = UserState::From(L)->config().net ? 10 : 50;
   if (Upper(name) == "WLD_INCREASESIMRATE") {
-    if (GameSpeedOf(L) < 50) SetGameSpeedTo(L, GameSpeedOf(L) + 1);
+    if (GameSpeedOf(L) < top) SetGameSpeedTo(L, GameSpeedOf(L) + 1);
     return;
   }
   if (Upper(name) == "WLD_DECREASESIMRATE") {
@@ -1359,7 +1365,7 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
   if (Upper(name) == "WLD_GAMESPEED") {  // (anything but one value: its usage, 0x88e1cb)
     if (Words(rest).size() != 1) return ConsolePrint(L, "WLD_GameSpeed <int> - set current game speed");
     int rate = static_cast<int>(std::atof(rest.c_str()));
-    SetGameSpeedTo(L, rate > 50 ? 50 : rate < -10 ? -10 : rate);
+    SetGameSpeedTo(L, rate > top ? top : rate < -10 ? -10 : rate);
     return;
   }
   // The numbered groups' commands (FA exe 0x834a80, 0x834c10): the engine only passes the name
@@ -1543,6 +1549,10 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     }
     if (key == "UI_STRATEGICICONSCALE") {  // 1 / 1.5 / 2
       if (!value.empty()) looks.iconScale = std::max(1.0f, std::min(4.0f, static_cast<float>(std::atof(value.c_str()))));
+      return;
+    }
+    if (key == "UI_DEPOSITICONSCALE") {  // (ours: the Options' Mass Marker Size, 1 to 3)
+      if (!value.empty()) looks.depositScale = std::max(1.0f, std::min(3.0f, static_cast<float>(std::atof(value.c_str()))));
       return;
     }
     if (key == "UI_ALWAYSRENDERSTRATEGICICONS") return void(looks.iconsAlways = value.empty() ? !looks.iconsAlways : on);

@@ -76,6 +76,10 @@ class MovementDust {
   // A unit drawn this frame, alive, built and seen: its entity id, blueprint id, model, place and turn. Raises what its
   // way of moving and the ground under it raise, by how it moved since the last frame. Nothing while off.
   void AddUnit(uint32_t id, const std::string& blueprint, const Model* model, Vec3 position, const Quat& orientation);
+  // [supcom-fork] (G3: 50,000 units) What AddUnit reads once for a kind of unit (its blueprint), read now: after it AddUnit
+  // for the kind only looks up what is kept, so World::AddFrame gives it its units on another thread (in the frame's order).
+  void Warm(const std::string& blueprint, const Model* model);
+  size_t KindsKnown() const { return kinds_.size(); }  // [supcom-fork] (MOHO64UI_CHECK_SIDE_PASSES: none read on the side pass)
   // Before the scene's pass (it uploads; its shaders made the first time): drops what is over, lists what the view sees.
   void Prepare(const View& view);
   bool Under() const { return drawUnder && groundCount_ > 0; }  // (dust to draw under the units this frame)
@@ -186,6 +190,19 @@ class MovementDust {
   float damp_ = 0.5f;         // how cold and damp the air is up high, for the contrails (0.2 .. 1.4)
   std::unordered_map<std::string, Kind> kinds_;
   std::unordered_map<uint32_t, Unit> unitsSeen_;
+  // [supcom-fork] (G3: 50,000 units) Prepare lets go of the units not seen for a second. It went through every unit kept
+  // for that, every frame (1.7 ms at 50,000 units). A unit's `seen` is set only when AddUnit is given it, so only a
+  // unit not given this frame can be over: the units AddUnit kept this frame and the frame before, in its order
+  // (idsNow_, idsBefore_; both in the ids' order, as the frames' units come); a unit given the frame before and not
+  // now is noted with its `seen` (goneSince_, the oldest first), and Prepare looks only at the oldest noted, as far as
+  // they are over. The same units let go of at the same frame. Where it cannot be told that way (ids out of order, the
+  // clock gone back, the first frame): through every unit, as before, and the notes made anew from what is left.
+  // (MOHO64UI_NO_DUST_LISTS: always as before. MOHO64UI_CHECK_DUST_SWEEP: what going through every unit would let go
+  // of, found too and compared; counts in the log.)
+  std::vector<uint32_t> idsNow_, idsBefore_;
+  std::deque<std::pair<uint32_t, double>> goneSince_;
+  double sweptClock_ = -1;
+  uint64_t frame_ = 0, sweptFrame_ = ~0ull;  // (Begin's count; the frame Prepare last let go of units in)
   std::deque<Puff> puffs_;
   std::vector<Trail> trails_;  // (a trail let go of keeps its place in the list until its last point is gone)
   int liveTrails_ = 0;

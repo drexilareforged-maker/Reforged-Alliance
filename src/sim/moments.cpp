@@ -2,6 +2,7 @@
 #include "sim/moments.h"
 
 #include <algorithm>
+#include <chrono>
 #include <memory>
 #include <set>
 #include <unordered_map>
@@ -53,11 +54,10 @@ size_t Moments::CopySince(size_t nMoments, size_t nBuckets, std::vector<Moment>*
   return now;
 }
 
-namespace {
-
 // What the scan looks at after every beat. Everything here reads C++ values of the sim (no Lua, no lookup that
 // inserts: a std::map is read with find, BpInCategory's per-sim cache is not used); its own state is its own.
-class Observer {
+// ([supcom-fork] MomentsWatch's, for the scan and for a game watched as it is played.)
+class MomentsWatch::Observer {
  public:
   explicit Observer(const Sim& sim) {
     // the blueprints in a category, as bits by entity index (the categories as the blueprints were loaded:
@@ -250,7 +250,40 @@ class Observer {
   uint64_t beat_ = 0;
 };
 
-}  // namespace
+MomentsWatch::MomentsWatch(const Sim& sim, Moments* out) : observer_(std::make_unique<Observer>(sim)), out_(out) {
+  std::lock_guard<std::mutex> lock(out_->mutex);
+  out_->armies = static_cast<int>(sim.armies().size());
+  if (out_->fights.size() != sim.armies().size() + 1) out_->fights.assign(sim.armies().size() + 1, {});
+}
+
+MomentsWatch::~MomentsWatch() = default;
+
+// (the scan's afterBeat as it was, 2026-10-23 to 2026-11-28: the beat's moments and fighting into *out)
+void MomentsWatch::Beat(const Sim& sim, const std::vector<HitEvent>& hits, const std::vector<ImpactEvent>& impacts) {
+  const auto t0 = std::chrono::steady_clock::now();
+  const int t = static_cast<int>(sim.tick());
+  moments_.clear();
+  observer_->Beat(sim, hits, impacts, &moments_, &fights_);
+  const size_t bucket = static_cast<size_t>(t / kFightBucketTicks);
+  {
+    std::lock_guard<std::mutex> lock(out_->mutex);
+    out_->moments.insert(out_->moments.end(), moments_.begin(), moments_.end());
+    for (size_t a = 0; a < out_->fights.size() && a < fights_.size(); ++a) {
+      std::vector<FightBucket>& list = out_->fights[a];
+      while (list.size() <= bucket) {
+        FightBucket b;
+        b.tick0 = static_cast<int>(list.size()) * kFightBucketTicks;
+        list.push_back(b);
+      }
+      list[bucket].damage += fights_[a].damage;
+      list[bucket].hits += fights_[a].hits;
+      list[bucket].deaths += fights_[a].deaths;
+    }
+    out_->lastTick = t;
+  }
+  ++beats_;
+  seconds_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+}
 
 bool ScanReplayMoments(const ScanArgs& args, Moments* out, std::atomic<int>* tick, const std::atomic<bool>* cancel) {
   auto fail = [&](const std::string& why) {
@@ -291,12 +324,12 @@ bool ScanReplayMoments(const ScanArgs& args, Moments* out, std::atomic<int>* tic
   if (!sim.Start(session)) return fail("the session could not be started (see the log)");
   std::unique_ptr<Fingerprint> fingerprint = args.fingerprint ? Fingerprint::FromEnvironment(".scan") : nullptr;
   if (fingerprint) fingerprint->Beat(sim, 0);
-  std::unique_ptr<Observer> observer = args.observe ? std::make_unique<Observer>(sim) : nullptr;
   {
     std::lock_guard<std::mutex> lock(out->mutex);
     out->armies = static_cast<int>(sim.armies().size());
     out->fights.assign(sim.armies().size() + 1, {});
   }
+  std::unique_ptr<MomentsWatch> watch = args.observe ? std::make_unique<MomentsWatch>(sim, out) : nullptr;
   Logf(LogLevel::Info, "moments: scanning %s (%zu armies, %d thread(s))%s", args.replay.c_str(), sim.armies().size(),
        ThreadsFromEnvironment(), args.observe ? "" : ", not looking (a check)");
 
@@ -305,36 +338,17 @@ bool ScanReplayMoments(const ScanArgs& args, Moments* out, std::atomic<int>* tic
   CommandStream stream(*data, header->streamOffset);
   int done = 0, paused = 0;
   bool ended = false;
-  std::vector<Moment> moments;
-  std::vector<FightBucket> fights;
   auto afterBeat = [&] {
     if (fingerprint) fingerprint->Beat(sim, static_cast<uint32_t>(done + paused));
     if (tick) tick->store(static_cast<int>(sim.tick()), std::memory_order_release);
-    const int t = static_cast<int>(sim.tick());
-    if (!observer) {
+    if (!watch) {
       std::lock_guard<std::mutex> lock(out->mutex);
-      out->lastTick = t;
+      out->lastTick = static_cast<int>(sim.tick());
       return;
     }
     const std::vector<HitEvent> hits = sim.TakeHits();
     const std::vector<ImpactEvent> impacts = sim.TakeImpacts();
-    moments.clear();
-    observer->Beat(sim, hits, impacts, &moments, &fights);
-    const size_t bucket = static_cast<size_t>(t / kFightBucketTicks);
-    std::lock_guard<std::mutex> lock(out->mutex);
-    out->moments.insert(out->moments.end(), moments.begin(), moments.end());
-    for (size_t a = 0; a < out->fights.size() && a < fights.size(); ++a) {
-      std::vector<FightBucket>& list = out->fights[a];
-      while (list.size() <= bucket) {
-        FightBucket b;
-        b.tick0 = static_cast<int>(list.size()) * kFightBucketTicks;
-        list.push_back(b);
-      }
-      list[bucket].damage += fights[a].damage;
-      list[bucket].hits += fights[a].hits;
-      list[bucket].deaths += fights[a].deaths;
-    }
-    out->lastTick = t;
+    watch->Beat(sim, hits, impacts);
   };
   while (!(cancel && cancel->load(std::memory_order_acquire))) {
     if (args.ticks > 0 && done >= args.ticks) {

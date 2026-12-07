@@ -3,6 +3,7 @@
 // lower case with forward slashes ("/lua/system/blueprints.lua"). When several search paths
 // hold the same virtual file, the one mounted first wins.
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -29,8 +30,40 @@ class Vfs {
   static std::string Normalize(std::string_view path);
 
   // Add a search path. hostPath is a directory or an archive; mountPoint is a virtual dir.
-  // Returns false when the host path does not exist.
-  bool Mount(const std::string& hostPath, const std::string& mountPoint);
+  // Returns false when the host path does not exist. [supcom-fork] quiet: without the log's line (a copy of mounts
+  // the log has already named).
+  bool Mount(const std::string& hostPath, const std::string& mountPoint, bool quiet = false);
+
+  // [supcom-fork] The search paths as mounted, in order (host path, mount point), the files kept in memory left out:
+  // to mount the same again in a copy of one's own (ui/user/identity.cpp reads that copy on a thread of its own).
+  std::vector<std::pair<std::string, std::string>> MountList() const;
+
+  // [supcom-fork] What the game reads under `dir`, as one number: for each file that is seen there (the first search
+  // path's), in path order, its virtual path, its size and its bytes' identity: a zip entry's CRC-32 from its
+  // archive's directory (nothing unpacked), a folder's file and a memory file hashed (HashBytes). Only the files
+  // whose extension is one of `exts` (".lua"; empty: all), and none below a folder of `skip` ("/maps/"). Two PCs
+  // that see the same files get the same number, wherever on their disks the files are. `stop` (when given) ends
+  // the walk early, its result then incomplete.
+  struct Identity {
+    uint64_t id = 0;
+    size_t files = 0;
+    uint64_t bytesHashed = 0;  // (of folders' and memory files; zip entries cost nothing)
+    size_t cached = 0;         // (folders' files whose hash the cache had)
+  };
+  // A folder file's hash kept from one run to the next, by its host path, while its size and write time stay.
+  struct HashCache {
+    struct Entry {
+      uint64_t size = 0;
+      int64_t writeTime = 0;
+      uint64_t hash = 0;
+    };
+    std::map<std::string, Entry> entries;
+  };
+  Identity Identify(std::string_view dir, const std::vector<std::string>& exts, const std::vector<std::string>& skip,
+                    const std::atomic<bool>* stop = nullptr, HashCache* cache = nullptr) const;
+  // [supcom-fork] A 64-bit hash of bytes (not cryptographic: it tells copies apart, it does not guard against
+  // someone making two files alike on purpose).
+  static uint64_t HashBytes(std::string_view bytes, uint64_t seed = 0);
 
   // Add a search path that holds one file, `vpath`, whose bytes the host keeps in memory: nothing is written to
   // disk, so programs running side by side each see their own. It takes its place in the search order as Mount

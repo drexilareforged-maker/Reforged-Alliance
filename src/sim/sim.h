@@ -111,6 +111,9 @@ class Army {
   // SetArmyAIPersonality replaces it with a non-empty name. Nothing in the simulation reads it back.
   std::string personality;
   std::vector<int> sources;  // command sources allowed to command this army (army+0x130, replay header)
+  // [supcom-fork] the header's sources, as the game began (ours: a player rejoining takes theirs back, the stream's
+  // ReforgedRestoreSource; RestoreCommandSource below)
+  std::vector<int> headerSources;
   std::vector<int> alliance;  // per army index: 0 enemy, 1 neutral, 2 ally
   std::vector<Unit*> units;   // the army's live units, by entity id
 };
@@ -870,6 +873,11 @@ class Sim {
   std::shared_ptr<void> aiRatingsState, aiIndexState;
   std::shared_ptr<struct PhaseTimer> phaseTimer;  // sim/sim.cpp: MOHO64_PROFILE's phase times (measuring only)
   std::shared_ptr<struct OrderLatency> orderLatency;  // sim/sim.cpp: MOHO64_PROFILE's order latency (ProfileTrackOrder)
+  // [supcom-fork] opt 5 (sim/combat.cpp WeaponsTickParallel): per unit of the parallel weapons stage, by its index in
+  // the stage's list: w2Idle = its W2 turn would do nothing, as its own W1 turn left it; w2Dirty = something that can
+  // change that (SetTarget, a fire thread's wake, SetEnabled, the fire state, SetDesiredTarget, the weapons' deletion)
+  // has happened to it since. W2 passes over a unit that is idle and not dirty. Sized and zeroed at the stage's start.
+  std::vector<uint8_t> w2Idle, w2Dirty;
   // Counts for the debug and stats lines (MOHO64_DEBUG_COMBAT, MOHO64_STATS); nothing in the simulation reads them
   uint64_t firesSeen = 0, projectilesMade = 0, impactsSeen = 0;
   uint64_t cmdOrderChecks = 0;  // (MOHO64_CMDORDER_CHECK: the orders and lists compared)

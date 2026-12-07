@@ -1,4 +1,5 @@
 // Root frames, the cursor, input capture and draggers.
+#include <cmath>
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -7,6 +8,7 @@
 #include <string>
 
 #include "core/log.h"
+#include "maui/interface_scale.h"
 #include "maui/control.h"
 #include "script/script_state.h"
 #include "user/bindings.h"
@@ -131,12 +133,25 @@ int UiManager::CreateRootFrames(lua_State* L, const std::vector<std::pair<int, i
 void UiManager::Resize(int head, int width, int height) {
   if (head < 0) return;
   if (sizes_.size() <= static_cast<size_t>(head)) sizes_.resize(static_cast<size_t>(head) + 1, {0, 0});
-  sizes_[static_cast<size_t>(head)] = {width, height};
+  if (windowSizes_.size() <= static_cast<size_t>(head)) windowSizes_.resize(static_cast<size_t>(head) + 1, {0, 0});
+  // [supcom-fork] (the interface's scale, maui/interface_scale.h: the frame is the window's size over the scale)
+  windowSizes_[static_cast<size_t>(head)] = {width, height};
+  const float scale = InterfaceScale(head);
+  if (head == 0) scaleSerial = InterfaceScaleSerial(), NoteWindowSize(width, height);
+  const float fw = static_cast<float>(width) / scale, fh = static_cast<float>(height) / scale;
+  sizes_[static_cast<size_t>(head)] = {static_cast<int>(std::lround(fw)), static_cast<int>(std::lround(fh))};
   if (Frame* f = GetFrame(head)) {
     f->left.Set(0.0f);
     f->top.Set(0.0f);
-    f->width.Set(static_cast<float>(width));
-    f->height.Set(static_cast<float>(height));
+    f->width.Set(fw);
+    f->height.Set(fh);
+  }
+}
+
+void UiManager::ApplyInterfaceScale(lua_State* L) {
+  for (int head = 0; head < static_cast<int>(windowSizes_.size()); ++head) {
+    const auto size = windowSizes_[static_cast<size_t>(head)];
+    if (size.first > 0 && size.second > 0) OnResize(L, head, size.first, size.second);
   }
 }
 
@@ -156,8 +171,8 @@ void UiManager::OnResize(lua_State* L, int head, int width, int height) {
     lua_gettable(L, -2);
     if (lua_isfunction(L, -1)) {
       lua_pushnumber(L, head);
-      lua_pushnumber(L, width);
-      lua_pushnumber(L, height);
+      lua_pushnumber(L, this->width(head));  // [supcom-fork] (the frame's: the window's over the scale)
+      lua_pushnumber(L, this->height(head));
       ok = lua_pcall(L, 3, 0, top + 1) == 0;
     }
   }
@@ -230,6 +245,10 @@ class AlphaScaledTarget : public DrawTarget {
   }
   void DrawGlyph(const GlyphMask& glyph, int x, int y, uint32_t color) override { to_.DrawGlyph(glyph, x, y, Scaled(color)); }
   void DrawPixels(const uint32_t* pixels, int width, int height, int x, int y) override { to_.DrawPixels(pixels, width, height, x, y); }
+  float Scale() const override { return to_.Scale(); }  // [supcom-fork] (the interface's scale, draw/draw.h)
+  void DrawPixelsBelow(const uint32_t* pixels, int width, int height, float x, float y) override {
+    to_.DrawPixelsBelow(pixels, width, height, x, y);
+  }
 
  private:
   uint32_t Scaled(uint32_t color) const {
@@ -437,6 +456,18 @@ namespace {
 UiManager& Ui(lua_State* L) { return UserState::From(L)->ui(); }
 
 // GetFrame(head) (0x83f4f0)
+// [supcom-fork] OURS (2026-12-06, maui/interface_scale.h): moho64ui_InterfaceScale(): the interface's scale (1: the
+// original's pixels); moho64ui_SetInterfaceScale(s): a new one (0.5 .. 3), taken up by the window at its next frame
+// (every head laid out again, as after a resize). The Options' "Interface Scale" (reforged_ui_scale) sets it.
+int l_InterfaceScale(lua_State* L) {
+  lua_pushnumber(L, InterfaceScale(0));
+  return 1;
+}
+int l_SetInterfaceScale(lua_State* L) {
+  SetInterfaceScale(static_cast<float>(luaL_checknumber(L, 1)));
+  return 0;
+}
+
 int l_GetFrame(lua_State* L) {
   if (lua_gettop(L) != 1)
     return luaL_error(L, "%s\n  expected %d args, but got %d", "frame GetFrame(int head)", 1, lua_gettop(L));
@@ -654,6 +685,8 @@ int l_InterfacePng(lua_State* L) {
 void RegisterFrameBindings(lua_State* L) {
   SetGlobal(L, "InternalCreateFrame", l_InternalCreateFrame);
   SetGlobal(L, "GetFrame", l_GetFrame);
+  SetGlobal(L, "moho64ui_InterfaceScale", l_InterfaceScale);  // [supcom-fork]
+  SetGlobal(L, "moho64ui_SetInterfaceScale", l_SetInterfaceScale);
   SetGlobal(L, "GetNumRootFrames", l_GetNumRootFrames);
   SetGlobal(L, "ClearFrame", l_ClearFrame);
   SetMethod(L, "CMauiFrame", "GetTopmostDepth", l_Frame_GetTopmostDepth);

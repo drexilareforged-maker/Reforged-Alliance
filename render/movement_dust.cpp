@@ -7,7 +7,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <initializer_list>
+#include <unordered_set>  // [supcom-fork]
+#include <utility>
 
+#include "cpu_times.h"  // [supcom-fork] (measuring only: Prepare's parts)
 #include "dds.h"
 #include "json.h"
 #include "lighting.h"
@@ -355,6 +358,8 @@ void MovementDust::Clear() {
   puffs_.clear();
   trails_.clear();
   unitsSeen_.clear();
+  idsNow_.clear(), idsBefore_.clear(), goneSince_.clear();  // [supcom-fork] (movement_dust.h)
+  sweptClock_ = -1;
   lastClock_ = -1;
 }
 
@@ -539,6 +544,7 @@ const MovementDust::Kind& MovementDust::KindOf(const std::string& blueprint) {
 }
 
 void MovementDust::Begin(double clock, bool on, const Weather& w, Vec3 eye) {
+  ++frame_;  // [supcom-fork] (movement_dust.h)
   if (lastClock_ >= 0 && clock < lastClock_ - 1) Clear();  // (a game started over, or played back from earlier)
   lastClock_ = clock;
   clock_ = clock;
@@ -560,12 +566,17 @@ void MovementDust::Begin(double clock, bool on, const Weather& w, Vec3 eye) {
   trailWide_ = 0.7f + 0.9f * damp_;
 }
 
+void MovementDust::Warm(const std::string& blueprint, const Model* model) {  // [supcom-fork] (movement_dust.h)
+  if (on_ && model && model->ok && !blueprint.empty()) KindOf(blueprint);
+}
+
 void MovementDust::AddUnit(uint32_t id, const std::string& blueprint, const Model* model, Vec3 position, const Quat& orientation) {
   if (!on_ || !model || !model->ok || blueprint.empty()) return;
   ++units;
   const Kind& kind = KindOf(blueprint);
   if (kind.move == Kind::None || kind.move == Kind::Water) return;
   Unit& u = unitsSeen_[id];
+  idsNow_.push_back(id);  // [supcom-fork] (movement_dust.h: the units kept this frame, for Prepare)
   const double dt = clock_ - u.clock;
   // (first seen, after a gap, or moved farther than it can go: from here on)
   const bool jumped = u.clock >= 0 && dt >= 0 && Length(position - u.place) > std::max(kind.maxSpeed, 1.0f) * static_cast<float>(dt) * 3 + 2;
@@ -818,17 +829,98 @@ bool MovementDust::Init() {
 void MovementDust::Prepare(const View& view) {
   groundCount_ = sprayCount_ = segments_ = trailsDrawn_ = trailPoints_ = 0;
   if (!on_) return;
-  // units not seen for a second are gone (dead, out of sight, the map changed): their contrails let go of
-  for (auto it = unitsSeen_.begin(); it != unitsSeen_.end();) {
-    if (clock_ - it->second.seen <= 1.0 && it->second.seen <= clock_) {
-      ++it;
-      continue;
+  // ([supcom-fork] measuring only, MOHO64UI_RENDER_SIDEPARTS with MOHO64UI_RENDER_PARTS: this in its parts)
+  static const bool parts = std::getenv("MOHO64UI_RENDER_SIDEPARTS") != nullptr;
+  const char* outerPart = CpuTimes::Current();
+  if (parts) CpuTimes::Part("dust: the units not seen let go of");
+  struct PartBack {
+    bool on;
+    const char* to;
+    ~PartBack() {
+      if (on) CpuTimes::Part(to);
     }
+  } partBack{parts, outerPart};
+  // units not seen for a second are gone (dead, out of sight, the map changed): their contrails let go of
+  // ([supcom-fork] G3: 50,000 units; movement_dust.h, goneSince_: by the units noted as not given, where that can be told)
+  static const bool listsOff = std::getenv("MOHO64UI_NO_DUST_LISTS") != nullptr;
+  static const bool sweepCheck = std::getenv("MOHO64UI_CHECK_DUST_SWEEP") != nullptr;
+  auto over = [&](const Unit& u) { return !(clock_ - u.seen <= 1.0 && u.seen <= clock_); };
+  auto letGo = [&](std::unordered_map<uint32_t, Unit>::iterator it) {
     for (int slot : it->second.trails)
       if (slot >= 0 && slot < static_cast<int>(trails_.size()) && trails_[static_cast<size_t>(slot)].unit == it->first)
         trails_[static_cast<size_t>(slot)].live = false;
-    it = unitsSeen_.erase(it);
+    return unitsSeen_.erase(it);
+  };
+  auto rising = [](const std::vector<uint32_t>& ids) {
+    for (size_t k = 1; k < ids.size(); ++k)
+      if (ids[k] <= ids[k - 1]) return false;
+    return true;
+  };
+  if (sweptFrame_ == frame_) {
+    // (Prepare again in the frame it has swept in, a further view's: no unit's `seen` has grown older since, none is over)
+  } else if (!listsOff && sweptClock_ >= 0 && clock_ >= sweptClock_ && goneSince_.size() <= 4 * unitsSeen_.size() + 1024 && rising(idsNow_) && rising(idsBefore_)) {
+    std::vector<uint32_t> wouldGo, went;  // (the check's: what going through every unit would let go of; what was let go of)
+    if (sweepCheck)
+      for (const auto& [id, u] : unitsSeen_)
+        if (over(u)) wouldGo.push_back(id);
+    // those given the frame before and not now: noted with their `seen` (the frame before's clock: the notes in its order)
+    size_t now = 0;
+    for (uint32_t id : idsBefore_) {
+      while (now < idsNow_.size() && idsNow_[now] < id) ++now;
+      if (now < idsNow_.size() && idsNow_[now] == id) continue;
+      auto it = unitsSeen_.find(id);
+      if (it != unitsSeen_.end()) goneSince_.push_back({id, it->second.seen});
+    }
+    // the oldest noted that are over: let go of (one given again since, or gone already: its note dropped)
+    while (!goneSince_.empty()) {
+      const auto [id, seen] = goneSince_.front();
+      auto it = unitsSeen_.find(id);
+      if (it == unitsSeen_.end() || it->second.seen != seen) {
+        goneSince_.pop_front();
+        continue;
+      }
+      if (!over(it->second)) break;  // (nor are those noted after it: their `seen` is no older)
+      if (sweepCheck) went.push_back(id);
+      letGo(it);
+      goneSince_.pop_front();
+    }
+    if (sweepCheck) {
+      static uint64_t sweeps = 0, units = 0, wrong = 0;
+      std::sort(wouldGo.begin(), wouldGo.end()), std::sort(went.begin(), went.end());
+      ++sweeps, units += wouldGo.size();
+      if (wouldGo != went) ++wrong;
+      if (sweeps % 500 == 0)
+        printf("render: dust sweep check: %llu frames' units let go of by the notes, %llu units in all, %llu frames not the same as going through every "
+               "unit (%zu units kept, %zu notes)\n",
+               static_cast<unsigned long long>(sweeps), static_cast<unsigned long long>(units), static_cast<unsigned long long>(wrong), unitsSeen_.size(),
+               goneSince_.size());
+    }
+  } else {
+    for (auto it = unitsSeen_.begin(); it != unitsSeen_.end();) {
+      if (!over(it->second)) {
+        ++it;
+        continue;
+      }
+      it = letGo(it);
+    }
+    // (the notes made anew: every unit left that was not given this frame, the oldest `seen` first)
+    goneSince_.clear();
+    if (!listsOff) {
+      const std::unordered_set<uint32_t> given(idsNow_.begin(), idsNow_.end());
+      std::vector<std::pair<double, uint32_t>> left;
+      for (const auto& [id, u] : unitsSeen_)
+        if (!given.count(id)) left.push_back({u.seen, id});
+      std::sort(left.begin(), left.end());
+      for (const auto& [seen, id] : left) goneSince_.push_back({id, seen});
+    }
   }
+  if (sweptFrame_ != frame_) {
+    idsBefore_.swap(idsNow_);
+    idsNow_.clear();
+    sweptClock_ = clock_;
+    sweptFrame_ = frame_;
+  }
+  if (parts) CpuTimes::Part("dust: puffs and contrails listed");
   // what is over: the puffs older than the longest life (the others over are passed by below), the contrails' oldest points
   while (!puffs_.empty() && clock_ - puffs_.front().born > 6.0) puffs_.pop_front();
   liveTrails_ = 0;

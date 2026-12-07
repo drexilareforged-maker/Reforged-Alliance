@@ -36,7 +36,8 @@
 //      +0x1d0 while its no-rush ticks run, around its start plus the offsets at height 0, grey 0.2, inner
 //      0.1 / 1, outer 1 / 2; the engine's ArmyView::start, noRushTicks, noRushRadius, noRushOffset, ui
 //      REQUESTS 45).
-//   Without a focus army (an observer) passes 2 to 5 have no units.
+//   Without a focus army (an observer) passes 2 to 5 have no units. OURS: pass 4 also for a unit that is not the
+//   focus army's, and for an observer's (range_RenderHighlightedAll, on at first).
 // - What a filter's ring measures goes by its NAME (sBlueprintExtractors 0x7ed4b0; a name not there has
 //   no rings), of the unit as it is now (Extract, passes 2 to 4; the place the unit is drawn at this
 //   frame, UserEntity::GetInterpolatedTransform) or of a blueprint at a place (Range, pass 1):
@@ -147,6 +148,10 @@ struct RangeStore : UserState::Extra {
   // switches the three on unless the profile says otherwise); range_Fill off, ren_Ranges on; the
   // thickness coefficients 1/1024.
   bool selected = false, highlighted = false, build = false, fill = false, ranges = true;
+  // OURS (2026-12-01, the QoL list's "Rings for all"): pass 4 also for a unit under the mouse that is not the focus
+  // army's (an enemy's, an ally's; any unit for an observer), in the rollover colour. range_RenderHighlightedAll,
+  // on at first; the Options' "Range rings of any unit under the mouse" sets it.
+  bool highlightedAll = true;
   float innerCoeff = 1.0f / 1024, outerCoeff = 1.0f / 1024;
   std::map<std::string, BlueprintRanges> blueprints;
   // The last scene the world view was given (for the test hook): its groups, and per group its pass, its
@@ -460,7 +465,19 @@ void Passes(lua_State* L, RangeStore& store, const RangeView& view, std::vector<
       out->push_back(std::move(p));
     }
   }
-  if (own < 0) return;
+  // 4 for a unit that is not the focus army's (ours: highlightedAll), and for an observer's any unit
+  auto others = [&]() {
+    if (!store.highlighted || !store.highlightedAll || view.rollover == 0xffffffffu) return;
+    const UnitView* u = UserUnitView(L, view.rollover);
+    if (!u || u->army == own || u->beingBuilt) return;
+    const std::vector<Unit> one = {{view.rollover, u, &kindOf(u->blueprint)}};
+    for (size_t i = 0; i < entries.size(); ++i)
+      if (!isCombo(entries[i]->first)) ringsOf("highlighted", i, entries[i]->second.rollover, one, nullptr, out);
+  };
+  if (own < 0) {
+    others();
+    return;
+  }
   // 3. worked out first: pass 2 leaves out the selected units that have a ring here (FAF)
   std::vector<Pass> selected;
   std::set<uint32_t> ringed;
@@ -503,6 +520,7 @@ void Passes(lua_State* L, RangeStore& store, const RangeView& view, std::vector<
         if (!isCombo(entries[i]->first)) ringsOf("highlighted", i, entries[i]->second.rollover, one, nullptr, out);
     }
   }
+  others();
   // 5. the focus army's no-rush circle while its timer runs (ExtractFocusArmyNoRushRange 0x7ef1c0, drawn at
   // 0x7eebd7 .. 0x7eec43 with no switch of its own: grey 0.2 with glow 0.2, the Inner pair 0.1 / 1, the Outer 1 / 2)
   static const std::string noRushName = "NoRush";
@@ -657,6 +675,7 @@ const RangeVar kRangeVars[] = {
     {"RANGE_RENDERHIGHLIGHTED", "range_RenderHighlighted", &RangeStore::highlighted, nullptr},
     {"RANGE_RENDERBUILD", "range_RenderBuild", &RangeStore::build, nullptr},
     {"RANGE_FILL", "range_Fill", &RangeStore::fill, nullptr},
+    {"RANGE_RENDERHIGHLIGHTEDALL", "range_RenderHighlightedAll", &RangeStore::highlightedAll, nullptr},  // (ours)
     {"RANGE_INNERTHICKNESSCOEFF", "range_InnerThicknessCoeff", nullptr, &RangeStore::innerCoeff},
     {"RANGE_OUTERTHICKNESSCOEFF", "range_OuterThicknessCoeff", nullptr, &RangeStore::outerCoeff},
     {"REN_RANGES", "ren_Ranges", &RangeStore::ranges, nullptr},

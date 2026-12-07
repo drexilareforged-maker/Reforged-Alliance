@@ -224,6 +224,16 @@ uint32_t HiddenOutlines::Mark(Vec3 color, bool building, uint32_t id, float stre
   return static_cast<uint32_t>(index + 1) | unit << 8 | strong << 16 | (building ? 1u : 0u) << 24;
 }
 
+uint32_t HiddenOutlines::MarkWould(Vec3 color, bool building, uint32_t id, float strength) const {  // [supcom-fork] (Mark's, nothing kept)
+  const uint32_t strong = static_cast<uint32_t>(std::lround(Clamp(strength, 0, 1) * 255.0f));
+  if (strong == 0) return 0;
+  size_t index = 0;
+  while (index < palette_.size() && (palette_[index].x != color.x || palette_[index].y != color.y || palette_[index].z != color.z)) ++index;
+  if (index == palette_.size() && palette_.size() >= 255) return 0;
+  const uint32_t unit = (id ^ (id >> 8) ^ (id >> 16) ^ (id >> 24)) & 0xffu;
+  return static_cast<uint32_t>(index + 1) | unit << 8 | strong << 16 | (building ? 1u : 0u) << 24;
+}
+
 void HiddenOutlines::Masks(MeshRenderer* meshes, const View& screen, gfx::Texture sceneDepth, int sceneWidth, int sceneHeight, float zNear,
                            bool shifted) {
   drawn = false;

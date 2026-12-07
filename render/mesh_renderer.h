@@ -69,6 +69,11 @@ class MeshRenderer {
   // The battle scars and snow of the model added last (unit_wear.h; World::unitScars, unitSnow): its look this frame,
   // its marks laid in the bone buffer after the shells' hits (Prepare). Without it a model wears nothing of its own.
   void Wear(const WearLook& look);
+  // [supcom-fork] (G3: 50,000 units) How many models have been added this frame, and Wear for the model that was the last
+  // added when Added() was that number less one: a unit's wear worked out on another thread (World::AddFrame's side
+  // passes) is laid on its model after the frame's units are listed, as Wear would have laid it.
+  size_t Added() const { return entries_.size(); }
+  void WearAt(size_t index, const WearLook& look);
   // [machinery] The model just added is a factory whose belt has moved `amount` along its strip (Machinery::PoseUnit;
   // below 0: none). Not with a ghost's tint or treads.
   void Belt(float amount);
@@ -352,6 +357,48 @@ class MeshRenderer {
     entries_.push_back(e);
     culls_.push_back({e.centre, e.radius, e.sizeRadius, e.flags});
   }
+  // [supcom-fork] (Add's own: the entry it makes from those values, in `out`; false: none, as Add adds none)
+  bool MakeAdded(Entry* out, const Model* model, const Mat4& world, Vec3 teamColor, float built, const Pose* pose, const Vec3* tint,
+                 const float* treads, uint32_t key) const;
+
+ public:
+  // [supcom-fork] (G3: 50,000 units) Models added apart, for a caller that lists its models on several threads at once
+  // (World::AddFrame's unit listing): each thread adds to a list of its own - AddTo is Add (the same entry made from the
+  // same values, MakeAdded), SeeThroughGhostIn is SeeThroughGhost on the list's last - and the frame's thread then takes the
+  // lists' models in the order they would have been added in (TakeListed): the frame's list is then as Add's calls in that
+  // order would have left it. Nothing here writes what Add reads (the levels of the frame before, `addingScenery`).
+  struct Listed {
+    std::vector<Entry> entries;
+    std::vector<Cull> culls;
+    size_t Size() const { return entries.size(); }
+    void Clear() { entries.clear(), culls.clear(); }
+    void Resize(size_t count) { entries.resize(count), culls.resize(count); }  // (the last ones let go of again)
+  };
+  void AddTo(Listed* to, const Model* model, const Mat4& world, Vec3 teamColor, float built = 1, const Pose* pose = nullptr,
+             const Vec3* tint = nullptr, const float* treads = nullptr, uint32_t key = 0) const;
+  static void SeeThroughGhostIn(Listed* to);
+  void TakeListed(const Listed& from, size_t begin, size_t end);
+  // (TakeListed in two, for lists taken by several threads at once: room for `count` more models, whose first place is
+  // returned; then each list's models laid at their places, PlaceListed: any thread, each place written once)
+  size_t RoomForListed(size_t count);
+  void PlaceListed(size_t at, const Listed& from, size_t begin, size_t end);
+  // MarkLast's own for the model that is the `index`-th of the frame's list (one TakeListed took: its mark laid after)
+  void MarkAt(size_t index, uint32_t mark) {
+    if (mark && index < entries_.size()) {
+      entries_[index].mark = mark;
+      ++marks_;
+    }
+  }
+  uint32_t MarkOf(size_t index) const { return index < entries_.size() ? entries_[index].mark : 0; }  // (checks)
+  // (checks: MOHO64UI_CHECK_UNIT_LIST) whether the frame's models from the `at`-th on are `from`'s [begin, end) and no
+  // more: every field of each but its mark (hidden outlines: laid after, MarkAt), or with `marksToo` its mark as well
+  bool SameAsListed(size_t at, const Listed& from, size_t begin, size_t end, bool marksToo = false) const;
+  // (checks) the frame's models from the `from`-th on copied to `to`; and the frame's list cut back to its first `count`
+  // (its marks counted anew): the check takes the workers' lists again as an unchecked frame takes them, and compares
+  void CopyListed(size_t from, Listed* to) const;
+  void CutListed(size_t count);
+
+ private:
   struct Item {
     const ModelLod* lod;
     Entry* entry;
@@ -470,6 +517,35 @@ class MeshRenderer {
   bool grimeWanted_ = false;
   std::vector<Vec4> wearRows_;
   bool prepared_ = false;
+  // [supcom-fork] (WearAt's parts: what it sets on the model; the look's rows copied to `to`)
+  static int WearOnto(Entry* e, const WearLook& look);
+  static void WearRowsTo(Vec4* to, const WearLook& look);
+
+ public:
+  // [supcom-fork] (G3: 50,000 units) WearAt for many models, on several threads at once (World::AddFrame, after its units
+  // are listed: 50,000 WearAt calls took 3.9 ms of a frame). WearRowCount: how many rows WearAt lays for a look (0: it
+  // lists none). The caller counts, in the order it would have called WearAt in, how many looks have rows and how many
+  // rows in all; WearRoom makes room for them and says where they begin; WearPlace is then WearAt for one model with its
+  // places given (the n-th look with rows: wearsAt + n; its rows: rowsAt + the rows of those before): the frame's lists
+  // are then as the WearAt calls in that order would have left them. WearPlace on any thread, each model and place once;
+  // WearGrime: one of the looks had grime (WearAt notes it).
+  static int WearRowCount(const WearLook& look) { return look.count * 3 + (look.dirt ? kDirtRows : 0) + (look.grime ? kGrimeRows : 0); }
+  void WearRoom(size_t wears, size_t rows, size_t* wearsAt, size_t* rowsAt);
+  void WearRoomBack(size_t wearsAt, size_t rowsAt) { wears_.resize(wearsAt), wearRows_.resize(rowsAt); }  // (the room let go of again)
+  void WearPlace(size_t index, const WearLook& look, size_t wearAt, size_t rowAt);
+  void WearGrime() { grimeWanted_ = true; }
+  // (checks: MOHO64UI_CHECK_UNIT_LIST) all the wear laid this frame: kept; taken back to what was kept; compared
+  struct WearKept {
+    std::vector<float> onModels;  // (each model's four)
+    std::vector<WearRows> wears;
+    std::vector<Vec4> rows;
+    bool grime = false;
+  };
+  void WearKeep(WearKept* kept) const;
+  void WearBack(const WearKept& kept);
+  bool WearSame(const WearKept& kept) const;
+
+ private:
 
   // motion: each keyed model's place and bones of the frame before (its bones' rows in lastRows_, from
   // `bones` on in fours of floats; -1: at rest); what Prepare saves for the next frame; and the frame's

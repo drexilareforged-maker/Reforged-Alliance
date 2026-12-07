@@ -271,6 +271,20 @@ void EndDragger(lua_State* L, UiManager& ui) {
   ui.draggerKey = 0;
 }
 
+// [supcom-fork] The dragger's key: a button event's KeyCode (1 left, 2 middle, 3 right), or the button's name as FAF's
+// own draggers give it ('LBUTTON', 'MBUTTON', 'RBUTTON': /lua/ui/controls/draggers/radial.lua for the area attack,
+// rectangle.lua). Before, a name read as the number 0, which no release matches: such a dragger never heard its
+// release and took every mouse move from then on (found 2026-11-28 with our area reclaim's drag).
+int DraggerKeyArg(lua_State* L, int index) {
+  if (lua_type(L, index) == LUA_TSTRING) {
+    const std::string name = lua_tostring(L, index);
+    if (name == "LBUTTON") return 1;
+    if (name == "MBUTTON") return 2;
+    if (name == "RBUTTON") return 3;
+  }
+  return static_cast<int>(lua_tonumber(L, index));
+}
+
 // PostDragger(originFrame, keycode, dragger)
 int l_PostDragger(lua_State* L) {
   UiManager& ui = UserState::From(L)->ui();
@@ -292,7 +306,7 @@ int l_PostDragger(lua_State* L) {
   if (lua_istable(L, 3)) {
     lua_pushvalue(L, 3);
     ui.draggerRef = luaL_ref(L, LUA_REGISTRYINDEX);
-    ui.draggerKey = static_cast<int>(lua_tonumber(L, 2));
+    ui.draggerKey = DraggerKeyArg(L, 2);
   }
   return 0;
 }

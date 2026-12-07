@@ -742,10 +742,15 @@ void Surf::Throw(const Puff& p) {
   while (puffs_.size() > static_cast<size_t>(kMostPuffs)) puffs_.pop_front();  // (the oldest let go first)
 }
 
+bool Surf::MayAddShip(const std::string& blueprint, const Model* model, Vec3 position) const {  // [supcom-fork] (AddShip's first tests as they were; surf.h)
+  if (!on_ || side_ || !model || !model->ok || blueprint.empty() || sprayStrength <= 0) return false;
+  if (std::fabs(position.y - level_) > 0.6f) return false;  // (not on the water: under it, or in the air)
+  return true;
+}
+
 void Surf::AddShip(uint32_t id, const std::string& blueprint, const Model* model, Vec3 position, const Quat& orientation, float rise, float slopeX,
                    float slopeZ) {
-  if (!on_ || side_ || !model || !model->ok || blueprint.empty() || sprayStrength <= 0) return;
-  if (std::fabs(position.y - level_) > 0.6f) return;  // (not on the water: under it, or in the air)
+  if (!MayAddShip(blueprint, model, position)) return;
   const Kind& kind = KindOf(blueprint);
   if (!kind.ship) return;
   Ship& s = ships_[id];

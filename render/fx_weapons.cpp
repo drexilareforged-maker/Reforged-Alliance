@@ -321,7 +321,7 @@ function __fxWeaponsTick()
     local f = F(w)
     local u = f.unit
     if not f.dead and not __fxDead(Id(u)) and not rawget(u, 'Dead') then
-      -- ([retarget] the engine's target check: a weapon whose script let its target go - FAF's RackSalvoFireReadyState
+      -- ([retarget] the engine's target check: a weapon whose script let its target go - the scripts' RackSalvoFireReadyState
       -- resets it when no shot has gone in its reload and 3 s, which a slow turret on a far point (the Mavor) needs
       -- longer than to aim - finds the stand's point again, as the engine finds the target still there; before, the
       -- Mavor never fired in the stand)

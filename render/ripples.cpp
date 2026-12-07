@@ -276,11 +276,17 @@ void Ripples::AddShot(uint32_t id, Vec3 p, bool stopped, float size) {
   Add(p.x, p.z, std::clamp(0.4f + size * 0.6f, 0.4f, 1.2f), 1.0f);
 }
 
-void Ripples::AddHull(uint32_t id, Vec3 position, const Quat& orientation, Vec3 lo, Vec3 hi) {
-  if (!on_ || side_ || !haveWater_ || !map_) return;
+bool Ripples::MayAddHull(Vec3 position, Vec3 lo, Vec3 hi) const {  // [supcom-fork] (AddHull's first tests as they were; ripples.h)
+  if (!on_ || side_ || !haveWater_ || !map_) return false;
   const float bottom = position.y + lo.y, top = position.y + hi.y;
-  if (bottom > level_ + 6 || top < level_ - 2) return;  // (high above the water, or deep under it)
-  if (map_->Height(position.x, position.z) >= level_ - 0.02f) return;  // (on dry land: most units, not looked up)
+  if (bottom > level_ + 6 || top < level_ - 2) return false;  // (high above the water, or deep under it)
+  if (map_->Height(position.x, position.z) >= level_ - 0.02f) return false;  // (on dry land: most units, not looked up)
+  return true;
+}
+
+void Ripples::AddHull(uint32_t id, Vec3 position, const Quat& orientation, Vec3 lo, Vec3 hi) {
+  if (!MayAddHull(position, lo, hi)) return;
+  const float bottom = position.y + lo.y, top = position.y + hi.y;
   Hull& h = hulls_[id];
   const bool known = h.clock >= 0 && clock_ >= h.clock && clock_ - h.clock < 1.0;
   h.stamp = stamp_;

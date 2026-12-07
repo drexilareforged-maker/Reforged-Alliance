@@ -51,6 +51,11 @@ class BeatExchange {
 
   // Peers' checksums that have arrived since the last call, for the sim to compare with its own.
   virtual void TakePeerChecksums(std::vector<std::pair<uint8_t, BeatChecksum>>* out) = 0;
+
+  // [supcom-fork] Rejoining (ours, 2026-12-02; sim/lockstep.h): `client`, left out of the game earlier, is in it again
+  // from `fromBeat` on: its batches are waited for from that beat, and it is sent this client's beats from now. Called
+  // by every client's lockstep at the same merged beat.
+  virtual void Readmit(uint8_t /*client*/, uint32_t /*fromBeat*/) {}
 };
 
 }  // namespace moho

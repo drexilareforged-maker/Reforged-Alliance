@@ -57,6 +57,8 @@ class HiddenOutlines {
   // The mark for MeshRenderer::MarkLast: `color` as the screen shows it (0..1), whether it is a building, its
   // entity id, its strength (Strength). 0 (no mark) when it is too faint to be seen.
   uint32_t Mark(Vec3 color, bool building, uint32_t id, float strength);
+  // [supcom-fork] (checks: MOHO64UI_CHECK_UNIT_LIST) the mark Mark would give with the colours it has now, nothing kept
+  uint32_t MarkWould(Vec3 color, bool building, uint32_t id, float strength) const;
   // After the scene's last solid pass, before its finishing passes (it begins passes of its own): the marked
   // units the scene drew, again, by `screen` (the scene's view at the screen's size, without the jitter), each
   // layer into its picture. `sceneDepth`: the scene's depth target, `sceneWidth` x `sceneHeight` (its samples:

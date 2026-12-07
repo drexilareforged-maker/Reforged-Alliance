@@ -47,6 +47,20 @@ int l_NoticesSeen(lua_State*) {
   return 0;
 }
 
+// [supcom-fork] the menu's start (SetMenuStart), handed over once
+std::string g_startScreen, g_startJoin;
+
+int l_MenuStart(lua_State* L) {
+  std::lock_guard<std::mutex> hold(g_lock);
+  if (g_startScreen.empty() && g_startJoin.empty()) return lua_pushnil(L), 1;
+  lua_newtable(L);
+  lua_pushstring(L, g_startJoin.empty() ? "screen" : "join");
+  lua_pushstring(L, (g_startJoin.empty() ? g_startScreen : g_startJoin).c_str());
+  lua_rawset(L, -3);
+  g_startScreen.clear(), g_startJoin.clear();
+  return 1;
+}
+
 int l_AddNoticeForTests(lua_State* L) {
   if (!TestFileWritesAllowed()) return luaL_error(L, "moho64ui_AddNoticeForTests: only in a run with a test script");
   AddMenuNotice(luaL_checkstring(L, 1));
@@ -71,10 +85,16 @@ std::string RunLogFile() {
   return g_log;
 }
 
+void SetMenuStart(const std::string& screen, const std::string& join) {
+  std::lock_guard<std::mutex> hold(g_lock);
+  g_startScreen = screen, g_startJoin = join;
+}
+
 void RegisterNoticeBindings(lua_State* L) {
   SetGlobal(L, "moho64ui_Notices", l_Notices);
   SetGlobal(L, "moho64ui_NoticesSeen", l_NoticesSeen);
   SetGlobal(L, "moho64ui_AddNoticeForTests", l_AddNoticeForTests);
+  SetGlobal(L, "moho64ui_MenuStart", l_MenuStart);  // [supcom-fork]
 }
 
 }  // namespace moho::ui

@@ -40,6 +40,9 @@
 #include "core/trace.h"
 #include "core/vfs.h"
 #include "maui/control.h"
+#include "maui/interface_scale.h"     // [supcom-fork]
+#include "maui/scaled_world_source.h"  // [supcom-fork]
+#include "draw/scaled_target.h"        // [supcom-fork]
 #include "maui/texture_info.h"
 #ifdef MOHO64UI_WORLD_PICTURE
 #include "render/remasters.h"
@@ -60,6 +63,8 @@
 #include "user/freeze_dump.h"
 #include "user/keymap.h"
 #include "user/notices.h"
+#include "net/gpgnet.h"  // [supcom-fork]
+#include "user/identity.h"  // [supcom-fork]
 #include "user/retest.h"
 #include "user/user_state.h"
 
@@ -98,6 +103,7 @@ Options* g_opts = nullptr;
 int width = 1920, height = 1080;  // --size: the head's size in pixels
 bool dumpUi = false;              // --dump-ui: log the control tree at the end
 std::string screenshot;           // --screenshot file.png: draw the head at the end and save the picture
+std::string uiScaleArg;           // [supcom-fork] --ui-scale <s>: the interface's scale, before the player's option reforged_ui_scale
 bool windowed = false;            // --window: run live in a window until it is closed
 bool noSound = false;             // --no-sound: a live window without the sound device
 // The world shown by the renderer in the window itself, the interface laid over it on the card
@@ -147,16 +153,10 @@ std::vector<std::string> moreMaps, moreMods, remastersFolders, fafRemastersFolde
 // with that mod on (its MODS.json: GameSession::MountModRemasters).
 std::string remastersModsRoot;
 std::string ownFolder;
-// M28AI in the lobby: our variant (the repository's mods/m28-variant, maudlin27's AI made faster, the same decisions:
-// its README) in place of the original v326 (the engine, Chris's item 20: his lobby ran the original, so the AI's
-// speed-ups did nothing for him). The original stays mounted, not selectable, so that a replay of a game played with
-// it plays with it (a replay names its mods by uid; without the original's files it ran with no M28 at all and left
-// the game at beat 10, 2026-10-28); the player's M28 in his active mods becomes the variant (both in
-// ui/data/hook/lua/mods.lua). --m28 original: the original, without the variant (for checks). --our-mods <folder>:
-// the folder holding m28-variant; without it, beside the program or in its source tree.
-bool originalM28 = false;
+// --our-mods <folder>: the folder holding our mods' fixes (mods/<name>); without it, beside the program or in its source
+// tree. [supcom-fork] 2026-12-01: the M28AI variant upstream mounted from there is out of Reforged (the user: "remove
+// m28 and everything related to it"), its mount and --m28 with it; the variant is kept in the project's archive.
 std::string ourMods;
-std::string m28Variant;  // the variant's folder when it is used (else empty)
 bool noWorld = false;             // --no-world: a launched game gets no picture of the world (no graphics device is opened)
 // --shader-cache <folder> (checks): the pictures' devices keep their compiled shaders and the driver's pipelines there
 // ("-": none kept), not in the player's own folder (%LOCALAPPDATA%/FA Remastered/shaders, which every run without it
@@ -165,7 +165,20 @@ bool noWorld = false;             // --no-world: a launched game gets no picture
 std::string shaderCache;
 std::string shippedShaders;  // (--shipped-shaders: the folder of compiled shaders that came with the build; "" = beside the program)
 std::string sessionIn;            // --session file: a recorded game configuration to start a game from at once
-std::string gameLuaFile;          // --game-lua file: a host Lua file run in a launched game's state once its interface is up
+// [supcom-fork] --replay file: a replay played at once, as the game's Replay dialog opens one (the launcher's Watch,
+// 2026-11-28); when it ends, or cannot be opened, the main menu comes up
+std::string replayIn;
+bool replayLive = false;  // [supcom-fork] --replay-live: the --replay file grows as its game is played (a live replay)
+// [supcom-fork] --open lan: the main menu opens the LAN/IP Connect screen once it is up; --join <address:port>: the
+// same screen with that address and port filled in (the screen's own last_dc_ipaddress / last_dc_port), its Connect
+// one click away (the launcher's Multiplayer page, 2026-11-29). Handed to the menu's hook once (ui/user/notices.h
+// SetMenuStart; ui/data/hook/lua/ui/menus/main.lua).
+std::string openScreen, joinAddress;
+std::string gpgnetAddress;  // [supcom-fork] --gpgnet <host:port>: the launcher's link for online games (step 6)
+// [supcom-fork] --load file: a saved game (ours: a replay so far) continued at once, as the Load dialog's (the launcher's
+// Continue, 2026-11-29; GameSession::ContinueSaved)
+std::string loadIn;
+std::string gameLuaFile;         // --game-lua file: a host Lua file run in a launched game's state once its interface is up
 long long session_seed = -1;      // --seed N: the random seed of a launched game (default: from the clock)
 int scanTicks = 0;              // --scan-ticks N: the replay timeline's scan stops at game tick N (tests; 0: the whole replay)
 uint32_t fastForward = 0;         // --fast-forward N: a game runs ahead to beat N as fast as it goes (for measurements)
@@ -292,12 +305,35 @@ int main(int argc, char** argv) {
     else if (a == "--quiet") o.quiet = true;
     else if (a == "--dump-ui") dumpUi = true;
     else if (a == "--screenshot") screenshot = next();
+    else if (a == "--ui-scale") uiScaleArg = next();  // [supcom-fork] (maui/interface_scale.h)
     else if (a == "--window") windowed = true;
     else if (a == "--gdi") directWindow = false;
     else if (a == "--window-capture") windowCapture = next();
     else if (a == "--session-out") sessionFile = next();
     else if (a == "--game-lua") gameLuaFile = next();
     else if (a == "--session") sessionIn = next();
+    else if (a == "--replay") replayIn = next();  // [supcom-fork]
+    else if (a == "--replay-live") replayLive = true;  // [supcom-fork] (launcher 0.12.0)
+    else if (a == "--load") loadIn = next();  // [supcom-fork]
+    else if (a == "--open") {  // [supcom-fork]
+      openScreen = next();
+      if (openScreen != "lan" && optionError.empty()) optionError = "the option --open knows only lan (it got \"" + openScreen + "\")";
+    } else if (a == "--join") {  // [supcom-fork] address:port (the address a name or an IPv4 address; the menu checks it)
+      joinAddress = next();
+      const size_t colon = joinAddress.rfind(':');
+      const int port = colon == std::string::npos ? 0 : std::atoi(joinAddress.c_str() + colon + 1);
+      const bool digits = colon != std::string::npos && colon + 1 < joinAddress.size() &&
+                          joinAddress.find_first_not_of("0123456789", colon + 1) == std::string::npos;
+      if ((colon == 0 || !digits || port < 1 || port > 65535) && optionError.empty())
+        optionError = "the option --join wants <address>:<port>, as 192.168.1.20:16010 (it got \"" + joinAddress + "\")";
+    }
+    // [supcom-fork] --gpgnet <host:port> (step 6, 2026-11-30): the launcher's link for online games (ui/net/gpgnet.h),
+    // made here; the game's scripts see /gpgnet <host:port> among their arguments, as FAF's client starts the game
+    else if (a == "--gpgnet") {
+      gpgnetAddress = next();
+      o.gameArgs.push_back("/gpgnet");
+      o.gameArgs.push_back(gpgnetAddress);
+    }
     else if (a == "--no-world") noWorld = true;
     else if (a == "--shader-cache") shaderCache = next();
     else if (a == "--shipped-shaders") shippedShaders = next();
@@ -316,11 +352,12 @@ int main(int argc, char** argv) {
     else if (a == "--maps") moreMaps.push_back(next());
     else if (a == "--mods-folder") moreMods.push_back(next());
     else if (a == "--remasters") remastersFolders.push_back(next());
+#ifndef REFORGED_RELEASE  // (the release build has no other script set: nothing of it in its program)
     else if (a == "--remasters-faf") fafRemastersFolders.push_back(next());
+#endif
     else if (a == "--remasters-mods") remastersModsRoot = next();
     else if (a == "--own") ownFolder = next();
     else if (a == "--our-mods") ourMods = next();
-    else if (a == "--m28") originalM28 = next() == "original";
     else if (a == "--seed") session_seed = static_cast<long long>(std::strtoull(next().c_str(), nullptr, 10));
     else if (a == "--scan-ticks") scanTicks = std::atoi(next().c_str());
     else if (a == "--fast-forward") fastForward = static_cast<uint32_t>(std::strtoul(next().c_str(), nullptr, 10));
@@ -358,6 +395,21 @@ int main(int argc, char** argv) {
     if (logName.size() > 4) dumpName = logName.substr(0, logName.size() - 4) + ".dmp";
   }
   ui::SetMenuNoticeLog(logName);
+  ui::SetMenuStart(openScreen, joinAddress);  // [supcom-fork] (--open lan, --join: the menu's hook asks once)
+  if (!gpgnetAddress.empty()) {  // [supcom-fork] (--gpgnet: the launcher's link, once the log is open)
+    std::string why;
+    if (!net::GpgNetConnect(gpgnetAddress, 10000, &why)) {
+      Logf(LogLevel::Error, "moho64ui: --gpgnet %s: %s", gpgnetAddress.c_str(), why.c_str());
+      ui::AddMenuNotice("The launcher's link for the online game could not be made: " + why + ".");
+    }
+  }
+  // [supcom-fork] the version check's cache of file hashes, beside the preferences (a run without a window and
+  // without --prefs keeps its preferences in memory only, and keeps no cache either)
+  if (windowed || !o.prefsFile.empty()) {
+    const std::string prefs = hostfs::CleanPath(o.prefsFile.empty() ? DefaultPrefsFile() : o.prefsFile);
+    const size_t slash = prefs.find_last_of('/');
+    ui::SetIdentityCacheFile((slash == std::string::npos ? std::string(".") : prefs.substr(0, slash)) + "/identity_cache.txt");
+  }
   // The machine's block (the report bundle's part (b), 2026-11-15): what this run ran on, before anything else is
   // written, so that a log sent from another PC answers "what machine" by itself. Only where a log is written.
   if (!logName.empty()) ui::LogMachineBlock();
@@ -503,10 +555,6 @@ int main(int argc, char** argv) {
     modCandidates.push_back(dir + "/mods");
     modCandidates.push_back(dir + "/../mods");
   }
-  if (!originalM28) {  // (see m28Variant)
-    for (const std::string& c : modCandidates)
-      if (m28Variant.empty() && hostfs::IsFile(c + "/m28-variant/mod_info.lua")) m28Variant = c + "/m28-variant";
-  }
   // Our fixes of other mods (fa-remaster/mods/<name>, each holding none of the mod's files: Chris's, e.g. Ultra
   // Shields' ESD Pulse): always mounted at /mods/<name>, so a game played with one and its replay find it; the
   // lobby's mods list adds a fix when its mod is on (ui/data/hook/lua/mods.lua, the same list by uid).
@@ -538,12 +586,6 @@ int main(int argc, char** argv) {
     if (vfs.Mount(folder, at)) Logf(LogLevel::Info, "moho64ui: our mod fix %s from %s", at.c_str(), hostfs::DisplayPath(folder).c_str());
     else Logf(LogLevel::Warning, "moho64ui: %s could not be mounted", folder.c_str());
   }
-  if (!m28Variant.empty()) {
-    if (vfs.Mount(m28Variant, "/mods/m28-variant"))
-      Logf(LogLevel::Info, "moho64ui: M28AI is our variant: %s", hostfs::DisplayPath(m28Variant).c_str());
-    else
-      Logf(LogLevel::Warning, "moho64ui: %s could not be mounted", m28Variant.c_str());
-  }
   for (const std::string& folder : moreMaps) {
     if (!vfs.Mount(folder, "/maps")) Logf(LogLevel::Warning, "moho64ui: --maps %s: no such folder", folder.c_str());
   }
@@ -555,8 +597,11 @@ int main(int argc, char** argv) {
   if (ownFolder.empty()) {
     std::string dir = hostfs::ProgramFolder();  // (the engine's: every system)
     if (dir.empty()) dir = ".";
+    // ([supcom-fork] the hooks for FAF's scripts (hook) or for the original game's own (stock/hook): a build for the
+    // original's alone ships only the second, 2026-12-01)
     for (const std::string& candidate : {dir + "/data", dir + "/../ui/data"}) {
-      if (ownFolder.empty() && hostfs::IsDirectory(candidate + "/hook")) ownFolder = candidate;
+      if (ownFolder.empty() && (hostfs::IsDirectory(candidate + "/hook") || hostfs::IsDirectory(candidate + "/stock/hook")))
+        ownFolder = candidate;
     }
   }
   // (The simulation and the interface's rules get the hook folders without this program's own: the sim's
@@ -564,19 +609,27 @@ int main(int argc, char** argv) {
   // the sim's state that a game's playback without this program does not make, shifting its object serials and
   // with them its pairs() order (engine, 2026-10-21).)
   const std::vector<std::string> gameHookDirs = cfg.hookDirs;
-  if (!ownFolder.empty() && vfs.Mount(ownFolder, "/moho64ui")) cfg.hookDirs.push_back("/moho64ui/hook");
+  // [supcom-fork] Two sets of our hooks, by whose scripts the game's files are (SupCom 64 step 7, 2026-11-30): hook is
+  // written against FAF's scripts, stock/hook against the original game's own (read from the player's install; no
+  // /lua/version.lua, FAF's file). The sim's fixes follow the same test (src/sim/sim.cpp FixesHookFolder).
+  const bool stockScripts = !vfs.Exists("/lua/version.lua");
+  if (!ownFolder.empty() && vfs.Mount(ownFolder, "/moho64ui")) cfg.hookDirs.push_back(stockScripts ? "/moho64ui/stock/hook" : "/moho64ui/hook");
   else Logf(LogLevel::Warning, "moho64ui: this program's own files were not found (--own <folder>): the lobby has no day and weather options");
 #ifdef MOHO64UI_WORLD_PICTURE
   for (const std::string& folder : remastersFolders)
     Logf(LogLevel::Info, "moho64ui: remastered units: %d from %s", render::MountRemasters(&vfs, folder), hostfs::DisplayPath(folder).c_str());
   // (FAF's game files: they hold /lua/version.lua, FAF's own; the original's lua.scd has none)
   const bool fafData = vfs.Exists("/lua/version.lua");
+#ifndef REFORGED_RELEASE
   for (const std::string& folder : fafRemastersFolders) {
     if (fafData)
       Logf(LogLevel::Info, "moho64ui: remastered FAF units: %d from %s", render::MountRemasters(&vfs, folder), hostfs::DisplayPath(folder).c_str());
     else
       Logf(LogLevel::Info, "moho64ui: the game's files are not FAF's: FAF's units' remasters not mounted (%s)", hostfs::DisplayPath(folder).c_str());
   }
+#else
+  (void)fafData;
+#endif
 #endif
   Logf(LogLevel::Info, "moho64ui: %zu search paths, %zu files", vfs.MountCount(), vfs.FileCount());
   // The game's and the mods' part of the report bundle's block (part (b), 2026-11-15: the machine's lines are at the
@@ -604,7 +657,11 @@ int main(int argc, char** argv) {
         }
       }
     }
+#ifndef REFORGED_RELEASE
     Logf(LogLevel::Info, "moho64ui: the game: %s", fafFiles ? ("FAF's game files, version " + version).c_str() : "the original game's files (no FAF version file)");
+#else
+    Logf(LogLevel::Info, "moho64ui: the game: %s", fafFiles ? ("another script set, version " + version).c_str() : "the original game's files");
+#endif
     std::string mods;
     int count = 0;
     for (const std::string& info : vfs.FindFiles("/mods", "mod_info.lua")) {
@@ -662,19 +719,32 @@ int main(int argc, char** argv) {
   // the end.
   struct JoinedThread {
     std::thread thread;
+    std::atomic<bool> stop{false};
     void Join() {
       if (thread.joinable()) thread.join();
     }
+    // [supcom-fork] told to stop before its next file, then waited for; the time waited (ms), -1 when it was joined
+    // already. A launch straight from the command line (the launcher's --session) comes 0.9 s into the run and waited
+    // here for every interface texture read: 11.7 s without a frame, and the freeze watch's dump at every start (the
+    // user's log, 2026-11-28). What they did not take ahead is taken when first used, as without them.
+    double StopAndJoin() {
+      if (!thread.joinable()) return -1;
+      stop = true;
+      const auto t0 = std::chrono::steady_clock::now();
+      thread.join();
+      return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    }
     ~JoinedThread() { Join(); }
   } texturePrefetch;
-  texturePrefetch.thread = std::thread([&vfs] { ui::PrefetchTextureSizes(&vfs); });
+  texturePrefetch.thread = std::thread([&vfs, &texturePrefetch] { ui::PrefetchTextureSizes(&vfs, &texturePrefetch.stop); });
   // The skirmish lobby's faction paintings decoded ahead on another (FAF's lobby.lua RefreshLobbyBackground: one of
   // them over the whole lobby with the profile's LobbyBackground at 1, its default; the player's faction's first, the
   // others when he changes it), 8 MB each (draw.h DecodeTexturesAhead; ours, only about time). Joined where the sizes'
   // is.
   JoinedThread paintingsAhead;
-  paintingsAhead.thread = std::thread([&vfs] {
-    ui::DecodeTexturesAhead(&vfs, vfs.FindFiles("/textures/ui/common/BACKGROUND/faction", "faction-background-paint_*_bmp.dds"));
+  paintingsAhead.thread = std::thread([&vfs, &paintingsAhead] {
+    ui::DecodeTexturesAhead(&vfs, vfs.FindFiles("/textures/ui/common/BACKGROUND/faction", "faction-background-paint_*_bmp.dds"),
+                            &paintingsAhead.stop);
   });
   if (!o.modsFile.empty()) {
     std::ifstream f(o.modsFile);
@@ -758,16 +828,15 @@ int main(int argc, char** argv) {
   session.replayMaps = moreMaps;
   session.scanInit = o.init;  // (the replay timeline's scan mounts the game as this program did)
   session.scanFolders = o.folders;
-  if (!m28Variant.empty()) session.scanMounts.push_back({m28Variant, "/mods/m28-variant"});
   session.remastersModsRoot = remastersModsRoot;
   // (a mod's remasters are mounted in the launch call itself, a frame before the wait for the two reader threads
   // at the load below: they are waited for there first, and the wait's length said when there was one)
   session.beforeMount = [&texturePrefetch, &paintingsAhead] {
     if (!texturePrefetch.thread.joinable() && !paintingsAhead.thread.joinable()) return;
     const auto t0 = std::chrono::steady_clock::now();
-    texturePrefetch.Join();
-    paintingsAhead.Join();
-    Logf(LogLevel::Info, "moho64ui: the start-up's reader threads waited for before a mod's remasters are mounted (%.0f ms)",
+    texturePrefetch.StopAndJoin();  // [supcom-fork] (stopped, not waited out: JoinedThread)
+    paintingsAhead.StopAndJoin();
+    Logf(LogLevel::Info, "moho64ui: the start-up's reader threads stopped and waited for before a mod's remasters are mounted (%.0f ms)",
          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
   };
   for (const auto& [folder, at] : modFixes) session.scanMounts.push_back({folder, at});
@@ -777,6 +846,7 @@ int main(int argc, char** argv) {
     return session.LaunchNetwork(L, config, lobby, why);
   };
   cfg.launchSinglePlayer = [&session](lua_State* L, int info, std::string* why) { return session.LaunchSinglePlayer(L, info, why); };
+  cfg.launchRejoin = [&session](lua_State* L, int config, std::string* why) { return session.LaunchRejoin(L, config, why); };  // [supcom-fork]
   // The player's own files (replays, saved games) live beside the preferences file (special_files.cpp);
   // every game is written there as LastGame.SCFAReplay, and the Replay dialog plays them back.
   if (!cfg.prefsFile.empty()) {
@@ -786,6 +856,10 @@ int main(int argc, char** argv) {
   }
   session.userDir = cfg.userDir;
   cfg.launchReplay = [&session](lua_State* L, const std::string& file, std::string* why) { return session.LaunchReplay(L, file, why); };
+  // [supcom-fork] a saved game continued (GameSession::ContinueSaved): from the front end at once; the game's state's
+  // own (below) checks it, then leaves the running game for it
+  cfg.continueSaved = [&session](lua_State* L, const std::string& file, std::string* why) { return session.ContinueSaved(L, file, why); };
+  ui::SetSavedGameCatchingUp([&session]() { return session.Resuming(); });
   // (the replay put out to its disk first: the report copies the file as it is, report.cpp; the Replay dialog's copy
   // gains by it too)
   cfg.currentReplay = [&session]() { session.FlushReplay(); return session.currentReplay; };
@@ -808,7 +882,8 @@ int main(int argc, char** argv) {
   // The main menu's flight (app/menu_flight.h): with the background in a live window shown by the renderer (its Flight
   // mode, the option Menu Background), or without a window for tests (--menu-flight: its battle alone, no picture).
   std::unique_ptr<ui::MenuFlight> menuFlight;
-  const bool backdropWanted = (wantBackdrop == 1 || (wantBackdrop < 0 && windowed)) && sessionIn.empty() && !noWorld;
+  const bool backdropWanted = (wantBackdrop == 1 || (wantBackdrop < 0 && windowed)) && sessionIn.empty() && replayIn.empty() &&
+                              loadIn.empty() && !noWorld;  // ([supcom-fork] --load: a game at once, as --replay)
   if ((backdropWanted && windowed && directWindow) || (menuFlightHeadless && !windowed)) {
     menuFlight = std::make_unique<ui::MenuFlight>(&vfs, gameHookDirs);
     session.menuFlight = menuFlight.get();
@@ -926,7 +1001,7 @@ int main(int argc, char** argv) {
     // The player's choices as kept (none: the main screen's mode, the list's default; and "disabled")
     std::string primary = native, secondary = "disabled";
     if (front->RunString("local o = import('/lua/user/prefs.lua').GetFromCurrentProfile('options') or {} "
-                         "moho64ui_start_adapters = {tostring(o.primary_adapter or ''), tostring(o.secondary_adapter or '')}",
+                         "moho64ui_start_adapters = {tostring(o.primary_adapter or ''), tostring(o.secondary_adapter or ''), tostring(o.reforged_ui_scale or '')}",
                          "=(display mode at start-up)")) {
       lua_State* L = front->L();
       lua_getglobal(L, "moho64ui_start_adapters");
@@ -937,10 +1012,26 @@ int main(int argc, char** argv) {
         lua_rawgeti(L, -1, 2);
         if (lua_isstring(L, -1) && *lua_tostring(L, -1)) secondary = lua_tostring(L, -1);
         lua_pop(L, 1);
+        // [supcom-fork] (the interface's scale, maui/interface_scale.h: the player's reforged_ui_scale, the command line's first)
+        lua_rawgeti(L, -1, 3);
+        if (uiScaleArg.empty() && lua_isstring(L, -1) && *lua_tostring(L, -1)) uiScaleArg = lua_tostring(L, -1);
+        lua_pop(L, 1);
       }
       lua_pop(L, 1);
       lua_pushnil(L);
       lua_setglobal(L, "moho64ui_start_adapters");
+    }
+    // [supcom-fork] The interface's scale, before the front end's scripts lay anything out: its frames take it now.
+    if (!uiScaleArg.empty()) {
+      const float scale = static_cast<float>(std::atof(uiScaleArg.c_str()));
+      if (scale > 0) {
+        ui::SetInterfaceScale(scale);
+        // (a size given already is taken again at the new scale; none yet: the head's size, when it comes, takes it)
+        if (front->ui().windowWidth() > 0 && front->ui().windowHeight() > 0)
+          front->ui().Resize(front->ui().windowWidth(), front->ui().windowHeight());
+        Logf(LogLevel::Info, "moho64ui: the interface's scale %.2f (the frame %dx%d of the window's %dx%d)", ui::InterfaceScale(0),
+             front->ui().width(), front->ui().height(), front->ui().windowWidth(), front->ui().windowHeight());
+      }
     }
     const bool primaryWindowed = display.overridden ? !fullScreen : primary == "windowed";
     ui::SetupPrimaryAdapterSettings(front->L());
@@ -1074,7 +1165,9 @@ int main(int argc, char** argv) {
   }
   // (A game started at once, by --session as by /map, has no front end first: its loading screen
   // would destroy a main menu still opening, whose scripts then touch what is gone.)
-  if (ok && o.stage == "frontend" && commandLineMap.empty() && sessionIn.empty()) ok = front->StartFrontEnd();
+  if (ok && o.stage == "frontend" && commandLineMap.empty() && sessionIn.empty() && replayIn.empty() && loadIn.empty()) ok = front->StartFrontEnd();
+  // [supcom-fork] the version check's identity, made on its own thread from now on, so that a lobby has it at once
+  if (ok && windowed) ui::StartGameIdentity(front->L());
   if (!o.luaFile.empty()) {  // debugging aid: a Lua file of your own, run before the frames (it may fork threads)
     if (auto code = hostfs::ReadFile(o.luaFile)) front->RunString(*code, "@" + o.luaFile);
     else Logf(LogLevel::Error, "cannot read %s", o.luaFile.c_str());
@@ -1088,6 +1181,31 @@ int main(int argc, char** argv) {
     }
     lua_settop(L, 0);
   }
+  // [supcom-fork] --replay: the replay opened at once, the Replay dialog's way (GameSession::LaunchReplay). One that
+  // cannot be opened brings the main menu up with the reason in its notice line, as the dialog's does.
+  if (ok && sessionIn.empty() && !replayIn.empty()) {
+    std::string why;
+    session.SetLiveReplay(replayLive);
+    if (!session.LaunchReplay(front->L(), replayIn, &why)) {
+      Logf(LogLevel::Error, "moho64ui: --replay %s: %s", replayIn.c_str(), why.c_str());
+      ui::AddMenuNotice("The replay could not be opened: " + why + ".");
+      if (o.stage == "frontend") ok = front->StartFrontEnd();
+    } else {
+      Logf(LogLevel::Info, "moho64ui: --replay %s: opened", replayIn.c_str());
+    }
+  }
+  // [supcom-fork] --load: a saved game continued at once, as the Load dialog's (GameSession::ContinueSaved; the
+  // launcher's Continue). One that cannot be brings the main menu up with the reason in its notice line.
+  if (ok && sessionIn.empty() && replayIn.empty() && !loadIn.empty()) {
+    std::string why;
+    if (!session.ContinueSaved(front->L(), loadIn, &why)) {
+      Logf(LogLevel::Error, "moho64ui: --load %s: %s", loadIn.c_str(), why.c_str());
+      ui::AddMenuNotice("The saved game could not be loaded: " + why + ".");
+      if (o.stage == "frontend") ok = front->StartFrontEnd();
+    } else {
+      Logf(LogLevel::Info, "moho64ui: --load %s: continued", loadIn.c_str());
+    }
+  }
   // When a game has been launched, its interface gets a state of its own: the session's start
   // script, the rules, the root frame and the main script again, then the in-game interface.
   // The front end's state stays as it is and is no longer shown.
@@ -1095,8 +1213,9 @@ int main(int argc, char** argv) {
   ui::UserState* shown = front.get();
   // The heads' sizes the state shown has now, for the states made next (a window may have been resized).
   auto takeHeadSizes = [&]() {
-    cfg.width = shown->ui().width(), cfg.height = shown->ui().height();
-    if (cfg.heads >= 2 && shown->ui().width(1) > 0) cfg.head1Width = shown->ui().width(1), cfg.head1Height = shown->ui().height(1);
+    // [supcom-fork] (the windows' sizes: a frame's is the window's over the interface's scale, maui/interface_scale.h)
+    cfg.width = shown->ui().windowWidth(), cfg.height = shown->ui().windowHeight();
+    if (cfg.heads >= 2 && shown->ui().windowWidth(1) > 0) cfg.head1Width = shown->ui().windowWidth(1), cfg.head1Height = shown->ui().windowHeight(1);
   };
   // A new front end, its main menu up (after a game is left, or when a launch did not load).
   auto freshFrontEnd = [&]() {
@@ -1201,8 +1320,14 @@ int main(int argc, char** argv) {
         takeHeadSizes();
         ui::SavePreferencesOf(front->L());  // (DoPreload writes the preferences first: the game's state reads them)
       }
-      texturePrefetch.Join();  // (long done: nothing else reads the file system's list while it changes)
-      paintingsAhead.Join();
+      // (nothing else reads the file system's list while it changes. Long done after the menus; [supcom-fork] a launch
+      // straight from the command line stops them at their next file: JoinedThread::StopAndJoin)
+      {
+        const double a = texturePrefetch.StopAndJoin(), b = paintingsAhead.StopAndJoin();
+        if (a >= 0 || b >= 0)
+          Logf(LogLevel::Info, "moho64ui: the start-up's reader threads stopped and waited for before the load: %.0f ms (texture sizes %.0f, paintings %.0f)",
+               std::max(a, 0.0) + std::max(b, 0.0), std::max(a, 0.0), std::max(b, 0.0));
+      }
       if (!held) {
         vfs.SetMemoryFile(kGamePrefsPath, ui::PreGameDataText(front->L(), session.LoadingMapFolder()));  // (the rules read it)
         if (!front->StartLoadingScreen()) Logf(LogLevel::Warning, "moho64ui: the loading screen did not come up");
@@ -1218,6 +1343,11 @@ int main(int argc, char** argv) {
         gameCfg.launchSession = nullptr;
         gameCfg.launchNetworkSession = nullptr;
         gameCfg.launchReplay = nullptr;  // (a replay starts from the front end)
+        gameCfg.continueSaved = [&session](lua_State* L, const std::string& file, std::string* why) {  // [supcom-fork]
+          if (!session.CanContinue(L, file, why)) return false;
+          ui::RequestSessionLoad(file);
+          return true;
+        };
         linkNetwork(gameCfg);
         session.prepareInterface = [&prepared, &vfs, makeGameState, gameCfg](Sim* sim, const std::vector<std::string>& uids,
                                                                              const std::string& sessionMods) {
@@ -1303,6 +1433,11 @@ int main(int argc, char** argv) {
     gameCfg.launchSession = nullptr;
     gameCfg.launchNetworkSession = nullptr;
     gameCfg.launchReplay = nullptr;  // (a replay starts from the front end)
+    gameCfg.continueSaved = [&session](lua_State* L, const std::string& file, std::string* why) {  // [supcom-fork]
+      if (!session.CanContinue(L, file, why)) return false;
+      ui::RequestSessionLoad(file);
+      return true;
+    };
     gameCfg.liveSim = session.sim();
     linkNetwork(gameCfg);
     gameCfg.waitForBeat = [&session]() { session.WaitForWorker(); };
@@ -1312,7 +1447,15 @@ int main(int argc, char** argv) {
     gameCfg.gameTime = [&session]() { return session.PictureTick() * 0.1; };
     gameCfg.commandSource = session.commandSource();
     gameCfg.ownArmy = session.OwnArmy();
-    gameCfg.world = session.world();
+    // [supcom-fork] (the world view's questions in the window's pixels: maui/scaled_world_source.h; each kept for the
+    // program's life, as a state made with it may outlive the next game's start)
+    if (ui::WorldSource* w = session.world()) {
+      static std::vector<std::unique_ptr<ui::ScaledWorldSource>> scaledWorlds;
+      scaledWorlds.push_back(std::make_unique<ui::ScaledWorldSource>(w));
+      gameCfg.world = scaledWorlds.back().get();
+    } else {
+      gameCfg.world = nullptr;
+    }
     gameCfg.pace = &session.pace;
     gameCfg.timeline = session.timeline();  // (a replay's timeline; nullptr in a game played)
     gameCfg.gameMoments = [&session](bool start) { return session.GameMoments(start); };  // (the score screen's)
@@ -1493,6 +1636,22 @@ int main(int argc, char** argv) {
       if (!file.empty() && session.LaunchReplay(front->L(), file, &why)) return;
       Logf(LogLevel::Error, "moho64ui: the game's replay could not be opened: %s", why.c_str());
       ui::AddMenuNotice("The game's replay could not be opened: " + why + ".");
+      freshFrontEnd();
+      return;
+    }
+    if (request == 4) {
+      // [supcom-fork] (the game's menu's Load Game: ui::RequestSessionLoad. The game ends, a front end's state is
+      // made anew as for a restart, and the saved game is continued in it; when it cannot be, the menu comes up and
+      // says why in its notice line)
+      const std::string file = ui::TakeSessionLoadFile();
+      session.End();
+      Logf(LogLevel::Info, "moho64ui: the game is left for the saved game %s", file.c_str());
+      auto fresh = std::make_unique<ui::UserState>(&vfs, cfg);
+      if (fresh->Boot() && fresh->StartMainScript()) front = std::move(fresh), shown = front.get();
+      std::string why = "none was named";
+      if (!file.empty() && session.ContinueSaved(front->L(), file, &why)) return;
+      Logf(LogLevel::Error, "moho64ui: the saved game could not be loaded: %s", why.c_str());
+      ui::AddMenuNotice("The saved game could not be loaded: " + why + ".");
       freshFrontEnd();
       return;
     }
@@ -1770,12 +1929,17 @@ int main(int argc, char** argv) {
   if (dumpUi) shown->ui().Dump();
   if (!screenshot.empty()) {  // draw the head once and save the picture
     ui::SoftwareTarget target(width, height);
+    // [supcom-fork] (the interface's scale: drawn through a ScaledTarget, draw/scaled_target.h)
+    const float shotScale = ui::InterfaceScale(0);
+    ui::ScaledPixelStore shotPixels;
+    ui::ScaledTarget shotScaled(target, shotScale, &shotPixels);
+    ui::DrawTarget& shotTarget = shotScale != 1.0f ? static_cast<ui::DrawTarget&>(shotScaled) : static_cast<ui::DrawTarget&>(target);
     if (backdrop && !game && !backdrop->Direct()) {  // the background's first picture takes a moment: ask for it, then wait
-      shown->ui().Render(shown->L(), target, 0);
+      shown->ui().Render(shown->L(), shotTarget, 0);
       backdrop->WaitUntilReady(30.0);
       target.Clear(0xff000000u);
     }
-    shown->ui().Render(shown->L(), target, 0);
+    shown->ui().Render(shown->L(), shotTarget, 0);
     if (!game) session.DrawStatus(target);
     {  // the mouse pointer where the mouse is (a live window leaves it to the system)
       std::string texture;
@@ -1784,7 +1948,7 @@ int main(int argc, char** argv) {
       if (ui::CurrentCursor(shown->L(), &texture, &hotX, &hotY, &hidden) && !hidden && !texture.empty()) {
         const ui::Image& image = ui::LoadTexture(&vfs, texture);
         if (image.valid()) {
-          float x = shown->ui().mouseX - static_cast<float>(hotX), y = shown->ui().mouseY - static_cast<float>(hotY);
+          float x = shown->ui().mouseX * shotScale - static_cast<float>(hotX), y = shown->ui().mouseY * shotScale - static_cast<float>(hotY);
           target.DrawImage(image, {0, 0, static_cast<float>(image.width), static_cast<float>(image.height)},
                            {x, y, x + static_cast<float>(image.width), y + static_cast<float>(image.height)}, 0xffffffffu);
         }

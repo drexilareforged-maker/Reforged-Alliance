@@ -2080,9 +2080,10 @@ MeshRenderer::Entry MeshRenderer::MakeEntry(const Model* model, const Mat4& worl
   return e;
 }
 
-void MeshRenderer::Add(const Model* model, const Mat4& world, Vec3 teamColor, float built, const Pose* pose, const Vec3* tint,
-                       const float* treads, uint32_t key) {
-  if (!model || !model->ok) return;
+// [supcom-fork] (Add's body as it was, to its Push: the entry made in `out`, for Add and for AddTo, mesh_renderer.h)
+bool MeshRenderer::MakeAdded(Entry* out, const Model* model, const Mat4& world, Vec3 teamColor, float built, const Pose* pose, const Vec3* tint,
+                             const float* treads, uint32_t key) const {
+  if (!model || !model->ok) return false;
   Entry e = MakeEntry(model, world, teamColor, built, tint, treads);
   e.key = key;
   if (key && model->lods.size() > 1 && !levelsBefore_.empty()) {  // (level band) its levels of the frame before
@@ -2102,7 +2103,89 @@ void MeshRenderer::Add(const Model* model, const Mat4& world, Vec3 teamColor, fl
     e.flags |= kPosed;
     e.radius *= 1.25f;  // parts swing out of the rest pose's bounds
   }
-  Push(e);
+  *out = e;
+  return true;
+}
+
+void MeshRenderer::Add(const Model* model, const Mat4& world, Vec3 teamColor, float built, const Pose* pose, const Vec3* tint,
+                       const float* treads, uint32_t key) {
+  Entry e;
+  if (MakeAdded(&e, model, world, teamColor, built, pose, tint, treads, key)) Push(e);
+}
+
+// [supcom-fork] (G3: 50,000 units; mesh_renderer.h, Listed)
+void MeshRenderer::AddTo(Listed* to, const Model* model, const Mat4& world, Vec3 teamColor, float built, const Pose* pose, const Vec3* tint,
+                         const float* treads, uint32_t key) const {
+  Entry e;
+  if (!MakeAdded(&e, model, world, teamColor, built, pose, tint, treads, key)) return;
+  to->entries.push_back(e);
+  to->culls.push_back({e.centre, e.radius, e.sizeRadius, e.flags});
+}
+
+void MeshRenderer::SeeThroughGhostIn(Listed* to) {  // (SeeThroughGhost's own)
+  if (to->entries.empty()) return;
+  Entry& e = to->entries.back();
+  e.flags = static_cast<uint8_t>((e.flags & ~kHasSolid) | kHasGlass | kGhost);
+  to->culls.back().flags = e.flags;
+}
+
+void MeshRenderer::TakeListed(const Listed& from, size_t begin, size_t end) {
+  if (begin >= end) return;
+  entries_.insert(entries_.end(), from.entries.begin() + static_cast<std::ptrdiff_t>(begin), from.entries.begin() + static_cast<std::ptrdiff_t>(end));
+  culls_.insert(culls_.end(), from.culls.begin() + static_cast<std::ptrdiff_t>(begin), from.culls.begin() + static_cast<std::ptrdiff_t>(end));
+}
+
+size_t MeshRenderer::RoomForListed(size_t count) {
+  const size_t at = entries_.size();
+  entries_.resize(at + count);
+  culls_.resize(at + count);
+  return at;
+}
+
+void MeshRenderer::PlaceListed(size_t at, const Listed& from, size_t begin, size_t end) {
+  if (begin >= end) return;
+  std::copy(from.entries.begin() + static_cast<std::ptrdiff_t>(begin), from.entries.begin() + static_cast<std::ptrdiff_t>(end),
+            entries_.begin() + static_cast<std::ptrdiff_t>(at));
+  std::copy(from.culls.begin() + static_cast<std::ptrdiff_t>(begin), from.culls.begin() + static_cast<std::ptrdiff_t>(end),
+            culls_.begin() + static_cast<std::ptrdiff_t>(at));
+}
+
+void MeshRenderer::CopyListed(size_t from, Listed* to) const {
+  to->Clear();
+  if (from >= entries_.size()) return;
+  to->entries.assign(entries_.begin() + static_cast<std::ptrdiff_t>(from), entries_.end());
+  to->culls.assign(culls_.begin() + static_cast<std::ptrdiff_t>(from), culls_.end());
+}
+
+void MeshRenderer::CutListed(size_t count) {
+  if (count < entries_.size()) {
+    entries_.resize(count);
+    culls_.resize(count);
+  }
+  marks_ = 0;
+  for (const Entry& e : entries_) marks_ += e.mark ? 1 : 0;
+}
+
+bool MeshRenderer::SameAsListed(size_t at, const Listed& from, size_t begin, size_t end, bool marksToo) const {
+  if (end < begin || entries_.size() != at + (end - begin) || culls_.size() != entries_.size()) return false;
+  auto bits = [](const auto& a, const auto& b) { return std::memcmp(&a, &b, sizeof a) == 0; };  // (floats: bit for bit)
+  for (size_t i = begin; i < end; ++i) {
+    const Entry& a = entries_[at + (i - begin)];
+    const Entry& b = from.entries[i];
+    if (marksToo && a.mark != b.mark) return false;
+    if (a.model != b.model || !bits(a.centre, b.centre) || !bits(a.radius, b.radius) || !bits(a.sizeRadius, b.sizeRadius) ||
+        !bits(a.instance, b.instance) || a.pose.now != b.pose.now || a.pose.nowCount != b.pose.nowCount || a.pose.next != b.pose.next ||
+        a.pose.nextCount != b.pose.nextCount || !bits(a.pose.blend, b.pose.blend) || a.pose.scales != b.pose.scales ||
+        a.pose.scaleFrom != b.pose.scaleFrom || a.pose.scaleCount != b.pose.scaleCount || a.pose.glows != b.pose.glows ||
+        a.pose.glowFrom != b.pose.glowFrom || a.pose.glowCount != b.pose.glowCount || a.posed != b.posed || a.scenery != b.scenery ||
+        a.rows != b.rows || a.flags != b.flags || a.key != b.key || a.levelWas[0] != b.levelWas[0] || a.levelWas[1] != b.levelWas[1] ||
+        a.levelNow[0] != b.levelNow[0] || a.levelNow[1] != b.levelNow[1])
+      return false;
+    const Cull& c = culls_[at + (i - begin)];
+    const Cull& d = from.culls[i];
+    if (!bits(c.centre, d.centre) || !bits(c.radius, d.radius) || !bits(c.sizeRadius, d.sizeRadius) || c.flags != d.flags) return false;
+  }
+  return true;
 }
 
 void MeshRenderer::AddShell(const Model* shell, const Mat4& world, const std::vector<Vec4>& hits) {
@@ -2114,18 +2197,80 @@ void MeshRenderer::AddShell(const Model* shell, const Mat4& world, const std::ve
 
 void MeshRenderer::Wear(const WearLook& look) {
   if (entries_.empty()) return;
-  Entry& e = entries_.back();
+  WearAt(entries_.size() - 1, look);
+}
+
+void MeshRenderer::WearAt(size_t index, const WearLook& look) {  // [supcom-fork] (Wear's own, on the model added `index`-th)
+  if (index >= entries_.size()) return;
+  Entry& e = entries_[index];
   e.instance.wear[1] = static_cast<float>(look.count) + (look.dirt ? 0.25f : 0.0f);  // [unit dirt] (a quarter: its dirt's rows follow the marks)
   if (look.grime) e.instance.wear[1] += 0.5f, grimeWanted_ = true;  // [grime] (a half: its grime's rows follow those)
   e.instance.wear[2] = look.general;
   e.instance.wear[3] = look.snow;
   const int rows = look.count * 3 + (look.dirt ? kDirtRows : 0) + (look.grime ? kGrimeRows : 0);  // ([grime])
   if (rows > 0) {
-    wears_.push_back({entries_.size() - 1, rows, wearRows_.size(), -1});
+    wears_.push_back({index, rows, wearRows_.size(), -1});
     wearRows_.insert(wearRows_.end(), look.rows, look.rows + look.count * 3);
     if (look.dirt) wearRows_.insert(wearRows_.end(), look.dirtRows, look.dirtRows + kDirtRows);  // [unit dirt]
     if (look.grime) wearRows_.insert(wearRows_.end(), look.grimeRows, look.grimeRows + kGrimeRows);  // [grime]
   }
+}
+
+// [supcom-fork] (G3: 50,000 units; mesh_renderer.h. WearPlace's parts: what WearAt sets on the model, and how many rows
+// the look has; its rows in WearAt's order)
+int MeshRenderer::WearOnto(Entry* entry, const WearLook& look) {
+  Entry& e = *entry;
+  e.instance.wear[1] = static_cast<float>(look.count) + (look.dirt ? 0.25f : 0.0f);
+  if (look.grime) e.instance.wear[1] += 0.5f;
+  e.instance.wear[2] = look.general;
+  e.instance.wear[3] = look.snow;
+  return WearRowCount(look);
+}
+
+void MeshRenderer::WearRowsTo(Vec4* to, const WearLook& look) {
+  to = std::copy(look.rows, look.rows + look.count * 3, to);
+  if (look.dirt) to = std::copy(look.dirtRows, look.dirtRows + kDirtRows, to);
+  if (look.grime) std::copy(look.grimeRows, look.grimeRows + kGrimeRows, to);
+}
+
+void MeshRenderer::WearRoom(size_t wears, size_t rows, size_t* wearsAt, size_t* rowsAt) {
+  *wearsAt = wears_.size();
+  *rowsAt = wearRows_.size();
+  wears_.resize(wears_.size() + wears);
+  wearRows_.resize(wearRows_.size() + rows);
+}
+
+void MeshRenderer::WearPlace(size_t index, const WearLook& look, size_t wearAt, size_t rowAt) {
+  if (index >= entries_.size()) return;
+  const int rows = WearOnto(&entries_[index], look);
+  if (rows > 0) {
+    wears_[wearAt] = {index, rows, rowAt, -1};
+    WearRowsTo(wearRows_.data() + rowAt, look);
+  }
+}
+
+void MeshRenderer::WearKeep(WearKept* kept) const {
+  kept->onModels.resize(entries_.size() * 4);
+  for (size_t i = 0; i < entries_.size(); ++i) std::memcpy(kept->onModels.data() + i * 4, entries_[i].instance.wear, sizeof(float) * 4);
+  kept->wears = wears_;
+  kept->rows = wearRows_;
+  kept->grime = grimeWanted_;
+}
+
+void MeshRenderer::WearBack(const WearKept& kept) {
+  for (size_t i = 0; i < entries_.size() && i * 4 < kept.onModels.size(); ++i) std::memcpy(entries_[i].instance.wear, kept.onModels.data() + i * 4, sizeof(float) * 4);
+  wears_ = kept.wears;
+  wearRows_ = kept.rows;
+  grimeWanted_ = kept.grime;
+}
+
+bool MeshRenderer::WearSame(const WearKept& kept) const {
+  if (kept.onModels.size() != entries_.size() * 4 || kept.wears.size() != wears_.size() || kept.rows.size() != wearRows_.size() || kept.grime != grimeWanted_) return false;
+  for (size_t i = 0; i < entries_.size(); ++i)
+    if (std::memcmp(kept.onModels.data() + i * 4, entries_[i].instance.wear, sizeof(float) * 4) != 0) return false;
+  for (size_t i = 0; i < wears_.size(); ++i)
+    if (kept.wears[i].entry != wears_[i].entry || kept.wears[i].rows != wears_[i].rows || kept.wears[i].from != wears_[i].from || kept.wears[i].at != wears_[i].at) return false;
+  return wearRows_.empty() || std::memcmp(kept.rows.data(), wearRows_.data(), wearRows_.size() * sizeof(Vec4)) == 0;
 }
 
 void MeshRenderer::Belt(float amount) {

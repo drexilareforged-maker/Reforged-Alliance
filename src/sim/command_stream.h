@@ -10,6 +10,12 @@
 
 namespace moho {
 
+// [supcom-fork] Ours, beyond the original's types (0..23): a rejoin's mark {u8 client, u32 beat} (the lockstep's;
+// the simulation passes over it) and a command source given back {u8 source} (sim/lockstep.h, rejoining a battle).
+constexpr uint8_t kReforgedRejoinMark = 40, kReforgedRestoreSource = 41;
+class Sim;
+void RestoreCommandSource(Sim& sim, int source);
+
 class Sim;
 
 class CommandStream {
@@ -17,6 +23,12 @@ class CommandStream {
   CommandStream(const std::string& data, size_t offset) : d_(data), p_(offset) {}
   // Apply messages until the next Advance (true: a beat is due) or the end of the stream (false).
   bool ApplyUntilAdvance(Sim& sim);
+  // [supcom-fork] The messages up to the next Advance as they are written (each with its 3-byte header), appended to
+  // `orders`, the Advance read but not given: true when one was there (a beat is due), false at the stream's end (what
+  // came after the last Advance is not given either). For a saved game continued live (ui/app/game_session.cpp
+  // ContinueSaved): a live game records exactly the bytes it applied, so these go to ApplyCommands as the beat's
+  // orders, unfiltered (the replay client's rules, ReplayClientPasses, are a replay's).
+  bool NextBeatBytes(std::string* orders);
   bool AtEnd() const { return p_ >= d_.size(); }
   uint32_t beats() const { return beats_; }        // Advances read so far
   uint32_t messages() const { return messages_; }

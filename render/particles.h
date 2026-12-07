@@ -177,6 +177,14 @@ class Particles {
   // While hidden an emitter throws nothing out, and makes nothing up afterwards (what it hangs on
   // is not seen by whom the picture is for).
   void Hide(uint32_t emitter, bool hidden);
+  // [supcom-fork] (G3: 50,000 units) An emitter's place among the emitters now (-1: there is none), and Running, Move and
+  // Hide by that place: for a caller that asks all three of one emitter in a row (Effects::Update, of each effect each
+  // frame: three lookups by the emitter's number, 15,000 emitters in a battle of 50,000 units; now one). The same
+  // answers and changes. A place holds until an emitter is started or the next Update.
+  int PlaceOf(uint32_t emitter) const;
+  bool RunningAt(int place) const { return place >= 0 && !emitters_[static_cast<size_t>(place)].stopped; }
+  void MoveAt(int place, Vec3 position, const Quat& orientation);
+  void HideAt(int place, bool hidden);
 
   // Moves time on to `now` (seconds): emitters throw out what is due, and end. With `view`, an
   // emitter whose blueprint says EmitIfVisible throws nothing out while it is out of the picture

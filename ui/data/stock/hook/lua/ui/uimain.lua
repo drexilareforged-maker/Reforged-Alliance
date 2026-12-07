@@ -1,0 +1,61 @@
+-- [supcom-fork] The campaign from the launcher (ours, 2026-12-06; the user: "add an option for campaign to start or
+-- continue"). This file is a hook: the program reads it after the game's /lua/ui/uimain.lua, which stays as it is.
+-- The launcher's Campaign buttons start the game with "-- /campaign new | continue | select". The first time the front
+-- end starts it opens, in place of the main menu, through the game's own campaign screens:
+--   new       the first operation's briefing (campaignmanager.LaunchBriefing, as after a won operation);
+--   continue  the briefing of the operation after the last one finished, on any difficulty and in any of the
+--             campaign's factions (the first operation's when none is; the last one's again when all are);
+--   select    the game's own list of operations (selectcampaign.CreateUI, as the main menu's Campaign button opens).
+-- In the briefing the player chooses their faction and difficulty and launches, as in the original. Later starts of the
+-- front end (back from a game) are the game's own.
+do
+    local StartFrontEndUIBeforeCampaign = StartFrontEndUI
+    local done = false
+
+    local function NextOperation()
+        local CM = import('/lua/ui/campaign/campaignmanager.lua')
+        local bestCampaign, bestIndex = nil, 0
+        for _, campaign in { 'uef', 'cybran', 'aeon' } do
+            local ok, last = pcall(CM.GetLastCompletedOperation, campaign)
+            if ok and last then
+                for i, op in CM.campaignSequence[campaign] or {} do
+                    if op == last and i > bestIndex then bestCampaign, bestIndex = campaign, i end
+                end
+            end
+        end
+        if not bestCampaign then return { opID = 'X1CA_001', campaignID = 'uef' } end
+        local sequence = CM.campaignSequence[bestCampaign]
+        return { opID = sequence[bestIndex + 1] or sequence[bestIndex], campaignID = bestCampaign }
+    end
+
+    function StartFrontEndUI()
+        if done then return StartFrontEndUIBeforeCampaign() end
+        done = true
+        local how = GetCommandLineArg and GetCommandLineArg('/campaign', 1)
+        how = type(how) == 'table' and how[1]
+        if how == 'new' or how == 'continue' then
+            local ok, why = pcall(function()
+                local op = how == 'new' and { opID = 'X1CA_001', campaignID = 'uef' } or NextOperation()
+                LOG("Reforged: the campaign from the launcher (" .. how .. "): " .. tostring(op.opID) .. " of " .. tostring(op.campaignID))
+                SetFrontEndData('NextOpBriefing', op)
+            end)
+            if not ok then WARN("Reforged: the campaign from the launcher: " .. tostring(why)) end
+            local result = StartFrontEndUIBeforeCampaign()
+            SetFrontEndData('NextOpBriefing', nil)  -- (used: a later start of the front end is the game's own)
+            return result
+        elseif how == 'select' then
+            -- (the game's start as it is, its main menu made as the list of operations, once)
+            local main = import('/lua/ui/menus/main.lua')
+            local CreateMenu = main.CreateUI
+            main.CreateUI = function(...)
+                main.CreateUI = CreateMenu
+                local ok, why = pcall(function() import('/lua/ui/campaign/selectcampaign.lua').CreateUI() end)
+                if not ok then
+                    WARN("Reforged: the campaign from the launcher: " .. tostring(why))
+                    return CreateMenu(unpack(arg))
+                end
+            end
+        end
+        return StartFrontEndUIBeforeCampaign()
+    end
+end

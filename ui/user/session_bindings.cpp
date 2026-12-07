@@ -7,7 +7,9 @@
 // and the front end's answers stay (no session, tick 0).
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -171,6 +173,16 @@ int l_SessionGetLocalCommandSource(lua_State* L) {
 // command stream's EndGame, FA exe 0x74b100): the simulation runs one more beat, in which its
 // scripts hand over the final score, and then stands. SessionIsGameOver() says so from the
 // moment it is asked for.
+// [supcom-fork] moho64ui_RejoinPeer(address, uid) (ours, 2026-12-02): a player who left this network game comes back;
+// the launcher names where (its relay port for them) and who (the GPGNet ReforgedRejoinPeer that our
+// /moho64ui/reforged/hud.lua hands on). True when the game connects to them.
+int l_RejoinPeer(lua_State* L) {
+  const std::string address = luaL_checkstring(L, 1);
+  const int uid = static_cast<int>(luaL_checknumber(L, 2));
+  NetGameLink* net = UserState::From(L)->config().net;
+  lua_pushboolean(L, net && net->RejoinPeer(address, uid) ? 1 : 0);
+  return 1;
+}
 int l_SessionEndGame(lua_State* L) {
   if (GamePace* pace = UserState::From(L)->config().pace) pace->ended = true;
   RequestSessionEnd(L);
@@ -266,6 +278,25 @@ std::string GameColor(lua_State* L, const char* list, int index) {
       lua_pushstring(L, list);
       lua_gettable(L, -2);
       if (lua_istable(L, -1)) lua_rawgeti(L, -1, index);
+      if (lua_isstring(L, -1)) out = lua_tostring(L, -1);
+    }
+  }
+  lua_settop(L, top);
+  return out;
+}
+// [supcom-fork] One colour of the game's list by its field's name (GameColors.<name>, a string: CivilianArmyColor), as
+// the interface's scripts have the list; empty when there is none.
+std::string GameColorNamed(lua_State* L, const char* field) {
+  std::string out;
+  int top = lua_gettop(L);
+  lua_getglobal(L, "import");
+  lua_pushstring(L, "/lua/GameColors.lua");
+  if (lua_pcall(L, 1, 1, 0) == 0 && lua_istable(L, -1)) {
+    lua_pushstring(L, "GameColors");
+    lua_gettable(L, -2);
+    if (lua_istable(L, -1)) {
+      lua_pushstring(L, field);
+      lua_gettable(L, -2);
       if (lua_isstring(L, -1)) out = lua_tostring(L, -1);
     }
   }
@@ -943,6 +974,39 @@ void UserState::AdvanceTickFraction(double seconds) {
   tickFraction = std::min(1.0, tickFraction + rate * seconds * 10.0);
 }
 
+namespace {
+// [supcom-fork] MOHO64UI_SYNC_PROFILE=1 (measuring only, 2026-11-29: G3's frame rate and a saved game's load): each
+// part of the sync's delivery timed, their means logged every 100 syncs, so that the costliest can be told
+struct SyncProfile {
+  bool on = std::getenv("MOHO64UI_SYNC_PROFILE") != nullptr;
+  double parts[7] = {};
+  size_t blobBytes = 0;
+  int count = 0;
+  std::chrono::steady_clock::time_point t;
+  void Start() { if (on) t = std::chrono::steady_clock::now(); }
+  void Lap(int i) {
+    if (!on) return;
+    const auto now = std::chrono::steady_clock::now();
+    parts[i] += std::chrono::duration<double, std::milli>(now - t).count();
+    t = now;
+  }
+  void Done(size_t bytes) {
+    if (!on) return;
+    blobBytes += bytes;
+    if (++count < 100) return;
+    const double n = count;
+    Logf(LogLevel::Info, "moho64ui: sync profile, the mean of %d: units %.2f ms, copy %.2f, unpack %.2f (%.0f KB), OnSync %.2f, "
+         "selection %.2f, OnBeat %.2f", count, parts[0] / n, parts[1] / n, parts[2] / n, blobBytes / n / 1024.0, parts[3] / n,
+         parts[4] / n, parts[5] / n);
+    *this = SyncProfile{};
+  }
+};
+SyncProfile& TheSyncProfile() {
+  static SyncProfile p;
+  return p;
+}
+}  // namespace
+
 void UserState::DeliverSync(const std::string& blob) {
   lua_State* L = state_->L();
   struct Delivering {  // (between beats: PretendBeatForTests)
@@ -950,9 +1014,13 @@ void UserState::DeliverSync(const std::string& blob) {
     explicit Delivering(bool& b) : on(b) { on = true; }
     ~Delivering() { on = false; }
   } delivering(deliveringSync_);
+  SyncProfile& prof = TheSyncProfile();  // [supcom-fork] (measuring only)
+  prof.Start();
   ++syncCount;
   RefreshUserUnits(L);
+  prof.Lap(0);
   CopyFromSimulation();
+  prof.Lap(1);
   int top = lua_gettop(L);
   lua_pushcfunction(L, ScriptTraceback);
   lua_getglobal(L, "Sync");
@@ -962,13 +1030,16 @@ void UserState::DeliverSync(const std::string& blob) {
     lua_newtable(L);
   }
   lua_setglobal(L, "Sync");
+  prof.Lap(2);
   lua_getglobal(L, "OnSync");
   if (lua_isfunction(L, -1) && lua_pcall(L, 0, 0, top + 1) != 0)
     LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "(error object is not a string)");
   lua_settop(L, top + 1);
+  prof.Lap(3);
   // The selection after the sync (CWldSession::DoBeat: OnSync() at 0x8950a3, CheckForNecessaryUIRefresh at 0x89570a):
   // its dead units leave it, and a unit's request to make its panels again reaches the script (user_units.cpp).
   CheckForNecessaryUIRefresh(L);
+  prof.Lap(4);
   // Then the beat itself: gamemain.OnBeat() runs what the panels registered to do every beat
   // (the original calls it by name, FA exe 0x83dd08). Inferred: that it follows the sync.
   if (gameInterface) {
@@ -982,6 +1053,8 @@ void UserState::DeliverSync(const std::string& blob) {
     }
   }
   lua_settop(L, top);
+  prof.Lap(5);
+  prof.Done(blob.size());
 }
 
 std::string ArmyColorOf(lua_State* L, int army) {
@@ -1017,7 +1090,8 @@ int GameSpeedOf(lua_State* L) {
 // deviation of ours, 4.2 item 7: it is the original's.)
 void SetGameSpeedTo(lua_State* L, int rate) {
   UserState* user = UserState::From(L);
-  if (NetGameLink* net = user->config().net) return net->RequestSpeed(rate);
+  // [supcom-fork] (a network game: +10 at most, whoever asks and however: the keys, a script, the score panel; keymap.cpp)
+  if (NetGameLink* net = user->config().net) return net->RequestSpeed(rate > 10 ? 10 : rate);
   GamePace* pace = user->config().pace;
   if (!pace || !pace->adjustable) return;
   pace->asked = rate;
@@ -1098,17 +1172,50 @@ void IconColorsForWorld(lua_State* L, std::vector<uint32_t>* out) {
 }
 
 // The armies' colours on the units themselves (the models' team colour, lamps, debris, the minimap's units:
-// WorldPicture::SetArmyColors, render request 36): Colour Vision's palette while it is on, else empty (the game's
-// own). Unlike the icons, FAF's team colour button does not reach the models (in the original it recolours the
-// strategic icons only).
+// WorldPicture::SetArmyColors, render request 36): Colour Vision's palette while it is on, else the game's own as the
+// lobby or a script gave them (ArmyColorsGiven: the list's ArmyColors entry as the interface's scripts have it, hooks
+// included; a civilian army with none, the list's CivilianArmyColor). Unlike the icons, FAF's team colour button does
+// not reach the models (in the original it recolours the strategic icons only).
+// [supcom-fork] 2026-12-01 (Reforged): with Colour Vision off this was empty, and the picture took its own copy of the
+// list, read as text from /lua/gamecolors.lua (render/sim_frames.cpp ReadArmies), which keeps hex colours only. The
+// original game's file names four of its ten (DarkGreen, Goldenrod, Darkslategray, BlueViolet), so on its scripts every
+// colour after the first was shifted and 7 to 10 came out grey (the launcher's first player, colour 3 blue, drew grey);
+// our hook's colours past the ten never reached it. Worked out again when an army's colour or Colour Vision changes.
 void ArmyColorsForWorld(lua_State* L, std::vector<uint32_t>* out) {
   UserState* user = UserState::From(L);
-  if (user->armiesCopy.empty() || Looks().colorVision == 0) return;
+  if (user->armiesCopy.empty()) return;
+  // (kept while what decides them is the same: the armies' colour numbers, a script's colour and Colour Vision)
+  static thread_local struct {
+    std::vector<int> key;
+    std::vector<uint32_t> colors;
+  } kept;
+  std::vector<int> key{Looks().colorVision};
+  for (const ArmyView& a : user->armiesCopy)
+    key.insert(key.end(), {a.index, a.armyColor, a.playerColor, a.rgb[0], a.rgb[1], a.rgb[2], a.civilian ? 1 : 0});
+  const int vision = key[0];
+  if (key == kept.key) {
+    *out = kept.colors;
+    return;
+  }
   int count = 0;
   for (const ArmyView& a : user->armiesCopy) count = std::max(count, a.index);
   out->assign(static_cast<size_t>(count), 0xff808080u);
-  for (const ArmyView& a : user->armiesCopy)
-    if (a.index >= 1) (*out)[static_cast<size_t>(a.index - 1)] = ColorVisionColor(a);
+  for (const ArmyView& a : user->armiesCopy) {
+    if (a.index < 1) continue;
+    uint32_t argb = vision != 0 ? ColorVisionColor(a) : 0;
+    if (!argb) {
+      std::string text;
+      if (a.civilian && a.rgb[0] < 0 && a.armyColor <= 0 && a.playerColor <= 0) {
+        text = GameColorNamed(L, "CivilianArmyColor");
+      } else {
+        std::string color;
+        ArmyColorsGiven(L, a, &color, &text);
+      }
+      if (!DecodeColor(text.c_str(), &argb)) argb = a.civilian ? 0xffdeb887u : 0xff808080u;  // (BurlyWood)
+    }
+    (*out)[static_cast<size_t>(a.index - 1)] = argb;
+  }
+  kept.key = std::move(key), kept.colors = *out;
 }
 
 void RegisterSessionBindings(lua_State* L) {
@@ -1192,6 +1299,7 @@ void RegisterSessionBindings(lua_State* L) {
   SetGlobal(L, "SessionRequestPause", l_SessionRequestPause);
   SetGlobal(L, "SessionResume", l_SessionResume);
   SetGlobal(L, "SessionEndGame", l_SessionEndGame);
+  lua_register(L, "moho64ui_RejoinPeer", l_RejoinPeer);  // [supcom-fork]
   SetGlobal(L, "SessionGetCommandSourceNames", l_SessionGetCommandSourceNames);
   SetGlobal(L, "SessionGetLocalCommandSource", l_SessionGetLocalCommandSource);
   SetGlobal(L, "SessionIsGameOver", l_SessionIsGameOver);

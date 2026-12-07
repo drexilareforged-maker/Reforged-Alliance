@@ -277,19 +277,31 @@ bool StrategicIcons::OnScreen(Vec3 position, float* x, float* y) const {
   return true;
 }
 
-void StrategicIcons::AddBar(Vec3 position, float fraction, float widthPixels, int kind, float drop, float thick) {
+// [supcom-fork] (AddBar's body as it was: what it lists made in `out`, for AddBar and AddBarTo, icons.h)
+bool StrategicIcons::MakeBar(Bar* out, Vec3 position, float fraction, float widthPixels, int kind, float drop, float thick) const {
   float x, y;
-  if (!OnScreen(position, &x, &y)) return;
-  if (x < -100 || y < -100 || x > static_cast<float>(view_.width) + 100 || y > static_cast<float>(view_.height) + 100) return;
-  bars_.push_back({x, y + drop, widthPixels, std::clamp(fraction, 0.0f, 1.0f), kind, thick});
+  if (!OnScreen(position, &x, &y)) return false;
+  if (x < -100 || y < -100 || x > static_cast<float>(view_.width) + 100 || y > static_cast<float>(view_.height) + 100) return false;
+  *out = {x, y + drop, widthPixels, std::clamp(fraction, 0.0f, 1.0f), kind, thick};
+  return true;
 }
 
-bool StrategicIcons::BarsAnchor(size_t from, float* x, float* y) const {
+void StrategicIcons::AddBar(Vec3 position, float fraction, float widthPixels, int kind, float drop, float thick) {
+  Bar bar;
+  if (MakeBar(&bar, position, fraction, widthPixels, kind, drop, thick)) bars_.push_back(bar);
+}
+
+void StrategicIcons::AddBarTo(Apart* to, Vec3 position, float fraction, float widthPixels, int kind, float drop, float thick) const {
+  Bar bar;
+  if (MakeBar(&bar, position, fraction, widthPixels, kind, drop, thick)) to->bars.push_back(bar);
+}
+
+bool StrategicIcons::AnchorOf(const std::vector<Bar>& bars, size_t from, float pixel, float* x, float* y) {
   bool any = false;
-  for (size_t i = from; i < bars_.size(); ++i) {
-    const Bar& bar = bars_[i];
+  for (size_t i = from; i < bars.size(); ++i) {
+    const Bar& bar = bars[i];
     // (as Draw: the bar from floor(y), max(thick, 2) pixels high at this frame's scale)
-    const float bottom = std::floor(bar.y) + std::max(bar.thick, 2.0f) * pixel_;
+    const float bottom = std::floor(bar.y) + std::max(bar.thick, 2.0f) * pixel;
     *x = std::floor(bar.x);
     *y = any ? std::max(*y, bottom) : bottom;
     any = true;
@@ -297,13 +309,64 @@ bool StrategicIcons::BarsAnchor(size_t from, float* x, float* y) const {
   return any;
 }
 
-void StrategicIcons::AddMark(int icon, Vec3 position, float lift) {
-  if (icon < 0) return;
+bool StrategicIcons::BarsAnchor(size_t from, float* x, float* y) const { return AnchorOf(bars_, from, pixel_, x, y); }
+
+// [supcom-fork] (AddMark's body as it was)
+bool StrategicIcons::MakeMark(Listed* out, int icon, Vec3 position, float lift) const {
+  if (icon < 0) return false;
   float x, y;
-  if (!OnScreen(position, &x, &y)) return;
+  if (!OnScreen(position, &x, &y)) return false;
   y -= lift;
-  if (x < -100 || y < -100 || x > static_cast<float>(view_.width) + 100 || y > static_cast<float>(view_.height) + 100) return;
-  marks_.push_back({x, y, icon, 0xffffffffu, 0});
+  if (x < -100 || y < -100 || x > static_cast<float>(view_.width) + 100 || y > static_cast<float>(view_.height) + 100) return false;
+  *out = {x, y, icon, 0xffffffffu, 0};
+  return true;
+}
+
+void StrategicIcons::AddMark(int icon, Vec3 position, float lift) {
+  Listed mark;
+  if (MakeMark(&mark, icon, position, lift)) marks_.push_back(mark);
+}
+
+void StrategicIcons::AddMarkTo(Apart* to, int icon, Vec3 position, float lift) const {
+  Listed mark;
+  if (MakeMark(&mark, icon, position, lift)) to->marks.push_back(mark);
+}
+
+// [supcom-fork] (G3: 50,000 units; icons.h, Apart)
+void StrategicIcons::Take(const Apart& from, size_t listed0, size_t listed1, size_t bars0, size_t bars1, size_t marks0, size_t marks1) {
+  if (listed1 > listed0) listed_.insert(listed_.end(), from.listed.begin() + static_cast<std::ptrdiff_t>(listed0), from.listed.begin() + static_cast<std::ptrdiff_t>(listed1));
+  if (bars1 > bars0) bars_.insert(bars_.end(), from.bars.begin() + static_cast<std::ptrdiff_t>(bars0), from.bars.begin() + static_cast<std::ptrdiff_t>(bars1));
+  if (marks1 > marks0) marks_.insert(marks_.end(), from.marks.begin() + static_cast<std::ptrdiff_t>(marks0), from.marks.begin() + static_cast<std::ptrdiff_t>(marks1));
+}
+
+void StrategicIcons::CopyApart(size_t listedFrom, size_t barsFrom, size_t marksFrom, Apart* to) const {
+  to->Clear();
+  if (listedFrom < listed_.size()) to->listed.assign(listed_.begin() + static_cast<std::ptrdiff_t>(listedFrom), listed_.end());
+  if (barsFrom < bars_.size()) to->bars.assign(bars_.begin() + static_cast<std::ptrdiff_t>(barsFrom), bars_.end());
+  if (marksFrom < marks_.size()) to->marks.assign(marks_.begin() + static_cast<std::ptrdiff_t>(marksFrom), marks_.end());
+}
+
+void StrategicIcons::Cut(size_t listed, size_t bars, size_t marks) {
+  if (listed < listed_.size()) listed_.resize(listed);
+  if (bars < bars_.size()) bars_.resize(bars);
+  if (marks < marks_.size()) marks_.resize(marks);
+}
+
+bool StrategicIcons::SameAs(size_t listedAt, size_t barsAt, size_t marksAt, const Apart& from, size_t listed0, size_t listed1, size_t bars0,
+                            size_t bars1, size_t marks0, size_t marks1) const {
+  if (listed_.size() != listedAt + (listed1 - listed0) || bars_.size() != barsAt + (bars1 - bars0) || marks_.size() != marksAt + (marks1 - marks0)) return false;
+  auto bits = [](const auto& a, const auto& b) { return std::memcmp(&a, &b, sizeof a) == 0; };  // (floats: bit for bit)
+  auto listed = [&](const Listed& a, const Listed& b) { return bits(a.x, b.x) && bits(a.y, b.y) && a.icon == b.icon && a.color == b.color && a.priority == b.priority; };
+  for (size_t i = listed0; i < listed1; ++i)
+    if (!listed(listed_[listedAt + (i - listed0)], from.listed[i])) return false;
+  for (size_t i = marks0; i < marks1; ++i)
+    if (!listed(marks_[marksAt + (i - marks0)], from.marks[i])) return false;
+  for (size_t i = bars0; i < bars1; ++i) {
+    const Bar& a = bars_[barsAt + (i - bars0)];
+    const Bar& b = from.bars[i];
+    if (!bits(a.x, b.x) || !bits(a.y, b.y) || !bits(a.width, b.width) || !bits(a.fraction, b.fraction) || a.kind != b.kind || !bits(a.thick, b.thick)) return false;
+  }
+  return true;
 }
 
 void StrategicIcons::AddUnder(int icon, Vec3 position, float alpha) {
@@ -314,20 +377,32 @@ void StrategicIcons::AddUnder(int icon, Vec3 position, float alpha) {
   under_.push_back({x, y, icon, (static_cast<uint32_t>(std::min(alpha, 1.0f) * 255.0f + 0.5f) << 24) | 0xffffffu, 0});
 }
 
-void StrategicIcons::Add(const Kind* kind, Vec3 position, Vec3 color, bool selected, bool blip, bool known) {
-  if (kind->icon < 0) return;
+// [supcom-fork] (Add's body as it was: what it lists made in `out`, for Add and AddTo, icons.h)
+bool StrategicIcons::MakeListed(Listed* out, const Kind* kind, Vec3 position, Vec3 color, bool selected, bool blip, bool known) const {
+  if (kind->icon < 0) return false;
   const int icon = blip && !known && kind->iconBlip >= 0 ? kind->iconBlip : selected && kind->iconSelected >= 0 ? kind->iconSelected : kind->icon;
   // how far it has come in ([iconzoom] ComeIn: by the zoom, as the original measures it)
   float alpha = ComeIn(kind, position);
   if (blip || always) alpha = 1;  // (a blip is all there is to see of the unit; or the player wants them at every distance)
-  if (alpha <= 0) return;
+  if (alpha <= 0) return false;
   float x, y;
-  if (!OnScreen(position, &x, &y)) return;
+  if (!OnScreen(position, &x, &y)) return false;
   const Rect& r = rects_[static_cast<size_t>(icon)];
   const float halfW = static_cast<float>(r.width) * pixel_ * 0.5f, halfH = static_cast<float>(r.height) * pixel_ * 0.5f;
-  if (x + halfW < 0 || y + halfH < 0 || x - halfW > static_cast<float>(view_.width) || y - halfH > static_cast<float>(view_.height)) return;
+  if (x + halfW < 0 || y + halfH < 0 || x - halfW > static_cast<float>(view_.width) || y - halfH > static_cast<float>(view_.height)) return false;
   auto byte = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
-  listed_.push_back({x, y, icon, byte(alpha) << 24 | byte(color.z) << 16 | byte(color.y) << 8 | byte(color.x), kind->priority});
+  *out = {x, y, icon, byte(alpha) << 24 | byte(color.z) << 16 | byte(color.y) << 8 | byte(color.x), kind->priority};
+  return true;
+}
+
+void StrategicIcons::Add(const Kind* kind, Vec3 position, Vec3 color, bool selected, bool blip, bool known) {
+  Listed l;
+  if (MakeListed(&l, kind, position, color, selected, blip, known)) listed_.push_back(l);
+}
+
+void StrategicIcons::AddTo(Apart* to, const Kind* kind, Vec3 position, Vec3 color, bool selected, bool blip, bool known) const {
+  Listed l;
+  if (MakeListed(&l, kind, position, color, selected, blip, known)) to->listed.push_back(l);
 }
 
 // [iconzoom] The original (CWldSession::RenderStrategicIcons): the unit's x and z, the map's elevation there

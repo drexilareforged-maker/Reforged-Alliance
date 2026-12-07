@@ -132,6 +132,9 @@ class Water {
   // ClearAfloat), the nearest 64 to the eye used. The foam is left out only under them, so that a rock keeps its band.
   void ClearAfloat() { afloat_.clear(); }
   void AddAfloat(Vec3 position, const Quat& orientation, Vec3 lo, Vec3 hi);
+  // [supcom-fork] (G3: 50,000 units) AddAfloat's tests, which keep nothing: false, and AddAfloat lists nothing for it
+  // (World::AddFrame's unit listing asks on its worker threads; the frame's thread calls AddAfloat for the others)
+  bool MayAddAfloat(Vec3 position, const Quat& orientation, Vec3 lo, Vec3 hi) const;
 
  private:
   gfx::Device* device_;

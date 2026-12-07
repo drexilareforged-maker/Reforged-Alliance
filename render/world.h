@@ -15,6 +15,7 @@
 // is under a point of it (Project, GroundAt, UnitAt, UnitsIn).
 #pragma once
 #include <atomic>  // [session]
+#include <cctype>  // [supcom-fork] (MeshKind)
 #include <chrono>  // [snowhitch]
 #include <cstdlib>
 #include <cstdint>
@@ -453,6 +454,9 @@ class World {
   // longer drawn (the original's "resource icons", its pictures). `depositIconFrom`: at how many
   // times a mark's own cutoff distance its icon is fully there (it comes in from 0.8 of that).
   bool depositIcons = true;
+  // OURS (Reforged, 2026-12-02: the QoL list's mass marker size): the deposits' icons' size times this, 1 to 3
+  // (ui_DepositIconScale, the Options' Mass Marker Size).
+  float depositIconScale = 1.0f;
   // The world beyond the map's edge (modern look): land and sea go on past the edge, a shade
   // dimmer, and are lost in the distance, so the map lies in a world and not on a tray. Nothing
   // is out there for the game: no unit goes there. `borders` (the original's frame of machinery)
@@ -1068,13 +1072,20 @@ class World {
   // What a unit (its entity id) wears this frame, for MeshRenderer::Wear; null: nothing of its own. ([unit dirt]
   // `drawn`: the model a host that draws the unit itself draws it with, UnitWear::Look)
   const WearLook* WearOf(uint32_t id, const Model* drawn = nullptr) {
+    WearSettings();
+    return WearLookOf(id, drawn);
+  }
+  // [supcom-fork] (WearOf in two: the options handed to the wear, then the look; AddFrame's side passes hand them over
+  // once, before another thread looks the units' wear up)
+  void WearSettings() {
     wear.scars = unitScars;
     wear.snow = unitSnow;
     wear.dirt = unitDirt;  // [unit dirt]
     wear.grime = unitGrime, wear.damage = unitDamage;  // [grime] (and the weather on them: frost, wet)
     wear.frostLying = timeOfDay >= 0 ? snowLying : 0.0f, wear.groundWet = timeOfDay >= 0 ? wet : 0.0f;
-    return look == Look::Modern && (unitScars || unitSnow || unitDirt || unitGrime || unitDamage) ? wear.Look(id, clock_, drawn) : nullptr;
   }
+  bool WearShown() const { return look == Look::Modern && (unitScars || unitSnow || unitDirt || unitGrime || unitDamage); }
+  const WearLook* WearLookOf(uint32_t id, const Model* drawn = nullptr) { return WearShown() ? wear.Look(id, clock_, drawn) : nullptr; }
   // Units seen behind trees and cliffs (hidden_outlines.h; docs/render-lighting.md, item 15): where a unit the player
   // may see (his own, an ally's, an enemy's in sight; never one in the fog of war, nor a building only remembered) is
   // hidden behind leaves, props, a hill or a building, a faint thin outline in its strategic icon's colour shows
@@ -1552,6 +1563,7 @@ class World {
   // when each flash on a shield (a script's entity with such a mesh) was first seen, by the
   // frames' clock: its look goes by its age
   std::unordered_map<uint32_t, double> impactBorn_, impactBornNext_;
+  float massIconScale_ = 0;  // (the scale the deposits' icons were asked for at)
   int massIcon_[2] = {-2, -2}, hydrocarbonIcon_[2] = {-2, -2};  // the deposits' icons, small and larger (-2: not asked for yet)
   // another army's building as the focus army last saw it: by entity id
   struct Remembered {
@@ -1572,6 +1584,52 @@ class World {
   // [fogwar] whether a unit kind is a structure (its blueprint's Physics.MotionType none), by FrameUnit::blueprint:
   // -1 not asked yet, 0 no, 1 yes
   std::vector<int8_t> structureKind_;
+  // [supcom-fork] (G3: 50,000 units) what the mesh a script set on a unit is, by FrameUnit::mesh: -1 not asked yet, else
+  // bit 1 a shield's (its name, in any case, has "shield" in it), bit 2 a cloak's (it ends in "_cloak"). Each unit's mesh
+  // name was copied and lowered three times a frame to ask (10 ms a frame at 50,000 units, measured 2026-11-29).
+  std::vector<int8_t> meshKinds_;
+  int MeshKind(uint32_t mesh, const std::vector<std::string>& names) {
+    if (mesh == 0 || mesh >= names.size()) return 0;
+    if (mesh >= meshKinds_.size()) meshKinds_.resize(std::max(names.size(), static_cast<size_t>(mesh) + 1), -1);
+    int8_t& kind = meshKinds_[mesh];
+    if (kind < 0) {
+      std::string set = names[mesh];
+      for (char& c : set) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+      kind = static_cast<int8_t>((set.find("shield") != std::string::npos ? 1 : 0) |
+                                 (set.size() > 6 && set.compare(set.size() - 6, 6, "_cloak") == 0 ? 2 : 0));
+    }
+    return kind;
+  }
+  // [supcom-fork] (G3: 50,000 units) AddFrame's side passes. With kSideUnits units or more, three things done for each unit
+  // drawn - its press into the deep tracks (PressUnit), its movement dust (MovementDust::AddUnit) and the lookup of its
+  // wear (UnitWear::Look) - are done on two other threads while the frame's own thread lists the units: each pass is given
+  // its units one at a time in the frame's order, as the listing gave them, so the same calls are made with the same
+  // values and the picture is the same. Those three took some 30 ms of a frame's 60 at 50,000 units (measured 2026-11-29);
+  // each only keeps its own lists, and what each reads once for a kind of unit is read before (DeepTracks::Warm,
+  // MovementDust::Warm), on the frame's thread. The wear found is laid on each unit's model after the listing
+  // (MeshRenderer::WearAt). Fewer units: all on the frame's thread, as before.
+  static constexpr size_t kSideUnits = 2000;
+  struct SideUnit {
+    uint32_t unit;  // (its place in Frame::units)
+    const Model* model;
+  };
+  std::vector<SideUnit> sideDeep_, sideDust_, sideWear_;
+  std::vector<const WearLook*> sideLooks_;  // (sideWear_'s looks, from the side pass)
+  std::vector<size_t> sideWearAt_;          // (sideWear_'s: MeshRenderer::Added() after its model was added; 0 none)
+  std::vector<int32_t> sideWearSlot_;       // by place in Frame::units: its place in sideWear_ (-1 none)
+  std::vector<std::string> sidePaths_;      // by FrameUnit::blueprint: its blueprint's file (ModelCache::UnitBlueprintPath)
+  std::vector<uint8_t> sideWarm_;           // by FrameUnit::blueprint: what was read for it (1 deep tracks on, 2 dust on, 4 read)
+  void PressUnitAt(const FrameUnit& u, const Frame& frame, const std::string& path, const Model* model, Vec3 position, const Quat& orientation);
+  // [supcom-fork] (G3: 50,000 units) AddFrame's unit listing on worker threads (world.cpp, UnitList: what it is, what a
+  // worker may list and what stays the frame's thread's, and its check, MOHO64UI_CHECK_UNIT_LIST). ListUnit is the
+  // listing of one unit as AddFrame's loop always did it, on the frame's thread; with kListOnWorkers units or more the
+  // common kinds of unit are listed apart on the renderer's workers (WearPool) and taken in the frame's order, the
+  // others by ListUnit at their place in that order. MOHO64UI_NO_LIST_WORKERS: all by ListUnit, as before.
+  static constexpr size_t kListOnWorkers = 4096;
+  struct UnitList;
+  UnitList* unitList_ = nullptr;
+  void ListUnit(const FrameUnit& u, UnitList& l);
+  void ListUnitsOnWorkers(UnitList& l);
   std::unordered_map<uint32_t, Remembered> remembered_;
   // [glitches] (finishedSlabFade) the build glow slabs with no unit under construction under them: since when (clock_), and
   // the frame they were last listed (frameStamp_; gone ones dropped)

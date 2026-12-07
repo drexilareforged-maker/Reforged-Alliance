@@ -287,6 +287,12 @@ std::optional<std::string> ReadFile(std::string_view path) {
 }
 
 std::string ProgramFolder() {
+  const std::string file = ProgramFile();
+  const size_t slash = file.find_last_of('/');
+  return slash == std::string::npos ? std::string() : file.substr(0, slash);
+}
+
+std::string ProgramFile() {  // [supcom-fork] (ProgramFolder's search, the file itself)
   std::error_code ec;
   fs::path exe;
 #if defined(_WIN32)
@@ -304,8 +310,8 @@ std::string ProgramFolder() {
   exe = fs::read_symlink("/proc/self/exe", ec);
 #endif
   if (ec || exe.empty()) return {};
-  const std::u8string dir = exe.parent_path().generic_u8string();
-  return std::string(dir.begin(), dir.end());
+  const std::u8string file = exe.generic_u8string();
+  return std::string(file.begin(), file.end());
 }
 
 bool WriteFile(std::string_view path, std::string_view data) {
