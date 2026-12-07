@@ -2,7 +2,9 @@
 
 Reforged is a free, unofficial fan project for **Supreme Commander: Forged Alliance**: a 64-bit game with online and LAN
 multiplayer, its own AI and many quality-of-life features. This repository is the game itself (the engine and the
-game-side scripts); the launcher and the online server are separate. You need your own copy of Forged Alliance
+game-side scripts); the [launcher](https://github.com/drexilareforged-maker/reforged-launcher) and the [online server](https://github.com/drexilareforged-maker/reforged-server) are
+repositories of their own. Download Reforged from [reforgedalliance.com](https://reforgedalliance.com) or this repository's
+Releases. You need your own copy of Forged Alliance
 (Steam; GOG should work too): no game files are included, and the game's are read from your install.
 
 This source matches game build **ui-43**, the one the Reforged launcher installs.
