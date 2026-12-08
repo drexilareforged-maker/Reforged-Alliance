@@ -92,7 +92,7 @@ db089274ce766da70f5b7d791029c3486f9f9e27c8c79c652689603d3192e802        1094  re
 19c99805e7a44a34b297a75d1edea9985e300066dfc024d5c99d4236d4573b5d        1096  third_party/mimalloc/LICENSE
 1ae5b866731aaf9e33b4315c14ffd4db364d83377a169e06bb968c8dcaaa2281        1108  ui/tests/reforged_picture.lua
 773baef61589fba8ce6cb179ed06256e6cc9435dde92db02f34537a67fde6156        1125  ui/data/menuflight/setons_r_menu_scenario.lua
-031e638dbd01f7ae47235f8c539f0c939fa1c3d0e08eab556b53487fca93e3d9        1142  LICENSE
+7cfcd29f01a33072f0793e0f3c6bb054a476cb76c41e99a57e527765dfa8701f        1133  LICENSE
 c617d5e3974a4b639ae2db1d21697354964dd5a9f5a33e6176460ca5a41f1b86        1152  ui/tests/layout_front.lua
 df2613a4e936e10da8d877408dfb213a3755029ba2622b4bc4622baff1813ec2        1156  render/tools/symbolize_hang.py
 29f6b1a7177116d903b205d070101c337e0bb6f35866756e6174034feb27f707        1170  ui/data/reforged/mode.lua
@@ -367,9 +367,9 @@ c7bd93aeeb572a8479734c511da6e0b30b95b2e0bef7831afbe6243ea2f9300d        3578  ui
 1e9954cba5d7e129efd5b5c92e321b20b053d66a237b6bcb13e9f120e8fe8b2d        3628  ui/data/stock/hook/lua/mods.lua
 1f6a682e309ecebed980680d66a62b7ac4857cdf072e77792ad3f362fda7af0b        3634  render/camera.h
 eb7df566cd3bd1dc992749f5572f39de393bcd18912dd3c13ee5d3ee3b3aeeda        3634  render/smoke.cpp
-2c645c1fec2ad35cdd81c41126a4e4605b412d1f4839c62a51ca5742dc3cce9b        3637  README.md
 2f01747c9784055836449cc6d5ee72da6a35edea75d1840d0ec8c1928391a2c9        3652  render/third_party/fsr3/ffx_opticalflow_generate_scd_histogram.h
 831f8bb39dd9eafc6104f981d018cb80844c12f6ba365c74c1817d3f4ba54edd        3652  ui/tests/net_join1.lua
+ed72907dee8d8f3747e0173ad6ef2920482037e911cfb54b8843733a5d28a894        3664  README.md
 3b8d5a7dc5995953c8906016cf7738569ee2d8e3aa472c72182eec13de9a4b05        3679  src/sim/steering.h
 02e49b77d91c444d6e2a8ddfa834fbb6dded9cc3b5a5727905e62219bfd628f8        3683  ui/maui/lazyvar.cpp
 9792c1d3108d1e4ec6b1f46fc32eaabf2d946e19b403a12c10ca4e4b84d54af4        3685  third_party/lua/lwalklog.c

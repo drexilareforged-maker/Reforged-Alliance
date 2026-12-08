@@ -1,6 +1,6 @@
-# Supreme Commander Reforged: the game's source
+# Reforged Alliance: the game's source
 
-Reforged is a free, unofficial fan project for **Supreme Commander: Forged Alliance**: a 64-bit game with online and LAN
+**Reforged Alliance** ("Reforged" for short) is a free, unofficial fan project for **Supreme Commander: Forged Alliance**: a 64-bit game with online and LAN
 multiplayer, its own AI and many quality-of-life features. This repository is the game itself (the engine and the
 game-side scripts); the [launcher](https://github.com/drexilareforged-maker/reforged-launcher) and the [online server](https://github.com/drexilareforged-maker/reforged-server) are
 repositories of their own. Download Reforged from [reforgedalliance.com](https://reforgedalliance.com) or this repository's
