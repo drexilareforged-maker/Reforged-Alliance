@@ -1,7 +1,7 @@
 -- Reforged AI, the economy: the live calculator and the class budgets (round 15 E, P4, 2026-12-04 night; flag
 -- st.L.ecoLive, meant with m28eco and the development line's board; archive/ai-plans/round-15-plan.md, E). Ours,
--- written for this project; nothing of it comes from another AI's code. The user: "M28 beats us because it reclaims way
--- more and builds into higher tiers faster ... It makes no sense to shelf [the in-game AI economy calculator]".
+-- written for this project; nothing of it comes from another AI's code. The reason given: M28 wins by reclaiming far
+-- more and moving up tiers faster, so the in-game economy calculator stays in use rather than shelved.
 --
 -- Every 5 s (the ledger), one walk over our units:
 --   * what each build under way draws (its builders' rates x its cost over its build time; a factory's tier step at
@@ -11,7 +11,7 @@
 --   * the income ahead: what our units produce plus the reclaim rate (P1's st.reclaimRate when it is there, else ours
 --     over the last 60 s; st.reclaimAhead logged);
 --   * the forecast state for the engine's ReforgedFast.EcoForecast (the calculator's measured rules), 90 s ahead.
--- The budgets (Fable's E): each class with a share (up 0.35, tech 0.15; the units take the rest) accrues it of the
+-- The budgets (plan item E): each class with a share (up 0.35, tech 0.15; the units take the rest) accrues it of the
 -- income ahead and pays what it draws (no balance builds up while the plan runs); a job of the class starts when its
 -- draw, its planned helpers' included, fits the share plus the balance spread over a minute. The extractor share is
 -- set by the T2 extractor line: 0.45 while behind it, 0.25 when well ahead. The army fed: while the units draw under
@@ -66,6 +66,7 @@ K = {
     unitsFloor = 0.35,       -- the units' floor: under this share of the income ahead drawn, no more up / tech begin
     upEPerMass = 6,          -- energy an extractor upgrade asks per mass (T1 to T2: 5,400 for 900)
     energyMargin = 0.2,      -- energy ahead: the asked plus the upgrades' room kept under the income less this share
+    energyMarginHold = 0.3,  -- (with ecoHold: 0.3)
     errMax = 100,            -- predictions off by more than this on average (ticks) ...
     errMin = 6,              -- ... over this many finished: the budgets alone
     storeGate = 0.5,         -- (budgets alone) an upgrade wants the energy store over this and a net that stays positive
@@ -75,7 +76,11 @@ K = {
     line = { { 6000, 1 }, { 7200, 5 }, { 9000, 13 }, { 10800, 20 }, { 12000, 26 }, { 15000, 38 }, { 18000, 48 } },
     -- factory tier steps
     t2Land = { 60, 20, 1, 10 },  -- T2 land factories wanted: 1 + (income ahead - 60) / 20, at least 1, at most 10
-    t2LandSiegeMax = 12,     -- (P3's st.r15.wantT2Fac as a floor, at most this)
+    t2LandSiegeMax = 12,     -- (P3's st.r15.wantT2Fac as a floor, at most this ...
+    siegeEnergy = 0.3,       --  ... with the energy store over this, no shortage foretold, the army fed ...
+    siegeLandMin = 3,        --  ... and this many land factories standing)
+    hqLandMin = 2,           -- the T2 land HQ with this many land factories standing at least
+    keepT1 = 2,              -- support steps leave this many T1 land factories at least
     t3From = 7800,           -- the T3 land HQ: from 13:00 with this much income ahead ...
     t3Income = 110,
     t3By = 9600,             -- ... and from 16:00 whatever the income
@@ -235,6 +240,8 @@ local function Ledger(st, A, L)
     local helpUp, helpFac = 0, 0
     local engCat = categories.ENGINEER * categories.MOBILE - categories.COMMAND - categories.SUBCOMMANDER
     local eng, topJobs = { 0, 0, 0 }, {}
+    local topPaused, topIdle = 0, 0
+    local topWhy = {}
     for _, u in (brain:GetListOfUnits(categories.ALLUNITS - categories.WALL, false) or {}) do
         if not Gone(u) and u:GetFractionComplete() >= 1 then
             local bp = u:GetBlueprint()
@@ -258,6 +265,15 @@ local function Ledger(st, A, L)
                 local et = Is(categories.TECH3, u) and 3 or (Is(categories.TECH2, u) and 2 or 1)
                 eng[et] = eng[et] + 1
                 if et >= 2 then
+                    if u:IsPaused() then topPaused = topPaused + 1 elseif u:IsIdleState() then topIdle = topIdle + 1 end
+                    -- (a T2/T3 builder with no board job: why, for the log, the first few)
+                    if not (job and type(job.key) == 'string') and table.getn(topWhy) < 4 then
+                        local ux, uz = A.PosOf(u)
+                        local rj = u.ReforgedJob
+                        table.insert(topWhy, string.format('%s%s%s %s %.0f out', u:IsIdleState() and 'idle' or 'busy',
+                            (u.EcoRunUntil and u.EcoRunUntil > st.tick) and ' running' or '', u.EcoScript and ' script' or '',
+                            (rj and rj.kind) or '-', A.Dist(ux, uz, st.x or 0, st.z or 0)))
+                    end
                     local k = (job and type(job.key) == 'string') and string.gsub(job.key, ':.*$', '') or 'none'
                     if job and type(job.key) == 'string' and string.find(job.key, ':help:', 1, true) then k = 'help' end
                     topJobs[k] = (topJobs[k] or 0) + 1
@@ -347,10 +363,26 @@ local function Ledger(st, A, L)
         L.minute.mass[c] = L.minute.mass[c] + D[c] * eff * dt
     end
     L.D, L.E, L.eff, L.s = D, E, eff, s
-    L.unitsShort = D.units * eff < ((st.L and st.L.ecoLiveUnits) or K.unitsFloor) * L.inc
+    -- (round 16 split, r16Split: the units and defence together against the security rule's share)
+    if st.L.r16Split and L.r16 then
+        L.unitsShort = (D.units + D.def) * eff < L.r16.floor * L.inc
+    else
+        L.unitsShort = D.units * eff < ((st.L and st.L.ecoLiveUnits) or K.unitsFloor) * L.inc
+    end
     L.t2, L.t3, L.ups, L.f2, L.f3 = t2, t3, ups, f2, f3
     L.helpUp, L.helpFac = helpUp, helpFac
     L.engN = eng
+    -- (the board's power jobs of the last cycle by the tier they want, and their build power short)
+    local pj = { 0, 0, 0 }
+    local B = st.eco.board
+    for _, j in ipairs((B and B.jobs) or {}) do
+        if type(j.key) == 'string' and string.sub(j.key, 1, 6) == 'power:' then
+            local t = math.max(1, math.min(3, j.minTech or 1))
+            pj[t] = pj[t] + 1
+        end
+    end
+    L.topDiag = string.format('T2/T3 paused %d idle %d (no job: %s); power jobs T1 %d T2 %d T3 %d', topPaused, topIdle,
+        table.concat(topWhy, ', '), pj[1], pj[2], pj[3])
     local tj = {}
     for k, n in pairs(topJobs) do table.insert(tj, k .. ' ' .. n) end
     table.sort(tj)
@@ -371,6 +403,8 @@ function ShareUp(st, L, t2, ups)
     L = L or (st.eco and st.eco.live)
     local base = (st.L and st.L.ecoLiveUp) or K.shareUp
     if not L then return base end
+    -- (round 16 split: the security rule's)
+    if st.L.r16Split and L.r16 then return L.r16.up end
     -- (v3: by the income ahead, 0.20 at 100 and under to 0.35 at 160: panel p4e2 (0.35 / 0.45 behind on +85 to +130)
     -- lost earlier than r14base in its first 4 games, the army at 15:00 a half to two thirds of r14base's)
     if not (st.L and st.L.ecoLiveUp) then base = ByIncome(L.inc or 0, K.upLo, K.upHi) end
@@ -385,6 +419,7 @@ end
 
 function ShareTech(st, L)
     if st.L and st.L.ecoLiveTech then return st.L.ecoLiveTech end
+    if st.L.r16Split and L and L.r16 then return L.r16.tech end
     return ByIncome((L and L.inc) or 0, K.techLo, K.techHi)
 end
 
@@ -445,7 +480,10 @@ function MayStart(st, A, cls, dm, de, upId, br, fromId, first)
     -- income of 5 to 9 for four minutes, and the game was lost at 13:41 (r14base 29:14))
     local from, least = K.upFrom, K.upIncome
     if cls == 'tech' then from, least = K.techFrom, K.techIncome end
-    if (st.tick or 0) < from or (L.inc or 0) < least then
+    -- ([r17-2a] r17Early: from K.r17EarlyBy the income floor holds no more, the clock still does: on a poor map the
+    -- income never reaches it on tier-1 extractors, SCMP_013 Advanced stood at T1 to 30:00 on 13-22 a second with 10
+    -- factories, "live tech: land2 early" x27 a minute, and the budgets, the army floor and the energy gates still hold)
+    if (st.tick or 0) < from or ((L.inc or 0) < least and not (st.L and st.L.r17Early and (st.tick or 0) >= K.r17EarlyBy)) then
         L.minute.refEarly = (L.minute.refEarly or 0) + 1
         return false, 'early'
     end
@@ -602,7 +640,9 @@ local function EnergyAhead(st, L)
     -- (ahead of the upgrades: what the extractor class may still begin within its share, at the energy an upgrade asks
     -- for each mass (6 for T1 to T2), on top of what is asked now, against the income less a tenth)
     local room = math.max(0, (L.shares and L.shares.up or 0) * (L.inc or 0) - (L.D.up or 0) * (L.eff or 1))
-    local need = math.max(st.energyAsk or 0, st.energyAskAvg or 0) + room * K.upEPerMass - (st.energyIn or 0) * (1 - K.energyMargin)
+    local margin = K.energyMargin
+    if st.L.ecoHold then margin = K.energyMarginHold end
+    local need = math.max(st.energyAsk or 0, st.energyAskAvg or 0) + room * K.upEPerMass - (st.energyIn or 0) * (1 - margin)
     if need > 0 then L.energyWant = need end
     local Fc = FastForecast()
     if Fc and not L.budgetsAlone and L.s then
@@ -636,8 +676,12 @@ function TechWant(st, C)
     for i = 1, nUp do
         if not C.upgrading[i].air then landUp = landUp + 1 end
     end
+    -- (the land factories standing: the T2 HQ wants two at least, and no step takes the T1 ones under kKeepT1: seed 3
+    -- start 1 (P3) had 2 land factories at 10:59, both tier 2, energy 0 and an army of 555, and lost at 14:25)
+    local landAll = C.landTier[1] + C.landTier[2] + C.landTier[3]
+    local t1Left = C.landTier[1] - landUp
     if hq == 0 then
-        if landUp > 0 then return nil end
+        if landUp > 0 or landAll < K.hqLandMin then return nil end
         return 'land2'
     end
     if nUp >= K.techAtOnce then return nil end
@@ -647,20 +691,43 @@ function TechWant(st, C)
         local r = C.upgrading[i]
         if not r.air and r.tech == 2 then t3up = true end
     end
+    -- ([r17-2a] r17Tech: the level's t3At (40 at Advanced and Extreme), which only the old Upgrades read, as the
+    -- income floor from 13:00 when it is the lower)
+    local t3Income = K.t3Income
+    if st.L and st.L.r17Tech and st.L.t3At then t3Income = math.min(t3Income, st.L.t3At) end
     if C.landTier[3] == 0 and not t3up and C.landTier[2] > 0
-        and (tick >= K.t3By or (tick >= K.t3From and (L.inc or 0) >= K.t3Income)) then
+        and (tick >= K.t3By or (tick >= K.t3From and (L.inc or 0) >= t3Income)) then
         return 'land3'
     end
     local p = K.t2Land
     local want = math.max(p[3], math.min(p[4], 1 + math.floor(((L.inc or 0) - p[1]) / p[2])))
     -- (round 15 S, P3's signal: the T2 land factories the duel group needs, eco/siege.lua's st.r15.wantT2Fac, a floor;
     -- each step still begins only when the tech budget and the forecast say it can be paid for)
+    -- (from the seed-3 finding: the floor only with the energy store over 30% and no shortage in the
+    -- forecast, the army's floor met (r15Small's st.r15m.first false), and 3 land factories standing at least)
     local r15 = st.r15
     if type(r15) == 'table' and type(r15.wantT2Fac) == 'number' then
-        want = math.max(want, math.min(K.t2LandSiegeMax, r15.wantT2Fac))
         L.siegeT2 = r15.wantT2Fac
+        local eOk = (st.energyRatio or 0) > K.siegeEnergy and (L.fStallE or 0) <= K.stallTol and not L.energySoon
+        local armyOk = not L.unitsShort and not (st.r15m and st.r15m.first)
+        if eOk and armyOk and landAll >= K.siegeLandMin then
+            want = math.max(want, math.min(K.t2LandSiegeMax, r15.wantT2Fac))
+        else
+            L.siegeHeld = (L.siegeHeld or 0) + 1
+        end
     end
-    if C.landTier[2] + C.landTier[3] + landUp < want then return 'support' end
+    -- ([r17-2a] r17Sink: on a full store, one tier-1 land factory standing idle after another goes up to a support
+    -- factory, to K.r17SinkMax tier-2+ land factories: eco\siege.lua caps the tier-1 army once a tier-2 land factory
+    -- stands, and the wave-3 smoke's SCMP_009 Extreme stood 55 idle tier-1 land factories by 7 tier-2 ones at 20:00
+    -- with 17,750 mass lost to the full store. Each step still passes MayStart's budget and forecast)
+    if st.L and st.L.r17Sink and (st.massRatio or 0) >= K.r17SinkFull and (C.idleLand1 or 0) >= K.r17SinkIdle then
+        local sink = math.min(K.r17SinkMax, C.landTier[2] + C.landTier[3] + landUp + 1)
+        if sink > want then
+            want = sink
+            L.r17SinkAsks = (L.r17SinkAsks or 0) + 1
+        end
+    end
+    if C.landTier[2] + C.landTier[3] + landUp < want and t1Left > K.keepT1 then return 'support' end
     if C.air > 0 and C.airTier[2] + C.airTier[3] == 0 and tick >= K.air2From then
         local airUp = false
         for i = 1, nUp do
@@ -715,8 +782,168 @@ local function FacHelpJob(zone, f, n, x, z)
     }
 end
 
+-- (eco/hold.lua, ecoHold's: loaded at the first ask; false: it did not load)
+local HoldM = nil
+local function Hold()
+    if HoldM == nil then
+        local ok, m = pcall(import, '/moho64ui/reforged/eco/hold.lua')
+        HoldM = (ok and m) or false
+    end
+    return HoldM or nil
+end
+
+-- (round 16, the navy ready on the board, flag st.L.r16Yard, off until C2's naval set passes in the arena: one naval
+-- yard by the water nearest our start (within yardR), from yardFrom with yardIncome ahead; its units are ai.lua's
+-- naval factory orders (bpNavy, bpNavyAA, r11Navy when on) and Navy())
+K.yardFrom, K.yardIncome, K.yardR, K.yardPrio = 6000, 60, 160, 50
+
+local function YardPlace(st, A, id)
+    local hx, hz = st.x or 0, st.z or 0
+    -- ([r17-2a] r17Navy: out to K.r17R, bp19's 220; a search that found no place is not made again for 5 minutes)
+    local R = K.yardR
+    if st.L.r17Navy then
+        R = K.r17R
+        if st.r17YardNone and (st.tick or 0) - st.r17YardNone < 3000 then return nil end
+    end
+    for r = 20, R, 10 do
+        for i = 0, 15 do
+            local a = i * 0.392699
+            local x, z = hx + r * math.cos(a), hz + r * math.sin(a)
+            if GetSurfaceHeight(x, z) > GetTerrainHeight(x, z) + 1 and st.brain:CanBuildStructureAt(id, A.Ground(x, z)) then
+                return x, z
+            end
+        end
+    end
+    if st.L.r17Navy then st.r17YardNone = st.tick or 0 end
+    return nil
+end
+
+local function YardJob(st, zone)
+    return {
+        key = 'live:yard', priority = K.yardPrio, zone = zone, bp = 10, minTech = 1, x = st.x, z = st.z, maxEngineers = 2,
+        Start = function(st, A, eng)
+            if A.Gone(eng) then return false end
+            local id = (A.Choices(st, eng, 'navalFactory') or {})[1]
+            if not id then return false end
+            -- (the cheapest: the list is best first)
+            local list = A.Choices(st, eng, 'navalFactory') or {}
+            id = list[table.getn(list)] or id
+            local x, z = YardPlace(st, A, id)
+            if not x then return false end
+            return A.Build(st, eng, 'factory', id, x, z, 600) and true or false
+        end,
+        Done = function(st, A, eng)
+            if A.Gone(eng) then return true end
+            return eng:IsIdleState() and true or false
+        end,
+    }
+end
+
+-- [r17-2a] (round 17 step 2a, item 4: the navy wired into the development
+-- line; the matrix r17-perf flagged NO_NAVY 4 times at Advanced and 9 at Extreme). The yard came at 10:00
+-- with +60 mass ahead (K.yardFrom, K.yardIncome), which those games never had: Extreme's +13 to +35 at 5-10 min. Now,
+-- with st.L.r17Navy, by ai.lua's bp19 / bp27 rules (NavalBuilds, which only the old engineer stage ran): from 5:00
+-- (K.r17From; from 3:00 where no enemy start can be reached over land, K.r17FromWater; at once when a ship of theirs
+-- is remembered), with +K.r17Income ahead; a second yard once eight ships of theirs are remembered and the store holds
+-- a third; and (bpNavyAA) two anti-air turrets on the land nearest each finished yard. The units are ai.lua's naval
+-- factory orders (bpNavy, bpNavyAA) and its Navy() as before. Logged: 'Reforged eco live army N: yard ...'
+K.r17From, K.r17FromWater, K.r17Income, K.r17R = 3000, 1800, 12, 220
+K.r17EarlyBy = 4500   -- ([r17-2a] r17Early: MayStart's income floor for 'up' and 'tech' holds to 7:30, no later)
+K.r17SinkFull, K.r17SinkIdle, K.r17SinkMax = 0.8, 3, 24   -- ([r17-2a] r17Sink: TechWant's support steps on a full store)
+
+local function R17Ships(st)
+    local ships = st.cmd and st.cmd.ships
+    return ships and table.getn(ships) or 0
+end
+
+local function R17YardWanted(st)
+    local nShips = R17Ships(st)
+    local from = (st.landPath == false) and K.r17FromWater or K.r17From
+    if (st.tick or 0) < from and nShips == 0 then return 0 end
+    if ((st.eco.live and st.eco.live.inc) or (st.massIn or 0)) < K.r17Income and nShips == 0 and st.landPath ~= false then return 0 end
+    if nShips >= 8 and (st.massRatio or 0) > 0.3 then return 2 end
+    return 1
+end
+
+-- the land nearest a yard, on the way home (bp27's rule)
+local function R17Shore(st, fx, fz)
+    local dx, dz = (st.x or 0) - fx, (st.z or 0) - fz
+    local d = math.max(1, math.sqrt(dx * dx + dz * dz))
+    for step = 4, math.min(60, d), 4 do
+        local x, z = fx + dx / d * step, fz + dz / d * step
+        if GetSurfaceHeight(x, z) <= GetTerrainHeight(x, z) + 0.1 then return x, z end
+    end
+    return nil
+end
+
+local function R17YardAAJob(st, zone, f, fx, fz)
+    return {
+        key = 'live:yardAA:' .. tostring(f:GetEntityId()), priority = K.yardPrio + 2, zone = zone, bp = 5, minTech = 1,
+        x = fx, z = fz, maxEngineers = 1,
+        Start = function(st, A, eng)
+            if A.Gone(eng) or A.Gone(f) then return false end
+            local lx, lz = R17Shore(st, fx, fz)
+            if not lx then f.ReforgedAA = 2 return false end
+            local list = A.Choices(st, eng, 'antiAir') or {}
+            local id = list[table.getn(list)]
+            if not id then return false end
+            local px, pz = A.FindPlace(st, id, lx, lz, 0, 3)
+            if not px then return false end
+            if A.Build(st, eng, 'navalAA', id, px, pz, 400) then
+                f.ReforgedAA = (f.ReforgedAA or 0) + 1
+                st.navalAA = (st.navalAA or 0) + 1
+                A.Log(st, 'live', string.format('yard anti-air %s at %.0f, %.0f by the yard at %.0f, %.0f (%d)', id, px, pz, fx, fz, f.ReforgedAA))
+                return true
+            end
+            return false
+        end,
+        Done = function(st, A, eng)
+            if A.Gone(eng) then return true end
+            return eng:IsIdleState() and true or false
+        end,
+    }
+end
+
+local function R17NavyJobs(st, A, zone, out)
+    if not (st.L.r17Navy and zone.home) then return end
+    local want = R17YardWanted(st)
+    if st.r17YardNone and (st.tick or 0) - st.r17YardNone < 3000 then want = 0 end
+    if want > 0 and (st.navalFactories or 0) < want then
+        local j = YardJob(st, zone)
+        local start = j.Start
+        j.Start = function(st2, A2, eng)
+            local ok = start(st2, A2, eng)
+            if ok then
+                st2.r17Yards = (st2.r17Yards or 0) + 1
+                A2.Log(st2, 'live', string.format('yard ordered (%d of %d wanted; their ships remembered %d; land way %s)',
+                    (st2.navalFactories or 0) + 1, want, R17Ships(st2), tostring(st2.landPath)))
+            end
+            return ok
+        end
+        table.insert(out, j)
+    end
+    if not st.L.bpNavyAA then return end
+    for _, f in (st.factories or {}) do
+        if not A.Gone(f) and EntityCategoryContains(categories.NAVAL, f) and f:GetFractionComplete() >= 1 and (f.ReforgedAA or 0) < 2 then
+            local fx, fz = A.PosOf(f)
+            if A.Dist(fx, fz, st.x or 0, st.z or 0) <= K.r17R + 40 then table.insert(out, R17YardAAJob(st, zone, f, fx, fz)) end
+        end
+    end
+end
+
 function Jobs(st, A, zone, out)
     if not Active(st) or not zone or zone.id == nil then return end
+    if st.L.r17Navy then
+        R17NavyJobs(st, A, zone, out)
+    elseif st.L.r16Yard and zone.home and (st.tick or 0) >= K.yardFrom and (st.navalFactories or 0) == 0
+        and ((st.eco.live and st.eco.live.inc) or 0) >= K.yardIncome then
+        table.insert(out, YardJob(st, zone))
+    end
+    -- (ecoHold: the rebuilds of our lost extractors and the guards of raided zones, every zone)
+    if st.L.ecoHold then
+        local Hm = Hold()
+        if Hm and Hm.Jobs then Hm.Jobs(st, A, zone, out) end
+    end
     local er = st.energyRatio or 0
     if er < 0.2 then return end
     if not zone.home then return end
@@ -751,15 +978,15 @@ local function Status(st, A, L)
     A.Log(st, 'live', string.format('%s %s: income ahead %.1f (production %.1f, reclaim %.1f %s, ours %.1f, ahead %s); store mass %d%% energy %d%%, paid share %.2f; '
         .. 'drawn this minute %.0f: %s; now up %.1f tech %.1f units %.1f; shares up %.2f tech %.2f, balances up %.0f tech %.0f; '
         .. 'T2 extractors %d T3 %d going up %d (line %.1f, helpers %d), T2/T3 land factories %d/%d (helpers %d, siege wants %s); started up %d tech %d, refused budget %d energy %d army %d early %d small %d%s; '
-        .. 'energy want %.0f%s (forecast short %s ticks); engineers T1 %d T2 %d T3 %d (T2/T3 on: %s); predictions %d, off %.1f s%s',
+        .. 'energy want %.0f%s (forecast short %s ticks); engineers T1 %d T2 %d T3 %d (T2/T3 on: %s; %s); predictions %d, off %.1f s%s%s',
         Active(st) and 'on' or 'measuring', Clock(st.tick), L.inc, L.prod, L.rec, L.recP1 and "(P1's)" or '(ours)', L.recOwn,
         type(recAhead) == 'number' and string.format('%.0f', recAhead) or '-',
         math.floor(100 * (st.massRatio or 0)), math.floor(100 * (st.energyRatio or 0)), L.eff, total, table.concat(parts, ', '),
         (L.D.up or 0) * L.eff, (L.D.tech or 0) * L.eff, (L.D.units or 0) * L.eff, sh.up or 0, sh.tech or 0, L.bal.up or 0,
-        L.bal.tech or 0, L.t2, L.t3, L.ups, LineAt(st.tick), L.helpUp or 0, L.f2, L.f3, L.helpFac or 0, tostring(L.siegeT2 or '-'), M.started, M.techStarted, M.refBudget, M.refEnergy, M.refArmy, M.refEarly or 0, M.refSmall or 0, L.unitsShort and ' (units short now)' or '',
+        L.bal.tech or 0, L.t2, L.t3, L.ups, LineAt(st.tick), L.helpUp or 0, L.f2, L.f3, L.helpFac or 0, tostring(L.siegeT2 or '-') .. ((st.L.r17Sink and L.r17SinkAsks) and string.format('; r17 sink: support steps asked %d times', L.r17SinkAsks) or ''), M.started, M.techStarted, M.refBudget, M.refEnergy, M.refArmy, M.refEarly or 0, M.refSmall or 0, L.unitsShort and ' (units short now)' or '',
         L.energyWant or 0, L.energySoon and ' soon' or '', tostring(L.fStallE or '-'), (L.engN or {})[1] or 0, (L.engN or {})[2] or 0,
-        (L.engN or {})[3] or 0, L.topJobs or '-', L.errN,
-        L.errN > 0 and L.errSum / L.errN / 10 or 0, L.budgetsAlone and ', budgets alone' or ''))
+        (L.engN or {})[3] or 0, L.topJobs or '-', L.topDiag or '-', L.errN,
+        L.errN > 0 and L.errSum / L.errN / 10 or 0, L.budgetsAlone and ', budgets alone' or '', R16Text(st, L)))
     L.minute = NewMinute()
 end
 
@@ -768,15 +995,16 @@ end
 -- the income ahead is earlyIncome or more and energy is plentiful (the store over earlyStore, the net over earlyNet with
 -- the upgrade's draw, no shortage in the forecast with it))
 local function Early(st, A, L)
-    if not (st.L.ecoLiveEarly and PlanHolds(st) and L.s) or st.tick < K.earlyFrom then return end
+    if not ((st.L.ecoLiveEarly or st.L.r16Split) and PlanHolds(st) and L.s) or st.tick < K.earlyFrom then return end
     if st.tick - (L.earlyTick or -9999) < K.earlyEvery or (L.inc or 0) < K.earlyIncome then return end
     if (L.ups or 0) + table.getn(L.startedHere) >= K.earlyMax or (st.energyRatio or 0) < K.earlyStore then return end
     local best, bestD
     for _, m in ipairs(st.mexes or {}) do
         if not Gone(m) and m:GetFractionComplete() >= 1 and not m:IsUnitState('Upgrading') and not m:IsPaused() then
             local f = A.Fact(m:GetUnitId())
-            if (f.tech or 1) == 1 and f.up and m:CanBuild(f.up) then
-                local x, z = A.PosOf(m)
+            local x, z = A.PosOf(m)
+            -- (round 16: only the safe set, the T2 extractors by about 13:00 there)
+            if (f.tech or 1) == 1 and f.up and m:CanBuild(f.up) and SafePoint(st, x, z) then
                 local d = A.Dist(x, z, st.x or 0, st.z or 0)
                 if d <= K.earlyRange and (not bestD or d < bestD) and (A.EnemyNear(st, x, z, 50) or 0) <= 0 then best, bestD = m, d end
             end
@@ -817,6 +1045,13 @@ local function EarlyHQ(st, A, L)
     if not st.r15 then return end
     if L.hqDone or not PlanHolds(st) or not L.s or st.tick < K.hqFrom then return end
     if (L.inc or 0) < K.hqIncome or (st.energyRatio or 0) < K.storeGate then return end
+    -- (the army fed and 3 land factories standing, as for P3's floor)
+    if L.unitsShort or (st.r15m and st.r15m.first) then return end
+    local nLand = 0
+    for _, f in ipairs(st.factories or {}) do
+        if not Gone(f) and f:GetFractionComplete() >= 1 and Is(categories.LAND, f) and not Is(categories.AIR, f) then nLand = nLand + 1 end
+    end
+    if nLand < K.siegeLandMin then return end
     local best, bestIdle, bestId
     for _, f in ipairs(st.factories or {}) do
         if not Gone(f) and f:GetFractionComplete() >= 1 and Is(categories.LAND, f) and not Is(categories.AIR, f)
@@ -859,15 +1094,266 @@ local function EarlyHQ(st, A, L)
         Clock(st.tick), uid, up, tostring(best:GetEntityId()), L.inc or 0))
 end
 
+-- ---------------------------------------------------------------------------------------------------------------
+-- round 16, section 2 (the review, archive/ai-plans/round-16-plan.md; flag st.L.r16Split): security first, then height.
+--   * The army and home defence sized to the threat: target = 1.5 x the enemy mass seen within 250 of home in the last 2
+--     minutes (the threat map's armed mobile units, mass x health), at least the floor (4k at 10:00, 8k at 15:00, 15k at
+--     20:00, straight lines between, 0 at 0:00). Ours = our armed mobile units' mass + our defences within 250 of home.
+--     Below the target 60% of the income ahead is the units' and defence's (the floor of unitsShort, units + def
+--     drawn); at or over it 25%. The rest: the extractors 65% of it, the factory steps 20% (the last 15% the
+--     engineers', power's and the rest's).
+--   * Upgrades only on the safe set (SafePoint): within r16Ring of home or r16Umbrella of the siege set's place (P3's
+--     st.r15.p), not by the shore (water within r16Shore), no extractor of ours lost within r16LossR in the last 3 min,
+--     no armed enemy remembered within r16Reach in the last 3 min. T1 to T2 on all of it; T2 to T3 from 14:00, one at a
+--     time; outer points stay tier 1 (upgrades.lua LiveDecide).
+-- With the flag off nothing below runs.
+K.r16Floors = { { 0, 0 }, { 6000, 4000 }, { 9000, 8000 }, { 12000, 15000 } }
+K.r16Ratio, K.r16Home, K.r16Window = 1.5, 250, 1200
+K.r16Below, K.r16Above = 0.60, 0.25
+K.r16UpOfRest, K.r16TechOfRest = 0.65, 0.20
+K.r16Ring, K.r16Umbrella, K.r16Shore, K.r16LossR, K.r16Reach, K.r16Memory = 200, 70, 45, 40, 70, 1800
+K.r16ReachPad = 10
+K.r16CountDef = false
+K.r16EngFallback = 60
+K.r16T3From = 8400
+K.r16ShoreFrom = 100
+
+local function Floor16(tick)
+    local pts = K.r16Floors
+    local n = table.getn(pts)
+    if tick >= pts[n][1] then return pts[n][2] end
+    for i = 2, n do
+        local a, b = pts[i - 1], pts[i]
+        if tick <= b[1] then return a[2] + (b[2] - a[2]) * (tick - a[1]) / (b[1] - a[1]) end
+    end
+    return pts[n][2]
+end
+
+-- water within r at 8 points round (x, z): a shore point
+local function Shore(x, z, r)
+    for i = 0, 7 do
+        local a = i * 0.785398
+        for _, d in ipairs({ r * 0.5, r }) do
+            local px, pz = x + d * math.cos(a), z + d * math.sin(a)
+            if GetSurfaceHeight(px, pz) > GetTerrainHeight(px, pz) + 0.3 then return true end
+        end
+    end
+    return false
+end
+
+-- (P3's eco/siege.lua InReach(st, x, z): within their remembered artillery or missile reach and outside our cover)
+local SiegeM = nil
+function InTheirReach(st, x, z)
+    if SiegeM == nil then
+        local ok, m = pcall(import, '/moho64ui/reforged/eco/siege.lua')
+        SiegeM = (ok and m and rawget(m, 'InReach')) or false
+    end
+    if not SiegeM then return false end
+    local ok, v = pcall(SiegeM, st, x, z)
+    return (ok and v) and true or false
+end
+
+local function R16(st, A, L)
+    local R = L.r16 or { hist = {}, lost = {}, keys = {}, near = {}, shore = {}, safe = {}, safeN = 0, logs = 0 }
+    L.r16 = R
+    local tick = st.tick
+    local hx, hz = st.x or 0, st.z or 0
+    local c = categories
+    -- ours: armed mobile units, and defences within r16Home of home
+    local ours = 0
+    local armed = c.MOBILE * (c.DIRECTFIRE + c.INDIRECTFIRE + c.ANTIAIR + c.BOMBER + c.GROUNDATTACK + c.ANTINAVY) - c.ENGINEER - c.COMMAND
+    for _, u in (st.brain:GetListOfUnits(armed, false) or {}) do
+        if not Gone(u) and u:GetFractionComplete() >= 1 then ours = ours + (A.Fact(u:GetUnitId()).mass or 0) end
+    end
+    -- (the defences within r16Home counted only with r16CountDef: p4r16c-777-A counted 11k at 15:00 with them, the
+    -- target "met" from 12:00, while its mobile army was 5.2k against the gate's 8k)
+    if K.r16CountDef then
+        for _, u in (st.brain:GetListOfUnits(c.STRUCTURE * (c.DEFENSE + c.SHIELD + c.ANTIMISSILE), false) or {}) do
+            if not Gone(u) then
+                local x, z = A.PosOf(u)
+                if A.Dist(x, z, hx, hz) <= K.r16Home then ours = ours + (A.Fact(u:GetUnitId()).mass or 0) * u:GetFractionComplete() end
+            end
+        end
+    end
+    -- theirs: the threat map's armed mobile units within r16Home of home, the most of the last r16Window
+    local seen = 0
+    local T = st.cmd and st.cmd.T
+    local mems = {}
+    if T then
+        for _, id in T.order do
+            local m = T.mem[id]
+            if m and m.stats and m.stats.dps > 0 and not m.scout then
+                local dx, dz = m.x - hx, m.z - hz
+                if dx * dx + dz * dz <= (K.r16Home + K.r16Reach) * (K.r16Home + K.r16Reach) then
+                    table.insert(mems, m)
+                    if m.mobile and dx * dx + dz * dz <= K.r16Home * K.r16Home then seen = seen + (m.land or 0) + (m.air or 0) end
+                end
+            end
+        end
+    end
+    table.insert(R.hist, { tick, seen })
+    while table.getn(R.hist) > 1 and tick - R.hist[1][1] > K.r16Window do table.remove(R.hist, 1) end
+    local most = 0
+    for _, h in ipairs(R.hist) do
+        if h[2] > most then most = h[2] end
+    end
+    local target = math.max(Floor16(tick), K.r16Ratio * most)
+    R.ours, R.seen, R.target = ours, most, target
+    R.below = ours < target
+    R.floor = R.below and K.r16Below or K.r16Above
+    local rest = 1 - R.floor
+    R.up, R.tech = rest * K.r16UpOfRest, rest * K.r16TechOfRest
+    if st.r15m and st.r15m.first then R.up, R.tech = 0, 0 end
+    -- the points: our extractors now; one gone since the last look is a loss there
+    local now = {}
+    for _, m in ipairs(st.mexes or {}) do
+        if not Gone(m) and m:GetFractionComplete() >= 1 then
+            local x, z = A.PosOf(m)
+            local k = string.format('%d:%d', math.floor(x + 0.5), math.floor(z + 0.5))
+            now[k] = { x = x, z = z }
+        end
+    end
+    for _, k in ipairs(R.keys) do
+        if not now[k] then R.lost[k] = { tick = tick, x = R.near[k] and R.near[k].x, z = R.near[k] and R.near[k].z } end
+    end
+    local lostKeys = {}
+    for k, l in pairs(R.lost) do table.insert(lostKeys, k) end
+    for _, k in ipairs(lostKeys) do
+        if tick - R.lost[k].tick > K.r16Memory then R.lost[k] = nil end
+    end
+    local keys = {}
+    for k, p in pairs(now) do table.insert(keys, k) end
+    table.sort(keys)
+    R.keys = keys
+    -- each point's last enemy within reach (the threat map, buildings and units of theirs that fight)
+    for _, k in ipairs(keys) do
+        local p = now[k]
+        local rec = R.near[k] or { x = p.x, z = p.z, enemy = -99999 }
+        rec.x, rec.z = p.x, p.z
+        -- (in reach: within the unit's own weapon range and a margin; p4r16b: with a flat 70, 5 to 6 of the 10 points
+        -- within 150 of home were out from 8:00 on raiders passing by)
+        for _, m in ipairs(mems) do
+            local dx, dz = m.x - p.x, m.z - p.z
+            local r = ((m.stats and m.stats.range) or 30) + K.r16ReachPad
+            if dx * dx + dz * dz <= r * r and (m.tick or 0) > rec.enemy then rec.enemy = m.tick or tick end
+        end
+        R.near[k] = rec
+        if R.shore[k] == nil then R.shore[k] = Shore(p.x, p.z, K.r16Shore) end
+    end
+    -- the safe set
+    local safe, n = {}, 0
+    local cnt = { inside = 0, shore = 0, enemy = 0, lost = 0 }
+    local sp = st.r15 and st.r15.p
+    for _, k in ipairs(keys) do
+        local p = R.near[k]
+        local inside = A.Dist(p.x, p.z, hx, hz) <= K.r16Ring or (sp and sp.x and A.Dist(p.x, p.z, sp.x, sp.z) <= K.r16Umbrella)
+        local ok = inside and true or false
+        if ok then cnt.inside = cnt.inside + 1 end
+        -- (the shore only past r16ShoreFrom of home: in 32 games' loss lines their ships killed 1 extractor within 150
+        -- of our start and 123 beyond it)
+        if ok and R.shore[k] and A.Dist(p.x, p.z, hx, hz) > K.r16ShoreFrom then
+            ok = false
+            cnt.shore = cnt.shore + 1
+        end
+        if ok and tick - (p.enemy or -99999) <= K.r16Memory then
+            ok = false
+            cnt.enemy = cnt.enemy + 1
+        end
+        -- (P3: in their remembered artillery or missile reach outside our cover: not safe)
+        if ok and InTheirReach(st, p.x, p.z) then
+            ok = false
+            cnt.reach = (cnt.reach or 0) + 1
+        end
+        if ok then
+            for lk, l in pairs(R.lost) do
+                if l.x and tick - l.tick <= K.r16Memory and A.Dist(l.x, l.z, p.x, p.z) <= K.r16LossR then ok = false end
+            end
+            if not ok then cnt.lost = cnt.lost + 1 end
+        end
+        if ok then
+            safe[k] = true
+            n = n + 1
+        end
+    end
+    R.safe, R.safeN, R.cnt = safe, n, cnt
+end
+
+function R16Text(st, L)
+    local R = st.L.r16Split and L.r16
+    if not R then return '' end
+    local t2safe, t3safe = 0, 0
+    for _, m in ipairs(st.mexes or {}) do
+        if not Gone(m) and m:GetFractionComplete() >= 1 then
+            local p = m:GetPosition()
+            if R.safe[string.format('%d:%d', math.floor(p[1] + 0.5), math.floor(p[3] + 0.5))] then
+                if Is(categories.TECH2, m) then t2safe = t2safe + 1 elseif Is(categories.TECH3, m) then t3safe = t3safe + 1 end
+            end
+        end
+    end
+    local c = R.cnt or {}
+    local turns = R.armyTurns or 0
+    R.armyTurns = 0
+    return string.format('; r16: army turns %d (engineers %d, the plan %.0f); army and defence %.0f of target %.0f (theirs seen %.0f), %s, units+def floor %.2f; safe set %d points (T2 %d, T3 %d; inside %d, out for the shore %d, enemy in reach %d, their artillery or missile reach %d, a loss near %d)',
+        turns, R.engHave or 0, R.engWant or 0, R.ours or 0, R.target or 0, R.seen or 0, R.below and 'below' or 'met', R.floor or 0, R.safeN or 0, t2safe, t3safe,
+        c.inside or 0, c.shore or 0, c.enemy or 0, c.reach or 0, c.lost or 0)
+end
+
+-- (round 16, the review: below the security target the factories make army; engineers only up to the plan's count)
+-- the calculator's plan's engineer count at a tick (its minutes' counts, straight lines between, its last after its
+-- end), or r16EngFallback without a plan
+local function PlanEng(st, tick)
+    local P = st.eco and st.eco.plan
+    local rows = P and P.seat and P.seat.minutes
+    if not (rows and rows[1]) then return K.r16EngFallback end
+    local m = math.floor(tick / 600)
+    local n = table.getn(rows)
+    if m >= n then return rows[n].eng or K.r16EngFallback end
+    local a = (m >= 1 and rows[m] and rows[m].eng) or 0
+    local b = rows[m + 1] and rows[m + 1].eng or a
+    return a + (b - a) * (tick - m * 600) / 600
+end
+
+-- true: this land factory's turn is the army's (round 16, while below the security target with our engineers at the
+-- plan's count or over)
+function ArmyFirst(st, A)
+    if not (st.L and st.L.r16Split and Active(st)) then return false end
+    local L = st.eco and st.eco.live
+    local R = L and L.r16
+    if not (R and R.below) then return false end
+    local n = L.engN or { 0, 0, 0 }
+    local have = (n[1] or 0) + (n[2] or 0) + (n[3] or 0)
+    local want = PlanEng(st, st.tick or 0)
+    R.engWant, R.engHave = want, have
+    if have >= want then
+        R.armyTurns = (R.armyTurns or 0) + 1
+        return true
+    end
+    return false
+end
+
+-- is the extractor at (x, z) in the safe set (round 16)? true without the flag
+function SafePoint(st, x, z)
+    if not (st.L and st.L.r16Split) then return true end
+    local L = st.eco and st.eco.live
+    local R = L and L.r16
+    if not R then return false end
+    return R.safe[string.format('%d:%d', math.floor(x + 0.5), math.floor(z + 0.5))] and true or false
+end
+
 function Step(st, A)
     if not st or not A or not st.brain or not st.L or not st.L.ecoLive then return end
     local L = State(st)
     if st.tick - L.ledgerTick >= K.ledgerTicks then
+        if st.L.r16Split then R16(st, A, L) end
         Ledger(st, A, L)
         EnergyAhead(st, L)
     end
-    if st.L.ecoLiveEarly then Early(st, A, L) end
+    if st.L.ecoLiveEarly or st.L.r16Split then Early(st, A, L) end
     if st.L.ecoLiveHQ ~= false then EarlyHQ(st, A, L) end
+    if st.L.ecoHold then
+        local Hm = Hold()
+        if Hm and Hm.Step then Hm.Step(st, A) end
+    end
     if L.preds[1] then Follow(st, A, L) end
     Status(st, A, L)
 end

@@ -1,4 +1,4 @@
--- Reforged AI: the fight simulator's shadow run (ours, 2026-12-03; Fable's review 10, archive/ai-plans/round-6-review-10.md).
+-- Reforged AI: the fight simulator's shadow run (ours, 2026-12-03; review 10, archive/ai-plans/round-6-review-10.md).
 -- Written for this project; nothing of it comes from another AI. TEST ONLY and log only: on when the global
 -- ReforgedShadow is set (a ladder run's -Tune file); it gives no order and changes nothing in the game.
 --

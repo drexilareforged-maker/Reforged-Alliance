@@ -449,6 +449,13 @@ local function MassFactories(st, A, mc, defended, out)
                             rank, label = kE2RankBeyond, 'beyondCap'
                         end
                     end
+                    -- ([r17-2a] r17Early: the first T2 land factory going up, none standing yet, pauses after the T1 land
+                    -- factories, also while r16Split calls our army below its target: SCMP_013 Advanced began it at 6:31
+                    -- and it was still going up at 23:00, paused before the ten T1 factories in every mass stall)
+                    if st.L and st.L.r17Early and tech == 1 and (st.landTech or 1) < 2 and f:IsUnitState('Upgrading') then
+                        rank = math.max(rank, ((defended and kRankMassLandT1Defended) or kRankMassLandT1) + 2)
+                        label = 'hqUpgrade'
+                    end
                     Add(out, f, rank, m, en, label, 'work', nil, t, nil)
                 end
             end
@@ -461,6 +468,11 @@ local function MassCandidates(st, A)
     local mc = ModuleCats()
     local defended = false
     if A.EnemyNear and st.x and st.z then defended = (A.EnemyNear(st, st.x, st.z, kBaseRadius) or 0) > kBaseThreat end
+    -- (round 16, P4, r16Split: while our army is under the security target (eco/live.lua), the land factories pause
+    -- last, as with enemies at the base: p4r16d-777-A drew 9 to 26% of its mass into units from 12:00 to 17:00 with
+    -- 60% wanted, its factories paused first in every mass stall)
+    local live = st.L and st.L.r16Split and st.eco.live and st.eco.live.r16
+    if live and live.below then defended = true end
     MassEngineers(st, A, BoardPriorities(st), out)
     MassStations(st, A, mc, out)
     MassUpgrades(st, A, out)

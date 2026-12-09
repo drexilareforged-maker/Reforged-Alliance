@@ -98,8 +98,8 @@ table.insert(globalOpts, {
     },
 })
 
--- Engineering drones (Reforged, ours, 2026-12-01; the user: "the little helper drones exclusive to UEF should be made an
--- option in the lobby to apply to every faction"): the UEF only, as in the original game, or every faction's commander
+-- Engineering drones (Reforged, ours, 2026-12-01; requested: the UEF commander's helper drones as
+-- a lobby option for every faction): the UEF only, as in the original game, or every faction's commander
 -- may have two (data/fixes-stock/hook/lua/SimCallbacks.lua ReforgedDrone; the orders panel's drone button). The launcher
 -- offers the same option.
 table.insert(globalOpts, {

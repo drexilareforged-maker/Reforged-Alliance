@@ -1,5 +1,5 @@
--- Reforged's hotbuild keys (ours, 2026-12-02; the QoL list's "Hotbuild keys" and "keys on the build icons"; the user:
--- "and mass marker key thing"). One key per family of buildings: with builders selected, the key starts placing the
+-- Reforged's hotbuild keys (ours, 2026-12-02; the QoL list's "Hotbuild keys" and "keys on the build icons"; requested: the
+-- mass marker and build-icon key items). One key per family of buildings: with builders selected, the key starts placing the
 -- family's lowest tier they can build; pressed again within two seconds, the next tier, and so on round. With
 -- factories selected, a unit family's key queues the family's lowest tier unit (5 with Shift), and pressed again the
 -- next. Every build icon shows its family's key in its corner (our hook of /lua/ui/game/construction.lua), as the

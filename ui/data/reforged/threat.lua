@@ -1,5 +1,5 @@
--- Reforged AI: what an army knows of the enemy, kept as a map (ours, 2026-12-01; the user: "a threat map with scored
--- choices"). Written for this project; nothing of it comes from another AI.
+-- Reforged AI: what an army knows of the enemy, kept as a map (ours, 2026-12-01; requested: choices scored against a
+-- threat map). Written for this project; nothing of it comes from another AI.
 --
 -- It plays fair: it is made only of the enemy units the engine hands the brain, and the engine hands a brain only the
 -- units it holds intel of (sim/ai_brain.cpp UnitsAroundPoint: its own, or ones it holds a blip of). What was seen is

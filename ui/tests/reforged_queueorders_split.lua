@@ -1,6 +1,6 @@
--- Alt and a right click on a queue entry: one more of it at the queue's end, an entry of its own (ours, 2026-12-03;
--- the user: "Example would be engineer, tank, engineer. This allows me to give different directions to different
--- engineers being built in the queue"). A factory with a rally at A; an engineer then a tank queued; Alt and a right
+-- Alt and a right click on a queue entry: one more of it at the queue's end, an entry of its own (ours,
+-- 2026-12-03; requested: for example engineer, tank, engineer, so that each engineer built in the queue
+-- can be given different orders). A factory with a rally at A; an engineer then a tank queued; Alt and a right
 -- click on the engineer twice: engineer, tank, engineer, engineer, four entries; Alt and a left click on the third
 -- (point B) and on the fourth (point C). The first engineer and the tank go to A, the others to B and to C.
 -- tools/reforged_tests.ps1 -Test reforged_queueorders_split.lua -Frames 14000.

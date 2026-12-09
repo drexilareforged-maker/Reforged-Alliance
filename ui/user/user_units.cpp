@@ -862,17 +862,50 @@ int l_GetArmyAvatars(lua_State* L) {
   return 1;
 }
 // GetIdleEngineers() / GetIdleFactories(): the focus army's finished engineers / factories with
-// nothing to do, or nil
+// nothing to do, or nil.
+// [idle-lists] (2026-12-09, a player's report: the idle engineers button a black square with "1" while only the
+// commander stood idle) Which units the original counts (FA exe, the user unit's set-up 0x8c541f..0x8c567d: two flags
+// made once from the blueprint's categories; the beat's update 0x8c68a1..0x8c6936 keeps the army's two sets, read by
+// these functions, 0x8b8300 and 0x8b8370):
+// - an engineer (+0x3dd): ENGINEER and not COMMAND (0x8c55cc), not SCOUT (0x8c5613), not UNTARGETABLE (0x8c5643):
+//   so never a commander (its avatar shows its own idle mark; the original's avatars.lua sorts the list by tech level
+//   and SUBCOMMANDER, a commander has neither, and the button showed no picture for it), nor the Cybran build drone;
+// - a factory (+0x3de): FACTORY and STRUCTURE (0x8c541f, 0x8c54f2): no carrier, Fatboy, Czar, Tempest or Atlantis (the
+//   experimentals have no tech level of 1 to 3 either: a black button again);
+// - idle: not being built or dead (+0x148 vt+0x28), not hanging on a parent (+0x1a2, view.attached: docked, loaded,
+//   stored) and nothing in its command list (0x8bcd10).
+// Until now ours took every ENGINEER (the commanders too) and every FACTORY, attached or not.
+namespace {
+bool IdleNow(const UserUnit& u) { return !u.view.beingBuilt && !u.view.attached && u.view.queueLength == 0; }
+// The focus army's idle units in `in` and in none of `notIn` (each looked up once, as FocusUnits does).
+void IdleFocusUnits(lua_State* L, const char* in, std::initializer_list<const char*> notIn, std::vector<UserUnit*>* out) {
+  const SimBlueprints* bps = SimBlueprints::From(L);
+  if (!bps) return;
+  std::vector<const std::vector<int>*> without;
+  for (const char* name : notIn) {
+    auto it = bps->Categories().find(name);
+    if (it != bps->Categories().end()) without.push_back(&it->second);
+  }
+  FocusUnits(L, in, [&](const UserUnit& u) {
+    if (!IdleNow(u)) return false;
+    for (const std::vector<int>* list : without)
+      if (InCategoryList(bps, &u, *list)) return false;
+    return true;
+  }, out);
+}
+}  // namespace
 int l_GetIdleEngineers(lua_State* L) {
   std::vector<UserUnit*> list;
-  FocusUnits(L, "ENGINEER", [](const UserUnit& u) { return !u.view.beingBuilt && u.view.queueLength == 0; }, &list);
+  IdleFocusUnits(L, "ENGINEER", {"COMMAND", "SCOUT", "UNTARGETABLE"}, &list);
   PushUnitList(L, list, true);
   return 1;
 }
 int l_GetIdleFactories(lua_State* L) {
-  std::vector<UserUnit*> list;
-  FocusUnits(L, "FACTORY", [](const UserUnit& u) { return !u.view.beingBuilt && u.view.queueLength == 0; }, &list);
-  PushUnitList(L, list, true);
+  std::vector<UserUnit*> list, structures;
+  IdleFocusUnits(L, "FACTORY", {}, &list);
+  for (UserUnit* u : list)
+    if (InCategory(L, u, "STRUCTURE")) structures.push_back(u);
+  PushUnitList(L, structures, true);
   return 1;
 }
 
@@ -2074,6 +2107,15 @@ uint32_t WrecksViewMask(lua_State* L) {
 // The reclaimable thing at a place, if the selection holds a unit of the player's that can reclaim.
 // (The props are the running simulation's: asked only when the selection can reclaim; the rest from the copies.)
 bool ReclaimTargetAt(lua_State* L, const float at[3], float within, ReclaimableView* prop) {
+  if (!SelectionCanReclaim(L)) return false;
+  // (the sync point's copy: no wait for a beat; a wreck the view's army has not seen is passed over: the option)
+  return UserState::From(L)->Reclaimable(at, within, prop, WrecksViewMask(L));
+}
+}  // namespace
+
+// [reclaimhover] Whether the selection holds a unit of the player's that can reclaim (its command caps' RULEUCC_Reclaim):
+// asked first, so that with no builder selected nothing more is asked (nor the picture's pick of a prop).
+bool SelectionCanReclaim(lua_State* L) {
   if (!UserState::From(L)->HasSim()) return false;
   UnitStore& store = Store(L);
   const uint32_t kReclaim = 0x100000;
@@ -2081,11 +2123,8 @@ bool ReclaimTargetAt(lua_State* L, const float at[3], float within, ReclaimableV
   uint32_t caps = 0;
   for (UserUnit* u : store.selection)
     if (!u->gone && !u->view.dead && u->view.army == focusArmy + 1) caps |= u->view.commandCaps;
-  if (!(caps & kReclaim)) return false;
-  // (the sync point's copy: no wait for a beat; a wreck the view's army has not seen is passed over: the option)
-  return UserState::From(L)->Reclaimable(at, within, prop, WrecksViewMask(L));
+  return (caps & kReclaim) != 0;
 }
-}  // namespace
 
 bool IssueReclaimAtPlace(lua_State* L, const float at[3], float within, bool clear) {
   ReclaimableView prop;

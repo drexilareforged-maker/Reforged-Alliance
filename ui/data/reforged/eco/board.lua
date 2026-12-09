@@ -525,7 +525,8 @@ end
 kR12Wet = false
 local function R12Wet(st, A)
     if st.eco.r12wet ~= nil then return end
-    if not kR12Wet then
+    -- ([r17-2a] r17Wet: on at Advanced and Extreme, ai.lua's R17a4 block)
+    if not (kR12Wet or (st.L and st.L.r17Wet)) then
         st.eco.r12wet = false
         return
     end
@@ -1968,6 +1969,21 @@ function EngineersWanted(st, A)
         room = room - n
     end
     return w
+end
+
+-- (round 17 step 2a, r17EngCap: archive/ai-plans/round-17-2a.md) the engineers in all for eco/factories.lua's Hand,
+-- which asks it for every engineer whichever rule hands it (the reference line E1c, r12's reclaim engineers, the
+-- board): EngineersWanted's ceiling of 150, and with eco_e3 the cap by game time (45 to 6:00, 120 from 12:00). The
+-- reference line's tie at -100% on both engineers and army handed engineers to the unit cap (559 at 27:00, SCMP_009
+-- Extreme), past the 120 eco_e3 meant. (Wave 2 held them to the income's cap too, 8 + 1.5 per mass/s: that cut the
+-- early reclaim engineers r12 asks for, NO_RECLAIM 9 to 13 at Extreme; the cap by time alone leaves the opening's
+-- counts as they were: SCMP_027 Extreme had 29, 53 and 62 at 6, 8 and 10 minutes)
+function EngineerCap(st)
+    if not st then return nil end
+    local cap = kEngCapMax
+    local e3 = E3Cap(st, st.tick or GetGameTick())
+    if e3 and e3 < cap then cap = e3 end
+    return cap
 end
 
 -- a factory module ordered an engineer of this tier: one fewer wanted for the rest of this tick

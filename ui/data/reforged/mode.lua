@@ -1,5 +1,5 @@
--- [supcom-fork] Reforged or Vanilla (ours, 2026-12-06; the user: "add a toggle into multiplayer and skirmish to play vanilla
--- FA without my additional scripts. So it will be reforged or vanilla"). The lobby's option ReforgedMode, 'reforged' (the
+-- [supcom-fork] Reforged or Vanilla (ours, 2026-12-06; requested: a switch in multiplayer and skirmish to play plain
+-- Forged Alliance without the Reforged scripts: Reforged or Vanilla). The lobby's option ReforgedMode, 'reforged' (the
 -- default) or 'vanilla'. In a Vanilla game Reforged's own additions to the interface are not made (the score board and
 -- economy panel, reclaim labels, area reclaim, map painting, the attack-move and drone buttons, hotbuild, a queued unit's
 -- orders, commander upgrades on one bar, the real game speed); the simulation's side takes none of their orders

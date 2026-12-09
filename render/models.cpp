@@ -1220,9 +1220,13 @@ std::vector<std::string> ModelCache::UnitFiles(const std::string& unitId) {
     std::string error;
     if (!ReadSources(path, &sources, &scale, &error)) return files;
   }
+  // ([fatboychoice] drawn from another folder: that folder's files, as Build takes them, and nothing remastered)
+  std::string simMesh;
+  const bool elsewhere = DisplaySources(id, &sources, &simMesh);
   for (const LodSource& s : sources)
     for (const std::string* f : {&s.mesh, &s.albedo, &s.normals, &s.specular, &s.secondary})
       if (!f->empty()) files.push_back(*f);
+  if (elsewhere) return files;
   // (a remastered one's: its own meshes and textures, as Build looks for them; a shared mesh's
   // remaster is found by Build itself)
   const std::string preview = "/preview/" + id + "/";
@@ -1559,8 +1563,17 @@ void ModelCache::MeshesWork(const MeshJob& job) {
 // (<file>_lod0.scm, _lod1, ...), whatever the blueprint lists.
 ModelCache::BuildPlan ModelCache::PlanBuild(const std::string& base, std::vector<LodSource> sources, bool original, const std::string& stem) const {
   BuildPlan p;
+  // [fatboychoice] a unit the player has drawn from another folder (SetDisplayModels): that folder's files in place of its
+  // own, its skeleton the drawn mesh's, the simulation's kept apart (Model::simBones); no remaster of it then
+  const bool elsewhere = !original && stem.empty() && DisplaySources(base, &sources, &p.simSkeletonMesh);
   p.skeletonMesh = sources.empty() ? std::string() : sources[0].mesh;
   p.own = base;
+  if (elsewhere) {
+    p.preview = "/preview/" + p.own + "/";
+    p.file = p.own;
+    p.sources = std::move(sources);
+    return p;
+  }
   // ([byunit] a unit's own version of a shell, base "<id>/by_unit/<unit>", is its folder's or none: ShotByUnit asks only then)
   if (!original && base.find('/') == std::string::npos && !vfs_->Exists("/preview/" + base + "/" + base + "_lod0.scm") &&
       !p.skeletonMesh.empty()) {
@@ -1710,6 +1723,28 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
     skeletonRead = true;
     if (skeletonFile) ReadScmBones(*skeletonFile, &m->bones);
   }
+  // [fatboychoice] drawn from another folder: the simulation's skeleton kept apart (read once, by SetDisplayModels), each
+  // frame's poses carried over from it to the drawn one (display_models.h); its LabVisuals lamps and textures not taken
+  const bool elsewhere = !plan.simSkeletonMesh.empty();
+  if (elsewhere) {
+    auto unit = displayFolders_.find(Lower(base));
+    if (unit != displayFolders_.end() && moho::Vfs::Normalize(unit->second.simMesh) == moho::Vfs::Normalize(plan.simSkeletonMesh)) {
+      m->simBones = unit->second.simBones;
+    } else if (std::optional<std::string> simFile = textures_->ReadFile(plan.simSkeletonMesh)) {  // (a mod's other mesh)
+      ReadScmBones(*simFile, &m->simBones);
+    }
+    bool fits = !m->simBones.empty() && m->bones.size() >= m->simBones.size();
+    for (size_t b = 0; fits && b < m->simBones.size(); ++b)
+      fits = Lower(m->bones[b].name) == Lower(m->simBones[b].name) && m->bones[b].parent == m->simBones[b].parent;
+    if (!fits) {
+      fprintf(stderr, "render: model %s: the skeleton of %s is not the game's (%s): its poses are the game's as they are\n", what.c_str(),
+              plan.skeletonMesh.c_str(), plan.simSkeletonMesh.c_str());
+      m->simBones.clear();
+    }
+    ++displayModelsMade;
+    printf("render: model %s drawn from %s (%zu bones; the simulation's skeleton %s, %zu bones)\n", what.c_str(), plan.skeletonMesh.c_str(),
+           m->bones.size(), plan.simSkeletonMesh.c_str(), m->simBones.size());
+  }
   const std::string& own = plan.own;
   const std::string& preview = plan.preview;
   const std::string& file = plan.file;  // (the files' own name in the folder: a wreck's is "<id>_wreck")
@@ -1726,7 +1761,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
     else printf("render: model %s: machinery, %zu parts on bones %zu-%zu\n", what.c_str(), m->machinery->parts.size(), m->machinery->simBones, m->bones.size() - 1);
   }
   // a remastered unit's lamps: a list beside its meshes (docs/render-unit-lights.md); a wreck has none
-  if (!original && stem.empty()) {
+  if (!original && stem.empty() && !elsewhere) {
     const std::string file = previewed ? preview + own + "_lights.bp" : "/mods/labvisuals/textures/" + base + "/" + base + "_lights.bp";
     auto text = vfs_->Exists(file) ? vfs_->ReadFile(file) : std::nullopt;
     BpValue list;
@@ -2030,7 +2065,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
     // lab's LabVisuals mod's for the finest level, as that mod's script would set them.
     std::string lab;
     if (previewed) lab = preview + (vfs_->Exists(preview + "textures/" + file + "_lab_albedo.dds") ? "textures/" : "") + file + "_lab_";
-    else if (!merged && !original && i == 0) lab = "/mods/labvisuals/textures/" + base + "/" + base + "_lab_";
+    else if (!merged && !original && i == 0 && !elsewhere) lab = "/mods/labvisuals/textures/" + base + "/" + base + "_lab_";
     if (!lab.empty() && vfs_->Exists(lab + "albedo.dds")) {
       lod.albedo = textures_->Get(lab + "albedo.dds", lod.albedo);
       lod.normals = textures_->Get(lab + "normal.dds", lod.normals);
@@ -2081,6 +2116,105 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
   m->ok = !m->lods.empty();
   // the four-level standard (LOD0 above 250 pixels, LOD1 to 100, LOD2 to 30, LOD3 below)
   if (previewed && m->lods.size() == 4) m->levelPixels = {250, 100, 30};
+}
+
+// --- [fatboychoice] (2026-12-09, game ui-51) units drawn from another folder (models.h, SetDisplayModels; display_models.h) ---
+
+void ModelCache::SetDisplayModels(const std::vector<std::string>& options) {
+  displayFolders_.clear();
+  displayIndex_ = DisplayIndex{};
+  displayOn_.clear();
+  for (const std::string& o : options)
+    if (!o.empty() && std::find(displayOn_.begin(), displayOn_.end(), Lower(o)) == displayOn_.end()) displayOn_.push_back(Lower(o));
+  std::sort(displayOn_.begin(), displayOn_.end());
+  if (displayOn_.empty()) return;  // (every unit its own: the table is not read)
+  static const char* const kTable = "/reforged-art/display_models.bp";
+  std::optional<std::string> text = vfs_->ReadFile(kTable);
+  BpValue table;
+  if (!text || !ReadBlueprintFile(*text, &table)) {
+    fprintf(stderr, "render: display models: %s %s: every unit is drawn as its own\n", kTable, text ? "cannot be read" : "is not there");
+    return;
+  }
+  for (const BpValue& entry : table.items) {
+    const std::string unit = Lower(entry["Unit"].StringOr(std::string())), option = Lower(entry["Option"].StringOr(std::string()));
+    std::string folder = moho::Vfs::Normalize(entry["Folder"].StringOr(std::string()));
+    while (folder.size() > 1 && folder.back() == '/') folder.pop_back();
+    if (unit.empty() || folder.empty() || std::find(displayOn_.begin(), displayOn_.end(), option) == displayOn_.end()) continue;
+    // its skeleton against the game's: the game's own finest mesh as its blueprint file names it, the folder's of that name
+    std::vector<LodSource> sources;
+    float scale = 1;
+    std::string error;
+    DisplayUnit d;
+    d.folder = folder;
+    if (!ReadSources(UnitBlueprintPath(unit), &sources, &scale, &error) || sources.empty() || sources[0].mesh.empty()) {
+      fprintf(stderr, "render: display models: %s: its blueprint cannot be read (%s): drawn as its own\n", unit.c_str(), error.c_str());
+      continue;
+    }
+    d.simMesh = sources[0].mesh;
+    const std::string drawnMesh = folder + "/" + Lower(d.simMesh.substr(d.simMesh.rfind('/') + 1));
+    std::optional<std::string> simFile = vfs_->ReadFile(d.simMesh), drawnFile = vfs_->ReadFile(drawnMesh);
+    std::vector<ModelBone> drawn;
+    if (simFile) ReadScmBones(*simFile, &d.simBones);
+    if (drawnFile) ReadScmBones(*drawnFile, &drawn);
+    bool fits = !d.simBones.empty() && drawn.size() >= d.simBones.size();
+    for (size_t b = 0; fits && b < d.simBones.size(); ++b) fits = drawn[b].name == d.simBones[b].name && drawn[b].parent == d.simBones[b].parent;
+    if (!fits) {
+      fprintf(stderr, "render: display models: %s: %s %s: drawn as its own\n", unit.c_str(), drawnMesh.c_str(),
+              !drawnFile ? "is not there" : !simFile ? "has no game's mesh to be matched with" : "does not list the game's skeleton's bones first");
+      continue;
+    }
+    printf("render: display models: %s drawn from %s (option %s; %zu bones, the game's %zu)\n", unit.c_str(), folder.c_str(), option.c_str(),
+           drawn.size(), d.simBones.size());
+    displayFolders_[unit] = std::move(d);
+  }
+}
+
+const std::string& ModelCache::DisplayFolder(const std::string& unitId) const {
+  static const std::string none;
+  if (displayFolders_.empty()) return none;
+  auto it = displayFolders_.find(Lower(unitId));
+  return it == displayFolders_.end() ? none : it->second.folder;
+}
+
+bool ModelCache::DisplaySources(const std::string& unitId, std::vector<LodSource>* sources, std::string* simMesh) const {
+  if (displayFolders_.empty() || sources->empty()) return false;
+  auto it = displayFolders_.find(Lower(unitId));
+  if (it == displayFolders_.end()) return false;
+  const std::string first = (*sources)[0].mesh;
+  const std::string& folder = it->second.folder;
+  // (each file by its name: the folder's where it has one, the game's own where it has none)
+  auto there = [&](std::string* path) {
+    if (path->empty()) return;
+    const std::string mine = folder + "/" + Lower(path->substr(path->rfind('/') + 1));
+    if (vfs_->Exists(mine)) *path = mine;
+  };
+  std::vector<LodSource> mine = *sources;
+  for (LodSource& s : mine)
+    for (std::string* f : {&s.mesh, &s.albedo, &s.normals, &s.specular, &s.secondary}) there(f);
+  if (mine[0].mesh == first) return false;  // (its finest mesh is not there: its own, skeleton and all)
+  // (only the levels whose mesh the folder has: a mesh of the game's own does not fit the drawn skeleton)
+  size_t levels = 1;
+  while (levels < mine.size() && mine[levels].mesh != (*sources)[levels].mesh) ++levels;
+  mine.resize(levels);
+  *sources = std::move(mine);
+  *simMesh = first;
+  return true;
+}
+
+const Model* ModelCache::DisplayModelOf(const std::vector<std::string>* names, uint32_t index) {
+  if (displayFolders_.empty() || !names || index >= names->size()) return nullptr;
+  DisplayIndex& d = displayIndex_;
+  if (d.names != names) d = DisplayIndex{}, d.names = names;
+  if (index >= d.known.size()) d.known.resize(names->size(), 0), d.models.resize(names->size(), nullptr);
+  if (!d.known[index]) {
+    d.known[index] = 1;
+    const std::string& id = (*names)[index];
+    if (!DisplayFolder(id).empty()) {
+      const Model* m = Unit(id);
+      d.models[index] = m && m->ok && !m->simBones.empty() ? m : nullptr;
+    }
+  }
+  return d.models[index];
 }
 
 }  // namespace render

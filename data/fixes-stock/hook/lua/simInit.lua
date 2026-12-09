@@ -1,8 +1,8 @@
 -- [supcom-fork] Our layer on the original game's own scripts (SupCom 64 step 7, 2026-11-30). Joined to the end of
 -- /lua/simInit.lua with the engine's script fixes.
 --
--- Units that can't be built: the launcher's list (launcher/ui/data.js `restrictions`; the user, 2026-11-30: "select
--- units to prevent them from being built", and "tier one can't be built"). The lobby hands the game the chosen names
+-- Units that can't be built: the launcher's list (launcher/ui/data.js `restrictions`; requested: units that cannot be
+-- built, chosen in the lobby as in the original game, a tier-one preset among them). The lobby hands the game the chosen names
 -- in ScenarioInfo.Options.RestrictedCategories; the game's own BeginSession (above) knows only its own few names and
 -- stops at any other. Here our names are taken out of the list before the game's BeginSession sees it, and applied
 -- after it, each as the kinds of units written below. Names of the game's own that we don't have go on to the game.

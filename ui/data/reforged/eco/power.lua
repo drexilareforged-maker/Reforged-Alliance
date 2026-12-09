@@ -195,8 +195,12 @@ end
 
 -- is an engineer free for a power job of a tier (no job, idle, or already on power)? Used while stalling.
 local function FreeOfTier(st, A, tier)
+    -- (round 15, P4, ecoLive with ecoHold: an engineer running from danger or paused is not free: p4hold2 from 13:00 had its T2
+    -- builders running from raids at home while the T2 power job waited and the energy went short)
+    local live = st.L and st.L.ecoLive and st.L.ecoHold
     for _, e in ipairs(st.engineers or {}) do
-        if not A.Gone(e) and e:GetFractionComplete() >= 1 and (A.Fact(e:GetUnitId()).tech or 1) >= tier then
+        if not A.Gone(e) and e:GetFractionComplete() >= 1 and (A.Fact(e:GetUnitId()).tech or 1) >= tier
+            and not (live and ((e.EcoRunUntil and e.EcoRunUntil > (st.tick or 0)) or e:IsPaused())) then
             local j = e.EcoJob
             if not j or e:IsIdleState() or (type(j.key) == 'string' and string.sub(j.key, 1, 6) == 'power:') then return true end
         end
@@ -324,23 +328,103 @@ local function Anchors(st, A, p, zid, cmd)
     return out
 end
 
+-- (P4, 2026-12-05, flag st.L.ecoPowerAway: the generators away from the side the base is attacked from. The late
+-- energy stalls of the development line came from shelled generators (p4hold3-4242-A: 63 to 55 at 18:00) with our T2
+-- builders running. The direction: from the centre of their armed units the threat map remembers within kAwayR of our
+-- start (mass x health, halved each 30 s unseen) to our start; with too little of it, from the nearest enemy start.
+-- A unit vector, or nil)
+-- (eco/live.lua's InTheirReach, P3's InReach, loaded at the first ask; false: none)
+local LiveReachFn = nil
+local function LiveReach()
+    if LiveReachFn == nil then
+        local ok, m = pcall(import, '/moho64ui/reforged/eco/live.lua')
+        LiveReachFn = (ok and m and rawget(m, 'InTheirReach')) or false
+    end
+    return LiveReachFn or nil
+end
+
+local function AwayDir(st)
+    local hx, hz = st.x or 0, st.z or 0
+    local T = st.cmd and st.cmd.T
+    local sw, sx, sz = 0, 0, 0
+    if T then
+        local tick = GetGameTick()
+        for _, id in T.order do
+            local m = T.mem[id]
+            local v = m.land or m.guns
+            if v and not m.scout and m.stats and m.stats.dps > 0 then
+                local dx, dz = m.x - hx, m.z - hz
+                if dx * dx + dz * dz <= 250 * 250 then
+                    local w = v * (m.hp or 1)
+                    if m.mobile and m.tick < tick then w = w * math.pow(0.5, (tick - m.tick) / 300) end
+                    sw, sx, sz = sw + w, sx + w * m.x, sz + w * m.z
+                end
+            end
+        end
+    end
+    local cx, cz
+    if sw >= 100 then
+        cx, cz = sx / sw, sz / sw
+    else
+        local e = st.enemies and st.enemies[1]
+        if not e then return nil end
+        cx, cz = e.x, e.z
+    end
+    local dx, dz = hx - cx, hz - cz
+    local d = math.sqrt(dx * dx + dz * dz)
+    if d < 1 then return nil end
+    return dx / d, dz / d
+end
+
 -- a place for a generator in a zone: beside an anchor, else rings round the first anchor, else round the zone
 local function PlaceGen(st, A, p, eng, id, zone)
     local size = A.Fact(id).size or 2
     local cmd = A.Fact(eng:GetUnitId()).command
     local anchors = Anchors(st, A, p, zone.id, cmd)
+    -- (ecoPowerAway: the anchors on the far side of our start first, those well on the near side left out; the rings
+    -- round a point 30 behind our start)
+    local ax, az = nil, nil
+    if st.L.ecoPowerAway and zone.home then ax, az = AwayDir(st) end
+    if ax then
+        local hx, hz = st.x or 0, st.z or 0
+        local keep = {}
+        for _, a in ipairs(anchors) do
+            if not A.Gone(a) then
+                local x, z = A.PosOf(a)
+                local pr = (x - hx) * ax + (z - hz) * az
+                if pr >= -10 then table.insert(keep, { u = a, pr = pr, eid = Eid(a) }) end
+            end
+        end
+        table.sort(keep, function(a, b)
+            if a.pr ~= b.pr then return a.pr > b.pr end
+            return a.eid < b.eid
+        end)
+        anchors = {}
+        for _, r in ipairs(keep) do table.insert(anchors, r.u) end
+        p.awayN = (p.awayN or 0) + 1
+    end
+    -- (P4, with ecoLive: no new generator inside their remembered artillery or missile reach outside our cover, P3's
+    -- InReach; a place in reach is passed over, and the rings go round a point 30 behind our start, away from the attack)
+    local reach = st.L.ecoLive and LiveReach()
+    local function Ok(x, z) return not (reach and reach(st, x, z)) end
     for i, a in ipairs(anchors) do
         if i > kMaxAnchors then break end
         local x, z = NextTo(st, A, p, id, size, a)
-        if x then return x, z end
+        if x and Ok(x, z) then return x, z end
+    end
+    if reach and not ax and zone.home then
+        local bx, bz = AwayDir(st)
+        if bx then ax, az = bx, bz end
     end
     local x, z
     if anchors[1] and not A.Gone(anchors[1]) then
         local cx, cz = A.PosOf(anchors[1])
         x, z = Ring(st, A, p, id, size, cx, cz, 1, kRingsNear)
-        if x then return x, z end
+        if x and Ok(x, z) then return x, z end
     end
-    if zone.home then
+    if zone.home and ax then
+        x, z = Ring(st, A, p, id, size, (st.x or 0) + 30 * ax, (st.z or 0) + 30 * az, 1, kRingsHome)
+    elseif zone.home then
         x, z = Ring(st, A, p, id, size, st.x, st.z, 1, kRingsHome)
     elseif zone.x and zone.z then
         x, z = Ring(st, A, p, id, size, zone.x, zone.z, 1, kRingsZone)
@@ -791,8 +875,10 @@ local function Flags(st, A, p, tick, gross, er, mr, stalled, recent)
     if live and (live.energyWant or 0) > 0 then
         want = true
         if live.energySoon then low = true end
-        -- (and the priority-15 generator job while the store is under 90%)
-        if er < 0.9 then p.liveWant = true end
+        -- (and the priority-15 generator job while the store is under 90%, or (with ecoHold) at once when the want is over 15% of the
+        -- gross: p4hold3-4242-A wanted +573 at 15:07 on a full store, began nothing until the store fell, and from
+        -- 16:00 the base was shelled and its builders ran: energy 0% at 19:00 with the mass store at 91%)
+        if er < 0.9 or (st.L.ecoHold and (live.energyWant or 0) > 0.15 * gross) then p.liveWant = true end
     end
 
     -- the cool-down: power is fine while a big generator's output fills the store
@@ -1120,6 +1206,11 @@ function Update(st, A)
         if st.L.eco_e1c then
             extra = extra .. string.format('; e1c: generators the reference gap needs %d, under way %.0f E/s',
                 p.e1cGens or 0, p.e1cComing or 0)
+        end
+        if st.L.ecoPowerAway then
+            local ax, az = AwayDir(st)
+            extra = extra .. string.format('; away: places sought %d, the attacked side %s', p.awayN or 0,
+                ax and string.format('%.2f,%.2f', -ax, -az) or '-')
         end
         Log(st, A, string.format('%d:00 gross %.0f net %.0f (avg %.0f), store %.0f%%; low %s, stalled %s, want %s, tier %d (by income %d); last-stall gross %.0f (%d stalls, %d cool-downs, cool %s); generators %d/%d/%d, hydros %d, storage %d of %d; started %d, old reclaimed %d, no place %d; main zone %s, old zone %s',
             minute, gross, net, p.netAvg, er * 100, tostring(p.low), tostring(stalled), tostring(p.want), p.wantTech, p.baseTech,

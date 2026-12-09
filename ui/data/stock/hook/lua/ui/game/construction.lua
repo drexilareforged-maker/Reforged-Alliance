@@ -4,12 +4,18 @@
 -- slot a tab of its own (Back, the left arm, the right arm). With the Options' "Commander Upgrades on One Bar" on, the
 -- upgrades of every slot show together, whichever of the slot tabs is chosen: the left arm's, then the back's, then
 -- the right arm's, each line of upgrades as the game lays it out (one leading to the next).
+-- (2026-12-09, fix 39: a long-time player's report, "the ACU upgrade menu is broken: all upgrades are now located in
+-- one place". It was this, on for everyone since 2026-12-01 (ui-36). Now off unless the player turns it on, so each slot
+-- tab lists only its own slot's upgrades, as in the original game. Under a key of its own, reforged_upgrades_all_slots,
+-- default Off: the old key's On (reforged_upgrades_one_bar) is in every player's profile already, since the options'
+-- first reading stores each default there (the original's optionsLogic.GetCurrent), so a new default on the old key
+-- would have changed nobody's panel.)
 do
     local Slots = { 'LCH', 'Back', 'RCH' }
 
     local function On()
-        local v = import('/lua/user/prefs.lua').GetOption('reforged_upgrades_one_bar')
-        return v == nil or v == 1 or v == true
+        local v = import('/lua/user/prefs.lua').GetOption('reforged_upgrades_all_slots')
+        return v == 1 or v == true
     end
 
     local FormatDataBeforeOneBar = FormatData
@@ -104,8 +110,8 @@ do
     end
 end
 
--- [supcom-fork] Orders for a factory's queued units (ours, 2026-12-03; the user: "when you have something queued in a
--- factory you can select that queued item and give it commands different than the factory itself"). Alt and a left
+-- [supcom-fork] Orders for a factory's queued units (ours, 2026-12-03; requested: a factory's queued item
+-- can be selected and given orders of its own, different from the factory's). Alt and a left
 -- click on an item of the build queue chooses it (/moho64ui/reforged/queueorders.lua): its units get the orders given
 -- next instead of the factory's. A click without Alt does what the game's does (left adds to the item, right takes
 -- away). The queue is the panel's own (currentCommandQueue, a local of the game's file, which this hook sees).

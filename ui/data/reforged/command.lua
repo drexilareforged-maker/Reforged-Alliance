@@ -1,5 +1,5 @@
--- Reforged AI: the land army's command (ours, 2026-12-01; the user: "a threat map with scored choices" and "the ability
--- to give individual commands", "a little over a second isn't good enough"). Written for this project; nothing of it
+-- Reforged AI: the land army's command (ours, 2026-12-01; requested: choices scored against a threat map, orders
+-- for each unit on its own, and less than about a second between them). Written for this project; nothing of it
 -- comes from another AI. Advanced and Extreme (`core`) use it in place of the waves.
 --
 -- Two loops of their own, faster than the economy's step:
@@ -23,7 +23,7 @@
 -- Every list is an array in id order, so every player's simulation and every replay give the same orders.
 
 local Threat = import('/moho64ui/reforged/threat.lua')
--- (TEST ONLY, log only: the fight simulator's shadow run when ReforgedShadow is set; Fable's review 10)
+-- (TEST ONLY, log only: the fight simulator's shadow run when ReforgedShadow is set; review 10)
 local Shadow = import('/moho64ui/reforged/shadow.lua')
 
 -- the parameters, as the automatic tuning may set them (a level's own field of the same name wins)
@@ -66,9 +66,8 @@ local function Id(u)
     return tonumber(u:GetEntityId()) or 0
 end
 
-local function Dist(x1, z1, x2, z2)
-    return VDist2(x1, z1, x2, z2)
-end
+-- [r17-perf] (round 17 fix 7: the engine's VDist2 itself, not a Lua function around it: the same numbers, one call less)
+local Dist = VDist2
 
 local function Ground(x, z)
     return { x, GetTerrainHeight(x, z), z }
@@ -152,13 +151,16 @@ end
 -- a force for the predictor: the flat list it reads, six numbers a unit
 function Force(units)
     local out = {}
+    -- [r17-perf] (round 17 fix 4: the six numbers set in place and the size once, as the table.inserts left it)
+    local n = 0
     for _, u in units do
         if not u.Dead and not u:BeenDestroyed() then
             local m, hp, dps, range, speed, acc = UnitStats(u)
-            table.insert(out, m) table.insert(out, hp) table.insert(out, dps)
-            table.insert(out, range) table.insert(out, speed) table.insert(out, acc)
+            out[n + 1], out[n + 2], out[n + 3], out[n + 4], out[n + 5], out[n + 6] = m, hp, dps, range, speed, acc
+            n = n + 6
         end
     end
+    if n > 0 then table.setn(out, n) end
     return out
 end
 
@@ -194,6 +196,15 @@ local function Alive(units)
 end
 
 local function ById(a, b) return Id(a) < Id(b) end
+-- [r17-perf] (round 17 fix 4) SortById(list) with each unit's Id read once, before: the sort makes the same
+-- comparisons with the same answers, so the same order (two engine calls a comparison were the cost)
+local function SortById(list)
+    local n = table.getn(list)
+    if n < 2 then return end
+    local ids = {}
+    for i = 1, n do ids[list[i]] = Id(list[i]) end
+    table.sort(list, function(a, b) return ids[a] < ids[b] end)
+end
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Round 8, track F, the fight (archive/ai-plans/round-8-plan.md, 2026-12-04). In the real fights our units stood 2.4
@@ -450,7 +461,7 @@ local function R8Commit(st, C, body, fighters, cx, cz, R, tick)
                     table.insert(back, u)
                 end
             end
-            table.sort(back, ById)
+            SortById(back)
             C.r8back = nil
             R8Back(st, C, back)
         end
@@ -565,7 +576,7 @@ local function R8Commit(st, C, body, fighters, cx, cz, R, tick)
         end
     end
     if joined > 0 then
-        table.sort(K.units, ById)
+        SortById(K.units)
         K.joined = K.joined + joined
     end
     if go[1] then
@@ -853,7 +864,7 @@ local function R9Detach(st, C, F, rest, trifles, tick)
             D.member[cand[i].id] = true
             table.insert(D.units, cand[i].u)
         end
-        table.sort(D.units, ById)
+        SortById(D.units)
     end
     if not D.units[1] then return end
     local dx, dz = Centre(D.units)
@@ -915,7 +926,7 @@ local function R9Sim(st, front, main)
             end
         end
     end
-    table.sort(extra, ById)
+    SortById(extra)
     for _, f in extra do table.insert(theirs, f) end
     local mo, mt = 0, 0
     for _, u in front do mo = mo + Worth(u) end
@@ -1512,7 +1523,7 @@ local function R10Hold(st, ships)
         end
         local acu = st.acu
         if (not ships) and acu and not acu.Dead and not acu:BeenDestroyed() then table.insert(units, acu) end
-        table.sort(units, ById)
+        SortById(units)
         H.units = table.getn(units)
         for i = 1, H.units do R10Unit(st, H, S, units[i], tick) end
     end
@@ -1582,8 +1593,8 @@ local function Army(st, C)
             end
         end
     end
-    table.sort(out, ById)
-    table.sort(hurt, ById)
+    SortById(out)
+    SortById(hurt)
     C.hurt = hurt
     return out
 end
@@ -1740,7 +1751,7 @@ local function Order(sq, x, z, tick, st)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
--- Think v2 (round 2, the planner's step 4, 2026-12-02; the levels with `commandV2`): one army, its fights chosen by
+-- Think v2 (round 2, plan step 4, 2026-12-02; the levels with `commandV2`): one army, its fights chosen by
 -- the battle predictor (ReforgedFast.Battle, sim/reforged_ai.cpp). The squads of "the fewest units that give the
 -- odds" fought in pieces: in the arena twelve tanks under the old command lost 590 mass for 648 killed where plain
 -- attack-move lost 377; in the games we traded 0.17 holding half to three quarters of M28's army mass.
@@ -1806,7 +1817,10 @@ local function EnemyGroups(st, C)
                     end
                 end
             end
-            table.sort(g.members, function(a, b) return tostring(a.id) < tostring(b.id) end)
+            -- [r17-perf] (round 17 fix 4: each member's tostring made once, the same comparisons)
+            local key = {}
+            for _, m in g.members do key[m] = tostring(m.id) end
+            table.sort(g.members, function(a, b) return key[a] < key[b] end)
             g.x, g.z = g.sx / math.max(1, g.mass), g.sz / math.max(1, g.mass)
             g.key = 'g' .. tostring(g.members[1] and g.members[1].id or i)
             table.insert(groups, g)
@@ -1818,11 +1832,15 @@ end
 -- a force for the predictor from remembered enemy units (their stats from first sight, the health last seen)
 local function MemForce(list, out)
     out = out or {}
+    -- [r17-perf] (round 17 fix 4: in place, the size once, as Force)
+    local n0 = table.getn(out)
+    local n = n0
     for _, m in list do
         local s = m.stats
-        table.insert(out, s.mass) table.insert(out, s.maxHp * (m.hp or 1)) table.insert(out, s.dps)
-        table.insert(out, s.range) table.insert(out, s.speed) table.insert(out, s.acc)
+        out[n + 1], out[n + 2], out[n + 3], out[n + 4], out[n + 5], out[n + 6] = s.mass, s.maxHp * (m.hp or 1), s.dps, s.range, s.speed, s.acc
+        n = n + 6
     end
+    if n > n0 then table.setn(out, n) end
     return out
 end
 
@@ -1867,9 +1885,14 @@ end
 
 -- a share of the army not seen, as plain tanks of 54 mass, for a strike deep in
 local function Unseen(mass, out)
+    -- [r17-perf] (round 17 fix 4: in place, the size once, as Force)
+    local n0 = table.getn(out)
+    local n = n0
     for i = 1, math.floor(mass / 54) do
-        table.insert(out, 54) table.insert(out, 300) table.insert(out, 10) table.insert(out, 20) table.insert(out, 3) table.insert(out, 1)
+        out[n + 1], out[n + 2], out[n + 3], out[n + 4], out[n + 5], out[n + 6] = 54, 300, 10, 20, 3, 1
+        n = n + 6
     end
+    if n > n0 then table.setn(out, n) end
     return out
 end
 
@@ -1905,7 +1928,7 @@ local function Body(st, C, army)
             u.ReforgedJoin = true
         end
         waiting = {}
-        table.sort(body, ById)
+        SortById(body)
     end
     -- (the units gone from the army are forgotten)
     local alive = {}
@@ -2186,7 +2209,7 @@ end
 --              buildings of reach up to 100): the home hold, else rings of 20, 35, 50 round home; never holding still
 --              in reach of what it is not fighting
 --   meet       by attack-move, only at +20% on the model with their mobile units kiting (records' stance 'kite'),
---              the current model taken R14.bias too good for us (Fable's round 14): their main group once inside our
+--              the current model taken R14.bias too good for us (round 14's review): their main group once inside our
 --              ring (R14.ring) or pushing with direct fire (R14.pushDirect of its mass) within R14.push of home; small
 --              groups within R14.groupHome; the keep's and the shelled charges, the snipe at their commander
 --   detach     structures and engineers by raids only (R12Raid, any distance from the body over R14.raidNear)
@@ -2372,9 +2395,19 @@ local function R14Direct(g)
 end
 
 local function R12Gate(st, C, S, key, body, bx, bz, x, z, D, tick)
+    -- (round 15 M, P2, r15Small, a minimal touch: on a small map, while our land army is short of 1.2 times their army
+    -- known (ai.lua R15MStep), no fight further than st.r15m.homeFight from home. r15n SCMP_007 777 met their main at
+    -- 53 from home at 11:24 on 804 seen, followed it to 105 and lost 3,623 to 5,504)
+    local R15 = st.r15m
+    if R15 and R15.small and R15.behind and Dist(x, z, st.x, st.z) > (R15.homeFight or 70) then
+        R15.gateRefused = (R15.gateRefused or 0) + 1
+        return -1, 0
+    end
     local c = S.cache[key]
     if c and tick - c.tick < R12.every then return c.margin, c.need end
-    if S.runs >= R12.maxRuns then return nil end
+    -- (round 17, r17Large: in a large war one foretelling a thought, not R12.maxRuns: each is two Battle4 runs of the
+    -- whole body, 60 to 70 ms at 37:00 of 8 x Advanced, and three made one thought 200 ms)
+    if S.runs >= ((st.L.r17Large and C.large) and R17L.gates or R12.maxRuns) then return nil end
     S.runs = S.runs + 1
     local T = C.T
     local theirs, have = {}, {}
@@ -2436,10 +2469,15 @@ local function R12Gate(st, C, S, key, body, bx, bz, x, z, D, tick)
         local recsT = {}
         for _, m in theirs do table.insert(recsT, R12Rec(m)) end
         local n = table.getn(recs) + table.getn(recsT)
+        local gdt = (n > R12.big) and 0.2 or 0.1
+        -- (round 17, r17Large: a large war's foretelling in steps that grow with it, 0.2 s for R17L.gateN records, at
+        -- most R17L.gateDt: Battle4's cost grows as the records squared, and one place of two stances took 270 ms of a
+        -- thought at 39:00 of 8 x Advanced)
+        if st.L.r17Large and C.large and n > R17L.gateN then gdt = math.min(R17L.gateDt, 0.2 * n / R17L.gateN) end
         local ok, lo, lt, mo, mt
         if st.L.r14Army then
             local stance, flo, flt
-            lo, stance, flo, flt = R14Foretell(st, recs, recsT, { seconds = R12.seconds, dt = (n > R12.big) and 0.2 or 0.1 }, x, z)
+            lo, stance, flo, flt = R14Foretell(st, recs, recsT, { seconds = R12.seconds, dt = gdt }, x, z)
             ok, lt, mo, mt = true, 0, 0, 0
             S.r14stance = S.r14stance or {}
             S.r14stance[key] = stance
@@ -2454,7 +2492,7 @@ local function R12Gate(st, C, S, key, body, bx, bz, x, z, D, tick)
                 if flt < want * flo then lo = math.min(lo, 0) end
             end
         else
-            ok, lo, lt, mo, mt = pcall(Shadow.GateRecs, recs, recsT, { seconds = R12.seconds, dt = (n > R12.big) and 0.2 or 0.1 })
+            ok, lo, lt, mo, mt = pcall(Shadow.GateRecs, recs, recsT, { seconds = R12.seconds, dt = gdt })
         end
         if not ok then
             if not S.warned then
@@ -2917,7 +2955,8 @@ end
 -- points R15H.rings round home (from their side round) out of the reach (and R15H.pad) of every indirect-fire unit of
 -- theirs remembered (seen in the last R15H.memory ticks; buildings while remembered); else the one with most room.
 -- nil: nothing of theirs out-reaches us)
-R15H = { pad = 10, memory = 300, minReach = 30, rings = { 20, 35, 50, 70 } }
+-- (round 16, section 3: memory 900, threat.lua's 90 s: their launchers fire unseen from beyond our sight)
+R15H = { pad = 10, memory = 900, minReach = 30, rings = { 20, 35, 50, 70 } }
 function R15Hold(st, C, tick, gx, gz)
     local cover = st.r15 and st.r15.cover
     if cover then return cover[1], cover[2], 'cover' end
@@ -3088,13 +3127,36 @@ function R12KillOk(st, C, body, acu, escort, tick)
     return S.killOk
 end
 
+-- (round 17, archive/ai-plans/round-17-perf.md: the smoothness shifts, each a level switch)
+--   r17Large  a large war (R17L.body units in the body, or R17L.mem enemies remembered, at the thought before) takes
+--             the threat map every 2 s, not every 1 s, meets the largest R17L.meet groups, not 8, and strikes R17L.strike
+--             cells, not 6: the thought grew as the units to the power 1.5 (8 x Advanced, 40:00); and R12Gate foretells
+--             R17L.gates places a thought, not R12.maxRuns, in steps of up to R17L.gateDt for more than R17L.gateN records
+--   r17Quiet  a thought every 0.8 s while no enemy that fights is remembered within R17L.quiet of the body or home
+--             (round-3-plan.md, step 7, planned and never built)
+R17L = { body = 150, mem = 800, every = 20, meet = 4, strike = 3, quiet = 250, gates = 1, gateN = 300, gateDt = 0.5 }
+
 function ThinkV2(st)
     local C = st.cmd
     local T = C.T
     local tick = GetGameTick()
-    if tick - C.threatTick >= 10 then
+    if tick - C.threatTick >= ((st.L.r17Large and C.large) and R17L.every or 10) then
         Threat.Update(T)
         C.threatTick = tick
+    end
+    if st.L.r17Quiet then
+        local bx, bz = st.x, st.z
+        if C.body and C.body[1] then bx, bz = Centre(Alive(C.body)) end
+        local quiet = true
+        local q2 = R17L.quiet * R17L.quiet
+        for _, id in T.order do
+            local m = T.mem[id]
+            if m and (m.land or m.guns) then
+                local dx, dz, hx, hz = m.x - (bx or st.x), m.z - (bz or st.z), m.x - st.x, m.z - st.z
+                if dx * dx + dz * dz < q2 or hx * hx + hz * hz < q2 then quiet = false break end
+            end
+        end
+        C.quiet = quiet
     end
     -- (round 12, r12Army: from 8:00 new units gather at the home hold)
     if st.L.r12Army and tick >= R12.from then
@@ -3108,6 +3170,7 @@ function ThinkV2(st)
     if st.L.r12Army and tick >= R12.from then body = R12Body(st, C, body) end
     C.body, C.waiting = body, waiting
     C.squads = {}
+    if st.L.r17Large then C.large = table.getn(body) >= R17L.body or table.getn(T.order) >= R17L.mem end
     if waiting[1] then
         local go = {}
         for _, u in waiting do
@@ -3175,7 +3238,7 @@ function ThinkV2(st)
     local assets   -- (made once a thought, at the first group)
     for gi, g in groups do
       -- (round 9, F3: trifles are the front's detachment's, never the body's)
-      if gi <= 8 and not (st.L.r9Front and g.mass < math.min(R9.least, R9.share * ourMass)) then
+      if gi <= ((st.L.r17Large and C.large) and R17L.meet or 8) and not (st.L.r9Front and g.mass < math.min(R9.least, R9.share * ourMass)) then
         local hd = Dist(g.x, g.z, st.x, st.z)
         local theirs = MemForce(g.members)
         -- (ships within their reach of the place fight there too)
@@ -3214,7 +3277,7 @@ function ThinkV2(st)
         return a.i < b.i
     end)
     for ci, c in ecoCells do
-      if ci <= 6 then
+      if ci <= ((st.L.r17Large and C.large) and R17L.strike or 6) then
         local value = Threat.Sum(T, 'eco', c.x, c.z, 40)
         local theirs = MemForce(Defenders(st, C, c.x, c.z, 70))
         Unseen(unseen * Depth(st, c.x, c.z) * 0.5, theirs)
@@ -3401,7 +3464,7 @@ function ThinkV2(st)
     Mend(st, C)
 end
 
--- (round 2, the planner's step 2: a line per fight for the planner's review: ours with their fighters within
+-- (round 2, plan step 2: a line per fight for review: ours with their fighters within
 -- reach + 40 of the body; it ends 10 s after the last contact. The units' masses are read when they join it, their
 -- deaths at its end; for the log only, never for a choice)
 local function FightLog(st, C, body, fighters, tick)
@@ -3487,7 +3550,7 @@ function MicroV2(st)
     if not fighters[1] then return end
     if st.L.r8Engage and C.fight then R8Sample(st, C, C.fight, body, cx, cz, reach + 40, reach, tick) end
     if st.L.commandV3 and st.L.v3snipe ~= false then SnipeV3(st, C, body, foes, tick) end
-    -- (round 4, Spearhead, the planner's step 3: their commander within 220 of home, its death foretold before ours:
+    -- (round 4, Spearhead, plan step 3: their commander within 220 of home, its death foretold before ours:
     -- every unit of the body within 60 of it shoots it, again every 3 s while it stands)
     -- (bp10, the blueprint: the same for their commander that walks up to our army. bp10's test game, seed 777 start 1:
     -- M28's commander with 3 scouts and 3 artillery killed 1,707 of 60 of ours at 85 from home from 9:05 to 12:23 and
@@ -3613,7 +3676,7 @@ function MicroV2(st)
     -- (round 14, r14Army with C2's model: our kiting where the gate chose it)
     if st.L.r14Army and C.r14stance == 'kite' and C.option and C.option.kind ~= 'hold' then R14Kite(st, C, body, fighters, tick) end
     C.contactTick = tick
-    table.sort(fighters, ById)
+    SortById(fighters)
     -- withdrawal, by the predictor, once a second (round 9, F3: not with the front, whose stop rule stands for it)
     if (not C.lastFore or tick - C.lastFore >= 10) and Dist(cx, cz, st.x, st.z) > 120 and not st.L.r9Front then
         C.lastFore = tick
@@ -3676,7 +3739,7 @@ function MicroV2(st)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
--- Think v3 (round 3, the planner's step 3, 2026-12-02; the levels with `commandV3`): v2 with the predictor that counts
+-- Think v3 (round 3, plan step 3, 2026-12-02; the levels with `commandV3`): v2 with the predictor that counts
 -- what reaches us (ReforgedFast.Battle2: each of theirs at its own distance; their artillery in full against a body
 -- standing still, a fifth against one moving). "Hold" scored 0 in v2 and never went through the predictor: the seven
 -- fights that lost over 1,000 were foretold at 0 to 215 and lost 1,807 to 28,307, shelled from beyond our sight.
@@ -4111,7 +4174,7 @@ function Think(st)
             end
             if s >= j.send then
                 for _, u in picked do free[Id(u)] = nil end
-                table.sort(picked, ById)
+                SortById(picked)
                 local sq = { id = C.nextId, units = picked, job = j }
                 C.nextId = C.nextId + 1
                 Order(sq, j.x, j.z, tick, st)
@@ -4337,12 +4400,17 @@ function Loop(st)
     while not brain:IsDefeated() and not st.stopped do
         local think = Param(st, 'thinkTicks')
         local micro = Param(st, 'microTicks')
+        -- (round 17, r17Quiet: twice as long between two thoughts while it is quiet, ThinkV2)
+        if st.L.r17Quiet and C.quiet then think = think * 2 end
         if math.mod(n * micro, think) < micro then guard('think', Think) end
         guard('micro', Micro)
         -- (round 10, H1: reach-aware holding, its own clock of 1 s; round 11, N1: the same against their ships alone)
         if st.L.r10Hold then guard('hold', R10Hold) elseif st.L.r11Navy then guard('navy hold', R11Ships) end
         guard('say', Say)
         n = n + 1
-        WaitTicks(micro)
+        -- (round 17, r17Timing: WaitTicks(n) resumes n - 1 ticks later (src/script/threads.cpp, as the original), so
+        -- WaitTicks(micro) gave micro every tick and a thought every 2 ticks; micro + 1 waits micro ticks: the clock of
+        -- Defaults, micro every 0.2 s and a thought every 0.4 s)
+        WaitTicks(st.L.r17Timing and micro + 1 or micro)
     end
 end

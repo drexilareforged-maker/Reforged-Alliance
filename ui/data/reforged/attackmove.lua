@@ -1,5 +1,5 @@
--- Reforged's attack-move button and key (ours, 2026-12-01; the user: "write up some scripts to replace the FAF scripts
--- that were removed so we can get those functions back. Just make sure it's your own scripts"). The interface's half;
+-- Reforged's attack-move button and key (ours, 2026-12-01; requested: our own scripts in place
+-- of the removed FAF scripts, so that their functions come back). The interface's half;
 -- the simulation's is our hook of /lua/SimCallbacks.lua (ReforgedAttackMove: the units go to the place and fight
 -- whatever they meet on the way).
 --

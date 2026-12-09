@@ -4,18 +4,68 @@
 #include "fx_mirror.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <mutex>
 
 #include "bp_reader.h"
 #include "core/vfs.h"
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
 namespace render {
+
+// [trails] (tests only: the interface's moho64ui_TrailsForTests, ui/user/keymap.cpp) What the last Draw laid of each
+// trail, as the text of a Lua table, while a test has asked for it: its file and what it is on (TagTrailForTests,
+// effects.cpp: the shell's blueprint and the unit that fired it), its Size and life, how long a band was drawn (the part
+// younger than its life), its longest single step and where it lay, the sharpest turn between two steps drawn in a row,
+// its widest half width (world units, pixels), how long since its emitter last moved, and its emitter's mean speed.
+// Nothing of it is done until a test asks (MeasureTrailsForTests), and it changes nothing drawn.
+namespace {
+std::atomic<bool> gMeasureTrails{false};
+bool gMeasuringNow = false;  // (Draw's Lay, not the mirror's)
+std::mutex gMeasuredMutex;
+std::string gMeasured, gMeasuring;
+std::unordered_map<uint32_t, std::string> gTrailLabels;
+std::unordered_map<const void*, std::string> gKindFiles;
+struct TrailFrames {  // (each frame of the effects' update: moved, or why not)
+  int moved = 0, notHere = 0, hidden = 0;
+};
+std::unordered_map<uint32_t, TrailFrames> gTrailFrames;
+}  // namespace
+void NoteTrailFrameForTests(uint32_t trail, bool here, bool hidden) {
+  if (!gMeasureTrails.load(std::memory_order_relaxed) || !trail) return;
+  std::lock_guard<std::mutex> lock(gMeasuredMutex);
+  TrailFrames& f = gTrailFrames[trail];
+  if (hidden) ++f.hidden;
+  else if (!here) ++f.notHere;
+  else ++f.moved;
+}
+void MeasureTrailsForTests(bool on) { gMeasureTrails = on; }
+bool TrailsMeasuredForTests() { return gMeasureTrails.load(std::memory_order_relaxed); }
+std::string TrailsForTests() {
+  std::lock_guard<std::mutex> lock(gMeasuredMutex);
+  return gMeasured;
+}
+void TagTrailForTests(uint32_t trail, const std::string& label) {
+  if (!gMeasureTrails.load(std::memory_order_relaxed) || !trail) return;
+  std::lock_guard<std::mutex> lock(gMeasuredMutex);
+  gTrailLabels[trail] = label;
+}
+
 namespace {
 
 constexpr float kTick = 0.1f;  // seconds: blueprint times are in simulation ticks
+// [trails] (2026-12-09, a player's pictures of the live game) How long a tracer's heat lasts behind its shell, seconds. The
+// tracer look coloured a trail white, orange and red along its whole life and swelled it toward the shell; on a trail
+// that lasts long (default_polytrail_01: 0.7 s, the Cybran proton and electron shells, the Medusa's, the Seraphim
+// artillery's) that drew a bright yellow line some 10-25 map units behind every shell, where the original draws the
+// file's faint white (ramp_white_03, its alpha at most 0.17). Now the heat is over the first 0.12 s of a trail, about
+// the gauss cannon's own core (0.039 s) and a shell's length or two; behind it the trail is the file's colour, at the
+// file's own brightness. A trail that lasts no longer is drawn as before.
+constexpr float kTracerHeat = 0.12f;
+float HeatSpan(float life) { return std::max(1.0f, life / kTracerHeat); }  // (its life in heats: the age at which it cools)
 
 // The band's texture (repeating) times a vertex colour times a ramp. A beam has no ramp (white); a
 // trail's ramp is read along its age, and beyond its age it is not there.
@@ -24,7 +74,8 @@ cbuffer RibbonSet : register(b1) {
   float4 options;  // x: how the colour leaves (0 alpha, 1 darkening, 2 adding, 3 premultiplied),
                    // y: brightness of what glows in the modern look, z: 1 = a trail (it ends where its age does), 2 = a trail drawn as a tracer,
                    //    3 = [contrailvapour] a contrail drawn as vapour
-                   // w: 1 = adds its colour as it is, whatever its alpha (the original's beams)
+                   // w: a beam's: 1 = adds its colour as it is, whatever its alpha (the original's beams);
+                   //    [trails] a tracer's (z 2): its life, seconds
 };
 Texture2D bandTexture : register(t0);
 Texture2D rampTexture : register(t1);
@@ -74,11 +125,16 @@ float4 PS(VOut i) : SV_Target {
   if (look > 0.5 && options.z > 1.5 && options.z < 2.5) {
     // a tracer: its own brightness in the colours of something hot, by how old that part of the
     // trail is: white at the shell, yellow, orange, a dull red where it ends
-    float age = saturate(i.rampUv.x);
+    // ([trails] by how long ago, not how far through its life: over its first 0.12 s (kTracerHeat), the rest of a longer
+    // one cooling into the file's own colour at the file's own brightness, the modern look's glow left out)
+    float span = max(options.w / 0.12, 1.0);
+    float age = saturate(saturate(i.rampUv.x) * span);
+    float3 own = c.rgb / max(options.y * (falling.w > 0 ? falling.w : 1), 1e-3);
     float3 heat = lerp(lerp(float3(1.0, 0.93, 0.72) * 3.5, float3(1.0, 0.45, 0.10) * 1.8, smoothstep(0.0, 0.35, age)),
                        float3(0.7, 0.12, 0.03) * 0.7, smoothstep(0.35, 1.0, age));
     heat += float3(1.0, 0.95, 0.85) * (6.0 * exp(-age * 45.0));  // (the bead at the shell: white hot)
     c.rgb = dot(c.rgb, float3(0.3, 0.6, 0.1)) * heat;
+    if (span > 1.0) c.rgb = lerp(c.rgb, own, smoothstep(0.35, 1.0, age));
   }
   [branch] if (look > 0.5 && air.x > 0.5) {  // light in the air (air.h)
     float4 a = AirAt(i.world);
@@ -91,7 +147,7 @@ float4 PS(VOut i) : SV_Target {
     float lost = MistLost(i.world);
     c.rgb = options.x > 1.5 && options.x < 2.5 ? c.rgb * (1 - lost) : lerp(c.rgb, MistColor(), lost);
   }
-  if (options.w > 0.5) c.a = 1;  // (the device's adding blend weighs by alpha)
+  if (options.z < 0.5 && options.w > 0.5) c.a = 1;  // (a beam's: the device's adding blend weighs by alpha)
 #if FX_MIRROR
   if (options.x > 1.5) c.rgb *= shows;  // (what adds its light, or carries its alpha in its colour)
   if (options.x < 0.5 || options.x > 2.5) c.a *= shows;
@@ -211,6 +267,10 @@ const Ribbons::Kind* Ribbons::ReadKind(const std::string& path, const std::strin
     return kind;
   }
   kind->ramp = textures_->White();
+  if (gMeasureTrails.load(std::memory_order_relaxed)) {  // [trails] (tests)
+    std::lock_guard<std::mutex> lock(gMeasuredMutex);
+    gKindFiles[kind] = file;
+  }
   if (v["RepeatTexture"].kind == BpValue::String) {  // a trail
     kind->trail = true;
     kind->texture = textures_->Get(EffectFile(*vfs_, v["RepeatTexture"].StringOr(std::string()), remastered), textures_->White());
@@ -463,8 +523,11 @@ void Ribbons::DrawMirror(const View& mirrored, const FxMirror& mirror) {
     device_->SetPipeline(mirrorPipelines_[blend == 0 ? 0 : blend == 2 ? 1 : 2]);
     device_->SetConstants(0, &mirrored.constants, sizeof mirrored.constants);
     mirror.Bind();
-    const float options[4] = {static_cast<float>(blend), glow, vapour ? 3.0f : b.kind->trail ? (Hot(*b.kind) ? 2.0f : 1.0f) : 0.0f,
-                              !b.kind->trail && b.kind->blend == 2 ? 1.0f : 0.0f};
+    // ([trails] a hairline adds its file's light without the modern look's glow: ramp_white_19's alpha is up to 0.37, and
+    // 2.5 times that over a pixel made gauss_cannon_polytrail_01, 0.032 wide, a bright white line from each barrel, the
+    // pictures' doubled lines from the Pillars; the original's is a faint streak under a pixel wide)
+    const float options[4] = {static_cast<float>(blend), b.kind->hair ? 1.0f : glow, vapour ? 3.0f : b.kind->trail ? (Hot(*b.kind) ? 2.0f : 1.0f) : 0.0f,
+                              !b.kind->trail && b.kind->blend == 2 ? 1.0f : !vapour && b.kind->trail && Hot(*b.kind) ? b.kind->life : 0.0f};  // [trails]
     device_->SetConstants(1, options, sizeof options);
     device_->SetTexture(0, b.kind->texture);
     device_->SetTexture(1, b.kind->ramp);
@@ -475,7 +538,18 @@ void Ribbons::DrawMirror(const View& mirrored, const FxMirror& mirror) {
 }
 
 void Ribbons::Draw(const View& view) {
+  gMeasuringNow = gMeasureTrails.load(std::memory_order_relaxed);  // [trails] (tests)
+  if (gMeasuringNow) gMeasuring.clear();
   Lay(view);
+  if (gMeasuringNow) {
+    std::lock_guard<std::mutex> lock(gMeasuredMutex);
+    gMeasured = "{" + gMeasuring + "}";
+    for (auto it = gTrailLabels.begin(); it != gTrailLabels.end();)  // (the ended ones' labels let go of)
+      it = Find(it->first) ? std::next(it) : gTrailLabels.erase(it);
+    for (auto it = gTrailFrames.begin(); it != gTrailFrames.end();)
+      it = Find(it->first) ? std::next(it) : gTrailFrames.erase(it);
+  }
+  gMeasuringNow = false;
   beams_.clear();
 
   all_.clear();
@@ -489,8 +563,11 @@ void Ribbons::Draw(const View& view) {
     const int blend = vapour ? 0 : b.kind->blend;
     device_->SetPipeline(b.kind->trail ? trailPipelines_[blend] : pipelines_[blend]);
     device_->SetConstants(0, &view.constants, sizeof view.constants);
-    const float options[4] = {static_cast<float>(blend), glow, vapour ? 3.0f : b.kind->trail ? (Hot(*b.kind) ? 2.0f : 1.0f) : 0.0f,
-                              !b.kind->trail && b.kind->blend == 2 ? 1.0f : 0.0f};
+    // ([trails] a hairline adds its file's light without the modern look's glow: ramp_white_19's alpha is up to 0.37, and
+    // 2.5 times that over a pixel made gauss_cannon_polytrail_01, 0.032 wide, a bright white line from each barrel, the
+    // pictures' doubled lines from the Pillars; the original's is a faint streak under a pixel wide)
+    const float options[4] = {static_cast<float>(blend), b.kind->hair ? 1.0f : glow, vapour ? 3.0f : b.kind->trail ? (Hot(*b.kind) ? 2.0f : 1.0f) : 0.0f,
+                              !b.kind->trail && b.kind->blend == 2 ? 1.0f : !vapour && b.kind->trail && Hot(*b.kind) ? b.kind->life : 0.0f};  // [trails]
     device_->SetConstants(1, options, sizeof options);
     device_->SetTexture(0, b.kind->texture);
     device_->SetTexture(1, b.kind->ramp);
@@ -527,6 +604,13 @@ void Ribbons::Lay(const View& view) {
   for (const Trail& t : trails_) {
     const Kind& k = *t.kind;
     Batch* batch = BatchFor(&k);
+    struct {  // [trails] (tests: what is measured of it while gMeasuringNow)
+      bool drawn = false;
+      float shown = 0, longest = 0, turn = 0, widest = 0, widestPixels = 0;
+      float hot = 0;  // (of `shown`: the part drawn in the tracer's heat, under kTracerHeat old)
+      float longestAges[2] = {0, 0};
+      Vec3 tail, longestFrom, longestTo, lastAlong;
+    } m;
     // from the oldest place to the newest, then on to where the emitter is now
     auto place = [&](size_t i, Vec3* p, float* age, float* v) {
       const bool head = i == t.points.size();
@@ -557,8 +641,13 @@ void Ribbons::Lay(const View& view) {
         if (!Hot(k)) return k.halfWidth;
         const float pixel = 2 * std::tan(view.fovY * 0.5f) / static_cast<float>(std::max(view.height, 1)) * Length(p - view.eye) * pixelScale;  // (photofix)
         // (and a head: over the first twentieth of its length it swells to a bright bead at the shell)
-        const float t = std::clamp(age, 0.0f, 1.0f);
-        return std::max(k.halfWidth, 0.6f * pixel) * (1.7f - 1.2f * t + 2.6f * std::exp(-t * 45.0f));
+        // [trails] (a player's pictures) The swell is the pixel floor's, not the file's width: a trail drawn wider than a
+        // pixel is drawn as wide as its file says. It multiplied the file's width too, up to 4.3 times at the shell:
+        // gauss_cannon_polytrail_02 (0.25, the core of the UEF's gauss shell) was drawn up to 1.075 each side, a white
+        // bar 2.15 units wide, three Strikers' width, 30-78 pixels at the pictures' heights. And as the colours, by how
+        // long ago (HeatSpan): behind a long trail's hot part, its own width.
+        const float t = std::clamp(age * HeatSpan(k.life), 0.0f, 1.0f);
+        return std::max(k.halfWidth, 0.6f * pixel * (1.7f - 1.2f * t + 2.6f * std::exp(-t * 45.0f)));
       };
       // ([contrailvapour] what the band is wider than the vapour is, it shows the less: the same vapour over more pixels)
       auto thin = [&](float drawn, float age) {
@@ -572,8 +661,82 @@ void Ribbons::Lay(const View& view) {
       };
       const float halfA = half(a, ageA), halfB = half(b, ageB);
       Band(batch, view, a, b, halfA, halfB, uvA, uvB, rampA, rampB, thin(halfA, ageA), thin(halfB, ageB));
+      if (gMeasuringNow) {  // [trails] (tests) the part of this step the shader draws: where its age is under 1
+        const float older = std::max(ageA, ageB), younger = std::min(ageA, ageB);
+        const float share = older < 1 ? 1.0f : younger >= 1 ? 0.0f : (1 - younger) / std::max(older - younger, 1e-6f);
+        const float step = Length(b - a) * share;
+        if (share > 0) {
+          const Vec3 from = ageA >= 1 ? b + (a - b) * share : a;  // (the drawn part's older end)
+          if (!m.drawn) m.tail = from, m.drawn = true;
+          m.shown += step;
+          if (Hot(k)) {  // (the heat's part: under the age at which it has cooled, HeatSpan)
+            const float cool = 1.0f / HeatSpan(k.life);
+            const float hotShare = older < cool ? 1.0f : younger >= cool ? 0.0f : (cool - younger) / std::max(older - younger, 1e-6f);
+            m.hot += Length(b - a) * std::min(hotShare, share);
+          }
+          if (step > m.longest) m.longest = step, m.longestFrom = from, m.longestTo = b, m.longestAges[0] = ageA, m.longestAges[1] = ageB;
+          if (step > 0.05f) {
+            const Vec3 along = (b - a) * (1.0f / std::max(Length(b - a), 1e-6f));
+            if (m.lastAlong.x != 0 || m.lastAlong.y != 0 || m.lastAlong.z != 0)
+              m.turn = std::max(m.turn, std::acos(std::clamp(Dot(along, m.lastAlong), -1.0f, 1.0f)) * 57.29578f);
+            m.lastAlong = along;
+          }
+          const float pixel = 2 * std::tan(view.fovY * 0.5f) / static_cast<float>(std::max(view.height, 1)) * pixelScale;
+          for (int end = 0; end < 2; ++end) {
+            const float h = std::fabs(end ? halfB : halfA), age = end ? ageB : ageA;
+            if (age >= 1) continue;
+            m.widest = std::max(m.widest, h);
+            m.widestPixels = std::max(m.widestPixels, h / std::max(pixel * Length((end ? b : a) - view.eye), 1e-6f));
+          }
+        }
+      }
     }
     if (count > 1) ++drawnBands;
+    if (gMeasuringNow) {  // [trails] (tests) this trail as a row of the Lua table moho64ui_TrailsForTests gives
+      std::string file, label;
+      TrailFrames frames;
+      {
+        std::lock_guard<std::mutex> lock(gMeasuredMutex);
+        if (auto f = gKindFiles.find(&k); f != gKindFiles.end()) file = f->second;
+        if (auto l = gTrailLabels.find(t.id); l != gTrailLabels.end()) label = l->second;
+        if (auto n = gTrailFrames.find(t.id); n != gTrailFrames.end()) frames = n->second;
+      }
+      const double moved = t.headAt - t.started;
+      char row[1024];
+      std::snprintf(row, sizeof row,
+                    "{id=%u,file=@F@,label=@L@,size=%.4f,life=%.3f,hot=%s,hair=%s,vapour=%s,stopped=%s,points=%d,shown=%.3f,longest=%.3f,"
+                    "turn=%.1f,widest=%.4f,widestPx=%.2f,sinceMoved=%.3f,age=%.3f,speed=%.2f,travelled=%.2f,head={%.2f,%.2f,%.2f},"
+                    "tail={%.2f,%.2f,%.2f},longestFrom={%.2f,%.2f,%.2f},longestTo={%.2f,%.2f,%.2f},longestAges={%.3f,%.3f},moved=%d,notHere=%d,"
+                    "hiddenFrames=%d,now=%.3f,hotShown=%.3f},",
+                    t.id, k.halfWidth, k.life, Hot(k) ? "true" : "false", k.hair ? "true" : "false", Vapour(k) ? "true" : "false",
+                    t.stopped ? "true" : "false", static_cast<int>(t.points.size()), m.shown, m.longest, m.turn, m.widest, m.widestPixels,
+                    now_ - t.headAt, now_ - t.started, moved > 1e-3 ? t.travelled / moved : 0.0, t.travelled, t.head.x, t.head.y, t.head.z,
+                    m.tail.x, m.tail.y, m.tail.z, m.longestFrom.x, m.longestFrom.y, m.longestFrom.z, m.longestTo.x, m.longestTo.y,
+                    m.longestTo.z, m.longestAges[0], m.longestAges[1], frames.moved, frames.notHere, frames.hidden, now_, m.hot);
+      std::string text = row;  // (the two names put in as Lua strings)
+      auto quoted = [](const std::string& s) {
+        std::string q = "\"";
+        for (char c : s) q += (c == '"' || c == '\\') ? std::string("\\") + c : std::string(1, c);
+        return q + "\"";
+      };
+      const size_t l = text.find("@L@");
+      if (l != std::string::npos) text.replace(l, 3, quoted(label));
+      const size_t f = text.find("@F@");
+      if (f != std::string::npos) text.replace(f, 3, quoted(file));
+      {  // (its places, the oldest first, at most the first 8, and the head: x, y, z, age in lives)
+        std::string places = "places={";
+        char one[96];
+        for (size_t i = 0; i < t.points.size() && i < 8; ++i) {
+          std::snprintf(one, sizeof one, "{%.2f,%.2f,%.2f,%.3f},", t.points[i].position.x, t.points[i].position.y, t.points[i].position.z,
+                        (now_ - t.points[i].born) / static_cast<double>(k.life));
+          places += one;
+        }
+        std::snprintf(one, sizeof one, "},headAt={%.2f,%.2f,%.2f}", t.head.x, t.head.y, t.head.z);
+        places += one;
+        text.insert(text.size() - 2, "," + places);  // (before the row's closing "},")
+      }
+      gMeasuring += text;
+    }
   }
 }
 

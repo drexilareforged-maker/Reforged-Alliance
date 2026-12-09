@@ -181,7 +181,10 @@ ForkThread(function()
     WaitSeconds(0.6)
     local farLabels, farMass = around(40)
     LOG(string.format("TEST note: from higher up, %d labels within 40 with %.1f mass; %d shown", farLabels, farMass, RL.LabelCount()))
-    check("from higher up, the props round them share fewer labels, the wrecks' mass in them", farLabels >= 1 and farLabels < closeLabels and farMass >= 150, true)
+    -- ([reclaimoverlay] game fix 42: counted for the mass, as the view close up shows only part of the 40 round them,
+    -- so from higher up more of the circle, and more labels in it, can be in view while each label holds more)
+    check("from higher up, the props round them share fewer labels, the wrecks' mass in them",
+        farLabels >= 1 and farMass >= 150 and farLabels / farMass < closeLabels / math.max(closeMass, 1), true)
     GetCamera('WorldCamera'):SnapTo(home, nil, 90)
     WaitSeconds(0.3)
     LOG("TEST note: " .. RL.LabelCount() .. " labels shown")

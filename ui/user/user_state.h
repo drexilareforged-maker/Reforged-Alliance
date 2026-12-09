@@ -702,6 +702,14 @@ struct LookSettings {
   // default: a tank's turret stays turned, a walker lies as it fell), or every wreck in its resting pose (false, as
   // the remaster drew them until then). The renderer's WorldPicture::SetWreckPoses. Console remaster_wreck_poses 0|1.
   bool wreckPoses = true;
+  // [fatboychoice] (2026-12-09, game ui-51; requested: the Fatboy's community model made each player's own choice, the original's
+  // model by default) The units the player has drawn from one of Reforged's own model folders in place of the game's own
+  // models: the options on, sorted ("fatboy": the Fatboy by mochegonni; data/art/display_models.bp names each option's
+  // units). None, the default: every unit the game's own. Only the picture: the simulation poses the game's skeletons for
+  // every player (render/display_models.h). Taken in by the next world made (the next game or menu map), and none in a
+  // Vanilla game (GameSession::DisplayModelsWanted). Console reforged_display_model <option> 0|1; the Options' Video tab,
+  // Fatboy Model (ui/data/stock/hook/lua/options/options.lua).
+  std::vector<std::string> displayModels;
   // Land Mirrored in Water (the renderer's WorldPicture::SetStrongWaterMirror, render 507b42ca; Chris to the renderer,
   // 2026-11-17: "Yes, default on"; an option by his rule that a new look keeps the earlier way): without ray tracing
   // the water mirrors land and rocks strongly, as the ray-traced mirror does (true, the default), or as the remaster
@@ -714,6 +722,12 @@ struct LookSettings {
   // default: the look since that render), or as the remaster drew it until then: a bright trail by the tracers' rule,
   // as bright at night as by day (false). Console remaster_contrail_vapour 0|1.
   bool contrailVapour = true;
+  // [birdsgrass] Birds and Grass (2026-12-09, a player's report on the live game: the birds and the grass drawn too big; the
+  // Options' Remastered tab, Ground & Weather): two parts of Ground Detail a player may leave out, the world's wildlife (the
+  // birds, the gulls, the fireflies) and its ground cover (the grass blades and the low plants). Off: that part is not drawn
+  // whatever Ground Detail says; on: as Ground Detail says. Console remaster_birds 0|1, remaster_grass 0|1. ON by default; a
+  // Vanilla game's start sets them Off where the profile holds no value (ui/data/stock/hook/lua/ui/game/gamemain.lua).
+  bool birds = true, grass = true;
   // Shadows of Trees Outside the Map (the renderer's World::surroundTreeShadows, render ffc7877c [surshadow],
   // 2026-11-21): the trees that stand on the land outside the map cast real shadows (true: the look since that
   // render; needs shadows, the modern look and the surround's detail), or none as before (false). In no preset;
@@ -1110,6 +1124,12 @@ std::string RightClickOrder(lua_State* L, uint32_t under);
 bool IssueReclaimAtPlace(lua_State* L, const float at[3], float within, bool clear);
 // The same question without the order: would a reclaim there take something? (For the cursor.)
 bool CanReclaimAtPlace(lua_State* L, const float at[3], float within);
+// [reclaimhover] Whether the selection holds a unit of the player's that can reclaim (asked before anything else of a
+// reclaim under the pointer: with no builder selected nothing changes).
+bool SelectionCanReclaim(lua_State* L);
+// [reclaimhover] How near a prop the simulation is asked to be when the picture has said where the prop drawn under the
+// pointer stands (WorldSource::PropAt): its own place, so its box holds the point; a little room for the rounding.
+constexpr float kDrawnPropWithin = 0.25f;
 // Select the player's own units among these entity ids that the mouse may select; with `add` they
 // join the selection instead of replacing it.
 void SelectUnitsById(lua_State* L, const std::vector<uint32_t>& ids, bool add);

@@ -17,6 +17,7 @@
 #include "cpu_times.h"  // [warmtarget]
 #include "core/vfs.h"
 #include "dds.h"  // [minimap deposits]
+#include "display_models.h"  // [fatboychoice]
 #include "ground.h"
 #include "gfx.h"
 #include "hitch_log.h"  // [bgload]
@@ -145,6 +146,7 @@ struct WorldPicture::Impl {
   Lens lens;                           // SetLens (cinecam)
   int textureDetail = 0;               // SetTextureDetail
   Season season = Season::Summer;      // [seasons] SetSeason
+  std::vector<std::string> displayModels;  // [fatboychoice] SetDisplayModels
   bool weather = false, dayOff = false;
   std::vector<Vec3> armyColors;
   std::vector<Vec3> simArmyColors;       // (the game's own, as the simulation gives them)
@@ -566,6 +568,7 @@ bool WorldPicture::Open(const moho::Vfs* vfs, const std::string& mapPath, std::s
   m.world = std::make_unique<World>(m.device.get(), vfs);
   m.world->textures.detail = m.textureDetail;
   m.world->season = m.season;  // [seasons] (taken in as the map opens)
+  m.world->models.SetDisplayModels(m.displayModels);  // [fatboychoice] (before any unit's model is made)
   Impl::ApplyBundlesTo(*m.world, m.BundlesNow());  // (the lighting options, as set before Open; held or not)
   if (!m.world->Open(mapPath, World::Options{}, error)) return false;
   m.frames.SetSightGrid(static_cast<float>(m.world->map.width), static_cast<float>(m.world->map.height));
@@ -589,12 +592,14 @@ bool WorldPicture::BeginMap(const std::string& mapPath, std::function<void(World
   Impl::Load* l = load.get();
   // (all of it on the loading thread, the world's making too: its parts' making took half a second on the frames' thread;
   // `before` there as well; the picture's settings as they are now)
-  l->thread = std::thread([l, vfs = m.vfs, detail = m.textureDetail, season = m.season, bundles = m.BundlesNow(), before = std::move(before)] {
+  l->thread = std::thread([l, vfs = m.vfs, detail = m.textureDetail, season = m.season, displayModels = m.displayModels, bundles = m.BundlesNow(),
+                           before = std::move(before)] {
     gRayShadersHere = l->rays ? 1 : 0;
     l->world = std::make_unique<World>(l->device.get(), vfs);
     World& w = *l->world;
     w.textures.detail = detail;
     w.season = season;
+    w.models.SetDisplayModels(displayModels);  // [fatboychoice] (before any unit's model is made)
     Impl::ApplyBundlesTo(w, bundles);  // (the lighting options, as set when it was begun)
     if (before) before(w);
     std::string error;
@@ -839,6 +844,13 @@ void WorldPicture::Impl::LetGoForRecovery() {
   if (r.hadWorld) m.world->Keep(r.kept.get(), r.tick);
   r.path = m.shownPath;
   r.before = m.shownBefore;
+  // [fatboychoice] (the world made anew draws its units from the folders the lost one drew them from, whatever the picture
+  // was told since: BeginMap gives the picture's, then this)
+  if (r.hadWorld)
+    r.before = [shown = m.world->models.DisplayModelsOn(), inner = r.before](World& w) {
+      w.models.SetDisplayModels(shown);
+      if (inner) inner(w);
+    };
   Impl::Recovery::Behind& behind = r.behind;
   if (m.load) {
     behind.on = true;
@@ -1178,6 +1190,7 @@ void WorldPicture::Impl::WarmBehind(Load& l, bool withBeat) {
     w.Begin(camera, s.width, s.height, static_cast<float>(l.warmClock), l.warmClock);  // ([devicelost] 0 but for a map opened again in a game)
     if (withBeat && l.beat) {  // [session]
       w.warmAll = true;
+      DisplayPoses(w.models, l.beat.get());  // [fatboychoice] (its units drawn from another folder: once)
       w.AddFrame(*l.beat, l.beatColors);
     }
     w.Render();
@@ -1853,6 +1866,9 @@ void WorldPicture::PrepareWorld(const Camera& camera, int width, int height, dou
     playing = m.photo.playing;
   } else {
     playing = m.frames.FrameAt(shown, &m.frame);
+    // [fatboychoice] the poses of units drawn from another folder's model carried over to its skeleton (display_models.h),
+    // before anything reads them (the effects, the world, a photo's kept frame, another view); nothing while none is
+    if (m.world) DisplayPoses(m.world->models, &m.frame);
     if (m.photoFrame) {
       m.photo.gameFrame = m.frame;
       m.photo.shown = shown;
@@ -2238,6 +2254,9 @@ WorldPicture::CardMemoryNow WorldPicture::CardMemory() const {
 }
 
 void WorldPicture::SetTextureDetail(int drop) { impl_->textureDetail = std::clamp(drop, 0, 2); }
+
+// [fatboychoice] (kept for the next world made; the open map keeps the models it made)
+void WorldPicture::SetDisplayModels(const std::vector<std::string>& options) { impl_->displayModels = options; }
 
 // [seasons] (kept for the next Open; the open map keeps the season it took)
 void WorldPicture::SetSeason(Season season) {
@@ -2663,6 +2682,9 @@ uint32_t WorldPicture::UnitAt(float x, float y) const { return impl_->world ? im
 void WorldPicture::UnitsAt(float x, float y, float tolerance, std::vector<uint32_t>* out) const {  // [pick]
   out->clear();
   if (impl_->world) impl_->world->UnitsAt(x, y, tolerance, out);
+}
+bool WorldPicture::PropAt(float x, float y, float tolerance, Vec3* place) const {  // [reclaimhover]
+  return impl_->world && impl_->world->PropAt(x, y, tolerance, place);
 }
 void WorldPicture::UnitsIn(float x0, float y0, float x1, float y1, std::vector<uint32_t>* out) const {
   out->clear();

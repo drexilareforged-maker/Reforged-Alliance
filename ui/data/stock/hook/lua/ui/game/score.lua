@@ -1,6 +1,6 @@
--- [supcom-fork] Reforged (ours, 2026-12-01; the user: "add a count for the real game speed and not just what you adjust
--- the game speed to. So if I set it to twenty as an example, it should be likely less than that and I need it to
--- reflect that"). This file is a hook: the program reads it after the game's /lua/ui/game/score.lua, which stays as it
+-- [supcom-fork] Reforged (ours, 2026-12-01; requested: the real game speed
+-- counted beside the speed asked for, which at +20 is likely
+-- lower). This file is a hook: the program reads it after the game's /lua/ui/game/score.lua, which stays as it
 -- is. The score panel's clock says the speed asked for, as the original does ("12:34 (+20)"); the speed the game
 -- really keeps is on our score board's game speed line under the panel ("Game speed +20  Real +13", since 2026-12-08:
 -- in the clock's line it ran under the unit count). The real one is measured, game time against the PC's clock over the last three
@@ -27,7 +27,7 @@ end
 
 -- The real speed measured, for our score board's game speed line (/moho64ui/reforged/hud.lua: "Real +13"). Until
 -- 2026-12-08 it was written into the clock's own line ("12:34 (+20, real +13)"), which then ran under the unit count
--- at the panel's right (the user: "the unit count is now covering up part of the UI on the top right"): the clock is
+-- at the panel's right (reported: the unit count covered part of the interface at the top right): the clock is
 -- the original's line again. `ReforgedRealSpeed.shown`: the number shown (nil: paused, or not measured yet).
 function ReforgedClock()
     if not (controls and controls.time) then return end
@@ -36,7 +36,7 @@ function ReforgedClock()
 end
 
 -- ---- the armies' lines (2026-12-08) --------------------------------------------------------------------------------
--- The user: "The AIs in the menu keep changing colors like a Christmas tree" (the original sorts its lines by score at
+-- Reported: the AIs' lines on the score panel kept changing places and colours (the original sorts its lines by score at
 -- every beat: eight AIs of one name, their scores a point apart, change places every second, so only their colours
 -- seem to change), and "when I spectate, I can no longer select the different teams like we had it before" (FAF's
 -- list did it; the original's lines answer a click only in a replay). So here:

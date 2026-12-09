@@ -1,5 +1,5 @@
 -- Reforged AI: the siege answer (ours, round 15 S, P3, 2026-12-04 night; archive/ai-plans/round-15-plan.md "S", C2's
--- archive/ai-plans/round-15-siege-table.md and Fable's decision after it). Written for this project; nothing of it
+-- archive/ai-plans/round-15-siege-table.md and the decision after it). Written for this project; nothing of it
 -- comes from another AI.
 --
 -- r15Spot (both seats): spotters first. Every armed unit and gun of ours with an enemy land scout within a weapon's
@@ -14,8 +14,10 @@
 --            flak (K.flak) only once their aircraft are seen. The group kites (backs off K.kiteStep from the nearest
 --            enemy walker nearer than K.kiteAt of its reach, attack-moves on at K.kiteOn), and fights only what comes
 --            within K.duelR of the umbrella; else it stands K.standBack behind it.
---     others (UEF) no static set (C2's UEF table: every set holding a known position lost 0 of 10). U5, the one that
---            passed (9 of 10): a raid group of tier-2 tanks (Riptides, K.raidId; K.raidMin to K.raidCap, 1.1 times the
+--     others (UEF; Cybran and Seraphim play it too, untested: C2's table had UEF and Aeon only) no static set (C2's UEF
+--            table: every set holding a known position lost 0 of 10). U5, the one that
+--            passed (9 of 10): a raid group of tier-2 tanks (Riptides, K.raidId; with r17Picks the fastest tier-2 tank of
+--            the army's own faction: Riptide, Wagner, Yenzyne; K.raidMin to K.raidCap, 1.1 times the
 --            siege seen) from the tier-2 factories, and K.pickets land scouts on their approach line; when their body
 --            walks within K.raidR of home with its launchers seen, and their commander is not by it, the group hits it
 --            and leaves: launchers first, then scouts (spotters first again once the launchers are down), then home;
@@ -25,15 +27,17 @@
 --   the tier-1 army capped at K.t1Cap mass once a tier-2 land factory stands: the tier-1 factories make no army
 --   (Land, from ai.lua's Factories); the body's hold points at the cover behind the set once a piece of it stands
 --   (command.lua R12Choose reads st.r15.cover)
--- Battle4 gates none of it (Fable: until C2's refit passes). Fair: only the units the engine hands the brain (intel)
+-- Battle4 gates none of it (the review: until C2's refit passes). Fair: only the units the engine hands the brain (intel)
 -- and the threat map's memory. Lists in entity-id order.
 
 local K = { from = 600, spotEvery = 5, spotR = 70, siegeR = 130, siegeMemory = 600, siegeEvery = 10, minSiege = 600,
     ratio = 1.1, pdPer5k = 9, pdMin = 3, minPairs = 6, minLaunchers = 13, minScouts = 6, pdPerTmd = 4, duelMinutes = 4,
     facMassPerMinute = 600, pdPerShield = 6, launchersPerTmd = 4, missileMemory = 900, t1Cap = 3000,
     raidId = 'uel0203', raidMin = 16, raidCap = 40, raidR = 250, raidReady = 0.75, raidMax = 600, raidRest = 300,
-    raidHp = 0.5, raidSeen = 30, bodyR = 45, acuPad = 40, acuMemory = 600, pickets = 2, picketOut = { 100, 160 },
-    raidMinutes = 3, signalFrom = 3900, raidOdds = 1.0, bodyMassR = 90, out = 25, standBack = 14, setR = 34, kiteAt = 0.9, kiteOn = 0.95,
+    raidHp = 0.4, raidRetarget = 50, raidScouts = 100, raidSeen = 30, bodyR = 45, acuPad = 40, acuMemory = 600, pickets = 2, picketOut = { 100, 160 },
+    raidMinutes = 3, signalFrom = 3900, raidOdds = 1.5, bodyMassR = 90, acuNear = 70, raidFar = 130, defendR = 60, defendMex = 30, defendMexFar = 0, umbrellaR = 40,
+    raids = false, uefShields = 2, uefTmd = 3, hitEvery = 20, hitMemory = 1200, siteTmdMax = 8, siteShieldMax = 4, reachPad = 10, reachMemory = 900, reachEvery = 20, engMoves = 10,
+    defendOdds = 1.2, defendMax = 450, defendNear = 40, out = 25, standBack = 14, setR = 34, kiteAt = 0.9, kiteOn = 0.95,
     kiteStep = 12, duelR = 90, flak = 2, scoutReach = 24, sayEvery = 600, jobPrio = 12, jobN = 3, rest = 300,
     maxAge = 1200, danger = 300, orderAge = 600, builders = 3, helpN = 6, helpPrio = 13, stanceEvery = 30, stanceR = 60,
     stanceSeconds = 60 }
@@ -60,6 +64,11 @@ end
 local function ById(a, b) return Id(a) < Id(b) end
 local function Clock(t) return string.format('%d:%02d', math.floor(t / 600), math.mod(math.floor(t / 10), 60)) end
 local function On(v) return v == true or v == 1 end
+local function Count(t)
+    local n = 0
+    for _ in (t or {}) do n = n + 1 end
+    return n
+end
 
 local function State(st)
     local S = st.r15
@@ -93,20 +102,38 @@ local function Cats(st, S)
         t2eng = c.ENGINEER * c.MOBILE * (c.TECH2 + c.TECH3) - c.COMMAND - c.SUBCOMMANDER,
         set = c.STRUCTURE * c.TECH2 * ((c.DEFENSE * c.DIRECTFIRE) + c.SHIELD + c.ANTIMISSILE),
         raider = c.LAND * c.MOBILE * c.TECH2 * c.DIRECTFIRE - c.ENGINEER - c.SCOUT,
+        watched = c.STRUCTURE * (c.FACTORY + c.ENERGYPRODUCTION + (c.MASSEXTRACTION * (c.TECH2 + c.TECH3))),
     }
     return S.cats
 end
 
 -- the ids a builder can make of a category, the best first (tier, then cost, then name)
-local function Pick(st, builder, cat)
+-- [r17-2a] (ai.lua's r17Picks, the picking by role: `role` 'engineer' the cheapest full engineer of the tier (a field
+-- engineer last: UEF's Sparky was the set's "tier-2 engineer" and builds no shield's power); 'fast' the fastest that
+-- is not its own bomb, tougher on a tie (the raid unit: UEF Riptide, Cybran Wagner, Seraphim Yenzyne; with the fixed
+-- K.raidId every faction but UEF fell to the dearest, Cybran's the Fire Beetle bomb). A's Fact holds the facts)
+local function Pick(st, builder, cat, role)
+    local F = role and st.L and st.L.r17Picks and (State(st).A or {}).Fact
+    if not F then role = nil end
     local list = {}
     for _, id in EntityCategoryGetUnitList(cat) do
-        if builder:CanBuild(id) then table.insert(list, id) end
+        if builder:CanBuild(id) and not (role and F(id).suicide) then table.insert(list, id) end
     end
     table.sort(list, function(a, b)
         local ba, bb = __blueprints[a] or {}, __blueprints[b] or {}
         local ta, tb = kTier[(ba.General or {}).TechLevel or ''] or 0, kTier[(bb.General or {}).TechLevel or ''] or 0
         if ta ~= tb then return ta > tb end
+        if role == 'engineer' then
+            local fa, fb = F(a), F(b)
+            if fa.field ~= fb.field then return fb.field end
+            if fa.mass ~= fb.mass then return fa.mass < fb.mass end
+            return a < b
+        elseif role == 'fast' then
+            local fa, fb = F(a), F(b)
+            if fa.speed ~= fb.speed then return fa.speed > fb.speed end
+            if fa.tough ~= fb.tough then return fa.tough > fb.tough end
+            return a < b
+        end
         local ma, mb = (ba.Economy or {}).BuildCostMass or 0, (bb.Economy or {}).BuildCostMass or 0
         if ma ~= mb then return ma > mb end
         return a < b
@@ -219,12 +246,12 @@ end
 -- factory on, before the siege, and grows with it)
 local function Want(st, S)
     -- (C2's arena check, 2026-12-05: the Aeon set won 9 of 10 on new seeds and 10 of 10 with our position known to M28;
-    -- the UEF guns-only set 0 of 10 with our position known. The coordinator: the UEF set stays until Fable's UEF
+    -- the UEF guns-only set 0 of 10 with our position known. The review: the UEF set stays until the review's UEF
     -- answer (the panel had the UEF seat later in 4 of 5))
     -- (2026-12-05: the set from the first tier-2 builder, a factory or an engineer, before the siege)
     local hq = (st.brain:GetCurrentUnits(S.cats.t2fac) or 0) > 0 or (st.brain:GetCurrentUnits(S.cats.t2eng) or 0) > 0
     if S.peak < K.minSiege and not hq then
-        -- (the tier-2 factories asked of the economy before any: Fable, U5 needs tier-2 land by about 9:00 on the UEF
+        -- (the tier-2 factories asked of the economy before any: the plan's U5 needs tier-2 land by about 9:00 on the UEF
         -- seat; from K.signalFrom, the least group's)
         if (st.tick or 0) >= K.signalFrom then
             local need = S.aeon and (K.minLaunchers * Cost(S, 'launcher', 240) + K.minScouts * Cost(S, 'scout', 12)) or (K.raidMin * Cost(S, 'raider', 320))
@@ -246,7 +273,11 @@ local function Want(st, S)
     else
         -- (U5: the raid group and the pickets; no static set. The earlier guns, shields and missile defence lost every
         -- position M28 knew: r15dev3-4242-A had none standing at 20:00)
-        w.raider = math.min(K.raidCap, math.max(K.raidMin, math.ceil(target / math.max(1, Cost(S, 'raider', 320)))))
+        -- (round 16, section 3: the UEF seat's umbrella, shields and missile defence over the base's standing area,
+        -- no gun line; the Riptides a home reserve of K.raidMin fighting only inside it; the pickets kept as eyes)
+        w.shield = K.uefShields
+        w.tmd = math.max(K.uefTmd, math.ceil(Launchers(st, S) / K.launchersPerTmd))
+        w.raider = K.raidMin
         w.picket = K.pickets
     end
     -- (the tier-2 land factories the duel group needs to come up within K.duelMinutes, for the economy's calculator to
@@ -311,8 +342,126 @@ end
 
 -- a tier-2 engineer's build for the set: the kind furthest behind its want (point defences, missile defences, the
 -- shield by that order on a tie); true when one was ordered
+-- (2026-12-05, the review: the umbrella over the base's standing structures within their launchers' reach) our
+-- factories, generators and tier-2/3 extractors losing health while inside the reach of a launcher of theirs remembered
+-- are hits (kept K.hitMemory ticks); each hit not under a missile defence of ours (standing, begun or ordered) within
+-- that defence's reach wants one by it, and a factory's or generator's not under a shield wants a shield; factories
+-- first, then generators, then extractors; placed through FindPlace (AdjBest puts them by generators)
+local kHitRank = { factory = 1, power = 2, mex = 3 }
+local function Reaches(S, uid, kind)
+    S.reachOf = S.reachOf or {}
+    local key = uid .. kind
+    local r = S.reachOf[key]
+    if r then return r end
+    r = 0
+    local bp = __blueprints[uid] or {}
+    if kind == 'tmd' then
+        for _, wp in (bp.Weapon or {}) do
+            if wp.RangeCategory == 'UWRC_Countermeasure' and (wp.MaxRadius or 0) > r then r = wp.MaxRadius end
+        end
+    else
+        r = (((bp.Defense or {}).Shield or {}).ShieldSize or 0) / 2
+    end
+    S.reachOf[key] = r
+    return r
+end
+
+local function Hits(st, S, tick)
+    S.hp = S.hp or {}
+    S.hits = S.hits or {}
+    local launchers = {}
+    local T = st.cmd and st.cmd.T
+    if T then
+        for _, id in T.order do
+            local m = T.mem[id]
+            if m.mobile and m.uid and not m.air and tick - m.tick <= K.reachMemory and IsMissile(S, m.uid) then
+                table.insert(launchers, { x = m.x, z = m.z, r = ((m.stats and m.stats.range) or 60) + K.reachPad })
+            end
+        end
+    end
+    local seen = {}
+    for _, u in (st.brain:GetListOfUnits(S.cats.watched, false) or {}) do
+        if not Gone(u) and u:GetFractionComplete() >= 1 then
+            local id = Id(u)
+            seen[id] = true
+            local hp = u:GetHealth()
+            local old = S.hp[id]
+            S.hp[id] = hp
+            if old and hp < old - 1 then
+                local x, z = PosOf(u)
+                for _, l in launchers do
+                    if Dist(l.x, l.z, x, z) <= l.r then
+                        local kind = (EntityCategoryContains(categories.FACTORY, u) and 'factory') or (EntityCategoryContains(categories.ENERGYPRODUCTION, u) and 'power') or 'mex'
+                        S.hits[id] = { tick = tick, x = x, z = z, kind = kind, u = u }
+                        break
+                    end
+                end
+            end
+        end
+    end
+    for id in S.hp do
+        if not seen[id] then S.hp[id] = nil end
+    end
+    local keep = {}
+    for id, h in S.hits do
+        if tick - h.tick <= K.hitMemory and not Gone(h.u) then keep[id] = h end
+    end
+    S.hits = keep
+end
+
+-- a place under a defence of ours of that kind (standing, begun, or ordered and not begun) within its reach
+local function Covered(st, S, kind, x, z)
+    local cat = S.cats[kind]
+    for _, u in (st.brain:GetUnitsAroundPoint(cat, { x, 0, z }, 40, 'Ally') or {}) do
+        if not Gone(u) and u:GetArmy() == st.index then
+            local ux, uz = PosOf(u)
+            if Dist(ux, uz, x, z) <= Reaches(S, u:GetUnitId(), kind) - 2 then return true end
+        end
+    end
+    for _, r in (st.reserved or {}) do
+        local j = r.job
+        if j and j.r15site == kind and r.eng and not Gone(r.eng) and r.eng.ReforgedJob == j and Dist(r.x, r.z, x, z) <= Reaches(S, j.id, kind) - 2 then return true end
+    end
+    return false
+end
+
+-- the hits' wants, the most urgent first: { kind, x, z }
+local function Sites(st, S)
+    local list = {}
+    for _, h in (S.hits or {}) do table.insert(list, h) end
+    table.sort(list, function(a, b)
+        if kHitRank[a.kind] ~= kHitRank[b.kind] then return kHitRank[a.kind] < kHitRank[b.kind] end
+        return Id(a.u) < Id(b.u)
+    end)
+    local out = {}
+    local nT, nS = 0, 0
+    for _, h in list do
+        if nT < K.siteTmdMax and not Covered(st, S, 'tmd', h.x, h.z) then
+            table.insert(out, { kind = 'tmd', x = h.x, z = h.z })
+            nT = nT + 1
+        elseif h.kind ~= 'mex' and nS < K.siteShieldMax and not Covered(st, S, 'shield', h.x, h.z) then
+            table.insert(out, { kind = 'shield', x = h.x, z = h.z })
+            nS = nS + 1
+        end
+    end
+    return out
+end
+
 local function StartBuild(st, A, eng)
     local S = State(st)
+    -- (the hit structures' cover first)
+    local sites = Sites(st, S)
+    for _, t in sites do
+        local id = Pick(st, eng, S.cats[t.kind])
+        if id and A.Danger(st, t.x, t.z, 25) <= K.danger then
+            local px, pz = A.FindPlace(st, id, t.x, t.z, 0, 3)
+            if px and A.Build(st, eng, 'r13def', id, px, pz, 600) then
+                if eng.ReforgedJob then eng.ReforgedJob.r15site = t.kind end
+                S.n.sites = (S.n.sites or 0) + 1
+                return true
+            end
+        end
+    end
     local w = S.want
     if not (w and S.p) then return false end
     local have = Have(st, S)
@@ -464,9 +613,11 @@ function Land(st, f)
         end
         if kind then
             local id
-            if kind == 'raider' and f:CanBuild(K.raidId) then id = K.raidId
+            -- [r17-2a] (r17Picks: the raider by role, of the army's own faction, and the set's engineer a full one)
+            if kind == 'raider' and st.L.r17Picks then id = Pick(st, f, C.raider, 'fast')
+            elseif kind == 'raider' and f:CanBuild(K.raidId) then id = K.raidId
             elseif kind == 'picket' then id = Pick(st, f, C.scout)
-            else id = Pick(st, f, (kind == 'eng') and C.t2eng or C[kind]) end
+            else id = Pick(st, f, (kind == 'eng') and C.t2eng or C[kind], (kind == 'eng') and 'engineer' or nil) end
             if id then
                 IssueBuildFactory({ f }, id, 1)
                 f.R15Order = { id = id, kind = kind, tick = st.tick }
@@ -607,11 +758,11 @@ local function Reach(S, u)
     return r
 end
 
--- (the coordinator, 2026-12-04 night: r14Army's useful part folded in) the duel group's stance, round 14 F1's model
+-- (the review: r14Army's useful part folded in) the duel group's stance, round 14 F1's model
 -- (ReforgedFast.Battle4 through shadow.lua) as r14Army chose it: the group against their units within K.stanceR of its
 -- target, M28's walkers kiting where they have reach and room (Shadow.MarkKite), ours on attack-move and on kiting, the
 -- better margin taken; asked every K.stanceEvery ticks or on a new target; 'kite' without the model or a target. A
--- stance only: Battle4 gates no fight here (Fable, until C2's refit passes)
+-- stance only: Battle4 gates no fight here (the review, until C2's refit passes)
 local function ShadowMod(S)
     if S.shadow == nil then
         local ok, m = pcall(import, '/moho64ui/reforged/shadow.lua')
@@ -723,6 +874,44 @@ local function Duel(st, S)
     end
 end
 
+-- a unit's weapons onto the nearest of a list within reach (the list's units alive; one already on any of them is left
+-- there): true when one was set
+local function OnFirst(S, u, list)
+    if not list[1] then return false end
+    local ux, uz = PosOf(u)
+    local okN, n = pcall(function() return u:GetWeaponCount() end)
+    local set = false
+    for i = 1, ((okN and n) or 0) do
+        local okW, w = pcall(function() return u:GetWeapon(i) end)
+        if okW and w then
+            local r = WeaponReach(S, u, i, w)
+            if r then
+                local cur
+                pcall(function() cur = w:GetCurrentTarget() end)
+                local on = false
+                for j = 1, table.getn(list) do
+                    if cur == list[j] then on = true end
+                end
+                if not on then
+                    local best, bd
+                    for j = 1, table.getn(list) do
+                        local t = list[j]
+                        if not Gone(t) then
+                            local tx, tz = PosOf(t)
+                            local d = Dist(ux, uz, tx, tz)
+                            if d <= r[1] and d >= r[2] and ((not bd) or d < bd) then best, bd = t, d end
+                        end
+                    end
+                    if best and pcall(function() w:SetTargetEntity(best) end) then set = true end
+                else
+                    set = true
+                end
+            end
+        end
+    end
+    return set
+end
+
 -- (U5, the UEF seat) the raid group and its pickets (see the head)
 local function Raid(st, S)
     local brain = st.brain
@@ -761,18 +950,41 @@ local function Raid(st, S)
             end
         end
         local left, launchersLeft = 0, 0
+        local Ls, Ss = {}, {}
+        local lx, lz = 0, 0
         for _, t in R.targets do
             if not Gone(t.u) then
                 left = left + 1
-                if t.launcher then launchersLeft = launchersLeft + 1 end
+                if t.launcher then
+                    launchersLeft = launchersLeft + 1
+                    table.insert(Ls, t.u)
+                    local x, z = PosOf(t.u)
+                    lx, lz = lx + x, lz + z
+                else
+                    table.insert(Ss, t.u)
+                end
             end
         end
-        if launchersLeft == 0 then
-            for _, u in raiders do u.R15Raiding = nil end
+        -- (the arena's way, U5: attack-move at the body, each raider's weapons on a launcher in reach first, then a
+        -- scout; the move follows the launchers every K.raidRetarget ticks)
+        local mine = {}
+        for _, u in raiders do
+            if u.R15Raid == R.id then
+                table.insert(mine, u)
+                if not OnFirst(S, u, Ls) then OnFirst(S, u, Ss) end
+            end
+        end
+        if launchersLeft == 0 and not R.lGone then R.lGone = tick end
+        if launchersLeft > 0 and mine[1] and tick - (R.moved or 0) >= K.raidRetarget then
+            lx, lz = lx / launchersLeft, lz / launchersLeft
+            IssueClearCommands(mine)
+            IssueAggressiveMove(mine, { lx, GetTerrainHeight(lx, lz), lz })
+            R.moved = tick
         end
         local why
         if tick - R.tick >= K.raidMax then why = 'time'
         elseif left == 0 then why = 'targets gone'
+        elseif launchersLeft == 0 and tick - (R.lGone or tick) >= K.raidScouts then why = 'launchers gone'
         elseif hp0 > 0 and hp < K.raidHp * R.hp0 then why = 'hurt' end
         if why then
             local mine = {}
@@ -787,20 +999,92 @@ local function Raid(st, S)
             S.raid = nil
             S.raidRest = tick + K.raidRest
             S.n.raidEnds = (S.n.raidEnds or 0) + 1
-            LOG(string.format('Reforged r15 army %d: %s raid %d ends (%s): %d of %d raiders back, %d of %d targets left (launchers %d)', st.index,
-                Clock(tick), R.id, why, table.getn(mine), R.n, left, table.getn(R.targets), launchersLeft))
+            S.n.lKilled = (S.n.lKilled or 0) + (R.nL - launchersLeft)
+            LOG(string.format('Reforged r15 army %d: %s raid %d ends (%s): %d of %d raiders back, launchers killed %d of %d, %d of %d targets left', st.index,
+                Clock(tick), R.id, why, table.getn(mine), R.n, R.nL - launchersLeft, R.nL, left, table.getn(R.targets)))
         end
         return
     end
-    -- (idle: the group gathers at home)
+    -- (idle: the group gathers at home; not while it defends)
     for _, u in raiders do
-        if not u.R15Home then
+        if not u.R15Home and not S.defend then
             IssueClearCommands({ u })
             IssueMove({ u }, { hx, GetTerrainHeight(hx, hz), hz })
             u.R15Home = true
         end
     end
+    -- (2026-12-05, the review: a home reserve first. Their land units at our base (K.defendR of home) or by one of
+    -- our extractors within K.defendMexFar (K.defendMex of it), seen now: the group attack-moves at the nearest when
+    -- it outweighs what stands within K.defendNear of it K.defendOdds times; home again after K.defendMax ticks or
+    -- with nothing of theirs left by the place)
+    local Dd = S.defend
+    if Dd then
+        local any = false
+        for _, e in (brain:GetUnitsAroundPoint(categories.LAND * categories.MOBILE - categories.ENGINEER, { Dd.x, 0, Dd.z }, K.defendNear, 'Enemy') or {}) do
+            if not Gone(e) then
+                any = true
+                break
+            end
+        end
+        if tick - Dd.tick >= K.defendMax or not any then
+            if raiders[1] then
+                IssueClearCommands(raiders)
+                IssueMove(raiders, { hx, GetTerrainHeight(hx, hz), hz })
+            end
+            for _, u in raiders do u.R15Home = true end
+            S.defend = nil
+        end
+        return
+    end
+    if raiders[1] then
+        local mexes = {}
+        for _, m in (st.mexes or {}) do
+            if not Gone(m) then
+                local mx, mz = PosOf(m)
+                if Dist(mx, mz, st.x, st.z) <= K.defendMexFar then table.insert(mexes, { x = mx, z = mz }) end
+            end
+        end
+        local best, bd
+        for _, e in (brain:GetUnitsAroundPoint(categories.LAND * categories.MOBILE - categories.ENGINEER - categories.SCOUT, { st.x, 0, st.z }, K.defendMexFar + K.defendMex, 'Enemy') or {}) do
+            if not Gone(e) then
+                local ex, ez = PosOf(e)
+                local dh = Dist(ex, ez, st.x, st.z)
+                -- (round 16: the reserve fights only inside the umbrella: at home or by the set)
+                local near = dh <= K.defendR or (S.p and Dist(ex, ez, S.p.x, S.p.z) <= K.umbrellaR)
+                if not near then
+                    for _, mm in mexes do
+                        if Dist(ex, ez, mm.x, mm.z) <= K.defendMex then
+                            near = true
+                            break
+                        end
+                    end
+                end
+                if near and ((not bd) or dh < bd or (dh == bd and Id(e) < Id(best))) then best, bd = e, dh end
+            end
+        end
+        if best then
+            local ex, ez = PosOf(best)
+            local theirs = 0
+            for _, e in (brain:GetUnitsAroundPoint(categories.LAND * categories.MOBILE - categories.ENGINEER, { ex, 0, ez }, K.defendNear, 'Enemy') or {}) do
+                if not Gone(e) then theirs = theirs + (((__blueprints[e:GetUnitId()] or {}).Economy or {}).BuildCostMass or 0) end
+            end
+            local mass = 0
+            for _, u in raiders do mass = mass + (((__blueprints[u:GetUnitId()] or {}).Economy or {}).BuildCostMass or 0) * u:GetHealth() / math.max(1, u:GetMaxHealth()) end
+            if mass >= K.defendOdds * theirs then
+                IssueClearCommands(raiders)
+                IssueAggressiveMove(raiders, { ex, GetTerrainHeight(ex, ez), ez })
+                for _, u in raiders do u.R15Home = nil end
+                S.defend = { tick = tick, x = ex, z = ez }
+                S.n.defends = (S.n.defends or 0) + 1
+                return
+            end
+        end
+    end
+    -- (round 16, section 3: no raid on their main body; the raids killed no launcher in the games)
+    if not K.raids then return end
     if S.raidRest and tick < S.raidRest then return end
+    -- (never a formed siege: their units near home (S.siege) mean avoid)
+    if S.siege >= K.minSiege then return end
     -- (ready at K.raidReady of the least group: p3u5-777-A waited for 75% of a want grown to 40 and first went at 18:47,
     -- into 23 launchers, killing none)
     if table.getn(raiders) < math.max(4, math.floor(K.raidReady * K.raidMin)) then return end
@@ -820,6 +1104,8 @@ local function Raid(st, S)
     local nL = table.getn(L)
     if nL == 0 then return end
     cx, cz = cx / nL, cz / nL
+    -- (2026-12-05: only a body still far out on its approach, not yet in reach of our base)
+    if Dist(cx, cz, st.x, st.z) < K.raidFar then return end
     -- (only a body our group outweighs (K.raidOdds; U5 was 5,120 against 5,017): their mobile land units seen within
     -- K.bodyMassR of its launchers)
     local body = 0
@@ -835,10 +1121,13 @@ local function Raid(st, S)
         S.n.outweighed = (S.n.outweighed or 0) + 1
         return
     end
-    -- (never a body by their commander: about 250 out with twenty escorts from 8:00 to 12:00)
+    -- (never a body with their commander in it: C2's U5 check (b), his 20 escorts and overcharge wiped the raid out in
+    -- 53 s, 0 of 10, exclusion reaches no help. His last seen place within K.acuNear of the body (60 and a few seconds'
+    -- walk), seen in the last K.acuMemory ticks: no raid, the body is waited out until it walks away from him. He is
+    -- never a target, nor chased)
     for _, id in T.order do
         local m = T.mem[id]
-        if m.command and tick - m.tick <= K.acuMemory and Dist(m.x, m.z, cx, cz) <= ((m.stats and m.stats.range) or 30) + K.acuPad then
+        if m.command and tick - m.tick <= K.acuMemory and Dist(m.x, m.z, cx, cz) <= K.acuNear then
             S.n.acuNear = (S.n.acuNear or 0) + 1
             return
         end
@@ -865,17 +1154,12 @@ local function Raid(st, S)
     table.sort(L, near)
     table.sort(scouts, near)
     S.raidN = (S.raidN or 0) + 1
-    local R2 = { id = S.raidN, tick = tick, targets = {}, n = table.getn(raiders), hp0 = 0 }
+    local R2 = { id = S.raidN, tick = tick, targets = {}, n = table.getn(raiders), hp0 = 0, nL = nL }
+    for _, m in L do table.insert(R2.targets, { u = m.unit, launcher = true }) end
+    for _, m in scouts do table.insert(R2.targets, { u = m.unit }) end
     IssueClearCommands(raiders)
-    for _, m in L do
-        IssueAttack(raiders, m.unit)
-        table.insert(R2.targets, { u = m.unit, launcher = true })
-    end
-    for _, m in scouts do
-        IssueAttack(raiders, m.unit)
-        table.insert(R2.targets, { u = m.unit })
-    end
-    IssueMove(raiders, { hx, GetTerrainHeight(hx, hz), hz })
+    IssueAggressiveMove(raiders, { cx, GetTerrainHeight(cx, cz), cz })
+    R2.moved = tick
     for _, u in raiders do
         u.R15Raiding, u.R15Raid, u.R15Home = true, R2.id, nil
         R2.hp0 = R2.hp0 + u:GetMaxHealth()
@@ -886,17 +1170,66 @@ local function Raid(st, S)
         Clock(tick), R2.id, R2.n, ours, cx, cz, Dist(cx, cz, st.x, st.z), body, nL, table.getn(scouts)))
 end
 
+-- (round 16, section 3: no unit of ours stands in their missile reach outside our cover) their indirect-fire units of
+-- reach 30 and more remembered (K.reachMemory ticks; threat.lua keeps a mobile unit 90 s), as circles of
+-- their reach and K.reachPad; the cover: within K.umbrellaR of the set once a missile defence or shield of it stands
+local function ReachMap(st, S, tick)
+    local T = st.cmd and st.cmd.T
+    local out = {}
+    if T then
+        for _, id in T.order do
+            local m = T.mem[id]
+            local s = m.stats
+            if s and s.dps > 0 and (s.acc or 1) < 1 and (s.range or 0) >= 30 and ((not m.mobile) or tick - m.tick <= K.reachMemory) then
+                table.insert(out, { x = m.x, z = m.z, r = s.range + K.reachPad })
+            end
+        end
+    end
+    S.reach, S.reachTick = out, tick
+end
+
+-- true when (x, z) stands in their remembered missile or artillery reach and outside our cover (for the board's and
+-- reclaim's engineer places: import('/moho64ui/reforged/eco/siege.lua').InReach(st, x, z))
+function InReach(st, x, z)
+    local S = st and st.r15
+    if not (S and S.reach) then return false end
+    if S.cover and S.p and Dist(x, z, S.p.x, S.p.z) <= K.umbrellaR then return false end
+    for _, t in S.reach do
+        if Dist(t.x, t.z, x, z) <= t.r then return true end
+    end
+    return false
+end
+
+-- idle engineers standing in reach outside the cover go to the cover (or home), K.engMoves at most a sweep
+local function Engineers(st, S)
+    local hx, hz = st.x, st.z
+    if S.cover then hx, hz = S.cover[1], S.cover[2] end
+    local n = 0
+    for _, e in (st.engineers or {}) do
+        if n >= K.engMoves then break end
+        if not Gone(e) and e:IsIdleState() then
+            local x, z = PosOf(e)
+            if Dist(x, z, hx, hz) > 15 and InReach(st, x, z) then
+                IssueClearCommands({ e })
+                IssueMove({ e }, { hx, GetTerrainHeight(hx, hz), hz })
+                n = n + 1
+            end
+        end
+    end
+    S.n.engMoved = (S.n.engMoved or 0) + n
+end
+
 -- the minute line
 local function Say(st, S)
     local w = S.want or {}
     local have, done = { pd = 0, shield = 0, tmd = 0 }, 0
     if S.p then have, done = Have(st, S) end
     local duel = DuelHave(st, S)
-    LOG(string.format('Reforged r15 army %d: %s siege near home %d (largest %d); %s; set wanted pd %d shield %d tmd %d, had %d/%d/%d (%d built); duel wanted %d/%d/%d, had %d/%d/%d; tier-1 army %d (cap %s); last minute: spotter shots set %d (their scouts seen %d), duel orders %d, tier-1 turns idle %d, kites %d, attacks %d, set builds %d (refused %d), helps %d, builders ordered %d; stance asked: attack %d, kite %d; raid group %d/%d, pickets %d, raids %d, ended %d, held off by their commander %d, by its weight %d%s',
-        st.index, Clock(st.tick), S.siege, S.peak, (({ 'UEF', 'Aeon', 'Cybran', 'Seraphim' })[S.faction or 1] or '?') .. (st.L.r15Siege and (S.aeon and ': umbrella and duel group' or ': raid group (U5)') or ': spotters first only'), w.pd or 0, w.shield or 0, w.tmd or 0,
+    LOG(string.format('Reforged r15 army %d: %s siege near home %d (largest %d); %s; set wanted pd %d shield %d tmd %d, had %d/%d/%d (%d built); duel wanted %d/%d/%d, had %d/%d/%d; tier-1 army %d (cap %s); last minute: spotter shots set %d (their scouts seen %d), duel orders %d, tier-1 turns idle %d, kites %d, attacks %d, set builds %d (refused %d), helps %d, builders ordered %d; stance asked: attack %d, kite %d; raid group %d/%d, pickets %d, raids %d, ended %d, held off by their commander %d, by its weight %d, launchers killed %d, home defences %d, idle engineers moved out of reach %d; structures hit in launcher reach (2 min) %d, uncovered %d, cover builds %d%s',
+        st.index, Clock(st.tick), S.siege, S.peak, (({ 'UEF', 'Aeon', 'Cybran', 'Seraphim' })[S.faction or 1] or '?') .. (st.L.r15Siege and (S.aeon and ': umbrella and duel group' or ': umbrella and reserve') or ': spotters first only'), w.pd or 0, w.shield or 0, w.tmd or 0,
         have.pd or 0, have.shield or 0, have.tmd or 0, done, w.launcher or 0, w.scout or 0, w.flak or 0, duel.launcher, duel.scout, duel.flak,
         T1Mass(st, S), ((st.brain:GetCurrentUnits(S.cats.t2fac) or 0) > 0) and 'on' or 'off', S.n.spot, S.n.scouts, S.n.orders, S.n.idle,
-        S.n.kite, S.n.attack, S.n.started, S.n.refused, S.n.helped or 0, S.n.builders or 0, S.n.stance_attack or 0, S.n.stance_kite or 0, duel.raider, w.raider or 0, duel.picket, S.n.raids or 0, S.n.raidEnds or 0, S.n.acuNear or 0, S.n.outweighed or 0, S.cover and string.format('; cover at %.0f,%.0f', S.cover[1], S.cover[2]) or ''))
+        S.n.kite, S.n.attack, S.n.started, S.n.refused, S.n.helped or 0, S.n.builders or 0, S.n.stance_attack or 0, S.n.stance_kite or 0, duel.raider, w.raider or 0, duel.picket, S.n.raids or 0, S.n.raidEnds or 0, S.n.acuNear or 0, S.n.outweighed or 0, S.n.lKilled or 0, S.n.defends or 0, S.n.engMoved or 0, Count(S.hits), S.siteCount or 0, S.n.sites or 0, S.cover and string.format('; cover at %.0f,%.0f', S.cover[1], S.cover[2]) or ''))
     S.n = { spot = 0, scouts = 0, orders = 0, idle = 0, started = 0, refused = 0, kite = 0, attack = 0 }
 end
 
@@ -930,6 +1263,13 @@ local function Tick(st, S)
         end
         Mark(st, S)
         if S.aeon then Duel(st, S) else Raid(st, S) end
+        if (not S.reachTick) or tick - S.reachTick >= K.reachEvery then
+            ReachMap(st, S, tick)
+            Engineers(st, S)
+            Hits(st, S, tick)
+            S.siteCount = table.getn(Sites(st, S))
+            if S.siteCount > 0 then S.short = true end
+        end
     end
     if tick - S.said >= K.sayEvery then
         S.said = tick

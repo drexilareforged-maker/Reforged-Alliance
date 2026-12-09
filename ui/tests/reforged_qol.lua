@@ -45,7 +45,7 @@ ForkThread(function()
     local keys = {}
     for _, item in opts.ui.items do keys[item.key] = true end
     local want = { 'reforged_score_board', 'reforged_economy_panel', 'reforged_stall_warning', 'reforged_notify',
-        'reforged_map_paint', 'reforged_hotkey_labels', 'reforged_upgrades_one_bar', 'reforged_rings_all', 'reforged_icon_scale' }
+        'reforged_map_paint', 'reforged_hotkey_labels', 'reforged_upgrades_all_slots', 'reforged_rings_all', 'reforged_icon_scale' }
     local missing = {}
     for _, k in want do if not keys[k] then table.insert(missing, k) end end
     check("the Interface tab has our nine options", table.concat(missing, ' '), '')
@@ -167,11 +167,22 @@ ForkThread(function()
     if C.controls and C.controls.enhancementTab then
         C.controls.enhancementTab:SetCheck(true)
         WaitSeconds(0.5)
+        -- (2026-12-09, fix 39: off at first, each slot tab its own slot's upgrades as in the original game; on, every
+        -- slot's. ui/tests/upgrade_slots.lua clicks through every faction's commanders and support commanders)
+        local Prefs = import('/lua/user/prefs.lua')
+        check("Commander Upgrades on One Bar is off at first", Prefs.GetOption('reforged_upgrades_all_slots'), 0)
         local own, shown = C.ReforgedOneBar('LCH')
         local backOwn = C.ReforgedOneBar('Back')
         local rightOwn = C.ReforgedOneBar('RCH')
         LOG(string.format("TEST note: upgrades: left arm %d, back %d, right arm %d; on the left arm's bar %d", own, backOwn, rightOwn, shown))
-        check("the left arm's bar shows every slot's upgrades", shown, own + backOwn + rightOwn)
+        check("off: the left arm's bar shows its own upgrades only", shown, own)
+        local o = Prefs.GetFromCurrentProfile('options') or {}
+        o.reforged_upgrades_all_slots = 1
+        Prefs.SetToCurrentProfile('options', o)
+        own, shown = C.ReforgedOneBar('LCH')
+        check("on: the left arm's bar shows every slot's upgrades", shown, own + backOwn + rightOwn)
+        o.reforged_upgrades_all_slots = 0
+        Prefs.SetToCurrentProfile('options', o)
     else
         check("the build panel's enhancement tab", false, true)
     end

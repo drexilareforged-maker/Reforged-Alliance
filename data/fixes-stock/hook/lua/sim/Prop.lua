@@ -1,5 +1,5 @@
--- [supcom-fork] Reclaim labels, the simulation's half (ours, 2026-12-01; the user: "write up some scripts to replace the
--- FAF scripts that were removed so we can get those functions back. Just make sure it's your own scripts"). Joined to
+-- [supcom-fork] Reclaim labels, the simulation's half (ours, 2026-12-01; requested: our own scripts
+-- in place of the removed FAF scripts, so that their functions come back). Joined to
 -- the end of /lua/sim/Prop.lua with the engine's script fixes, so it runs before any prop class is made from Prop
 -- (Wreckage, Tree and TreeGroup copy Prop's functions when they are made, and call Prop.OnCreate / OnDestroy by name).
 --

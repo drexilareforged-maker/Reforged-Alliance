@@ -186,7 +186,7 @@ ForkThread(function()
     check("Stop ends the hunt: the queue stays empty", table.getn(queue(acu)), 0)
 
     -- 3b. (ui-4) With Shift the box ends the reclaim mode too, and the press that begins a box gives no order of its own:
-    -- a Shift box begun on bare ground (the user's game of 2026-11-28: the mode stayed, the next click gave one reclaim),
+    -- a Shift box begun on bare ground (a player's game of 2026-11-28: the mode stayed, the next click gave one reclaim),
     -- then one begun on a friendly building (before, the press reclaimed it: the order stayed queued before the hunt).
     -- (moho64ui_MouseButton's Shift is the event's only: IsKeyDown says no, so FAF's beat would end a mode after an order)
     local function onScreen(at) local s = view:Project(at) return s.x, s.y end

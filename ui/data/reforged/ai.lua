@@ -1,4 +1,4 @@
--- Reforged AI: our own skirmish AI (SupCom 64 step 7, 2026-11-30; the user: "make our own AI called reforged AI").
+-- Reforged AI: our own skirmish AI (SupCom 64 step 7, 2026-11-30; requested: an AI of our own, the Reforged AI).
 -- Written from nothing for this project: no line of it comes from the game's AI, FAF's, M28AI or FA Remastered's.
 --
 -- It runs in the simulation, the same on every player's PC and in every replay: nothing here reads a clock, the
@@ -6,7 +6,7 @@
 -- It asks only the engine (the brain's, the units' and the global functions), so it plays on the original game's
 -- scripts and on FAF's alike. A small piece per kind of scripts hands it an army (Start).
 --
--- Five levels (the user, 2026-11-30: "novice, apprentice, intermediate, advanced and extreme"), chosen by the lobby's
+-- Five levels (Novice, Apprentice, Intermediate, Advanced and Extreme, as requested), chosen by the lobby's
 -- AI key: reforged_novice, reforged_apprentice, reforged (intermediate), reforged_advanced, reforged_extreme. A level
 -- is how often it thinks, how far it builds up and what it builds. Novice to Advanced play fair: nothing a player
 -- isn't given, and they know only what their army has seen (the engine gives a brain the enemy units it has intel of).
@@ -26,7 +26,10 @@
 --              enemy's known army, every wave goes for its commander; bombers raid the least defended economy; the
 --              commander steps out of a fight it is losing. Scouts fly over the enemy's side; fighters guard the base.
 --
--- Not in it yet: navy, transports, reclaim, missiles and nukes.
+-- Also in it now (2026-12-09): reclaim (rocks, trees and wrecks, field crews), the navy (the lower levels' yards and
+-- waves; the top levels' yard and submarines), tactical missile defence and the missile volley, shields and land
+-- experimentals. The top levels' economy is eco/ and their land army command.lua. Not in it yet: transports, nukes and
+-- strategic missile defence, mass fabricators, air and naval experimentals.
 
 local Version = 3
 
@@ -81,13 +84,13 @@ local Levels = {
         maxTech = 3, mexTech = 3, t2At = 10, t3At = 40, t3MexAt = 70, mexUpAt = 3600, defences = 12, shields = true, experimentals = true,
         firstWave = 0, wave = 6, waveGrow = 3, waveMax = 60, airWave = 5, scouts = 3, landScout = true,
         smart = true, attackRatio = 1.3, reclaim = true, radarAt = 1500, hold = true,
-        -- (the user's plan, 2026-12-01 evening: M28's engineer count; the T1 engineers in crews on whole fields of
+        -- (the plan, 2026-12-01 evening: M28's engineer count; the T1 engineers in crews on whole fields of
         -- reclaim and a few on the big rocks (`fields`); the commander forward after three factories against the
         -- engineers and extractors it can reach, never its base (`hunt`); bombers following the scouts over the
         -- enemy's side, both kept off its main base, else over the richest fields there (`strike`))
         fields = true, hunt = true, huntAt = 2400, huntReach = 220, strike = true, strikeAt = 2700, strikeSize = 3,
-        -- (the core, 2026-12-01 night; the user: "a threat map with scored choices", "the ability to give individual
-        -- commands": the land army by command.lua, its jobs scored from the threat map and each unit given its own
+        -- (the core; requested: choices scored against a threat map, and orders for each unit on
+        -- its own: the land army by command.lua, its jobs scored from the threat map and each unit given its own
         -- orders five times a second. The waves, the hold and the hunt are left out; their code stays for the others.
         -- scoredJobs: the engineers' extractor, field and rock weighed by mass a second of their time, ScoredJob)
         core = true, scoredJobs = true,
@@ -120,7 +123,7 @@ local Tuned = { landPerMass = 7.1277, mexEdge = 0.9361, upgradeSeconds = 38, fie
 for _, name in { 'advanced', 'extreme' } do
     for k, v in Tuned do Levels[name][k] = v end
 end
--- (round 1 against M28, 2026-12-02, the planner's step 1a: an extractor weighed over ten minutes of its flow, not
+-- (round 1 against M28, 2026-12-02, plan step 1a: an extractor weighed over ten minutes of its flow, not
 -- four; at 240 an extractor 300 away scored 0.6 to a field's 1.6, and the engineers dug while the points stood free)
 for _, name in { 'advanced', 'extreme' } do Levels[name].horizon = 600 end
 -- (round 2: the army's command v2, one body and fights chosen by the battle predictor: command.lua ThinkV2)
@@ -137,26 +140,26 @@ for _, name in { 'advanced', 'extreme' } do
     -- (round 3's eyes, the pickets, the radar by the hold point and the air scouts over their groups: six games each
     -- way, mean defeat 23:34 with them and 25:28 without (round 2's build 25:34), within the noise: off, the code kept)
     Levels[name].v3eyes = false
-    -- (round 4, "Spearhead", the planner's bundle: the commander fights (commander.lua), tier 2 on a clock, their
+    -- (round 4, "Spearhead", the bundle: the commander fights (commander.lua), tier 2 on a clock, their
     -- commander the objective; the AA by their armed aircraft, armed transports counted)
     -- (panel A, paired with the build before it: better in 3 of 10 by defeat time and 5 of 10 by the exchange at 15:00,
     -- the army's mass at 15:00 a third of before; our commander killed in every game, five times by their tactical
-    -- missile launchers. By the planner's rule: off, the code kept)
+    -- missile launchers. By the plan's rule: off, the code kept)
     Levels[name].spearhead = false
-    -- (round 4, the planner's verdict: the keep. Seven of ten games ended by a snipe of our commander, the army
+    -- (round 4, the verdict: the keep. Seven of ten games ended by a snipe of our commander, the army
     -- standing: commander.lua KeepStep, KeepBuilds below, and their missile launchers the army's first target)
     Levels[name].keep = true
     -- (and the volley at their commander, step 2: tried on seed 777 from both starts, it never fired: their commander
     -- stood 254 to 321 from our start, unseen, under one to three shields and later three missile defences; the six
     -- launchers' mass only made the games shorter (23:52 and 25:28 to the keep's 25:41 and 27:28): off, the code kept)
     Levels[name].volley = false
-    -- (round 5, the planner's bet after the keep: the economy race behind it. At 21:00 M28 had 56 of 60 extractors at
+    -- (round 5, the bet after the keep: the economy race behind it. At 21:00 M28 had 56 of 60 extractors at
     -- tier 2 and about +516; we had about 45, at most 11 at tier 2, and +83 to +120)
     -- (panel A, paired with the keep: later in 0 of 10 pairs (19:35 to 26:01 against 25:27 to 27:54); the exchange better
     -- in 8 of 10 but the army's mass at 15:00 a third of the keep's, income at 21:00 no higher (0.10 to 0.30 of M28's)
     -- and fewer tier-2 extractors (2 to 8): off, the code kept)
     Levels[name].econ = false
-    -- (2026-12-03: the user's blueprint, goals/ai-blueprint.md: the plan from here; scouts and raids on with it)
+    -- (2026-12-03: the blueprint, goals/ai-blueprint.md: the plan from here; scouts and raids on with it)
     Levels[name].blueprint = true
     Levels[name].v3eyes = true
     Levels[name].raid = true
@@ -202,26 +205,26 @@ for _, name in { 'advanced', 'extreme' } do
     Levels[name].bpDive = false
     -- (bp18, the shore: tier-2 guns on the shore facing their ships near home)
     Levels[name].bpShore = false
-    -- (bp19, the navy, the user, 2026-12-03: "send out some tier ones to make naval bases": a naval factory on the
+    -- (bp19, the navy, by request: some tier-one engineers sent out to build naval bases: a naval factory on the
     -- water nearest home from 6:00, submarines, and their ships near home hunted where nothing of theirs can hit a
     -- submarine. Their frigate (uas0103) and anti-air boat (uas0102) have no weapon that reaches one)
     -- (bp22's panel: naval factories ordered 8 to 54 times a game and lost 3 to 10 times, mostly to their air; 6 to 33
     -- submarines a game. Off until it has anti-air by the naval factory; the code stays)
     Levels[name].bpNavy = true
-    -- (bp20, the army first, the user, 2026-12-03: "the idea behind so many tier ones is reclaiming while mass building
-    -- an army", the strong points no longer a rule. Seed 777, start 1, at 11:00: of 61,001 mass ordered the army had
+    -- (bp20, the army first, by design: the many tier-one engineers reclaim while the army is built in
+    -- numbers, the strong points no longer a rule. Seed 777, start 1, at 11:00: of 61,001 mass ordered the army had
     -- 6%, strong points and posts 31%; owned at 10:59 our army 2,934 to M28's 9,504 on incomes of +122 to +188. The
     -- strong points and posts held to 8% of the spend, the factories' share 20%, one land factory per 6 of income)
     Levels[name].bpArmy = true
-    -- (bp21, the user, 2026-12-03: "make sure you're not sending tier 1s to reclaim in groups, it's far more effective if
-    -- spread out": one engineer to a reclaim field (two on one of 1,500 mass or more), one to a big rock, and a field
+    -- (bp21, by request: tier-one reclaimers spread out, not sent in groups, which is far more
+    -- effective: one engineer to a reclaim field (two on one of 1,500 mass or more), one to a big rock, and a field
     -- with crews round it weighs less)
     Levels[name].bpSpread = true
-    -- (bp21, the user: "that factory doesn't have to endlessly make tier ones forever": the engineers' factory makes
+    -- (bp21, by request: the engineers' factory need not make tier-one engineers forever: the engineers' factory makes
     -- them while there is work for one more (a free extractor point or an uncrewed field on our side, and no engineer
     -- waiting in the last 30 s), thirty at least and to 5:00 whatever; then the army, and it may go up a tier)
     Levels[name].bpEngStop = true
-    -- (bp22, the user's hard rule "lots of tier 1's with a lot reclaiming": the reclaimers reclaim. In bp14's games
+    -- (bp22, a firm design rule, many tier-one engineers with many of them reclaiming: the reclaimers reclaim. In bp14's games
     -- (seeds 777 and 4242, start 1) 0 of 18 field engineers reclaimed at 5:00 and 0 to 3 of 34 at 6:00, 12 to 16 of them
     -- on power: the piling-mass rule (bp6) pulled every reclaimer within 200 of home onto generators while the energy
     -- ran short. The reclaimers now leave the base's builds to the base crew (one per six engineers, three to twelve),
@@ -246,8 +249,8 @@ for _, name in { 'advanced', 'extreme' } do
     -- factories under way came in and it rose to 685 and 855 with the energy at +300 and +520; M28 +785 at 6:00. The
     -- rule's factories counted from the moment they are begun or ordered, and the target a fifth over the rule)
     Levels[name].bpPowerAhead = true
-    -- (bp26, the user, 2026-12-03: "stop taking away things like naval, air, or land ... copy exactly what M28 is doing
-    -- but figure out how to do it better". M28's opening, read off its game (the spy's builds line, seed 777, start 2):
+    -- (bp26, by request: no more taking away naval, air or land play; M28's play matched as
+    -- measured, then bettered. M28's opening, read off its game (the spy's builds line, seed 777, start 2):
     -- a land factory at 0:05, the three extractors at its start by 0:49, engineers from the factory every 15 s; the
     -- commander to the hydrocarbon point 64 away at 1:14, generators round it and an air factory there by 2:30; a second
     -- land factory at 2:54, a second air factory at 3:55; extractors 113 to 228 out from 3:00. Ours spent the first 2:30
@@ -267,7 +270,7 @@ for _, name in { 'advanced', 'extreme' } do
     -- from 5:00; two anti-air turrets on the land beside it; a frigate (anti-air, and its gun on the shore) for every
     -- three submarines; the navy by its own yard when it has no target, as before)
     Levels[name].bpNavyAA = true
-    -- (round 6, Fable's plan, step 1: the energy opening. The first engineer builds the hydrocarbon at about 1:15 (M28's
+    -- (round 6, the plan, step 1: the energy opening. The first engineer builds the hydrocarbon at about 1:15 (M28's
     -- 1:14) while the commander keeps his generators (the copy that dropped them failed); later generators touch the
     -- factories (the adjacency bonus); the power target at least 15% over the energy asked. Step 0, seed 777: energy
     -- +300 of 296 asked at 4 to 8 min, 21 s stalled by 8:00; at 6:00 our +375 to M28's +785)
@@ -275,7 +278,7 @@ for _, name in { 'advanced', 'extreme' } do
     -- 5:00 worse in 9 of 10 (2,583 to 1,528: the first engineer walking to the hydrocarbon), extractors at 6:00 14 to 11;
     -- energy stalls before 8:00 0 s in both medians. Under the keep rule (8 of 10): off, the code kept)
     Levels[name].r6Energy = false
-    -- (round 6, Fable's plan, step 2: expansion factories and the extractor rate. M28: 2 to 3 land factories 173 to 240
+    -- (round 6, the plan, step 2: expansion factories and the extractor rate. M28: 2 to 3 land factories 173 to 240
     -- out by 4:05 to 5:45 and 1 to 2 on the flanks from 5:00, extractors round each. Step 0: our extractor orders
     -- about 4 to 5 a minute, the builders walking most of the time. Three expansion factories by 5:30 at the largest
     -- clusters of points on our half, the flanks first, five by 8:00; each makes 2 engineers, 2 scouts and 4 guards
@@ -283,18 +286,18 @@ for _, name in { 'advanced', 'extreme' } do
     -- free points on our side are over two per extractor builder, new engineers build extractors)
     -- (step 2's panel against r6base: extractors at 8:00 better in 9 of 10 (25 to 29), but army at 10:00 better in 1 of 10
     -- (3,921 to 3,320), energy at 6:00 1 of 10, reclaimed at 12:00 3 of 10, defeat 5 of 10; army at 14:00 ahead in 7 of
-    -- 10. Fable's review: off, the code kept; step 2b (sites cut down) comes later)
+    -- 10. the review: off, the code kept; step 2b (sites cut down) comes later)
     Levels[name].r6Expand = false
-    -- (round 6, Fable's review 1, step A: the extractor jobs, at no mass. Step 0: 1 to 11 extractor jobs walking and 0 to
+    -- (round 6, review 1, step A: the extractor jobs, at no mass. Step 0: 1 to 11 extractor jobs walking and 0 to
     -- 3 building at a time, the jobs 18 to 140 s old, orders about 4 to 5 a minute; refusals "danger" and "taken". Each
     -- step the free extractor builders are paired with the free points by the shortest distance (ties by id); a walking
     -- job is handed to a free builder under half its distance; danger counts armed units only (no scouts, nothing
     -- unarmed), and what caused each refusal is logged; a refused point is tried again after 30 s)
     Levels[name].r6Jobs = true
-    -- (round 6, Fable's review 2, step E: the first six minutes. We add about 6 extractors a minute from 6:00 to 10:00,
+    -- (round 6, review 2, step E: the first six minutes. We add about 6 extractors a minute from 6:00 to 10:00,
     -- near M28's rate, but stand 14 to its 28 to 33 at 6:00; M28 has 10 engineers by 3:00 and 27 by 5:00. Three
     -- variants, tuned in single games stopped at 8:00 (the opening does not depend on M28), then one panel on the pick:
-    --   r6OpenSplit  engineers 5 to 12 build extractors (the first four still reclaim, the user's opening), the normal
+    --   r6OpenSplit  engineers 5 to 12 build extractors (the first four still reclaim, the set opening), the normal
     --                split from 5:00 or once no free point is left within 150 of home
     --   r6OpenEng    engineers earlier: every land factory makes them while fewer than 10 by 3:00, 24 by 5:00 stand
     --   r6OpenNoFort no fortify role, no posts and no bombers before 6:00)
@@ -302,11 +305,11 @@ for _, name in { 'advanced', 'extreme' } do
     Levels[name].r6OpenEng = false
     -- (step E's two rounds of stopped games: no variant reached 20 extractors at 6:00; the outbound builders (v34) gave
     -- 19 and 13 at 6:00 and 36 and 28 at 8:00 (base 13 / 11 and 21 / 16) but reclaimed 1,644 and 636 by 8:00 (base
-    -- 3,309 / 3,593): with no base crew before engineer 11 the reclaimers near home went to power. By Fable's fallback,
+    -- 3,309 / 3,593): with no base crew before engineer 11 the reclaimers near home went to power. By the fallback,
     -- variant 3 alone is banked (on: a ten-game panel, kept on mass at 12:00))
     -- (the panel r6sE3b against r6sA: mass at 12:00 better in 5 of 10, defeat later in 3 of 10 (29.1 to 27.2): off)
     Levels[name].r6OpenNoFort = false
-    -- (round 6 step E, round 2, Fable's review 3: outbound extractor builders. At 3:00 we had 0 to 2 extractor builders
+    -- (round 6 step E, round 2, review 3: outbound extractor builders. At 3:00 we had 0 to 2 extractor builders
     -- (engineers 5 to 8 went to the base crew) and extractors follow their builders by about 2 minutes; M28 sends its
     -- builders 113 to 228 out from 3:00. r6Outbound picks the variant (nil: off):
     --   'v34'   engineers 5 to 10 go out from the factory, each to its own cluster of points on our half (nearest first,
@@ -315,35 +318,35 @@ for _, name in { 'advanced', 'extreme' } do
     --           a builder too, ten builders at most
     --   'v34b'  the same, the base crew keeping engineers 5 and 6, the builders 7 to 12
     --   'v34p2' 'v34' with 24 engineers by 5:00 (r6OpenEng), from engineer 11 to 5:00 every one a builder, 16 at most
-    -- (Fable's review 4) numbered as each engineer first takes a job, from the factory, not at 2:30:
-    --   'v35'   engineers 1 to 4 reclaim (the user's rule); 5, 7, 9 and 11 out at once; 6, 8 and 10 the base crew as they
+    -- (review 4) numbered as each engineer first takes a job, from the factory, not at 2:30:
+    --   'v35'   engineers 1 to 4 reclaim (the design rule); 5, 7, 9 and 11 out at once; 6, 8 and 10 the base crew as they
     --           come; from 12 to 5:00 every second one out, ten at most; the power target 20 a builder (10 an engineer)
     --   'v35b'  'v35' with 30 a builder
-    --   'v35x'  (information only, it bends the user's first four) 2, 4, 7, 9 and 11 out, 1, 3, 5 and 6 reclaiming,
+    --   'v35x'  (information only, it bends the first four) 2, 4, 7, 9 and 11 out, 1, 3, 5 and 6 reclaiming,
     --           8 and 10 the base crew)
     Levels[name].r6Outbound = nil
-    -- (round 6, Fable's plan, step B: reclaim by value. Our reclaimers bring about 1 mass a second each at 8 to 12 min,
+    -- (round 6, the plan, step B: reclaim by value. Our reclaimers bring about 1 mass a second each at 8 to 12 min,
     -- M28's about 2.5; M28 reclaims what we lose in the fights at 69 to 97 from our home. Fields within 60 of a fight
     -- ended in the last 2 minutes weigh double (fresh wrecks first); a reclaimer whose best field brings under 0.8 a
     -- second takes an extractor point while points are free; still one engineer a field)
     Levels[name].r6Reclaim = false
-    -- (round 6, Fable's review 1, step C: the expansion sites cut down. Step 2's sites added five factories to the
+    -- (round 6, review 1, step C: the expansion sites cut down. Step 2's sites added five factories to the
     -- budget, took new engineers off reclaiming and built the factory before the points: army at 10:00 worse in 9 of 10.
     -- Now a site's factory takes one of the land factories the budget wants (not one more); the two flank sites first,
     -- the third at +60 mass and the fourth and later at +90; one extractor builder a site (from those the blueprint
     -- already makes, so the reclaimers stay as they were) builds 4 of the site's points and then the factory; the factory
     -- makes 1 engineer and 1 land scout, then the army for the body; no guards; the power counts it when ordered)
     Levels[name].r6Site2 = false
-    -- (round 6, Fable's side check: one log at 12:00 of every mass point on our half, whose it is and whether our
+    -- (round 6, the side check: one log at 12:00 of every mass point on our half, whose it is and whether our
     -- engineer can reach it; logging only)
     Levels[name].r6PathLog = false
-    -- (round 6, Fable's review 6, step D1: the upgrades. Step C showed every reachable point on our half taken by 10:00
+    -- (round 6, review 6, step D1: the upgrades. Step C showed every reachable point on our half taken by 10:00
     -- to 12:00 (47 of 54; the other 5 refused as "no path" by CanPathTo, which a walk test showed wrong), so the
     -- extractors' upgrades are the mass left to add. From 8:00, or once fewer than 10 reachable points are free:
     -- exactly one tier-2 extractor upgrade under way (two from +100 mass), nearest home first, with 3 base-crew
     -- engineers helping each; mass storage round each finished tier-2 extractor once four stand)
     Levels[name].r6Up = false
-    -- (round 6, task R, Fable's 5a (archive/ai-plans/round-6-review-8.md): the afford gate. The economy forecast (the
+    -- (round 6, task R, plan item 5a (archive/ai-plans/round-6-review-8.md): the afford gate. The economy forecast (the
     -- engine's ReforgedFast.EcoForecast, the calculator's measured rules) in place of the store-ratio rules only: an
     -- upgrade begins only if the 90 s ahead with it shows no energy shortage and no build under way finishing over 5 s
     -- later (or mass would reach its cap without it); a reclaimer takes up power when the forecast shows the energy short
@@ -351,7 +354,7 @@ for _, name in { 'advanced', 'extreme' } do
     -- rules. Each gated upgrade's predicted and actual finish logged (R6PRED), and every decision (R6GATE))
     Levels[name].r6Gate = false
     Levels[name].r6GateLog = false
-    -- (round 11, Fable's plan, archive/ai-plans/round-11-plan.md, "Fight": two targeted answers, each its own flag, off.
+    -- (round 11, the plan, archive/ai-plans/round-11-plan.md, "Fight": two targeted answers, each its own flag, off.
     -- Round 10's free-damage log (seed 777, both starts, H0 and H1): their ships killed 17 to 32% of our losses, 85 to
     -- 87% free; their missiles (launchers, missile structures) 98 to 100% free. The R11 block before Army)
     --   r11Navy (N1)  submarines only until their first destroyer is seen; anti-air by each naval yard and fighters
@@ -364,9 +367,9 @@ for _, name in { 'advanced', 'extreme' } do
     Levels[name].r11Tmd = false
 end
 
--- The development line (2026-12-04 night; the user: "everything we plan to implement should be introduced now so we
--- can bug fix and improve along the way ... Every aspect that we know will be a function for sure should be added
--- now"). On by default for the core's levels: round 7's economy (m28eco, eco_e1c) with the calculator's opening
+-- The development line (requested: every planned feature that is certain to be
+-- part of the AI added now, so that it is fixed and improved along the
+-- way). On by default for the core's levels: round 7's economy (m28eco, eco_e1c) with the calculator's opening
 -- followed in the game (eco_plan, eco_plan10) and the board after it (eco_r12board), round 12's army and commander
 -- (r12Army, r12Acu) and missile defence (r12Tml), round 13's defences (r13Def), and adjacency (adj): what the panel
 -- r14base played (median 27:32 against M28), plus adjacency. Each new feature joins this list once it runs without
@@ -377,11 +380,119 @@ end
 -- (round 15 E, P4: ecoLive joined 2026-12-05, no errors in its test games: the live economy calculator, eco/live.lua:
 -- the class budgets with the units' floor, the forecast's "can this job be paid for now", extractor upgrades with
 -- helpers, the factories' tier steps, energy ahead of the upgrades)
+-- (2026-12-05, P1: planData, the calculator's plan to 10:00 with the wider reclaim reach, eco/plan_data10r.lua (UEF
+-- 260, Aeon 280 from our start): reclaimed by 10:00 median 6.6k against 3.8k on the same snapshot, p1rx / p1rxb;
+-- a test game's planData = 'plan_data10' plays the old plan)
+-- (round 16 section 2, P4: r16Split joined 2026-12-05 on the design rule (features we keep go in now and are fixed there):
+-- the army and defence sized to the threat, upgrades only on the safe set; eco/live.lua R16)
 local DevLine = { m28eco = true, eco_e1c = true, eco_plan = true, eco_plan10 = true, eco_r12board = true, r12Army = true,
     r12Acu = true, r12Tml = true, r13Def = true, adj = true, r15Small = true, ecoLive = true,
-    r15Spot = true, r15Siege = true, reclaim15 = true }
+    r15Spot = true, r15Siege = true, reclaim15 = true, planData = 'plan_data10r', r16Split = true }
 for _, name in { 'advanced', 'extreme' } do
     for k, v in DevLine do Levels[name][k] = v end
+end
+-- (round 17: the smoothness shifts; in the development line, each one switch
+-- away from what it was before)
+--   r17Timing      command.lua's loop at its designed clock: micro every 0.2 s, a thought every 0.4 s (it ran at 0.1 and 0.2)
+--   r17Large       command.lua: a large war thinks less widely (R17L)
+--   r17Quiet       command.lua: a thought every 0.8 s while no enemy that fights is near the body or home
+--   r17NavalReach  the lower levels' ships' waves go for what a ship can reach (NavalTarget)
+-- (TEST ONLY: a test game's global ReforgedR17Off, set in a scratch copy of the engine's script fixes, plays them all
+-- off: the identity checks of the ports beside them)
+local R17Shifts = { r17Timing = true, r17Large = true, r17Quiet = true }
+if not rawget(_G, 'ReforgedR17Off') then
+    for _, name in { 'advanced', 'extreme' } do
+        for k, v in R17Shifts do Levels[name][k] = v end
+    end
+    for _, name in { 'novice', 'apprentice', 'intermediate' } do Levels[name].r17NavalReach = true end
+end
+-- [r17-2a] (round 17 step 2a; each one switch away from what it was before;
+-- off with the others under ReforgedR17Off, and alone under the test global ReforgedR17aOff)
+--   r17Picks   every level: a unit of a kind is picked by its role, not as the dearest of the highest tier (Choices):
+--              the engineer is the cheapest full engineer of the tier (a field engineer builds no extractor, power or
+--              factory: UEF's Sparky was its "T2 engineer", so it never built T2 power); the tank is the toughest for its
+--              mass (health and its own shield), never a unit whose weapon is its own death (Cybran's Fire Beetle bomb
+--              was its "T2 tank"); the striker a bomber before a gunship (the Jester stood in for the Zeus) and never a
+--              guided missile (Aeon's Mercy); the experimental the cheapest (Cybran's Scathis is 299,700 mass); power is
+--              no experimental (the Paragon), a submarine no missile submarine or diving destroyer, a mobile shield a
+--              shield generator (not the Obsidian or Titan, whose shields are their own). The siege's raiders the
+--              fastest tier-2 tank of the army's own faction (eco/siege.lua: Riptide, Wagner, Yenzyne)
+--   r17Raid    Advanced, Extreme: a raid group picks its target again only every R17Raid.steps of its steps (Raiders), or
+--              at once when its target is gone, it got there or it was hurt; the 1v1's slow beats were Raiders'
+--              BestTarget calls, every group every step (archive/ai-plans/round-17-perf.md "Left over")
+if not (rawget(_G, 'ReforgedR17Off') or rawget(_G, 'ReforgedR17aOff')) then
+    for _, name in { 'novice', 'apprentice', 'intermediate', 'advanced', 'extreme' } do Levels[name].r17Picks = true end
+    for _, name in { 'advanced', 'extreme' } do Levels[name].r17Raid = true end
+end
+-- [r17-2a] (step 2a, items 3 and 4: what was built and never switched on, on in the development line, Advanced and
+-- Extreme; everything planned is switched on now, to be fixed and improved along the
+-- way. Off with the rest of step 2a under ReforgedR17Off / ReforgedR17aOff, and alone under the test global
+-- ReforgedR17a2Off. Each one's evidence that it acts is in archive/ai-plans/round-17-2a.md)
+--   ecoPowerAway  eco/power.lua: generators at home on the side away from the attack
+--   r16Chain      eco/expand.lua: on maps other than Seton's Clutch, a chain of the free points inside the army's cover
+--   planSweep     eco/plan.lua: the commander reclaims what lies in its reach on its way to the plan's builds
+--   eco_e2        eco/factories.lua, upgrades.lua, stall.lua: tech in place of width (the T1 factory cap per income from
+--                 8:00, a quarter of the income for the extractor upgrades from 6:00, the first T2 land factory by 6:30)
+--   eco_e3        eco/board.lua: the engineer cap by game time (45 to 6:00, 120 at 12:00)
+--   r17EngCap     eco/factories.lua Hand, eco/board.lua EngineerCap: from 3:00 that cap (at most 150) holds for every
+--                 rule that hands engineers, not only the board's wants (T2/T3 builders 12 over it): the reference line
+--                 had handed 559 to the unit cap
+--   r17Early      eco/live.lua MayStart, eco/factories.lua Decide: from 7:30 the live calculator's income floor for
+--                 extractor and factory steps (35 / 30 a second) holds no more, and from 6:30 E2's first T2 land factory
+--                 comes before the live calculator's say: a poor map's T1 income never reached the floor (SCMP_013);
+--                 and (eco/stall.lua) that first T2 land factory going up pauses after the T1 land factories
+--   bpAnchor      ai.lua StrongBuilds (the defence board's 'strong' jobs): a strong point topped up where one stands
+--                 within 80 of the hold point, a new one only while fewer than six tier-2 guns stand
+--   bpDive        command.lua: in a fight, our units their artillery outranges run at it past the screen
+--   r17Navy       eco/live.lua: the naval yard on the board by bp19's / bp27's rules (from 5:00, or 3:00 with no land
+--                 way, or at once when their ships are seen), and two anti-air turrets by each finished yard; with
+--                 bpNavy / bpNavyAA (on) the yard's units and the navy's command are ai.lua's, as before. The old
+--                 r16Yard (from 10:00 with +60 ahead) is its first form
+--   volley        the volley (round 4): six tactical missile launchers at the hold point from 11:00 (eco/defence.lua's
+--                 'volley' jobs, VolleyBuilds) and their fire at their commander standing still (EcoStep, Volley); the
+--                 launchers' own auto fire between
+--   r17Exp        the land experimentals (TryExperimental's rules, R17Experimental): eco/defence.lua's 'exp' and
+--                 'exphelp' jobs, from +150 of income with a tier-3 engineer, one at a time under +250
+if not (rawget(_G, 'ReforgedR17Off') or rawget(_G, 'ReforgedR17aOff') or rawget(_G, 'ReforgedR17a2Off')) then
+    local R17a2 = { ecoPowerAway = true, r16Chain = true, planSweep = true, eco_e2 = true, eco_e3 = true, bpAnchor = true,
+        bpDive = true, r17Navy = true, volley = true, r17Exp = true, r17EngCap = true,
+        r17Early = true }
+    for _, name in { 'advanced', 'extreme' } do
+        for k, v in R17a2 do Levels[name][k] = v end
+    end
+end
+-- [r17-2a] (step 2a, items 4 and 5, wave 3: off with the rest of step 2a, and alone under the test global ReforgedR17a3Off)
+--   r17Tech       the level's own tech timing, which only the old Upgrades read, in the development line: t2At / mexUpAt /
+--                 t3MexAt in eco/upgrades.lua MaxFrom (T1 extractors up from 6:00 with 10 a second, T2 ones from 70,
+--                 whatever our best factory), t3At in eco/live.lua TechWant (the T3 land HQ from 13:00 on 40 a second,
+--                 not 110) and eco/factories.lua's own rules (the HQ at 2 x t2At, T3 land on 2 T2 land factories)
+--   r11Navy       round 11's N1, judged worse once on the old line and judged again here: submarines until their first
+--                 destroyer, fighters over the yards, torpedo launchers where their ships stood twice (eco/defence.lua's
+--                 'r11' jobs), our navy to a ship it can sail to, the land army out of ships' reach
+--   r11Tmd        round 11's M1, judged again: missile defences by each cluster of 4+ structures from their first missile
+--                 seen (the 'r11' jobs), beside r12Tml's at the seat
+--   r17Radar      the level's radarAt (2:30) as the defence board's 'radar' job: one radar at home while none stands
+--   r17Sink       the full mass store's sinks: no new air factory while one of ours stands idle (eco/factories.lua
+--                 NextKind; the air rule caps the aircraft, so a 23rd T1 air factory stood idle like the 22 before it),
+--                 and one experimental more at once with the store over 80% (R17ExperimentalWanted); no new factory for
+--                 the full store while 3 of ours stand idle (MoreTarget), and on a store over 80% the idle tier-1 land
+--                 factories up to support factories, one step more than stand, to 24 (eco/live.lua TechWant): eco/siege
+--                 .lua's tier-1 army cap idles them once a tier-2 land factory stands
+if not (rawget(_G, 'ReforgedR17Off') or rawget(_G, 'ReforgedR17aOff') or rawget(_G, 'ReforgedR17a3Off')) then
+    local R17a3 = { r17Tech = true, r11Navy = true, r11Tmd = true, r17Radar = true, r17Sink = true }
+    for _, name in { 'advanced', 'extreme' } do
+        for k, v in R17a3 do Levels[name][k] = v end
+    end
+end
+-- [r17-2a] (step 2a, item 4's FEW_MEX, wave 4: off with the rest of step 2a, and alone under ReforgedR17a4Off)
+--   r17Wet        eco/board.lua R12Wet: the extractor points our engineers reach only over water (all four factions'
+--                 engineers hover or are amphibious) are taken (round 12's kR12Wet, off since it made the sim four times
+--                 slower by the raiders' CanPathTo searches, before step 1's fast CanPathTo and item 0's Raiders shift):
+--                 X1MP_004 Extreme had 8 extractors to their 17, 16 of its 32 points reached on dry land only
+if not (rawget(_G, 'ReforgedR17Off') or rawget(_G, 'ReforgedR17aOff') or rawget(_G, 'ReforgedR17a4Off')) then
+    for _, name in { 'advanced', 'extreme' } do
+        Levels[name].r17Wet = true
+    end
 end
 
 local Command = import('/moho64ui/reforged/command.lua')
@@ -434,9 +545,8 @@ local function Gone(u)
     return (not u) or u:BeenDestroyed() or u.Dead
 end
 
-local function Dist(x1, z1, x2, z2)
-    return VDist2(x1, z1, x2, z2)
-end
+-- [r17-perf] (round 17 fix 7: the engine's VDist2 itself, not a Lua function around it: the same numbers, one call less)
+local Dist = VDist2
 
 local function PosOf(u)
     local p = u:GetPosition()
@@ -461,14 +571,24 @@ local function Fact(id)
     local f = Facts[id]
     if f then return f end
     local bp = GetUnitBlueprintByName(id) or {}
-    f = { tech = 1, mass = 0, size = 2, up = false, command = false }
+    f = { tech = 1, mass = 0, size = 2, up = false, command = false, field = false, bomber = false, suicide = false }
     for _, c in (bp.Categories or {}) do
         if c == 'TECH2' then f.tech = 2 elseif c == 'TECH3' then f.tech = 3 elseif c == 'EXPERIMENTAL' then f.tech = 4
         elseif c == 'COMMAND' then f.command = true
-        elseif c == 'AIR' then f.air = true end
+        elseif c == 'AIR' then f.air = true
+        elseif c == 'FIELDENGINEER' then f.field = true   -- [r17-2a] (the picking by role: builds no extractor, power, factory)
+        elseif c == 'BOMBER' then f.bomber = true end
     end
     local eco, phys, foot, gen = bp.Economy or {}, bp.Physics or {}, bp.Footprint or {}, bp.General or {}
     f.mass = eco.BuildCostMass or 0
+    -- [r17-2a] (the picking by role: a weapon that is its own death, a mobile bomb or a guided missile; health and the
+    -- unit's own shield per mass; top speed)
+    for _, wp in (bp.Weapon or {}) do
+        if wp.WeaponCategory == 'Kamikaze' then f.suicide = true end
+    end
+    local def = bp.Defense or {}
+    f.tough = ((def.MaxHealth or 0) + ((def.Shield or {}).ShieldMaxHealth or 0)) / math.max(1, f.mass)
+    f.speed = phys.MaxSpeed or 0
     f.energy = eco.ProductionPerSecondEnergy or 0   -- (a generator's output)
     -- (a commander's cost is a number for the game's rules, not its strength: it fights like a small army)
     if f.command then f.mass = 1500 end
@@ -481,18 +601,50 @@ end
 
 -- What a builder can build of a kind, the best first: the highest tier, then the dearest, then by name. Asked of
 -- the engine (CanBuild), so a faction's own units, mods' units and the lobby's restrictions are all taken care of.
+-- [r17-2a] (r17Picks, the picking by role) after the tier: an order of the kind's own in place of "the dearest" (true:
+-- a first, false: b first, nil: equal here, by name), and the kinds that leave out a unit whose weapon is its own death
+local R17Role = {
+    -- (the cheapest full engineer: a field engineer last)
+    engineer = function(fa, fb)
+        if fa.field ~= fb.field then return fb.field end
+        if fa.mass ~= fb.mass then return fa.mass < fb.mass end
+    end,
+    -- (the line unit: the toughest for its mass)
+    tank = function(fa, fb)
+        if fa.tough ~= fb.tough then return fa.tough > fb.tough end
+    end,
+    -- (a bomber before a gunship, the dearer first)
+    striker = function(fa, fb)
+        if fa.bomber ~= fb.bomber then return fa.bomber end
+        if fa.mass ~= fb.mass then return fa.mass > fb.mass end
+    end,
+    -- (the cheapest: the one that comes soonest)
+    experimental = function(fa, fb)
+        if fa.mass ~= fb.mass then return fa.mass < fb.mass end
+    end,
+}
+local R17NoSuicide = { tank = true, striker = true, artillery = true, mobileAA = true, fighter = true, experimental = true }
+
 local function Choices(st, builder, kind)
     local cacheKey = builder:GetUnitId() .. kind
     local c = st.choices[cacheKey]
     if c and c.untilTick > GetGameTick() then return c.list end
     local list = {}
+    local roles = st.L.r17Picks
+    local skip = roles and R17NoSuicide[kind]
     for _, id in EntityCategoryGetUnitList(st.cats[kind]) do
-        if builder:CanBuild(id) then table.insert(list, id) end
+        if builder:CanBuild(id) and not (skip and Fact(id).suicide) then table.insert(list, id) end
     end
+    local role = roles and R17Role[kind]
     table.sort(list, function(a, b)
         local fa, fb = Fact(a), Fact(b)
         if fa.tech ~= fb.tech then return fa.tech > fb.tech end
-        if fa.mass ~= fb.mass then return fa.mass > fb.mass end
+        if role then
+            local r = role(fa, fb)
+            if r ~= nil then return r end
+        elseif fa.mass ~= fb.mass then
+            return fa.mass > fb.mass
+        end
         return a < b
     end)
     -- (2026-12-03: an empty answer is not kept: asked of a commander in its warp-in, every kind was empty for a minute)
@@ -603,12 +755,14 @@ local function Setup(brain, level)
         cats = {
             engineer = engineer,
             mex = c.STRUCTURE * c.MASSEXTRACTION,
-            power = c.STRUCTURE * c.ENERGYPRODUCTION - c.HYDROCARBON,
+            -- [r17-2a] (r17Picks: power is no experimental; the Paragon was the highest tier's dearest)
+            power = c.STRUCTURE * c.ENERGYPRODUCTION - c.HYDROCARBON - (L.r17Picks and c.EXPERIMENTAL or none),
             hydro = c.STRUCTURE * c.HYDROCARBON,
             storage = c.STRUCTURE * c.MASSSTORAGE,
             landFactory = c.STRUCTURE * c.FACTORY * c.LAND,
             navalFactory = c.STRUCTURE * c.FACTORY * c.NAVAL,
-            sub = c.NAVAL * c.MOBILE * c.SUBMERSIBLE - c.ENGINEER - c.EXPERIMENTAL,
+            -- [r17-2a] (r17Picks: no strategic missile submarine (the tier-3 yard's dearest), no destroyer that dives)
+            sub = c.NAVAL * c.MOBILE * c.SUBMERSIBLE - c.ENGINEER - c.EXPERIMENTAL - (L.r17Picks and (c.NUKE + c.DESTROYER) or none),
             frigate = c.NAVAL * c.MOBILE * c.FRIGATE,
             navy = c.NAVAL * c.MOBILE - c.ENGINEER,
             airFactory = c.STRUCTURE * c.FACTORY * c.AIR,
@@ -619,7 +773,8 @@ local function Setup(brain, level)
             estorage = c.STRUCTURE * c.ENERGYSTORAGE,
             tmd = c.STRUCTURE * c.ANTIMISSILE * c.TECH2,
             tml = c.STRUCTURE * c.TACTICALMISSILEPLATFORM,
-            mobileShield = c.LAND * c.MOBILE * c.SHIELD - c.ENGINEER - c.COMMAND - c.EXPERIMENTAL,
+            -- [r17-2a] (r17Picks: a shield generator; the Obsidian and the Titan carry shields of their own)
+            mobileShield = c.LAND * c.MOBILE * c.SHIELD * (L.r17Picks and c.DEFENSE or c.ALLUNITS) - c.ENGINEER - c.COMMAND - c.EXPERIMENTAL,
             experimental = c.EXPERIMENTAL * c.MOBILE * c.LAND,
             tank = c.LAND * c.MOBILE * c.DIRECTFIRE - c.ENGINEER - c.COMMAND - c.SCOUT - c.EXPERIMENTAL,
             artillery = c.LAND * c.MOBILE * (c.ARTILLERY + c.INDIRECTFIRE) - c.ENGINEER - c.COMMAND - c.EXPERIMENTAL,
@@ -872,8 +1027,8 @@ local Trace = false   -- (the opening's jobs in the log, for working on it)
 -- army at a hold by home, and extractors only within its cover. A test game may set any of these as r15_<name>)
 R15M = { dist = 380, points = 40, ratio = 1.2, minEng = 6, engOpen = 4, engMax = 8, scoutAt = 1200, upto = 3600, hold = 45,
     cover = 150, fight = 60, leash = 100, hurt = 0.5, every = 10, pile = 0.4, ecoHp = 0.8, engLate = 14, eLow = 0.25,
-    facEvery = 600, facMax = 5, eBase = 40, ePer = 40, coverGrow = 20, coverMax = 320, firstUntil = 6000,
-    shelled = 0.03, shellTicks = 50, shellLook = 90,
+    facEvery = 600, facMax = 5, eBase = 40, ePer = 40, coverGrow = 30, coverMax = 320, firstUntil = 6000,
+    shelled = 0.03, shellTicks = 50, shellLook = 90, homeFight = 70, coverFrom = 2400, engLateMax = 24,
     open = { 'land', 'power', 'power', 'power', 'mex', 'mex', 'land', 'power', 'power', 'land', 'power', 'power', 'mex', 'mex', 'power', 'power' } }
 
 function R15MP(st, k)
@@ -900,16 +1055,16 @@ function R15MHold(st)
     return x, z
 end
 
--- the cover's reach: R15M.cover, and from 6:00 R15M.coverGrow more a minute while the army is not short of 1.2 times
+-- the cover's reach: R15M.cover, and from R15M.coverFrom (4:00) R15M.coverGrow more a minute while the army is not short of 1.2 times
 -- theirs, to R15M.coverMax (r15k: alive at 40:00 on 7 to 11 extractors and +40 against the Rush AI's 42 and +152,
 -- the exchange 18,458 to 10,965 ours). Kept as reached: a point once covered stays so
 function R15MCoverR(st)
     local S = st.r15m
     local r = R15MP(st, 'cover')
     if not S then return r end
-    if st.tick >= R15MP(st, 'upto') and not S.behind and st.tick ~= S.coverTick then
+    if st.tick >= R15MP(st, 'coverFrom') and not S.behind and st.tick ~= S.coverTick then
         S.coverTick = st.tick
-        local grown = r + (st.tick - R15MP(st, 'upto')) / 600 * R15MP(st, 'coverGrow')
+        local grown = r + (st.tick - R15MP(st, 'coverFrom')) / 600 * R15MP(st, 'coverGrow')
         S.coverR = math.min(R15MP(st, 'coverMax'), math.max(S.coverR or r, grown))
     end
     return S.coverR or r
@@ -933,7 +1088,8 @@ function R15MSmall(st)
     if not S then
         -- (covered: the cover's test for the eco modules, eco/expand.lua; noAir and facWant, R15MStep's, for
         -- eco/factories.lua and eco/opening.lua on the development line)
-        S = { seen = 0, ours = 0, behind = false, air = false, said = -9999, landDone = 0, covered = R15MCovered }
+        S = { seen = 0, ours = 0, behind = false, air = false, said = -9999, landDone = 0, covered = R15MCovered,
+            homeFight = R15MP(st, 'homeFight') }
         st.r15m = S
         local best
         for _, e in (st.enemies or {}) do
@@ -1046,10 +1202,16 @@ function R15MStep(st)
         local T = st.cmd and st.cmd.T
         if T then
             local airFactory = categories.AIR * categories.FACTORY * categories.STRUCTURE
+            S.roster = S.roster or {}
             for _, id in T.order do
                 local m = T.mem[id]
                 if m.mobile and m.land and not m.command then
                     seen = seen + m.land * (m.hp or 1) * math.pow(0.5, math.max(0, T.tick - (m.tick or T.tick)) / 300)
+                    -- (the roster: each unit of their land army once, at its cost, the first time it is seen)
+                    if not S.roster[id] then
+                        S.roster[id] = true
+                        S.rosterMass = (S.rosterMass or 0) + m.land
+                    end
                 end
                 if m.air then air = true end
                 if (not air) and m.tick == T.tick and m.unit and not m.unit.Dead and EntityCategoryContains(airFactory, m.unit) then air = true end
@@ -1078,13 +1240,22 @@ function R15MStep(st)
         -- calculator's brake (eco/factories.lua, eco/upgrades.lua); dev2 with ecoLive took its only factory up at 3:15)
         S.first = S.small and (st.tick < R15MP(st, 'upto') or (S.behind and st.tick < R15MP(st, 'firstUntil'))) or false
         local was = S.behind
-        S.behind = ours < R15MP(st, 'ratio') * seen
+        -- (on a small map their army is what the roster holds less what we have destroyed, our own count (all kinds,
+        -- so it errs low), when that is more than the map's memory: r15n SCMP_007 777 read 804 seen at 11:06 against
+        -- the 5,504 that met our 3,623 at 11:24 and killed it all)
+        local known = seen
+        if S.small then
+            local killed = st.brain:GetArmyStat('Enemies_MassValue_Destroyed', 0).Value or 0
+            known = math.max(seen, (S.rosterMass or 0) - killed)
+        end
+        S.known = known
+        S.behind = ours < R15MP(st, 'ratio') * known
         if S.behind and not was then S.behindTimes = (S.behindTimes or 0) + 1 end
         if st.tick - S.said >= 600 then
             S.said = st.tick
-            LOG(string.format('Reforged r15 army %d: %d:%02d: land army %.0f, the enemy army seen %.0f%s; land factories %d; engineers %d; short of 1.2x %d times; the scout %s; the cover %.0f',
-                st.index, math.floor(st.tick / 600), math.mod(math.floor(st.tick / 10), 60), ours, seen, S.behind and ' (short)' or '', done,
-                Count(st.engineers), S.behindTimes or 0, S.scoutDone and 'done' or (S.scout and 'out' or 'not yet'), R15MCoverR(st)))
+            LOG(string.format('Reforged r15 army %d: %d:%02d: land army %.0f, the enemy army seen %.0f, known %.0f (roster %.0f)%s; land factories %d; engineers %d; short of 1.2x %d times; the scout %s; the cover %.0f, %d points free in it; r12 gates refused for it %d',
+                st.index, math.floor(st.tick / 600), math.mod(math.floor(st.tick / 10), 60), ours, seen, known, S.rosterMass or 0, S.behind and ' (short)' or '', done,
+                Count(st.engineers), S.behindTimes or 0, S.scoutDone and 'done' or (S.scout and 'out' or 'not yet'), R15MCoverR(st), S.freeCover or 0, S.gateRefused or 0))
         end
     end
     R15MScout(st, S)
@@ -1107,7 +1278,9 @@ function R15MTurn(st, f, orders, engineers, early, engineerTurn)
         return false, math.mod(orders, 3) == 2 and engineers < R15MP(st, 'engMax')
     end
     -- (after 6:00 on a small map at most R15M.engLate: r15d seed 4242 had 30 from 9:00 with no point free to build on)
-    if S.small and engineers >= R15MP(st, 'engLate') then return false, false end
+    -- (one more for each free point in the cover, to R15M.engLateMax: r15o SCMP_007 had 8 to 19 extractors of 23 points
+    -- in the cover at 150 and more as it grew, the Rush AI 40 to 56)
+    if S.small and engineers >= math.min(R15MP(st, 'engLateMax'), R15MP(st, 'engLate') + (S.freeCover or 0)) then return false, false end
     return early, engineerTurn
 end
 
@@ -1183,7 +1356,7 @@ local function Affordable(st, cost)
     return Outstanding(st) + cost <= budget
 end
 
--- Round 1 against M28 (2026-12-02, the planner's step 2; the core's levels): one budget from our own income, in
+-- Round 1 against M28 (2026-12-02, plan step 2; the core's levels): one budget from our own income, in
 -- place of schedules on M28's clock. A kind of build may take its share of all that was spent (st.spent, as the
 -- status line prints it); extractors and the army are never refused, so the army takes the rest. Free in the first
 -- four minutes and while the store is over 60%. Measured before: at 12:50 the army had 13% of the spend, defence and
@@ -1267,7 +1440,7 @@ local function NeedPower(st)
             -- (M28 holds +880 energy at seven minutes to our +460 with the same base, +2,000 at ten: twelve times its
             -- mass income, and never waits for the store to dip. Built towards the target whenever the mass store
             -- has a tenth in it)
-            -- (round 1, the planner's step 3, the core's levels: power by need, the engine's request a quarter over and
+            -- (round 1, plan step 3, the core's levels: power by need, the engine's request a quarter over and
             -- 50; begun under 60% of store with the income short, stopped over 85%. The floor and ten times the mass
             -- income had power at 24 to 26% of the spend at 5:30 to 7:20, the store full, our energy 17 times our
             -- mass income to M28's 7)
@@ -1278,17 +1451,17 @@ local function NeedPower(st)
                 local ask = st.energyAskAvg or st.energyAsk
                 if st.energyRatio < 0.3 then ask = math.max(ask, (st.energyDemand or 0) * 0.8) end
                 target = ask * 1.5 + 100
-                -- (round 2, the planner's step 7 brought forward: power ahead, to nine tenths of the modelled draw of
+                -- (round 2, plan step 7 brought forward: power ahead, to nine tenths of the modelled draw of
                 -- every builder and factory at work, built while the income is under it and the store under 90%. By
                 -- need alone the store stood at 0% at 9:10 with +880 against a draw of 1,793)
                 target = math.max(target, (st.energyDemand or 0) * 0.9)
-                -- (round 3, the planner's step 4: twelve times the mass income over a minute, or 0.8 of the modelled draw)
+                -- (round 3, plan step 4: twelve times the mass income over a minute, or 0.8 of the modelled draw)
                 target = math.max(12 * (st.massInSlow or st.massIn), 0.8 * (st.energyDemand or 0))
                 -- (bp15: from 12:00, 18 times the mass income: M28 runs 12 times at 17:00 and 19 to 20 from 20:00, its
                 -- tier-2 and tier-3 extractors and upgrades drawing; ours stood at +1,800 to +2,250 from 14:00 to 18:00
                 -- with the store at 0% in two minutes of four, on twelve times)
                 if st.L.bpLate and st.tick >= 7200 then target = math.max(target, 18 * (st.massInSlow or st.massIn)) end
-                -- (bp22 v3, the user's rule: "two energy gens per factory if it's land and three if it's air", 40 and 60
+                -- (bp22 v3, the design rule: two power generators per land factory and three per air factory, 40 and 60
                 -- a factory of tier 1, twice that at tier 2, four times at 3; and what else draws: 90 an upgrade under
                 -- way, 10 an engineer, the shields', radars' and extractors' upkeep. Seed 4242, start 1: 22 factories on
                 -- +1,340 at 14:58 (M28 19 on +3,040), the mass store at 58 to 75% from 10:59 to 14:58 for want of energy)
@@ -1391,8 +1564,8 @@ local function Adjacent(st, id)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
--- Adjacency (flag `adj`, 2026-12-04; the user: "our ai when playing literally doesn't do any adjacency bonuses. This
--- needs done asap"). The game gives a bonus to a building that touches another of the right kind (its scripts'
+-- Adjacency (flag `adj`, 2026-12-04; reported: the AI used no adjacency bonuses at all, to be
+-- fixed first). The game gives a bonus to a building that touches another of the right kind (its scripts'
 -- OnAdjacentTo, the blueprint's Adjacency list; the engine calls it when two finished structures' skirts touch).
 -- The ones worth the AI's while, by the game's own buffs: mass storage beside an extractor (+12.5% of its mass each,
 -- four sides), a tier-2 or tier-3 generator beside a factory (its build energy -12.5% or -18.75% each; a tier-1 one
@@ -1526,8 +1699,8 @@ local function AdjEStorage(st, id)
     return nil
 end
 
--- Adjacency for every structure (2026-12-04 night; the user: "build with adjacency in mind for every structure ...
--- the goal should be to have adjacency when reasonable ... it's important to get it right"). What touching earns is
+-- Adjacency for every structure (requested: every structure placed with adjacency
+-- in mind, wherever reasonable, and done with care). What touching earns is
 -- read from the game's own tables while it runs: a blueprint's Adjacency names a list in /lua/sim/AdjacencyBuffs.lua,
 -- each buff there (the global Buffs) names the categories it reaches ('STRUCTURE SIZE16') and what it changes
 -- (Affects: EnergyActive, MassActive, EnergyMaintenance, EnergyProduction, MassProduction; weapon energy and rate of
@@ -1737,7 +1910,7 @@ AdjBest = function(st, id, cx, cz, reach)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
--- (round 6, task R, Fable's 5a: the economy forecast. The army's economy now (stored, capacities, production, upkeep,
+-- (round 6, task R, plan item 5a: the economy forecast. The army's economy now (stored, capacities, production, upkeep,
 -- the reclaim of the last 30 s) and every build under way (its builders' rates, what it asks a second, what is left,
 -- what it adds when it stands) run forward by ReforgedFast.EcoForecast, the engine's C++ of the rules the calculator
 -- measured (tools/eco_calc), or the same loop in Lua on an engine without it)
@@ -1885,7 +2058,7 @@ function R6Job(bpId, br, at, from)
 end
 -- the gate: begin this build now only if the 90 s ahead with it shows no energy shortage and no build under way finishing
 -- over 5 s later; or when mass would reach its cap without it (let the best held build go). nil: already short of
--- energy, the old rule decides (Fable: inside a shortage the forecast is not trusted)
+-- energy, the old rule decides (the review: inside a shortage the forecast is not trusted)
 function R6Gate(st, job, what)
     if st.energyRatio < 0.05 and (st.energyIn or 0) < (st.energyAsk or 0) then
         st.r6GateOld = (st.r6GateOld or 0) + 1
@@ -2046,7 +2219,7 @@ local function TryPower(st, eng, nearBase)
     return Build(st, eng, 'power', id, x, z, 400)
 end
 
--- (round 3, the planner's step 4: a claim on a mass point holds while its engineer lives and is on that job, as
+-- (round 3, plan step 4: a claim on a mass point holds while its engineer lives and is on that job, as
 -- Pending does; a number is a bar until that tick. The 90 s claims lapsed on walks of 130 s: 22 to 28 engineers were
 -- on "mex" at 10:05 with 43 to 49 of our half's 54 points built)
 local function Claimed(st, key)
@@ -2094,7 +2267,7 @@ local function TryMex(st, eng, nearBase, within, cx, cz, cr)
             if ok and st.L.r15Small and not R15MMexOk(st, s.x, s.z) then ok = false nFar = nFar + 1 end
             if ok and not nearBase then
                 -- not deeper into an enemy's ground than into ours
-                -- (the fields' levels, the user's strategy of 2026-12-01, our half first: nothing past the middle before
+                -- (the fields' levels, the strategy of 2026-12-01, our half first: nothing past the middle before
                 -- fifteen minutes; twenty-three engineers walking to the middle's points died there to M28's sweeps)
                 local edge = (st.L.fields and st.tick < (st.L.mexEdgeUntil or 9000)) and (st.L.mexEdge or 1.0) or 0.7
                 for _, e in st.enemies do
@@ -2170,7 +2343,7 @@ end
 
 local function WantedFactories(st)
     local L = st.L
-    -- (round 1, the planner's step 2, the core's levels: two, and one per ten of the income over a minute, to
+    -- (round 1, plan step 2, the core's levels: two, and one per ten of the income over a minute, to
     -- sixteen; a second-tier factory counts as two (so the count wanted is less one per such factory standing); one
     -- air factory from five minutes at +40)
     if L.scoredJobs then
@@ -2359,7 +2532,7 @@ local function TryDefence(st, eng, radarOnly)
     if radarOnly and st.brain:GetCurrentUnits(st.cats.radar) >= 1 and not (L.scoredJobs and L.v3eyes ~= false and st.cmd and st.cmd.hx and RadarsNear(st, st.cmd.hx, st.cmd.hz) == 0) then return false end
     local brain = st.brain
     local want = math.min(L.defences, math.floor(minutes / 4))
-    -- (the fields' levels, the user's strategy of 2026-12-01: hold our half behind guns; M28 stands 34 defences by
+    -- (the fields' levels, the strategy of 2026-12-01: hold our half behind guns; M28 stands 34 defences by
     -- the mid-game, we stood three. One a minute from the fourth)
     -- (M28 has none at seven minutes, 13 at nine and 16 at eleven, once its income is +150; ours at four to six
     -- minutes took 16% of everything spent. Three a minute from 7:30)
@@ -2418,8 +2591,8 @@ end
 
 -- An experimental (Advanced and Extreme): one at a time, begun by an engineer that can build one; every engineer
 -- with nothing better to do helps it (Help).
--- A gun beside an outer extractor (the fields' levels; the user's strategy note of 2026-12-01, "turtle at
--- chokepoints"): our extractors more than sixty from home that have no point defence within twelve get one, the
+-- A gun beside an outer extractor (the fields' levels; the strategy asked for: hold the chokepoints
+-- with defences): our extractors more than sixty from home that have no point defence within twelve get one, the
 -- nearest such extractor to the engineer first. M28's raids of five to ten tanks took ours as fast as they went up,
 -- two or three a minute from minute six; M28 itself stands 22 defences by nine minutes.
 local function TryGuard(st, eng)
@@ -2483,6 +2656,118 @@ local function TryExperimental(st, eng)
     LOG(string.format("Reforged AI: army %d begins an experimental (%s) at %d:%02d", st.index, id,
         math.floor(st.tick / 600), math.mod(math.floor(st.tick / 10), 60)))
     return Build(st, eng, 'experimental', id, x, z, 3000)
+end
+
+-- [r17-2a] (step 2a, items 3 and 4: the experimentals in the development line, st.L.r17Exp; eco/defence.lua lists the
+-- jobs, outside the defence share). TryExperimental's own rules, with the fields' income floor at R17Exp.minIncome in
+-- place of 250 (the r17-perf matrix's top incomes were +92 to +268 at 30:00: at 250 none would ever begin) and one
+-- under way at a time below 250; an engineer helps the one under way (R17Exp.helpers at most) before another begins
+R17Exp = { minIncome = 150, helpers = 6, rich = 250, full = 0.8 }
+
+local function R17ExpBusy(st)
+    local busy = {}
+    for _, p in (st.exps or {}) do
+        if not Gone(p.builder) and st.tick - p.tick < 6000 then
+            p.helpers = 0
+            table.insert(busy, p)
+        end
+    end
+    st.exps = busy
+    -- (the helpers now: engineers whose job is to help that builder)
+    if busy[1] then
+        for _, e in (st.engineers or {}) do
+            local j = not Gone(e) and e.ReforgedJob
+            if j and j.kind == 'experimental' and j.help then
+                for _, p in busy do
+                    if p.builder == j.help then p.helpers = p.helpers + 1 end
+                end
+            end
+        end
+    end
+    return busy
+end
+
+-- our experimentals standing unfinished that no builder of st.exps is building now (its builder dead or taken for
+-- other work), each with the engineers whose job is to carry it on (job.on)
+local function R17ExpOrphans(st, busy)
+    local out = {}
+    local owned = {}
+    for _, p in busy do
+        if p.builder:IsUnitState('Building') then
+            local fu = p.builder:GetFocusUnit()
+            if fu then owned[fu] = true end
+        end
+    end
+    for _, u in (st.brain:GetListOfUnits(categories.EXPERIMENTAL * categories.MOBILE, false) or {}) do
+        if not Gone(u) and u:GetFractionComplete() < 1 and not owned[u] then table.insert(out, { u = u, on = 0 }) end
+    end
+    if out[1] then
+        for _, e in (st.engineers or {}) do
+            local j = not Gone(e) and e.ReforgedJob
+            if j and j.kind == 'experimental' and j.on then
+                for _, q in out do
+                    if q.u == j.on then q.on = q.on + 1 end
+                end
+            end
+        end
+    end
+    return out
+end
+
+-- what the experimental jobs want now: helpers for one under way, and whether one may begin
+function R17ExperimentalWanted(st)
+    local L = st.L
+    if not (L.experimentals and L.r17Exp) then return 0, false end
+    local busy = R17ExpBusy(st)
+    local help = 0
+    for _, p in busy do
+        if p.builder:IsUnitState('Building') then help = help + math.max(0, R17Exp.helpers - (p.helpers or 0)) end
+    end
+    -- ([r17-2a] an unfinished one nobody builds: carried on before any new one begins (matrix r17-2a2: 22 begun in
+    -- 10 games, none finished by 30:00; SCMP_009 Extreme began three GCs at 16:08, 17:18 and 17:57, each one's builder
+    -- lost, and nobody went back to the part-built ones)
+    local orphans = R17ExpOrphans(st, busy)
+    for _, q in orphans do help = help + math.max(0, R17Exp.helpers + 1 - q.on) end
+    local cap = ((st.massIn or 0) >= R17Exp.rich) and math.min(4, 1 + math.floor(st.massIn / 120)) or 1
+    -- ([r17-2a] r17Sink: the mass store over R17Exp.full, one more at once: SCMP_028 Extreme stood at 99% from 22:00
+    -- on +184 with one experimental under way, half the income lost to the full store)
+    if L.r17Sink and (st.massRatio or 0) >= R17Exp.full then cap = math.min(4, cap + 1) end
+    local may = (st.massIn or 0) >= R17Exp.minIncome and (st.topEngineer or 0) >= 3
+        and not ((st.massRatio or 0) < 0.1 and (st.massIn or 0) < (st.massAsk or 0))
+        and Count(busy) + table.getn(orphans) < cap
+    return help, may
+end
+
+function R17Experimental(st, eng)
+    -- (an unfinished one nobody builds, first: repair carries its build on)
+    for _, q in R17ExpOrphans(st, R17ExpBusy(st)) do
+        if q.on < R17Exp.helpers + 1 then
+            IssueClearCommands({ eng })
+            IssueRepair({ eng }, q.u)
+            eng.ReforgedJob = { kind = 'experimental', tick = st.tick, on = q.u }
+            st.r17ExpResumes = (st.r17ExpResumes or 0) + 1
+            return true
+        end
+    end
+    for _, p in R17ExpBusy(st) do
+        if p.builder ~= eng and (p.helpers or 0) < R17Exp.helpers and p.builder:IsUnitState('Building') then
+            IssueClearCommands({ eng })
+            IssueGuard({ eng }, p.builder)
+            eng.ReforgedJob = { kind = 'experimental', tick = st.tick, help = p.builder }
+            st.r17ExpHelps = (st.r17ExpHelps or 0) + 1
+            return true
+        end
+    end
+    local help, may = R17ExperimentalWanted(st)
+    if not may or Fact(eng:GetUnitId()).tech < 3 then return false end
+    -- (TryExperimental's fields floor of 250 stands in for R17Exp.minIncome here)
+    local L = st.L
+    local fields = L.fields
+    L.fields = false
+    local ok, res = pcall(TryExperimental, st, eng)
+    L.fields = fields
+    if ok and res then st.r17ExpBegun = (st.r17ExpBegun or 0) + 1 end
+    return ok and res or false
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -2601,8 +2886,8 @@ local function TryReclaim(st, eng, reach, minMass)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
--- The reclaim fields (the user's plan, 2026-12-01 evening: "send out tier 1's in mass for reclaiming whole areas, then
--- send out a few specific target engineers to reclaim larger items"). The map's props summed by cell of 32, once for
+-- The reclaim fields (the plan: tier-one engineers sent out in numbers to reclaim whole areas, and a
+-- few engineers with set targets for the larger items). The map's props summed by cell of 32, once for
 -- every army (the props stand still; a cell is counted again when a crew is sent there). A crew: one engineer per
 -- 250 mass of a cell, each given every prop of the cell in its own order of distance, so that it works the field
 -- without a thought between props. The big rocks (120 mass and more) get two engineers each, before the fields.
@@ -2689,7 +2974,7 @@ local function Cell(key)
     return c
 end
 
--- (round 2, the planner's step 6: the wrecks. Cells counted again, those within 60 of a fight ended in the last
+-- (round 2, plan step 6: the wrecks. Cells counted again, those within 60 of a fight ended in the last
 -- two minutes first, then ten a step within 250 of home in turn (a cycle in about 25 s). Only the map's first count
 -- was known: the wrecks of the fights near home were never crewed, 2,732 reclaimed from 13 to 21 minutes to M28's
 -- 15,228)
@@ -2870,8 +3155,8 @@ local function TryField(st, eng, reach, margin, fromHome)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
--- The engineers' scored choice (the core's levels, `scoredJobs`; the user, 2026-12-01: "a threat map with scored
--- choices"). An engineer free for the economy's ordinary work weighs, by the mass each second of its time brings:
+-- The engineers' scored choice (the core's levels, `scoredJobs`; requested: choices scored against a
+-- threat map). An engineer free for the economy's ordinary work weighs, by the mass each second of its time brings:
 --   the free extractor points nearest it    two a second for the horizon left after it gets there and builds, less
 --                                           the extractor's cost, over that time
 --   the reclaim fields and big rocks in reach   their mass, shared with the crew already there, over the walk and the
@@ -3145,12 +3430,12 @@ local function Release(st, eng)
     end
 end
 
--- Round 1 against M28 (2026-12-02, the planner's step 1b; the core's levels from 2:30): each engineer has a role for
+-- Round 1 against M28 (2026-12-02, plan step 1b; the core's levels from 2:30): each engineer has a role for
 -- life (AssignRoles, in Engineers). The base crew (2 + one per ten engineers, 2 to 8, and every engineer of tier 2 or
 -- more) and the commander build what the base needs; the field engineers take extractors and reclaim only. The old
 -- ladder below had the idle engineer take the first rule that fired: at 5:30 seven of 24 stood on factories and six on
 -- power, at 6:25 "0 crews on 0 cells" with 16,400 mass of fields within 320.
--- (round 2, the planner's step 7: four hands on each big generator under way: one takes a second-tier engineer three
+-- (round 2, plan step 7: four hands on each big generator under way: one takes a second-tier engineer three
 -- minutes alone)
 local function HelpBig(st, eng)
     local counts = {}
@@ -3179,7 +3464,7 @@ local function HelpBig(st, eng)
     return true
 end
 
--- (round 2, the planner's step 1: a land factory gets six hands at most, the highest tier first, counted from the
+-- (round 2, plan step 1: a land factory gets six hands at most, the highest tier first, counted from the
 -- engineers on it now, not from this step's: Help's count of this step let them pile up on one)
 local function HelpLand(st, eng)
     local counts = {}
@@ -3258,7 +3543,7 @@ local function AssignRoles(st)
         return a.id < b.id
     end)
     for _, f in free do
-        -- (round 6 step E2: each new engineer numbered here, in order; the first four reclaim (the user's opening), the
+        -- (round 6 step E2: each new engineer numbered here, in order; the first four reclaim (the set opening), the
         -- outbound builders go out, the base crew only from the variant's number)
         local n
         if st.L.r6Outbound and string.sub(st.L.r6Outbound, 1, 3) == 'v34' then
@@ -3311,6 +3596,19 @@ local function BuildNear(st, eng, kind, x, z)
     return Build(st, eng, kind == 'estorage' and 'estorage' or 'defence', id, px, pz, 400)
 end
 
+-- ([r17-2a] step 2a, item 4, st.L.r17Radar: the level's radarAt, which only the old engineer stage read, as the
+-- defence board's 'radar' job: from radarAt (2:30) one radar while none of ours stands, the best the engineer builds
+-- (a T1 engineer the T1 radar), by the hold point as the old stage's core radar (round 3: where the army stands and is
+-- shelled), else at home; the DevLine had built only the T2 radars of the keep, from 9:00)
+function R17Radar(st, eng)
+    local at = st.L.radarAt
+    if not at or st.tick < at or not st.cats.radar then return false end
+    if st.brain:GetCurrentUnits(st.cats.radar) >= 1 then return false end
+    local x, z = st.rx or st.x, st.rz or st.z
+    if st.cmd and st.cmd.hx then x, z = st.cmd.hx, st.cmd.hz end
+    return BuildNear(st, eng, 'radar', x, z)
+end
+
 -- (the keep: round the seat, within 45, from 9:00, two at a time and outside the budget's shares: four missile
 -- defences, two tier-2 shields, three anti-air and a tier-2 radar; the tier-1 engineers only the anti-air and radar
 -- they can)
@@ -3335,7 +3633,7 @@ function KeepBuilds(st, eng)
     return false
 end
 
--- (round 4, the planner's step 2, the volley: six tactical missile launchers at the hold point from 11:00, outside the
+-- (round 4, plan step 2, the volley: six tactical missile launchers at the hold point from 11:00, outside the
 -- budget, building their missiles on their own)
 function VolleyBuilds(st, eng)
     if st.tick < 6600 or Fact(eng:GetUnitId()).tech < 2 or Pending(st, 'volley') >= 2 then return false end
@@ -3452,6 +3750,8 @@ local function StrongBuilds(st, eng)
         end
         if nx then hx, hz = nx, nz
         elseif total >= 6 then hx = nil end
+        -- ([r17-2a] counted for the defence line: topped up at a standing one, or held at six)
+        if nx then st.bpAnchorAt = (st.bpAnchorAt or 0) + 1 elseif not hx then st.bpAnchorCap = (st.bpAnchorCap or 0) + 1 end
     end
     if hx and Danger(st, hx, hz, 40) <= (st.L.engineerDanger or kDanger) then
         if want('tmd', st.cats.tmd, hx, hz, 50, 2) then return true end
@@ -3692,7 +3992,7 @@ local function JobCore(st, eng, isCommander, needPower)
             if st.landFactories < WantedFactories(st) and TryFactory(st, eng) then return end
             if Help(st, eng) then return end
         end
-        -- (round 2, the planner's step 1: one field engineer in three, by id, digs only, within 150 of home, until
+        -- (round 2, plan step 1: one field engineer in three, by id, digs only, within 150 of home, until
         -- 7:00: we had reclaimed 176 at 7:00 to M28's 2,021, with 3,622 mass lying within 150 of the start)
         -- (tried and taken out, 2026-12-02: with a third of the field engineers barred from extractors to 7:00 we had
         -- 15 to 20 extractors at 7:00 to round 1's 25 to 28 in four games, and lost two minutes sooner on average)
@@ -3740,7 +4040,7 @@ local function JobCore(st, eng, isCommander, needPower)
 end
 
 -- =================================================================================================================
--- The user's blueprint to beat M28 (goals/ai-blueprint.md, 2026-12-03; the levels with `blueprint`). The plan, built
+-- The blueprint to beat M28 (goals/ai-blueprint.md, 2026-12-03; the levels with `blueprint`). The plan, built
 -- as written and to be made better until it wins:
 --   the opening   the commander drops a land factory beside the first extractor; the factory makes tier-1
 --                 engineers, the first four out reclaiming; the commander builds 2 power, 2 extractors, 2 power,
@@ -4059,7 +4359,7 @@ local function BPRole(st, eng)
         n = st.bpEng
     end
     local r
-    -- (round 6 step E, Fable's review 4: the v35 variants, by number as the engineer first takes a job)
+    -- (round 6 step E, review 4: the v35 variants, by number as the engineer first takes a job)
     local v35 = st.L.r6Outbound and string.sub(st.L.r6Outbound, 1, 3) == 'v35'
     if v35 then
         local x = st.L.r6Outbound == 'v35x'
@@ -4116,7 +4416,7 @@ local function BPRole(st, eng)
             if not Gone(e) and e.ReforgedBP == 'mex' then builders = builders + 1 end
         end
         -- (and never over 45% of the engineers: a test game put nearly every new one on extractors and reclaimed 1,268
-        -- by 6:59 to the base's 2,913; the user's rule is a great many reclaiming)
+        -- by 6:59 to the base's 2,913; the design rule is a great many reclaiming)
         if (st.freeSpots or 0) > 2 * builders and builders < math.max(4, 0.45 * n) then r = 'mex' end
         if r == 'mex' and Spots then eng.ReforgedSector = R6Sector(st) end
     end
@@ -4403,7 +4703,7 @@ function R6SiteMexes(st, c, complete)
     return n
 end
 
--- (round 6 step C, Fable's check) each site's times: builder given, arrived (within 30 of its middle), first extractor
+-- (round 6 step C, the check) each site's times: builder given, arrived (within 30 of its middle), first extractor
 -- standing, factory begun, factory standing; a log line at each
 local function R6T(k) return k and string.format('%d:%02d', math.floor(k / 600), math.mod(math.floor(k / 10), 60)) or '-' end
 function R6SiteTrack(st)
@@ -5064,7 +5364,7 @@ local function Job(st, eng, isCommander)
         -- (reclaim before helping: on a map with rocks and trees it is income, helping only spends)
         if not isCommander and TryReclaim(st, eng, 220) then return end
         if st.L.fields and not isCommander then
-            -- (the user, 2026-12-01: hold our half. Our side bare: the fields up to sixty past the middle, where the
+            -- (requested: hold our half. Our side bare: the fields up to sixty past the middle, where the
             -- enemy's engineers reclaim, with no fighting unit of theirs within sixty; a helping hand only with mass to
             -- spend, else the engineer waits ten seconds. Seventy-one of 119 stood helping factories at 0% mass)
             if TryField(st, eng, 420, -60) then return end
@@ -5382,7 +5682,7 @@ local function Engineers(st)
         end
     end
     local acu = st.acu
-    -- (the user's blueprint: the opening, then up to the front, then back to the keep)
+    -- (the blueprint: the opening, then up to the front, then back to the keep)
     if st.L.blueprint and acu and not Gone(acu) then
         if OpeningStep(st, acu) then return end
         -- (round 15 M, r15Small: on a small map the commander stays with the army at the hold by home)
@@ -5552,6 +5852,14 @@ local EcoApi = {
         ApproachPoint = function(st) return R13ApproachPoint(st) end,
         Seat = function(st) return Commander.SeatOf(st) end,
         Kinds = function() return R13K.defKinds end,
+        -- ([r17-2a] step 2a, items 3 and 4: the volley's launchers (VolleyBuilds) and the experimentals (TryExperimental),
+        -- which only the old engineer stage ran, as jobs of eco/defence.lua: st.L.volley, st.L.r17Exp)
+        Volley = function(st, eng) return VolleyBuilds(st, eng) end,
+        -- ([r17-2a] item 5: round 11's builds (the yards' anti-air, torpedo launchers, missile defences), R11Builds)
+        R11 = function(st, eng) return R11Builds(st, eng) end,
+        Radar = function(st, eng) return R17Radar(st, eng) end,
+        Experimental = function(st, eng) return R17Experimental(st, eng) end,
+        ExperimentalWanted = function(st) return R17ExperimentalWanted(st) end,
     },
 }
 
@@ -5574,6 +5882,8 @@ local function EcoStep(st)
     Eco.Step(st, EcoApi)
     -- (round 12 follow-up, r12Tml: the missile defence, after the board's step)
     if st.L.r12Tml and st.tick >= 4800 then R12Tmd(st) end
+    -- ([r17-2a] step 2a, item 3: the volley's launchers fire, as Engineers did; their builds are eco/defence.lua's)
+    if st.L.volley then Volley(st) end
     -- (round 15 S, P3: spotters first, the siege's count, the duel group; eco/siege.lua's own loop)
     if st.L.r15Spot or st.L.r15Siege then
         local m = R15S()
@@ -5777,7 +6087,7 @@ local function Factories(st)
                 -- map with rocks and trees each pays for itself in half a minute of reclaim; the third unit a tank,
                 -- for the raids that come at five minutes)
                 if L.reclaim and engineers < 30 and ((st.tick < 1500 and math.mod(orders, 4) ~= 3) or (st.tick < 3600 and math.mod(orders, 3) ~= 2)) then engineerTurn = true end
-                -- (the user, 2026-12-01: "try to match its engineer count": three of four until sixty, then two of three
+                -- (by request, matching its engineer count: three of four until sixty, then two of three
                 -- to the want; M28 runs a hundred and ten by minute ten)
                 -- (three of four until twenty-four, then every other unit to the want: M28 stands at 55 engineers
                 -- and 39 tanks at six minutes; three of four to sixty left us one tank against its first sweep)
@@ -5795,7 +6105,7 @@ local function Factories(st)
                 elseif L.reclaim and engineers >= 50 then
                     engineerTurn = engineers < wantEngineers and math.mod(orders, 4) == 0
                 end
-                -- (round 2, the planner's step 1, the core's levels from 5:00: an engineer only when none has stood waiting
+                -- (round 2, plan step 1, the core's levels from 5:00: an engineer only when none has stood waiting
                 -- for half a minute and a free point or an open place in a field crew is there, one turn in three at
                 -- most. Engineers took half the factories' turns from 7 to 11 minutes: 1 to 1.8 tanks a factory a minute)
                 -- (the worker's change: two turns in three from 5:00 to 7:00, while there is work for them; one in three
@@ -5814,7 +6124,7 @@ local function Factories(st)
                 if L.scoredJobs and engineerTurn and not Allow(st, 'engineers', 50) then engineerTurn = false end
                 -- (the push's levels: from 2:30, every other unit a tank, so that the commander has its escort)
                 if L.push and st.tick >= 1500 and st.tick < (L.pushAt or 2400) + 900 and math.mod(orders, 2) == 1 then engineerTurn = false end
-                -- (round 3, the planner's step 2: pickets, land scouts outside the army, 8 by 7:00, 16 by 11:00, 24 by
+                -- (round 3, plan step 2: pickets, land scouts outside the army, 8 by 7:00, 16 by 11:00, 24 by
                 -- 15:00, one factory turn in eight while short; M28 runs 33 to 88 scouts, we ran none, and its
                 -- artillery and launchers shelled our army from beyond what it saw)
                 if L.blueprint then
@@ -5889,7 +6199,7 @@ local function Factories(st)
                     -- (round 15 S, P3, eco/siege.lua: Aeon's duel group from tier 2; once a tier-2 land factory stands, the
                     -- tier-1 factories make no army over 3,000 mass of tier 1)
                 elseif L.spearhead and tech == 1 and (st.landT2 or 0) >= 3 then
-                    -- (the user's blueprint: the first land factory makes the engineers, a great many; the others fight)
+                    -- (the blueprint: the first land factory makes the engineers, a great many; the others fight)
                 -- (round 4, Spearhead: from three tier-2 land factories the tier-1 ones build no army)
                 elseif L.spearhead and tech >= 2 and brain:GetCurrentUnits(cats.mobileShield) < math.floor((tanks + artillery) / 10) and Order(st, f, 'mobileShield') then
                     -- (one mobile shield per ten of the army)
@@ -5913,7 +6223,7 @@ local function Factories(st)
                 elseif not stalled then
                     local total = tanks + artillery + mobileAA + 1
                     local aaShare = st.enemyAir and 0.2 or 0.08
-                    -- (round 3, the planner's step 5: the core's AA by their air remembered, 0.6 of its mass in AA of
+                    -- (round 3, plan step 5: the core's AA by their air remembered, 0.6 of its mass in AA of
                     -- ~50 each, two at least; a share gave 25 AA at 17:00 against three bombers)
                     local aaShort = mobileAA / total < aaShare
                     -- (tried 2026-12-02 and off: the threat map's air layer leaves out aircraft that carry units, and
@@ -5999,7 +6309,7 @@ end
 -- ---------------------------------------------------------------------------------------------------------------
 -- Upgrades: extractors and factories up a tier when the economy has room for it, as far as the level goes
 
--- (round 3, the planner's step 4: the energy store under 15%: the upgrades under way paused, then the air factories;
+-- (round 3, plan step 4: the energy store under 15%: the upgrades under way paused, then the air factories;
 -- on again over 40%. Tanks and generators never pause. The store stood at 0% at 7:20, 10:05 and 12:50)
 local function Shed(st)
     if not st.L.scoredJobs then return end
@@ -6308,7 +6618,7 @@ local function Upgrades(st)
                     local d = Dist(mx, mz, st.x, st.z)
                     -- (the fields' levels: the extractors within 150 of home only; the outer ones went up and died to
                     -- M28's sweeps, 27,000 mass of upgrades by nineteen minutes for six second-tier extractors standing)
-                    -- (round 2, the planner's step 7, the core's levels: by safety, not 150: no farther than the
+                    -- (round 2, plan step 7, the core's levels: by safety, not 150: no farther than the
                     -- strongpoint and 100, and no danger near it for a minute. 11 points lie within 150; our
                     -- second-tier extractors went 9 to 4 from 13 to 21 minutes while M28's went 16 to 56)
                     local far = L.fields and d > 150
@@ -6384,7 +6694,7 @@ local function Upgrades(st)
             -- on +89: from eight minutes, or sooner on +40 of steady income)
             if st.t2Factories < 1 and st.landFactories >= 3 and (st.tick >= 4800 or (st.tick >= 3600 and steady >= 60)) then upgradeRoom = true end
             if st.tick < 4800 and steady < 60 then upgradeRoom = false end
-            -- (round 3, the planner's step 4: the first tier-2 land factory begun by 6:30, four helping)
+            -- (round 3, plan step 4: the first tier-2 land factory begun by 6:30, four helping)
             if L.scoredJobs and st.t2Factories < 1 and st.landFactories >= 2 and st.tick >= 3600 then upgradeRoom = true end
             if upgradeLeft > (st.massInAvg or st.massIn) * ((L.econ and st.tick >= 4800) and 120 or (L.upgradeSeconds or 40)) then upgradeRoom = false end
             -- (bp11, "join them": M28's tier-2 land factories 2 at 9:00, 6 at 10:00, 9 to 14 at 13:00; ours 1 to 4 at 13:00
@@ -6500,6 +6810,60 @@ local function Target(st, cat, x, z, probe)
     return nil
 end
 
+-- (round 17, r17NavalReach: the ships' waves (the lower levels' navalCap) took the land army's targets, the nearest five
+-- enemy buildings and units, each by CanPathTo, which a ship never passes on land: 8 x Intermediate on Seton's Clutch
+-- asked 14,572 such questions to 18:20, every answer "no", up to 1.3 s a step, and the waves stood at home. Now a ship's
+-- wave looks for what a ship can reach: the nearest enemy ships and naval buildings, else the water within its guns'
+-- reach of the nearest enemy buildings (a point up to that reach short of each, on the way from the wave); else nothing
+-- new. archive/ai-plans/round-17-perf.md)
+local R17Naval = { look = 12, backs = { 10, 18, 28, 40, 55, 75 } }
+local ShipRanges = {}
+local function ShipRange(u)
+    local id = u:GetUnitId()
+    local r = ShipRanges[id]
+    if r then return r end
+    r = 0
+    local bp = u:GetBlueprint() or {}
+    for _, wp in (bp.Weapon or {}) do
+        if (wp.Damage or 0) > 0 and wp.RangeCategory ~= 'UWRC_AntiAir' and wp.RangeCategory ~= 'UWRC_Countermeasure' then
+            r = math.max(r, wp.MaxRadius or 0)
+        end
+    end
+    ShipRanges[id] = r
+    return r
+end
+
+local function NavalTarget(st, x, z, probe)
+    if not probe then return nil end
+    local range = ShipRange(probe)
+    for _, cat in { categories.NAVAL - categories.WALL, st.cats.enemyBuilding } do
+        local found = st.brain:GetUnitsAroundPoint(cat, Ground(x, z), 2048, 'Enemy') or {}
+        local list = {}
+        for _, u in found do
+            if not Gone(u) then
+                local ux, uz = PosOf(u)
+                table.insert(list, { x = ux, z = uz, d = Dist(x, z, ux, uz), id = tostring(u:GetEntityId()) })
+            end
+        end
+        table.sort(list, function(a, b)
+            if a.d ~= b.d then return a.d < b.d end
+            return a.id < b.id
+        end)
+        for i = 1, math.min(R17Naval.look, Count(list)) do
+            local c = list[i]
+            if probe:CanPathTo(Ground(c.x, c.z)) then return c.x, c.z end
+            local d = math.max(1, c.d)
+            for _, back in R17Naval.backs do
+                if back < d and back <= range then
+                    local px, pz = c.x + (x - c.x) / d * back, c.z + (z - c.z) / d * back
+                    if probe:CanPathTo(Ground(px, pz)) then return px, pz end
+                end
+            end
+        end
+    end
+    return nil
+end
+
 local function NextTarget(st, x, z, probe)
     local tx, tz = Target(st, st.cats.enemyBuilding, x, z, probe)
     if tx then return tx, tz end
@@ -6547,7 +6911,8 @@ local function BestTarget(st, cat, x, z, probe, ours, air)
     for i = 1, math.min(4, Count(scored)) do
         local c = scored[i]
         local rx, rz = Reach(probe, c.x, c.z, x, z)
-        if rx then return rx, rz, c.def end
+        -- [r17-2a] (the unit chosen, 4th: r17Raid keeps it while it stands)
+        if rx then return rx, rz, c.def, c.u end
     end
     return nil
 end
@@ -6772,7 +7137,10 @@ local function Waves(st, cat, poolName, groupsName, waveName, isAir)
             elseif (not g.tx) or idle * 2 >= n then
                 -- (bombers of the smart levels raid the least defended economy)
                 if isAir and L.smart then tx, tz = BestTarget(st, st.cats.enemyEconomy, x, z, nil, Strength(g.units), true) end
-                if not tx then tx, tz = NextTarget(st, x, z, (not isAir) and g.units[1] or nil) end
+                if not tx then
+                    if L.r17NavalReach and poolName == 'navalPool' then tx, tz = NavalTarget(st, x, z, g.units[1])
+                    else tx, tz = NextTarget(st, x, z, (not isAir) and g.units[1] or nil) end
+                end
             end
             -- (the same target again within ten seconds: left as it is. Given every step, the units stopped shooting to
             -- take the order again and again)
@@ -6808,7 +7176,7 @@ local function EnemyPoints(st)
     return st.enemyPoints
 end
 
--- (round 3, the planner's step 2: the pickets' posts: eight on a ring of 75 round the hold point, then our outlying
+-- (round 3, plan step 2: the pickets' posts: eight on a ring of 75 round the hold point, then our outlying
 -- extractors (over 150 from home, the farthest first, 40 apart), then three points 200 out towards each enemy; each
 -- scout, in id order, to its post, again when it is idle away from it)
 function Pickets(st)
@@ -6889,8 +7257,8 @@ local function Scouts(st)
         st.enemyPoints = pts
     end
     local pts = st.enemyPoints
-    -- (the strike's levels, the user, 2026-12-01: the bombers follow the scouts, and both "stay away from the main
-    -- base". The air scouts' round is the outer points of the enemy's side, those 130 and more from its start, four
+    -- (the strike's levels, by request: the bombers follow the scouts, and both keep away from the enemy's main
+    -- base. The air scouts' round is the outer points of the enemy's side, those 130 and more from its start, four
     -- in turn and home, and never its start; what they fly over, the bombers behind them bomb)
     if st.L.strike and not st.outerPoints then
         local outer = {}
@@ -7035,6 +7403,14 @@ end
 -- side of the map, go round anything that outweighs them, and patrol the enemy side's mass points when nothing is
 -- known. The strongest AIs live on a hundred engineers reclaiming in the open; every one killed is its income.
 
+-- [r17-2a] (r17Raid) a group's pick (BestTarget's unit, a mass point to patrol, or nothing found) is held for `steps` of
+-- the army's steps while the group stays whole (`hurt`: its strength over that share of what it was at the pick), its
+-- unit stands and it has not got there; then, or at once otherwise, it picks again. At most `perStep` groups with a
+-- target pick again in one step; the others hold theirs a step more: the groups picked together and fell due together,
+-- 14 BestTarget scans of the whole map in one step (the 1v1 timing run ta4-1v1, 30-35 min: 31 beats over 100 ms, the
+-- AI's thread 92-109 ms in them)
+R17Raid = { steps = 4, hurt = 0.97, perStep = 3 }
+
 local function Raiders(st)
     local L = st.L
     local raids = st.raids or {}
@@ -7077,7 +7453,23 @@ local function Raiders(st)
             local ours = Strength(g.units)
             -- threatened: what fights near the group outweighs it: away, towards home
             local near = EnemyNear(st, x, z, 40, false)
+            -- [r17-2a] (r17Raid: the pick held since the last one, while it holds; see R17Raid)
+            local p = L.r17Raid and g.pick
+            local held = false
+            if p and near <= ours * (L.raidFlee or 1.2) and st.tick - p.tick < R17Raid.steps * L.step and ours >= p.ours * R17Raid.hurt then
+                if p.kind == 'none' then held = true
+                elseif g.tx and Dist(x, z, g.tx, g.tz) >= 20 then held = (p.kind == 'point') or not Gone(p.u) end
+            end
+            -- (the step's budget of picks: a group with an order and not threatened waits a step past it)
+            if L.r17Raid then
+                if st.r17RaidTick ~= st.tick then st.r17RaidTick, st.r17RaidN = st.tick, 0 end
+                if not held and p and g.tx and near <= ours * (L.raidFlee or 1.2) and st.r17RaidN >= R17Raid.perStep then
+                    held = true
+                    st.r17RaidLate = (st.r17RaidLate or 0) + 1
+                end
+            end
             if near > ours * (L.raidFlee or 1.2) then
+                g.pick = nil
                 if (not g.fled) or st.tick - g.fled > 50 then
                     g.fled, g.tx = st.tick, nil
                     local d = math.max(1, Dist(x, z, st.x, st.z))
@@ -7085,22 +7477,41 @@ local function Raiders(st)
                     IssueClearCommands(g.units)
                     IssueMove(g.units, Ground(fx, fz))
                 end
+            elseif held then
+                -- (the same order stands, renewed after 150 ticks as before)
+                if p.kind ~= 'none' and g.tx and st.tick - (g.issued or 0) > 150 then
+                    g.issued = st.tick
+                    IssueClearCommands(g.units)
+                    IssueAggressiveMove(g.units, Ground(g.tx, g.tz))
+                end
             else
-                local tx, tz = BestTarget(st, st.cats.enemyEconomy, x, z, g.units[1], ours, false)
+                local tx, tz, _, tu = BestTarget(st, st.cats.enemyEconomy, x, z, g.units[1], ours, false)
+                local pickKind = tx and 'unit' or 'none'
                 if not tx then
                     -- nothing known: the enemy side's mass points in turn, those not seen lately first
                     local pts = EnemyPoints(st)
-                    local best, bestD
+                    -- [r17-perf] (round 17: the points nearest first (equals in the list's order) and Reach asked until one
+                    -- answers: the point it was before (the nearest one Reach answers, the first of equals), without the
+                    -- searches of the nearer ones a later point beat and of the chosen one twice; the same answers)
+                    local cand, k = {}, 0
                     for i, s in pts do
+                        k = k + 1
                         local last = g.visited[i] or -9999
-                        if st.tick - last > 1800 then
-                            local d = Dist(x, z, s.x, s.z)
-                            if (not bestD or d < bestD) and Reach(g.units[1], s.x, s.z, x, z) then best, bestD = i, d end
-                        end
+                        if st.tick - last > 1800 then table.insert(cand, { i = i, d = Dist(x, z, s.x, s.z), k = k }) end
+                    end
+                    table.sort(cand, function(a, b)
+                        if a.d ~= b.d then return a.d < b.d end
+                        return a.k < b.k
+                    end)
+                    local best
+                    for _, c in cand do
+                        local rx, rz = Reach(g.units[1], pts[c.i].x, pts[c.i].z, x, z)
+                        if rx then best, tx, tz = c.i, rx, rz break end
                     end
                     if best then
-                        tx, tz = Reach(g.units[1], pts[best].x, pts[best].z, x, z)
-                        if tx and Dist(x, z, tx, tz) < 20 then g.visited[best] = st.tick tx = nil end
+                        -- [r17-2a] (r17Raid: a point got to is no pick to hold; the next is looked for next step)
+                        pickKind = 'point'
+                        if tx and Dist(x, z, tx, tz) < 20 then g.visited[best] = st.tick tx = nil pickKind = nil end
                         g.point = best
                     end
                 end
@@ -7112,16 +7523,22 @@ local function Raiders(st)
                     g.visited[g.point] = st.tick
                     g.tx = nil
                 end
+                if L.r17Raid then
+                    g.pick = pickKind and { tick = st.tick, ours = ours, kind = pickKind, u = tu } or nil
+                    st.r17RaidPicks = (st.r17RaidPicks or 0) + 1
+                    st.r17RaidN = (st.r17RaidN or 0) + 1
+                end
             end
+            if L.r17Raid and held then st.r17RaidHeld = (st.r17RaidHeld or 0) + 1 end
         end
     end
     st.raids = alive
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
--- The hunt (the user's plan, 2026-12-01 evening, the levels with `hunt`): "send the commander forward after building
--- three factories and focus target its engineers to stop its reclaim and destroy its mass gen. Now don't go on wild
--- goose chases". Once three land factories stand, the commander and an escort of up to eight tanks go for the
+-- The hunt (the plan, the levels with `hunt`): once three factories stand, the commander goes
+-- forward and targets the enemy's engineers, to stop its reclaim, and its mass generators, without
+-- long chases. Once three land factories stand, the commander and an escort of up to eight tanks go for the
 -- enemy's engineers and extractors known within reach of our start and no deeper than half way to the enemy, the
 -- engineers first and shot one by one; with nothing known the commander works the richest field on the far edge of
 -- our side, where the enemy's engineers come to reclaim. It comes home hurt, when more than it can fight stands
@@ -7351,8 +7768,8 @@ local function Hunt(st)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
--- The strike (the user's plan, 2026-12-01 evening, the levels with `strike`): "just send bombers or other things to
--- large pieces of mass on their side they'd try to reclaim first". Bombers in groups of three patrol over the richest
+-- The strike (the plan, the levels with `strike`): bombers or other units sent to the large pieces of
+-- reclaim on the enemy's side that it would reclaim first. Bombers in groups of three patrol over the richest
 -- field of reclaim on the enemy's side nearest its start, where its engineers must come, and bomb what they find;
 -- a field going down between two counts is being worked and counts double. A field that grows guns, or is bare, is
 -- left for the next.
@@ -7629,7 +8046,7 @@ local function R6Guards(st)
     end
 end
 
--- (round 6 step E, Fable's review 5: the stall from arrival to the first extractor) every 5 s, for each outbound
+-- (round 6 step E, review 5: the stall from arrival to the first extractor) every 5 s, for each outbound
 -- builder whose first extractor is not up: its order, the AI's job behind it, moving or building, how far its point
 -- is, the point's state, what it works on and how far, and the mass stored and coming in. Logging only
 local kCmd = { [2] = 'move', [8] = 'build', [9] = 'assist', [15] = 'guard', [19] = 'reclaim', [20] = 'repair', [35] = 'attackmove', [7] = 'factorybuild', [1] = 'stop' }
@@ -7663,7 +8080,7 @@ local function R6OutWhy(st)
 end
 
 -- (round 6 step E2) each outbound builder: when it reached its first cluster, and when its first extractor there stood
--- (round 6, Fable's side check) at 12:00, once: each mass point nearer our home than any enemy's: ours, theirs,
+-- (round 6, the side check) at 12:00, once: each mass point nearer our home than any enemy's: ours, theirs,
 -- claimed or free; whether a T1 engineer of ours can path to it; under water or not; the engineer's motion type
 local function R6PathCheck(st)
     if not st.L.r6PathLog or st.r6PathDone or st.tick < 7150 then return end
@@ -7815,7 +8232,7 @@ local function R6OutTrack(st)
 end
 
 -- =================================================================================================================
--- Round 11 (Fable's plan, archive/ai-plans/round-11-plan.md, "Fight", 2026-12-04): N1, the navy (st.L.r11Navy), and
+-- Round 11 (the plan, archive/ai-plans/round-11-plan.md, "Fight", 2026-12-04): N1, the navy (st.L.r11Navy), and
 -- M1, the missile defence (st.L.r11Tmd), each its own flag, both off. Module functions, not locals (Factories, JobBP
 -- and JobCore are near Lua 5.0's 32 upvalues), their numbers in R11K. With both flags off none of it runs.
 -- The step-1 reading, from round 10's logs (seed 777, both starts, H0 and H1; r6shadow's ten games):
@@ -8435,7 +8852,9 @@ end
 -- commander under 60% to repair it, every 1.2 s, the one building beside it among them (fixed there).
 R13K = { from = 5400, share = 0.15, approachOut = 80, approachR = 40, acuEnergy = 600, acuRetry = 1200, seatR = 45, postFar = 260,
     ringR = 45, ringN = 6, assist = 4,
-    t2Want = 2, t2Every = 600, defKinds = { keep = true, strong = true, post = true, r13def = true, r11tmd = true, defence = true } }
+    t2Want = 2, t2Every = 600, defKinds = { keep = true, strong = true, post = true, r13def = true, r11tmd = true, defence = true,
+    -- ([r17-2a] the volley's launchers and the experimentals as defence-board jobs, eco/defence.lua: ai.lua R17Experimental)
+    volley = true, experimental = true, navalAA = true, torpedo = true } }
 
 -- the defence share of our mass since 9:00: share, under the limit. Our defences, shields and missile defences that stand
 -- now (the unfinished by how far they are built), less those of 9:00, against the mass our extractors made and our
@@ -8665,7 +9084,11 @@ function R13Say(st)
     local okD, D = pcall(import, '/moho64ui/reforged/eco/defence.lua')
     local summary = (okD and D and D.Summary) and D.Summary(st) or '-'
     LOG(string.format('Reforged def army %d: %s: defences standing %d (%s); share of spending since 9:00 %.0f%%; the commander %s; %s',
-        st.index, R6T(st.tick), n, table.concat(parts, ', '), share * 100, S.enhDone and ('holds ' .. tostring(S.enh)) or (S.enhTick and 'upgrading or refused' or 'without its tier 2'), summary))
+        st.index, R6T(st.tick), n, table.concat(parts, ', '), share * 100, S.enhDone and ('holds ' .. tostring(S.enh)) or (S.enhTick and 'upgrading or refused' or 'without its tier 2'), summary)
+        -- ([r17-2a] bpAnchor's counts, the volley's and the experimentals')
+        .. (st.L.bpAnchor and string.format('; anchor: topped up %d, held at six %d', st.bpAnchorAt or 0, st.bpAnchorCap or 0) or '')
+        .. (st.L.volley and string.format('; volleys %d', st.volleys or 0) or '')
+        .. (st.L.r17Exp and string.format('; experimentals begun %d, helps %d, carried on %d', st.r17ExpBegun or 0, st.r17ExpHelps or 0, st.r17ExpResumes or 0) or ''))
 end
 
 local function Army(st)
@@ -8807,6 +9230,10 @@ local function Status(st)
         LOG("Reforged AI: army " .. st.index .. " refused: " .. table.concat(parts, ", "))
         st.why = nil
     end
+    -- [r17-2a] (r17Raid: the raid groups' picks and the steps a pick was held, so far)
+    if st.L.r17Raid and (st.r17RaidPicks or 0) > 0 then
+        LOG(string.format("Reforged AI: army %d raids: %d groups, %d picks, %d steps held (%d of them by the step's budget)", st.index, Count(st.raids or {}), st.r17RaidPicks or 0, st.r17RaidHeld or 0, st.r17RaidLate or 0))
+    end
     if st.L.reclaim then
         local land, air = WantedFactories(st)
         local upgrading = 0
@@ -8852,7 +9279,7 @@ local function Status(st)
                 table.insert(parts, '(outbound left/arrived/first: ' .. table.concat(ob, ', ') .. ')')
             end
         end
-        -- (bp21: the reclaimers, and how many have another reclaimer within 20: the user's "spread out")
+        -- (bp21: the reclaimers, and how many have another reclaimer within 20: how spread out they are)
         do
             local rec = {}
             for _, e in st.engineers do
@@ -8959,7 +9386,7 @@ end
 
 local function Run(brain, level)
     -- (the armies' first units are made after the brains: wait for them, each army a tick apart; a test's tuning
-    -- may add a tick, the planner's noise check of round 4: the same AI a tick later)
+    -- may add a tick, the noise check of round 4: the same AI a tick later)
     local tune = rawget(_G, 'ReforgedTuning')
     WaitTicks(10 + brain:GetArmyIndex() + ((type(tune) == 'table' and tune.noop) or 0))
     if not Spots then Spots = MakeSpots() end

@@ -312,6 +312,13 @@ class WorldSource {
     if (id != 0xffffffffu) out->push_back(id);
   }
   virtual void UnitsIn(float x0, float y0, float x1, float y1, std::vector<uint32_t>* out) = 0;
+  // [reclaimhover] (2026-12-09) The game's prop (a tree, a rock, a wreck) drawn under a point of the picture last drawn,
+  // within `tolerance` pixels of its model's box (the renderer's WorldPicture::PropAt): where it stands, for the
+  // simulation to be asked which prop that is. False: none, or a source without the renderer's picture.
+  virtual bool PropAt(float x, float y, float tolerance, float place[3]) {
+    (void)x, (void)y, (void)tolerance, (void)place;
+    return false;
+  }
   // The life bars of the frame about to be shown (after Draw): for each unit with bars, the middle
   // of its bars and their lower edge, in the picture's pixels (where the original puts a unit's
   // custom name). Empty when not known.

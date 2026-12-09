@@ -313,6 +313,9 @@ struct Frame {
   // Blueprint ids the units ("uel0201") and projectiles ("/projectiles/.../x_proj.bp") refer to.
   // The list only grows, so an index stays valid.
   const std::vector<std::string>* blueprints = nullptr;
+  // [fatboychoice] Its units' poses carried over to the models they are drawn with where those are another folder's
+  // (display_models.h, DisplayPoses: done once a frame; false again each time the frame is filled anew: FrameAt)
+  bool displayPosed = false;
 };
 
 // Fills `out` with the units of beat `a`, each moved the share `t` (0..1) of the way to where the

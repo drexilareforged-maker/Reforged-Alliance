@@ -321,6 +321,11 @@ class World {
   // and 10 pixels; the nearest to the point on the screen first (by where the unit stands), each once. Units whose whole
   // mesh is hidden are not found. The interface chooses among them by its own rules (carriers, parents, armies).
   void UnitsAt(float x, float y, float tolerance, std::vector<uint32_t>* out) const;
+  // [reclaimhover] (2026-12-09, render/prop_pick.cpp) The game's prop (a tree, a rock, a wreck: the map's own and those
+  // made in the game, not the render-only decor) drawn under a point of the screen: the line of sight against each one's
+  // model box as it is drawn, grown by `tolerance` pixels, nearest the eye first (a box passed through before one only
+  // come near). *place: where that prop stands (its own place, as the simulation has it). False: none.
+  bool PropAt(float x, float y, float tolerance, Vec3* place) const;
 
   // --- what the player's interface shows in the world; each stays as set until it is changed ---
   // The units shown as selected (entity ids): a ring on the ground under each, and its strategic

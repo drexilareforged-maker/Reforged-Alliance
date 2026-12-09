@@ -588,6 +588,11 @@ class WorldPicture {
   // the next map opened. The picture's alone (the simulation keeps the map's blueprints): every player may pick his own.
   // A player's option.
   void SetSeason(Season season);
+  // [fatboychoice] (2026-12-09, game ui-51) The units drawn from one of Reforged's own model folders in place of the
+  // game's own models (ModelCache::SetDisplayModels; display_models.h): the options on ("fatboy"; none: every unit its
+  // own). Taken in as a world is made (Open, BeginMap, a world made anew after the device was lost): a change shows from
+  // the next map opened. The picture's alone: the simulation poses the game's own skeletons. A player's option.
+  void SetDisplayModels(const std::vector<std::string>& options);
   // Buildings shown as ghosts while their site is chosen: green where the site is free, red where not.
   struct BuildPreview {
     std::string blueprint;  // the unit's blueprint id ("ueb0101")
@@ -778,6 +783,8 @@ class WorldPicture {
   // `tolerance` pixels (ui_SelectTolerance), or far off its icon's middle within that and 10 pixels; nearest the point on the
   // picture first. Units whose whole mesh is hidden are left out. (UnitAt is its first within 10 pixels.)
   void UnitsAt(float x, float y, float tolerance, std::vector<uint32_t>* out) const;
+  // [reclaimhover] The game's prop drawn under a point of the picture (World::PropAt): where it stands. False: none.
+  bool PropAt(float x, float y, float tolerance, Vec3* place) const;
 
   // The height of what one stands on at a place of the map (ground or water surface).
   float GroundHeight(float x, float z) const;

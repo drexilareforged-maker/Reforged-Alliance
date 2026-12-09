@@ -185,8 +185,8 @@ function SC64SavedGameNote()
     LOG("SupCom 64: the saved game has caught up at tick " .. tostring(GameTick()))
 end
 
--- [supcom-fork] Spectating (SupCom 64, the user, 2026-11-29: "a spectate option so I can watch them all fight while
--- being able to see everything", and "select a player in game so I can only see what they see"): a game the player
+-- [supcom-fork] Spectating (SupCom 64, requested: a spectate option to watch every army with
+-- everything visible, and a player picked in the game to see only what that player sees): a game the player
 -- watches from its start (the launcher's skirmish with no slot of his, or FAF's lobby's Go Observer) shows the whole
 -- map; the score list then gives each army's view (a click on its name: the console's SetFocusArmy) and the whole
 -- map again (its Observer line): FAF's list did it, on the original's scripts our hook of score.lua (2026-12-08). Said once as the game comes up, as players may not know the score list does it.
@@ -212,8 +212,8 @@ function SC64SpectatorNote()
     if not announced then print("You are spectating. Click a player's name in the score list to see only what they see.") end
 end
 
--- [supcom-fork] The commander's build menu at the start (2026-12-01; the user: "when the game starts the commander is
--- highlighted but nothing buildable appears unless I click off and reclick the commander"). The original's
+-- [supcom-fork] The commander's build menu at the start (reported: at the start the commander was
+-- selected but showed nothing to build until clicked off and on again). The original's
 -- OnFirstUpdate selects the commander once, three seconds after the first frame. Here the first frame and the warp-in
 -- do not keep the original's pace: the commander may still be warping in then (unselectable, busy, its orders blocked
 -- for its first 2.1 s), so the one selection is refused, or made before the panels can show what it builds, and nothing
@@ -262,6 +262,29 @@ do
         -- (not in a Vanilla game: /moho64ui/reforged/mode.lua)
         local ok, why = pcall(function() if not import('/moho64ui/reforged/mode.lua').Vanilla() then import('/moho64ui/reforged/hud.lua').Create() end end)
         if not ok then WARN("Reforged in-game information: " .. tostring(why)) end
+    end
+end
+
+-- [birdsgrass] Birds and Grass (the Options' Remastered tab, ui/data/stock/hook/lua/options/options.lua) at each game's
+-- start: Off in a Vanilla game (/moho64ui/reforged/mode.lua), whatever the profile says (the rows turn them on again for
+-- that game); in the others as the player's profile has them, On where it has none. (The front end writes every row's
+-- value into the profile at its start, before any game is known, so a Vanilla default could not live in the row. The
+-- program keeps its looks from one game to the next: a Vanilla game's Off is put back for the next one.)
+do
+    local OnFirstUpdateBeforeBirdsGrass = OnFirstUpdate
+    function OnFirstUpdate()
+        local ok, why = pcall(function()
+            local vanilla = import('/moho64ui/reforged/mode.lua').Vanilla()
+            local kept = import('/lua/user/prefs.lua').GetFromCurrentProfile('options') or {}
+            for _, key in {'remaster_birds', 'remaster_grass'} do
+                local value = kept[key]
+                if value ~= 0 and value ~= 1 then value = 1 end
+                if vanilla then value = 0 end
+                ConExecute(key .. " " .. tostring(value))
+            end
+        end)
+        if not ok then WARN("Birds and Grass: " .. tostring(why)) end
+        OnFirstUpdateBeforeBirdsGrass()
     end
 end
 

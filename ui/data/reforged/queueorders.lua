@@ -1,6 +1,6 @@
--- Reforged's orders for a factory's queued units (ours, 2026-12-03; the user: "when you have something queued in a
--- factory you can select that queued item and give it commands different than the factory itself. If something
--- individual wasn't selected for a queued item then it just follows the orders the factory has"). The interface's
+-- Reforged's orders for a factory's queued units (ours, 2026-12-03; requested: a factory's
+-- queued item can be selected and given orders of its own, different from
+-- the factory's; an item given none follows the factory's orders). The interface's
 -- half; the simulation's is our hook of /lua/SimCallbacks.lua (ReforgedQueueOrders).
 --
 -- With one factory selected, Alt and a left click on an item of its build queue (the row under the build icons)
@@ -49,9 +49,9 @@ local function NameOf(id)
     return name or id
 end
 
--- (2026-12-03, the user: "if you hit alt and right click something in queue it now adds that item twice in queue, so
--- not make it so the number goes up but actually adds it again. Example would be engineer, tank, engineer. This allows
--- me to give different directions to different engineers being built in the queue") Alt and a right click on a queue
+-- (requested: Alt and a right click on a queued item adds it again as an
+-- entry of its own, not a higher count (engineer, tank, engineer), so that
+-- each engineer built can be given different orders) Alt and a right click on a queue
 -- item puts one more of it at the queue's end as an entry of its own: the panel shows it apart even beside an entry of
 -- the same unit (its order, by the engine's command id, is marked here), so Alt and a left click can give it orders of
 -- its own. The marks are this interface's only; the simulation's queue is the game's own.

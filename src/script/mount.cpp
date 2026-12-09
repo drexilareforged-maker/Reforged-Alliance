@@ -85,18 +85,20 @@ bool MountFromInitFile(const std::string& initFile, const std::map<std::string, 
   }
   if (!init.DoString(*src, "@" + hostfs::DisplayPath(initFile))) return false;
 
-  // [reforged-art] (2026-12-08) Reforged's own art, made for the project (the Fatboy's community-made model first: its
-  // meshes, skeleton, build animation and textures under the original's names, data/art/units/uel0401): mounted at /
-  // before the init file's folders, so its files are the ones found (the first mount wins) and the rest are the game's.
-  // Here, so every program that mounts the game (the game, the simulation's tools, the replay timeline's scan) mounts it
-  // the same way: the simulation poses the new model's bones, so every player and every replay must read the same files.
+  // [reforged-art] (2026-12-08) Reforged's own art, made for the project (the Fatboy's community-made model first,
+  // data/art/units/uel0401). [fatboychoice] (2026-12-09, game ui-51: each player's own choice) Mounted at
+  // /reforged-art, where it shadows none of the game's files: the simulation reads the original game's own Fatboy again
+  // (its skeleton, its build animation), for every player and every replay alike, and only the renderer reads these
+  // files, for a player who chooses them (the Options' Fatboy Model; data/art/display_models.bp names each unit drawn
+  // from a folder here, render/display_models.h). Until ui-51 it was mounted at / before the init file's folders, so the
+  // simulation posed the community skeleton. Here, so every program that mounts the game mounts it the same way.
   // Beside the program (a build: <build>/../data/art) or in its source tree; none there, nothing mounted.
   {
     std::string programDir = hostfs::ProgramFolder();
     if (programDir.empty()) programDir = ".";
     for (const std::string& art : {programDir + "/../data/art", programDir + "/data/art"}) {
       if (!hostfs::IsDirectory(art)) continue;
-      if (!skipped(art)) vfs.Mount(art, "/");
+      if (!skipped(art)) vfs.Mount(art, "/reforged-art");
       break;
     }
   }

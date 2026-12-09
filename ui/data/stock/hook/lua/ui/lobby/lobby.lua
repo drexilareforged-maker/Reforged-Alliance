@@ -10,7 +10,9 @@
 -- The lobby keeps its controls (GUI) and its connection (lobbyComm) in locals of its module, which a hook does not
 -- see: they are read through the game's SetSlotInfo, which uses both. If a later lobby changes that, the entry and
 -- the dialog are left out and the slots stay as the game makes them.
-do
+-- [menu-skirmish] (2026-12-09, game ui-51) only on a lobby that has GetAIPlayerData: the original game's has none, and
+-- reading it stopped the whole lobby loading (the main menu's Skirmish did nothing; the launcher's battles never load this file)
+if rawget(getfenv(1), 'GetAIPlayerData') then
     local kSettingsKey = 'remaster_ai_settings'
     local kChoices = {
         {

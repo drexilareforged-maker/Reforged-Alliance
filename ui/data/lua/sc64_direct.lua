@@ -1,5 +1,5 @@
--- [supcom-fork] An online battle started straight from the launcher's lobby (SupCom 64 step 6 task E, 2026-11-30; the
--- user: "move the multiplayer lobby to the launcher and not the game. It should be just like skirmish"). The lobby
+-- [supcom-fork] An online battle started straight from the launcher's lobby (SupCom 64 step 6 task E; requested:
+-- the multiplayer lobby in the launcher, not in the game, working as the Skirmish page does). The lobby
 -- itself (map, options, starts, Ready, chat) is the launcher's, kept on our server; by the time this runs the host
 -- has launched it. No lobby screen: one screen says who the game is connecting to. FAF's automatch lobby
 -- (autolobby.lua: connect, then launch with a given setup) is the idea; this one takes our setups, with AIs, options

@@ -81,6 +81,10 @@ void WorldLooks(render::World& w, const LookSettings& looks, bool photoLook) {
   w.ribbons.tracers = looks.tracers;
   w.ribbons.contrailVapour = looks.contrailVapour;  // (Vapour Contrails: vapour, or the earlier bright trail; render 74a8c0c7)
   w.surroundTreeShadows = looks.outsideShadows;  // (Shadows of Trees Outside the Map; render ffc7877c)
+  // [birdsgrass] Birds and Grass: the Ground Detail bundle's wildlife and ground cover left out where the player has them
+  // off (WorldPicture's bundle lays them on again as Ground Detail says when either is turned on: SetGroundDetail below)
+  if (!looks.birds) w.wildlife = false;
+  if (!looks.grass) w.groundCover = false;
   w.terrain.richGround = looks.richGround && looks.fidelity >= 1;  // (Fidelity Low: plain ground)
   w.ao.strength = looks.fidelity >= 1 ? 1.0f : 0.0f;
   w.shadowsOn = looks.shadows >= 1;
@@ -556,6 +560,12 @@ struct GameSession::Picture : WorldSource {
   }
   uint32_t UnitAt(float x, float y) override { return picture.UnitAt(x, y); }
   void UnitsAt(float x, float y, float tolerance, std::vector<uint32_t>* out) override { picture.UnitsAt(x, y, tolerance, out); }
+  bool PropAt(float x, float y, float tolerance, float place[3]) override {  // [reclaimhover]
+    render::Vec3 at;
+    if (!picture.PropAt(x, y, tolerance, &at)) return false;
+    place[0] = at.x, place[1] = at.y, place[2] = at.z;
+    return true;
+  }
   void UnitsIn(float x0, float y0, float x1, float y1, std::vector<uint32_t>* out) override {
     picture.UnitsIn(x0, y0, x1, y1, out);
   }
@@ -705,7 +715,8 @@ struct GameSession::Picture : WorldSource {
     if (!lookApplied || looks.softShadows != lookNow.softShadows) picture.SetSoftShadows(looks.softShadows);
     if (!lookApplied || looks.rayTracing != lookNow.rayTracing) picture.SetRayTracing(looks.rayTracing);
     if (!lookApplied || looks.weatherEffects != lookNow.weatherEffects) picture.SetWeatherEffects(looks.weatherEffects);
-    if (!lookApplied || looks.groundDetail != lookNow.groundDetail) picture.SetGroundDetail(looks.groundDetail);  // (request 33)
+    if (!lookApplied || looks.groundDetail != lookNow.groundDetail || looks.birds != lookNow.birds || looks.grass != lookNow.grass)
+      picture.SetGroundDetail(looks.groundDetail);  // (request 33; [birdsgrass] and again when Birds or Grass changes)
     if (!lookApplied || looks.frameGeneration != lookNow.frameGeneration) picture.SetFrameGeneration(looks.frameGeneration);  // (34)
     ApplyLens();  // (Cinematic Lens Blur: only while the cinematic camera shows)
     if (render::World* w = picture.world()) WorldLooks(*w, looks, !lookApplied || looks.photoLook != lookNow.photoLook);
@@ -1496,7 +1507,7 @@ ReplayTimelineSource* GameSession::GameMoments(bool start) {
 
 // [supcom-fork] A game played (not a replay): its moments found as it is played, for its score screen. Before
 // (2026-11-28) they were found once the game was over by playing its replay a second time on one thread: 884 s
-// after the user's 71-minute game of 8 armies, the frames down to some 25 a second meanwhile. The watch makes the
+// after a 71-minute game of 8 armies, the frames down to some 25 a second meanwhile. The watch makes the
 // scan's own reads (moho::MomentsWatch) on this game's sim after each beat (NotePictureBeat); the hits and impacts
 // it needs are kept for a game played even without a picture (the load's flags). From FinishLoad: after the beats
 // run in the load (kAheadTicks, before anything can fight), before the next.
@@ -2607,6 +2618,13 @@ void GameSession::ReadLookOptions(lua_State* L, int options) {
   const std::string edge = option("RemasterMapEdge");
   if (edge == "frame" || edge == "beyond" || edge == "mirror") skyNow_.edge = edge;
   else if (edge == "surround") skyNow_.edge = "beyond";  // (the choice of 2026-11-09, the default since the 10th)
+  skyNow_.vanilla = option("ReforgedMode") == "vanilla";  // [fatboychoice] (the lobby's Reforged or Vanilla: /moho64ui/reforged/mode.lua)
+}
+
+// [fatboychoice] (game_session.h)
+std::vector<std::string> GameSession::DisplayModelsWanted(bool game) const {
+  if (game && skyNow_.vanilla) return {};
+  return Looks().displayModels;
 }
 
 namespace {
@@ -2898,7 +2916,7 @@ void GameSession::ResumeBeatOrders(std::string* orders) {
 
 // [supcom-fork] The last game's replay kept before the next game writes over it. The original keeps only LastGame, so
 // every game before the last was lost unless saved by hand (2026-11-28: a test game started from the launcher wrote
-// over the user's own last game). Moved to Game_<when it was last written>.SCFAReplay beside it, its bookmarks file
+// over a player's own last game). Moved to Game_<when it was last written>.SCFAReplay beside it, its bookmarks file
 // with it, so the game's Replay dialog and the launcher's Replays page list it. One under kKeepMinBytes is left to be
 // written over: a game left in its first seconds (a restart). Nothing is deleted here.
 static void KeepLastGame(const std::filesystem::path& folder) {
@@ -3967,6 +3985,7 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
     p.SetSeason(static_cast<render::Season>(MenuSeason(map)));
     p.SetTextureDetail(Looks().textureDetail);
   }
+  p.SetDisplayModels(DisplayModelsWanted(game));  // [fatboychoice] (the player's Fatboy Model; none in a Vanilla game)
   const bool begun = p.BeginMap(map, before);
   // (the game's hour and weather for the warm frames: the sky, clouds and light shafts made for them while it opens,
   // not in the game's first frame; SetDayAndWeather follows after the swap as before: DressGamePicture)
@@ -5022,6 +5041,45 @@ void GameSession::PushDeviceState(lua_State* L) {
     boolean("originalLook", w->look == render::Look::Original);
     boolean("tracers", w->ribbons.tracers);
     boolean("contrailVapour", w->ribbons.contrailVapour);
+    // [birdsgrass] (tests: ui/tests/birds_grass.lua) the birds and the grass: drawn or not, their sizes in map units, the
+    // last frame's counts, the flocks' homes (land flocks: their wood's middle at its crowns' height)
+    boolean("wildlife", w->wildlife);
+    boolean("groundCover", w->groundCover);
+    num("bladeHeight", w->grass.bladeHeight);
+    num("plantTallest", w->grass.plantTallest);
+    num("modelTallest", w->grass.modelTallest);
+    num("grassBlades", w->grass.drawnBlades);
+    num("grassPlants", w->grass.drawnPlants);
+    num("birdsDrawn", w->wildlifeDraw.birdsDrawn);
+    num("flocksDrawn", w->wildlifeDraw.flocksDrawn);
+    num("birdFloorPixels", w->wildlifeDraw.birdFloorPixels);
+    num("birdsFadeFrom", w->wildlifeDraw.birdsFadeFrom);
+    num("birdsFadeTo", w->wildlifeDraw.birdsFadeTo);
+    num("pixel", w->wildlifeDraw.pixelAtOne);
+    num("birdsShare", w->wildlifeDraw.birdsShare);
+    lua_pushstring(L, "birdSpans");
+    lua_newtable(L);
+    for (int i = 0; i < 4; ++i) {
+      lua_pushnumber(L, render::Wildlife::kSpans[i] * w->wildlifeDraw.birdScale);
+      lua_rawseti(L, -2, i + 1);
+    }
+    lua_rawset(L, -3);
+    lua_pushstring(L, "flocks");
+    lua_newtable(L);
+    {
+      const std::vector<render::Wildlife::FlockInfo> flocks = w->wildlifeDraw.Nearest(render::Vec3{0, 0, 0}, render::Wildlife::kFlocksMost);
+      for (size_t i = 0; i < flocks.size(); ++i) {
+        lua_newtable(L);
+        num("x", flocks[i].home.x);
+        num("y", flocks[i].home.y);
+        num("z", flocks[i].home.z);
+        num("kind", flocks[i].kind);
+        num("state", flocks[i].state);
+        num("birds", flocks[i].birds);
+        lua_rawseti(L, -2, static_cast<int>(i) + 1);
+      }
+    }
+    lua_rawset(L, -3);
     boolean("outsideShadows", w->surroundTreeShadows);
     boolean("richGround", w->terrain.richGround);
     boolean("snowTracks", w->tracks.on);
@@ -5144,7 +5202,11 @@ void GameSession::OpenPicture() {
       const bool fromMenu = keepMenuMap_;
       keepMenuMap_ = false;
       const Kind kept = fromMenu ? Kind::Menu : Kind::Left;
-      if (wp.pending == Kind::None && wp.shows == kept && wp.shownMap == map_ && wp.picture.RestartMap()) {
+      // ([fatboychoice] the flight's world is taken over only where it draws the units as the game's will: a Vanilla game's
+      // world draws every unit the game's own, the menus' the player's choice)
+      const bool sameModels =
+          !fromMenu || !wp.picture.world() || wp.picture.world()->models.DisplayModelsOn() == DisplayModelsWanted(true);
+      if (wp.pending == Kind::None && wp.shows == kept && wp.shownMap == map_ && sameModels && wp.picture.RestartMap()) {
         wp.shows = Kind::Game;
         wp.fading = false;
         auto pic = std::make_unique<Picture>(&wp.picture);
@@ -5227,6 +5289,7 @@ void GameSession::OpenPicture() {
   // (Ray Tracing before Open: the surfaces' shaders are made for reflections when the map opens; the
   // renderer's request 31 follow-up. The first frame's looks block sets it again, harmlessly.)
   pic->picture.SetRayTracing(Looks().rayTracing);
+  pic->picture.SetDisplayModels(DisplayModelsWanted(true));  // [fatboychoice] (the player's Fatboy Model; none in a Vanilla game)
   std::string error;
   if (pic->picture.Open(vfs_, map_, &error)) {
     Looks().rayTracingSupported = pic->picture.RayTracingSupported() ? 1 : 0;  // (the Remastered tab's Ray Tracing)
@@ -5550,7 +5613,7 @@ bool GameSession::RunDueBeats(bool catchingUp) {
       // [supcom-fork] A paused beat (the game paused, or over: EndGame) moves no game time, and runs here in the
       // frame, not on the beats' thread. At a raised game speed the beats due piled up and ran one after another,
       // each with its picture's update and its sync to the interface's scripts: 10 a frame (due_'s cap), 160-225 ms
-      // frames for the whole time after the user's victory of 2026-11-28 21:37. A local game now runs one a frame at
+      // frames for the whole time after a victory of 2026-11-28 21:37. A local game now runs one a frame at
       // most, at ten a second (AdvanceClock). A network game keeps the lockstep's pace, a replay its stream's.
       if (!net_ && !catchingUp) {
         NoteBeat();
@@ -6063,7 +6126,7 @@ std::vector<GameSession::NetClient> GameSession::NetClients() const {
 
 NetGameLink* GameSession::netLink() const { return net_ ? net_->link.get() : nullptr; }
 
-// [supcom-fork] Game fix 20 (2026-11-30; the user's online game: "when I left he told me it froze"). A player who
+// [supcom-fork] Game fix 20 (2026-11-30; reported from an online game: when one player left, the game froze for the other). A player who
 // quits a game goes through FAF's SafeQuit, which calls SessionEndGame() before it closes the program; the menu's
 // End Game does the same before the score screen. SessionEndGame is an order in the command stream (EndGame: the
 // simulation runs one more beat and stands), and in a network game every player's simulation takes every order:

@@ -19,6 +19,13 @@
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
 namespace render {
+// [trails] (tests only; ribbons.cpp) whether a test measures the trails, and what a trail is on
+bool TrailsMeasuredForTests();
+void TagTrailForTests(uint32_t trail, const std::string& label);
+void NoteTrailFrameForTests(uint32_t trail, bool here, bool hidden);
+}  // namespace render
+
+namespace render {
 namespace {
 
 constexpr uint32_t kNone = 0xffffffffu;
@@ -701,8 +708,36 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
   } else if (f == "CreateTrail") {
     e.kind = Kind::Trail;
     e.attached = true;
+    // [trails] (2026-12-09, a player's pictures of the live game: "a bright whitish streak a few tank-lengths long hanging
+    // in the air at an odd angle" over Strikers firing) The trail begins where its shell is drawn, not where the event
+    // says. The event's place is the shell's at the end of the beat that made it (the muzzle and one whole step on:
+    // 3.8 units for a Striker's shell), while [shellstart] draws a shell in its first beat from its muzzle on. So every
+    // trail's first place lay a step ahead of its shell, which then came out of the muzzle behind it: each trail of
+    // every faction began with a fold, a step out and back (turns of 178-180 degrees measured in every unit's trails,
+    // ui/tests/trails_fight.lua), and a tracer's swollen white head drawn on that fold made a white bar beside a
+    // thin bright line at an angle to it, a chevron. Where the frame draws the thing, the trail starts there: for a
+    // new shell its muzzle, as the original's first segment does (one a tick, from where the emitter was at the tick's
+    // start: docs/engine-answers.md, render 10).
+    {
+      Vec3 drawn;
+      Quat turn;
+      if (AttachPoint(frame, e.entity, e.bone, &drawn, &turn, &e.model)) e.position = drawn + Rotate(turn, e.offset);
+    }
     e.handle = ribbons_->StartTrail(e.blueprint, e.position, e.faction);
     if (!e.handle) return;
+    if (TrailsMeasuredForTests()) {  // [trails] (tests: what the trail is on, ribbons.cpp TagTrailForTests)
+      std::string on = "entity " + std::to_string(event.entity);
+      if (auto shot = projectileAt_.find(event.entity); shot != projectileAt_.end() && frame.blueprints) {
+        const FrameProjectile& p = frame.projectiles[shot->second];
+        on = (p.blueprint < frame.blueprints->size() ? (*frame.blueprints)[p.blueprint] : std::string("?")) + "|" +
+             (p.launcher && p.launcher < frame.blueprints->size() ? (*frame.blueprints)[p.launcher] : std::string("-")) + "|" +
+             std::to_string(event.entity);
+      } else if (auto unit = UnitAt(frame, event.entity); unit != frame.units.end() && unit->id == event.entity && frame.blueprints &&
+                                                         unit->blueprint < frame.blueprints->size()) {
+        on = "unit " + (*frame.blueprints)[unit->blueprint] + "|-|" + std::to_string(event.entity);
+      }
+      TagTrailForTests(e.handle, on + "|tick " + std::to_string(event.tick));
+    }
     e.unlisted = !Listed(frame, event.entity);  // [fogbeam] (as a beam's, below)
     e.unlistedUnseen = e.unlisted && !event.seen;
   } else if (f == "CreateBeamEmitter" || f == "CreateBeamEmitterOnEntity" || f == "CreateBeamEntityToEntity" || f == "AttachBeamEntityToEntity") {
@@ -969,6 +1004,7 @@ void Effects::Update(double tick, const Frame& frame) {
         break;
       }
       case Kind::Trail:
+        if (TrailsMeasuredForTests()) NoteTrailFrameForTests(e.handle, here, hidden);  // [trails] (tests)
         if (!hidden) ribbons_->MoveTrail(e.handle, e.position);
         if (here && !hidden && shotLight > 0) {  // (a glowing trail's head lights as a glow does)
           auto shot = projectileAt_.find(e.entity);

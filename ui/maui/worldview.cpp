@@ -1499,6 +1499,60 @@ class WorldView : public Control {
     }
   }
 
+  // [reclaimoverlay] OURS (game fix 42, 2026-12-09): labels a script hands this view to draw at places of the world
+  // (SetWorldLabels; the reclaim labels, /moho64ui/reforged/reclaimlabels.lua). Each is a text on a box of the back
+  // colour, 8 wider and 2 taller than the text, its middle at the place's point on the screen on whole pixels, the text
+  // 4 in and 1 down with a black shadow one pixel right and down: as a MAUI Text with its drop shadow on a solid Bitmap
+  // was drawn there. The view draws them every frame wherever its camera is, so the script works out which labels
+  // there are only when that changes and moves none itself (each label it moved cost six of its lazy variables set:
+  // about 2 ms a frame for 150 labels, measured here). Off the view's edges a label is not drawn.
+  struct WorldLabel {
+    float at[3] = {0, 0, 0};
+    std::string text;
+    float advance = 0;  // the text's width (StringAdvance, once when handed over)
+  };
+  std::vector<WorldLabel> worldLabels_;
+  std::string worldLabelFont_;
+  int worldLabelSize_ = 12;
+  uint32_t worldLabelColor_ = 0xffffffffu, worldLabelBack_ = 0xb4000000u;
+  struct DrawnWorldLabel {
+    size_t index;
+    Rect box;  // in the window's (the interface's) coordinates
+  };
+  void WorldLabelsToDraw(lua_State* L, const Rect& r, std::vector<DrawnWorldLabel>* out) {
+    out->clear();
+    if (miniMap || worldLabels_.empty() || worldLabelFont_.empty()) return;
+    WorldSource* source = UserState::From(L)->config().world;
+    if (!source || !pixels_) return;
+    const FontMetrics m = GetFontMetrics(worldLabelFont_, worldLabelSize_);
+    const float h = m.height + m.externalLeading + 2;
+    const float vw = r.x1 - r.x0, vh = r.y1 - r.y0;
+    for (size_t i = 0; i < worldLabels_.size(); ++i) {
+      const WorldLabel& l = worldLabels_[i];
+      float x = 0, y = 0;
+      if (!SrcProject(source, l.at, &x, &y) || !(x >= 0 && x <= vw && y >= 0 && y <= vh)) continue;
+      const float w = l.advance + 8;
+      const float bx = std::floor(r.x0 + x - w * 0.5f + 0.5f), by = std::floor(r.y0 + y - h * 0.5f + 0.5f);
+      out->push_back({i, {bx, by, bx + w, by + h}});
+    }
+  }
+  void DrawWorldLabels(lua_State* L, DrawTarget& target, const Rect& r) {
+    if (worldLabels_.empty()) return;
+    std::vector<DrawnWorldLabel> drawn;
+    WorldLabelsToDraw(L, r, &drawn);
+    if (drawn.empty()) return;
+    const FontMetrics m = GetFontMetrics(worldLabelFont_, worldLabelSize_);
+    target.SetClip(r);
+    for (const DrawnWorldLabel& d : drawn) {
+      target.FillRect(d.box, worldLabelBack_);
+      const std::string& text = worldLabels_[d.index].text;
+      const float x = d.box.x0 + 4, baseline = d.box.y0 + 1 + m.ascent;
+      DrawString(target, worldLabelFont_, worldLabelSize_, text, x + 1, baseline + 1, worldLabelColor_ & 0xff000000u);
+      DrawString(target, worldLabelFont_, worldLabelSize_, text, x, baseline, worldLabelColor_);
+    }
+    target.ClearClip();
+  }
+
   // The economy overlay (RenderOverlayEconomy; the original's CWldSession::DrawEconomyOverlay
   // 0x858d80, drawn after the strategic icons): over each of the player's units on screen that
   // makes or uses something, its energy and mass a second on a small plate, green what it makes,
@@ -1725,6 +1779,7 @@ class WorldView : public Control {
       DrawOrderEtas(L, target, r);
       DrawCustomNames(L, target, r);
       DrawEconomyOverlay(L, target, r);
+      DrawWorldLabels(L, target, r);  // [reclaimoverlay]
     }
     // The box of a selection being drawn with the mouse: a thin frame from the press to the
     // pointer. (First version of its look: one pixel, white; the original's is not measured.)
@@ -1792,7 +1847,7 @@ class WorldView : public Control {
       return;
     }
     GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
-    if (EnsurePicture(L)) {
+    if (PictureOfThisFrame(L, r) || EnsurePicture(L)) {
       float x = 0, y = 0;
       if (SrcProject(UserState::From(L)->config().world, world, &x, &y)) *sx = r.x0 + x, *sy = r.y0 + y;
       else *sx = *sy = -100000.0f;  // behind the camera: nowhere on screen
@@ -1801,6 +1856,16 @@ class WorldView : public Control {
     float scale = c->zoom > 0 ? (r.y1 - r.y0) / (2.0f * EyeDistance(c) * std::tan(FovYOf(c) * 0.5f)) : 1;
     *sx = (r.x0 + r.x1) * 0.5f + (world[0] - c->focus[0]) * scale;
     *sy = (r.y0 + r.y1) * 0.5f + (world[2] - c->focus[2]) * scale;
+  }
+  // [reclaimoverlay] True when this frame's picture is made already, of the camera as it is now and at this view's size
+  // (on the first head): EnsurePicture would say "the same" then, after gathering the picture's views again (GatherViews
+  // walks every control of the interface: 37 us a call measured in a game, 2026-12-09, which made each of a script's
+  // view:Project calls cost that; the reclaim labels ask hundreds a frame). Only views put up or taken down in this frame
+  // after its picture was made are not seen by it: the next frame's picture has them.
+  bool PictureOfThisFrame(lua_State* L, const Rect& r) {
+    if (!pixels_ || miniMap || Head() != 0 || pictureFrame_ != UserState::From(L)->frame()) return false;
+    if (static_cast<int>(r.x1 - r.x0) != pictureW_ || static_cast<int>(r.y1 - r.y0) != pictureH_) return false;
+    return PictureIsCurrent(L);
   }
   // True when the picture last drawn is of the camera as it is now (of whichever frame).
   bool PictureIsCurrent(lua_State* L) {
@@ -1913,7 +1978,13 @@ class WorldView : public Control {
     // with more room than a right click gets (the player has said what is meant). With nothing
     // there the order still goes out with the place, as the original sends it; the simulation
     // makes no task of it (IssueReclaimTask 0x61ef60 needs a live entity: engine main 1dded52).
-    if (order == "Reclaim" && !miniMap && IssueReclaimAtPlace(L, leftAt_, std::max(1.0f, MapUnitsOf(L, 14)), clear)) return true;
+    // [reclaimhover] The prop drawn under the click first (its drawn shape, a few pixels round it), then as before.
+    if (order == "Reclaim" && !miniMap) {
+      float drawn[3];
+      if (SelectionCanReclaim(L) && DrawnPropUnder(L, leftX_, leftY_, drawn) && IssueReclaimAtPlace(L, drawn, kDrawnPropWithin, clear))
+        return true;
+      if (IssueReclaimAtPlace(L, leftAt_, std::max(1.0f, MapUnitsOf(L, 14)), clear)) return true;
+    }
     return IssueToSelection(L, order, leftAt_[0], leftAt_[1], leftAt_[2], clear);
   }
   // A left press's order in the command mode "order" (`name` its RULEUCC_ name): kept (above) and given. `press`: a
@@ -2308,8 +2379,11 @@ class WorldView : public Control {
     // A tree, a rock or a wreck right under the cursor with no unit there, and the selection can
     // reclaim: the click reclaims it (below). (As players know it from the original; its code for what
     // is under the cursor beside units is not read. The cursor must be ON it, within a few pixels: a
-    // click beside a tree stays a move.)
-    const bool reclaims = under == 0xffffffffu && !held && !miniMap && CanReclaimAtPlace(L, rightAt_, MapUnitsOf(L, 4));
+    // click beside a tree stays a move.) [reclaimhover] ON its drawn shape (the picture's pick at the press's point),
+    // else on the ground under the press as before.
+    float reclaimAt[3] = {rightAt_[0], rightAt_[1], rightAt_[2]}, reclaimWithin = 0;
+    const bool reclaims = under == 0xffffffffu && !held && !miniMap &&
+                          ReclaimPlaceUnder(L, rightX_, rightY_, rightAt_, kPropPickPixels, reclaimAt, &reclaimWithin);
     // A Move on a waypoint of the selection's moves: they become a patrol instead (0x8207c2; user_units.cpp).
     if (order == "Move" && !reclaims && ConvertMovesToPatrol(L, rightHovered_, rightX_, rightY_)) return true;
     // With Alt held, a right click that would be a move is FAF's attack-move: an AggressiveMove, as FAF's program sends
@@ -2331,7 +2405,7 @@ class WorldView : public Control {
         if (IssueToSelectionAt(L, order, under, clear, rightCtrl_, held, heading)) return true;
       }
     }
-    if (reclaims && IssueReclaimAtPlace(L, rightAt_, MapUnitsOf(L, 4), clear)) return true;
+    if (reclaims && IssueReclaimAtPlace(L, reclaimAt, reclaimWithin, clear)) return true;
     return IssueFormationOrder(L, "Move", rightAt_[0], rightAt_[1], rightAt_[2], 0xffffffffu, clear, rightCtrl_, held, heading);
   }
   std::string buildName_;
@@ -2498,6 +2572,40 @@ class WorldView : public Control {
     Rect r;
     GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
     return HoverOf(L, SrcPointedAt(L, UserState::From(L)->config().world, sx - r.x0, sy - r.y0));
+  }
+
+  // [reclaimhover] (2026-12-09, a player's report: "it's still quite difficult to target wreckage in order to start
+  // reclaiming it") How many pixels round a prop's drawn box still point at it (the original is forgiving; a click
+  // beside a tree stays a move).
+  static constexpr float kPropPickPixels = 4;
+  // Where the game's prop (a tree, a rock, a wreck) drawn under a point of the screen stands: the picture's pick
+  // (WorldSource::PropAt, render/prop_pick.cpp: its model's box as drawn, kPropPickPixels round it, nearest the eye).
+  // The main view only: the minimap and another view of a split screen go by the ground under the pointer, as before.
+  bool DrawnPropUnder(lua_State* L, float sx, float sy, float place[3]) {
+    if (miniMap || ViewNumber() != 0) return false;
+    WorldSource* source = UserState::From(L)->config().world;
+    if (!source || (!pixels_ && !EnsurePicture(L))) return false;
+    Rect r;
+    GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
+    return source->PropAt(sx - r.x0, sy - r.y0, kPropPickPixels, place);
+  }
+  // [reclaimhover] What a reclaim at a point of the screen takes, said by a place and how near it the simulation looks
+  // (IssueReclaimAtPlace, CanReclaimAtPlace): the prop drawn there (its own place), else, as before, the one on the
+  // ground under the point (`ground`) within `pixels` pixels of its box there. False: the selection cannot reclaim, or
+  // nothing reclaimable is there. Nothing at all is asked with no builder selected.
+  bool ReclaimPlaceUnder(lua_State* L, float sx, float sy, const float ground[3], float pixels, float place[3], float* within) {
+    if (!SelectionCanReclaim(L)) return false;
+    float drawn[3];
+    if (DrawnPropUnder(L, sx, sy, drawn) && CanReclaimAtPlace(L, drawn, kDrawnPropWithin)) {
+      for (int i = 0; i < 3; ++i) place[i] = drawn[i];
+      *within = kDrawnPropWithin;
+      return true;
+    }
+    const float reach = MapUnitsOf(L, static_cast<int>(pixels));
+    if (!CanReclaimAtPlace(L, ground, reach)) return false;
+    for (int i = 0; i < 3; ++i) place[i] = ground[i];
+    *within = reach;
+    return true;
   }
 
   // So many pixels of the view, in map units at the place the camera looks at.
@@ -2794,6 +2902,74 @@ int l_ViewProject(lua_State* L) {
   PushPoint(L, sx - r.x0, sy - r.y0);
   return 1;
 }
+// [reclaimoverlay] OURS (game fix 42): view:SetWorldLabels(labels, font, size, color, back) gives the view the labels
+// it draws from now on at their places (WorldView::DrawWorldLabels), replacing those before; each label
+// { x, y, z, text }, at most 1000; color and back "AARRGGBB". With no table (nil): none.
+int l_ViewSetWorldLabels(lua_State* L) {
+  WorldView* v = View(L);
+  v->worldLabels_.clear();
+  if (!lua_istable(L, 2)) return 0;
+  if (lua_isstring(L, 3)) v->worldLabelFont_ = lua_tostring(L, 3);
+  if (lua_isnumber(L, 4)) v->worldLabelSize_ = std::max(1, std::min(200, static_cast<int>(lua_tonumber(L, 4))));
+  if (lua_isstring(L, 5)) v->worldLabelColor_ = ParseColor(lua_tostring(L, 5));
+  if (lua_isstring(L, 6)) v->worldLabelBack_ = ParseColor(lua_tostring(L, 6));
+  const size_t kMost = 1000;
+  for (int i = 1; v->worldLabels_.size() < kMost; ++i) {
+    lua_rawgeti(L, 2, i);
+    if (!lua_istable(L, -1)) {
+      lua_pop(L, 1);
+      break;
+    }
+    WorldView::WorldLabel l;
+    bool ok = true;
+    for (int k = 0; k < 3; ++k) {
+      lua_rawgeti(L, -1, k + 1);
+      if (lua_isnumber(L, -1)) l.at[k] = static_cast<float>(lua_tonumber(L, -1));
+      else ok = false;
+      lua_pop(L, 1);
+    }
+    lua_rawgeti(L, -1, 4);
+    if (lua_isstring(L, -1)) l.text = lua_tostring(L, -1);
+    lua_pop(L, 2);  // (the text, the label)
+    if (!ok || l.text.empty()) continue;
+    if (!v->worldLabelFont_.empty()) l.advance = StringAdvance(v->worldLabelFont_, v->worldLabelSize_, l.text);
+    v->worldLabels_.push_back(std::move(l));
+  }
+  return 0;
+}
+// view:WorldLabelsDrawn() -> the labels SetWorldLabels gave that the view draws now, each { i = its number in the
+// list given, text, x, y = its box's middle, x0, y0, x1, y1 = the box } in the window's (the interface's)
+// coordinates: for tests. The view's picture is made first, as a drawn frame makes it.
+int l_ViewWorldLabelsDrawn(lua_State* L) {
+  WorldView* v = View(L);
+  lua_newtable(L);
+  if (v->worldLabels_.empty() || !v->EnsurePicture(L)) return 1;
+  Rect r;
+  v->GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
+  std::vector<WorldView::DrawnWorldLabel> drawn;
+  v->WorldLabelsToDraw(L, r, &drawn);
+  int n = 0;
+  for (const WorldView::DrawnWorldLabel& d : drawn) {
+    lua_newtable(L);
+    auto num = [&](const char* name, float value) {
+      lua_pushstring(L, name);
+      lua_pushnumber(L, value);
+      lua_rawset(L, -3);
+    };
+    num("i", static_cast<float>(d.index + 1));
+    lua_pushstring(L, "text");
+    lua_pushstring(L, v->worldLabels_[d.index].text.c_str());
+    lua_rawset(L, -3);
+    num("x", (d.box.x0 + d.box.x1) * 0.5f);
+    num("y", (d.box.y0 + d.box.y1) * 0.5f);
+    num("x0", d.box.x0);
+    num("y0", d.box.y0);
+    num("x1", d.box.x1);
+    num("y1", d.box.y1);
+    lua_rawseti(L, -2, ++n);
+  }
+  return 1;
+}
 // UnProject(view, point) (a global, FA exe 0x872c60): the place of the world under a point of the
 // view, given as Project gives it.
 int l_UnProject(lua_State* L) {
@@ -2877,11 +3053,14 @@ int l_ViewRightMouseButtonOrder(lua_State* L) {
     lap("(GetRightMouseButtonOrder: RightClickOrder)");
     // (over a tree, a rock or a wreck that the selection can reclaim, the click reclaims it:
     // the same test as the click's own, so the cursor says what the click will do)
+    // [reclaimhover] by its drawn shape (the picture's pick), else by the ground under the mouse as before; nothing of it
+    // is asked with no builder selected
     float world[3];
-    if (under == 0xffffffffu && !order.empty() && !v->miniMap) {
+    if (under == 0xffffffffu && !order.empty() && !v->miniMap && SelectionCanReclaim(L)) {
       v->Unproject(L, ui.mouseX, ui.mouseY, world);
       lap("(GetRightMouseButtonOrder: the ground under the mouse)");
-      if (CanReclaimAtPlace(L, world, v->MapUnitsOf(L, 4))) order = "RULEUCC_Reclaim";
+      float place[3], within = 0;
+      if (v->ReclaimPlaceUnder(L, ui.mouseX, ui.mouseY, world, WorldView::kPropPickPixels, place, &within)) order = "RULEUCC_Reclaim";
       lap("(GetRightMouseButtonOrder: something to reclaim there)");
     }
   }
@@ -4497,6 +4676,8 @@ void RegisterWorldViewBindings(lua_State* L) {
   SetMethod(L, view, "LeftClickOrder", l_ViewLeftClickOrder);  // [supcom-fork]
   SetMethod(L, view, "GetRightMouseButtonOrder", l_ViewRightMouseButtonOrder);
   SetMethod(L, view, "Project", l_ViewProject);
+  SetMethod(L, view, "SetWorldLabels", l_ViewSetWorldLabels);  // [reclaimoverlay] (ours)
+  SetMethod(L, view, "WorldLabelsDrawn", l_ViewWorldLabelsDrawn);
   SetMethod(L, view, "ZoomScale", l_ViewZoomScale);
   SetMethod(L, view, "CameraReset", l_ViewCameraReset);
   // Not in the original: a function FAF's patched game adds and its scripts rely on. It switches on

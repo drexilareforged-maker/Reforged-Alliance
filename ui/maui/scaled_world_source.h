@@ -90,6 +90,10 @@ class ScaledWorldSource final : public WorldSource {
     const float s = S();
     in_->UnitsIn(x0 * s, y0 * s, x1 * s, y1 * s, out);
   }
+  bool PropAt(float x, float y, float tolerance, float place[3]) override {  // [reclaimhover]
+    const float s = S();
+    return in_->PropAt(x * s, y * s, tolerance * s, place);
+  }
   void LifeBarAnchors(std::vector<BarAnchor>* out) override {
     in_->LifeBarAnchors(out);
     for (BarAnchor& a : *out) Down(0, &a.x, &a.y);

@@ -24,6 +24,7 @@
 #include "snow_ground.h"  // [snow ground]
 #include "volfx_log.h"  // (MOHO64_DEBUG_VOLFX)
 #include "bp_reader.h"  // [dents]
+#include "display_models.h"  // [fatboychoice]
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
 namespace render {
@@ -4311,6 +4312,19 @@ void World::TakeWreckPose(const FramePropEvent& e) {
   if (!e.posed || e.mapIndex >= 0) return;
   WreckPose& worn = wreckPoses_[e.id];
   worn.bones = e.pose;
+  // [fatboychoice] the wreck of a unit drawn from another folder's model (display_models.h): its pose, its unit's last one
+  // on the game's skeleton, carried over to the drawn skeleton as the unit's own were each frame (a Pose told on its own
+  // names no mesh: the prop's as it was made)
+  if (models.AnyDisplayModels() && !e.pose.empty()) {
+    auto kept = e.mesh.empty() ? propsKept_.find(e.id) : propsKept_.end();
+    std::string low = kept != propsKept_.end() ? kept->second.mesh : e.mesh;
+    for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const size_t end = low.rfind("_mesh_wreck");
+    const size_t slash = end == std::string::npos ? std::string::npos : low.rfind('/', end);
+    const std::string unit = slash == std::string::npos ? std::string() : low.substr(slash + 1, end - slash - 1);
+    if (!unit.empty() && !models.DisplayFolder(unit).empty())
+      if (const Model* m = models.Unit(unit); m && !m->simBones.empty()) DisplayPose(*m, e.pose.data(), e.pose.size(), &worn.bones);
+  }
   worn.ownPlace = e.poseOwnPlace;
   worn.at = {e.posePosition[0], e.posePosition[1], e.posePosition[2]};
   worn.turn = Quat{e.poseOrientation[0], e.poseOrientation[1], e.poseOrientation[2], e.poseOrientation[3]};
@@ -6266,6 +6280,7 @@ void World::Render() {
   // ground cover: what presses the grass flat (what stands on the ground near the camera: every model drawn that is
   // not scenery, its footprint from its bounds), then where it lies this frame (its shader made the first time)
   grassNow_ = false;
+  if (!sidePicture) grass.drawnBlades = grass.drawnPlants = 0;  // [birdsgrass] (the counts: none unless drawn below; tests)
   if (groundCover && look == Look::Modern && !sidePicture && haveMap_) {
     grass.plantsFar = plantsFar;  // [plantlod] (and with it the plants from any distance; before Init: its shaders for them)
     grass.plantsRound = plantsRound;

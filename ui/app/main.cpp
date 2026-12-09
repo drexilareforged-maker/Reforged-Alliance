@@ -73,6 +73,7 @@ using namespace moho;
 namespace moho::ui {
 extern const char kBuildCommit[];  // (build_ui.py: the commit the program was built from)
 void LogMachineBlock();  // (machine_info.cpp: the machine's block at the log's head, the report bundle's part (b))
+std::string TakeCaptureForTests();  // [trails] (keymap.cpp: a picture a test's script asked for, moho64ui_CaptureForTests)
 }
 
 namespace {
@@ -154,8 +155,8 @@ std::vector<std::string> moreMaps, moreMods, remastersFolders, fafRemastersFolde
 std::string remastersModsRoot;
 std::string ownFolder;
 // --our-mods <folder>: the folder holding our mods' fixes (mods/<name>); without it, beside the program or in its source
-// tree. [supcom-fork] 2026-12-01: the M28AI variant upstream mounted from there is out of Reforged (the user: "remove
-// m28 and everything related to it"), its mount and --m28 with it; the variant is kept in the project's archive.
+// tree. [supcom-fork] 2026-12-01: the M28AI variant upstream mounted from there is out of Reforged (requested: M28 and
+// everything related to it removed), its mount and --m28 with it; the variant is kept in the project's archive.
 std::string ourMods;
 bool noWorld = false;             // --no-world: a launched game gets no picture of the world (no graphics device is opened)
 // --shader-cache <folder> (checks): the pictures' devices keep their compiled shaders and the driver's pipelines there
@@ -725,8 +726,8 @@ int main(int argc, char** argv) {
     }
     // [supcom-fork] told to stop before its next file, then waited for; the time waited (ms), -1 when it was joined
     // already. A launch straight from the command line (the launcher's --session) comes 0.9 s into the run and waited
-    // here for every interface texture read: 11.7 s without a frame, and the freeze watch's dump at every start (the
-    // user's log, 2026-11-28). What they did not take ahead is taken when first used, as without them.
+    // here for every interface texture read: 11.7 s without a frame, and the freeze watch's dump at every start (a
+    // game log). What they did not take ahead is taken when first used, as without them.
     double StopAndJoin() {
       if (!thread.joinable()) return -1;
       stop = true;
@@ -1783,6 +1784,10 @@ int main(int argc, char** argv) {
                            }
                            timed("(host: leave or restart)", [&] { leaveOrRestart(); });
                            timed("(host: the loading screen or the game's interface started)", [&] { startGameInterface(); });
+                           if (session.DrawsToWindow()) {  // [trails] (tests: a picture a test's script asked for)
+                             const std::string asked = moho::ui::TakeCaptureForTests();
+                             if (!asked.empty()) session.CaptureWindow(asked);
+                           }
                            if (!windowCapture.empty() && session.DrawsToWindow()) {
                              // (MOHO64UI_CAPTURE_FRAME: the game's frame it is taken at, 300 unless given; the
                              // first front end's too, before any game)

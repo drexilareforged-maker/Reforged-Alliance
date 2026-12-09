@@ -1,4 +1,4 @@
--- Reforged AI: the economy calculator's plan to 10:00 with reclaim jobs (round 12, P1: Fable's plan,
+-- Reforged AI: the economy calculator's plan to 10:00 with reclaim jobs (round 12, P1: the plan,
 -- archive/ai-plans/round-12-plan.md), per seat, for the plan follower (eco/plan.lua) with st.L.eco_plan10 and
 -- st.L.eco_plan. Our own plan: made by tools/eco_calc/plan.js (plan10.ps1) on the calculator's engine-measured rules,
 -- FAF data and the map's props as the sim holds them (tools/eco_calc/prop_probe.lua); fixed numbers, never read

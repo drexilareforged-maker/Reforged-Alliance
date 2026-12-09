@@ -1,4 +1,4 @@
--- [supcom-fork] Area reclaim (the user, 2026-11-28). This program's own, not a hook.
+-- [supcom-fork] Area reclaim (by request). This program's own, not a hook.
 --
 --   Reclaim mode (the order button or its key), then press the left button and drag a box, as when selecting
 --   units. Let go: the selected engineers hunt in the ground the box covers. Each goes to the reclaimable prop
@@ -8,8 +8,8 @@
 --   fine. Several engineers share the box and spread over it. Shift: the hunt waits behind the orders queued.
 --   Any other order to an engineer, or Stop, ends its hunt. A click without a drag stays the one reclaim order
 --   on what is under the cursor, as always.
---   After a box the reclaim mode ends, with Shift too: the mouse is back to selecting (the user, 2026-11-28: "after
---   dragging an area for reclaim it defaults back to select"). A click keeps the game's rule: the mode ends, unless
+--   After a box the reclaim mode ends, with Shift too: the mouse is back to selecting (requested: after an area
+--   reclaim drag, the mouse goes back to selecting). A click keeps the game's rule: the mode ends, unless
 --   Shift is held for more clicks.
 --
 --   The press that begins the box is this file's alone: the engine gives no order for it. Before (ui-3), the engine
@@ -101,7 +101,7 @@ AreaReclaimDragger = Class(Dragger) {
 
     -- the box's bitmaps away. Called before Destroy: the engine's dragger Destroy frees the object and runs no
     -- OnDestroy, and the original game's Dragger class adds none (FAF's did), so on the original's scripts the box
-    -- stayed on the screen for good (2026-12-01, the user: "It just leaves a giant highlighted square on the screen")
+    -- stayed on the screen for good (reported: a large highlighted square stayed on the screen)
     Cleanup = function(self)
         if self.Parts then
             for _, c in self.Parts do

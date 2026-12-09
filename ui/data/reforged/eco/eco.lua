@@ -1,5 +1,5 @@
--- Reforged AI: the round-7 economy's driver (ours, 2026-12-03 night; the user: "Lets start building in everything we got
--- from the m28 analysis"). Written for this project from a plain-words description (archive/ai-plans/
+-- Reforged AI: the round-7 economy's driver (ours, 2026-12-03; requested: everything learned from the M28
+-- analysis built in). Written for this project from a plain-words description (archive/ai-plans/
 -- m28-clean-room-economy.md); nothing of it comes from another AI. The contract every module follows:
 -- archive/ai-plans/round-7-build-contract.md.
 --

@@ -180,6 +180,11 @@ struct Model {
   // every level follow these bones by index (a level whose file lists its bones in another order,
   // or a remastered mesh tried out in the blueprint's place, is matched to them by name at loading).
   std::vector<ModelBone> bones;
+  // [fatboychoice] A unit drawn from another folder's model (ModelCache::SetDisplayModels, display_models.h): the
+  // skeleton the simulation poses (the finest mesh its blueprint names), `bones` being the drawn model's own, whose first
+  // bones are these by name, order and parent. The frames' poses (the simulation's) are carried over to `bones` before
+  // anything reads them (DisplayPoses). Empty: `bones` are the simulation's own, as for every other model.
+  std::vector<ModelBone> simBones;
   // [machinery] A remastered factory's machinery (machinery.h): its parts' bones are appended to `bones` after the
   // simulation's (its finest level's own bones past the skeleton, by name), and how they move. Null: none.
   std::shared_ptr<const MachinerySpec> machinery;
@@ -377,6 +382,21 @@ class ModelCache {
   // [unit lamps] Every remastered unit's lamps this many times the strength its list gives each (1; the viewer's
   // --lamp-scale, set before models are made: to try a factor before a unit's list is changed, docs/render-unit-lights.md).
   float lampScale = 1;
+  // [fatboychoice] (2026-12-09, game ui-51; display_models.h) Units drawn from one of Reforged's own model folders in place
+  // of the game's own model, a player's choice: the table /reforged-art/display_models.bp names each unit, the option that
+  // turns it on and its folder. `options`: the options on ("fatboy"); none: every unit its own, and the table not even
+  // read. Set once, as the world is made, before any unit's model is made (a model made before keeps its files). A unit
+  // whose folder's finest mesh does not list the game's skeleton's bones first (names, order, parents) is left its own.
+  void SetDisplayModels(const std::vector<std::string>& options);
+  const std::vector<std::string>& DisplayModelsOn() const { return displayOn_; }  // (the options set, sorted)
+  bool AnyDisplayModels() const { return !displayFolders_.empty(); }
+  // The folder a unit is drawn from ("" its own model).
+  const std::string& DisplayFolder(const std::string& unitId) const;
+  // The model of the unit kind `index` of a frame's list of blueprints (Frame::blueprints) where it is drawn from another
+  // folder and has the simulation's skeleton apart (Model::simBones); else null. Kept by the list, so a frame's units
+  // are looked up by their index alone (display_models.cpp, DisplayPoses).
+  const Model* DisplayModelOf(const std::vector<std::string>* names, uint32_t index);
+  int displayModelsMade = 0;  // (models made from another folder so far: the tests')
 
  private:
   struct LodSource {
@@ -397,8 +417,24 @@ class ModelCache {
     std::string skeletonMesh, own, preview, file;
     bool previewed = false;
     std::vector<LodSource> sources;
+    std::string simSkeletonMesh;  // [fatboychoice] (drawn from another folder: the skeleton the simulation poses; "" none)
   };
   BuildPlan PlanBuild(const std::string& base, std::vector<LodSource> sources, bool original, const std::string& stem) const;
+  // [fatboychoice] (display_models.cpp) A unit drawn from another folder: its levels' files of that folder in their place
+  // (by name), and the simulation's skeleton's mesh (the first level's own) in `simMesh`. False: its own (nothing changed).
+  bool DisplaySources(const std::string& unitId, std::vector<LodSource>* sources, std::string* simMesh) const;
+  struct DisplayUnit {
+    std::string folder;              // "/reforged-art/units/uel0401"
+    std::string simMesh;             // the game's own finest mesh, as its blueprint file names it
+    std::vector<ModelBone> simBones;  // its skeleton (read once, at SetDisplayModels)
+  };
+  std::unordered_map<std::string, DisplayUnit> displayFolders_;  // by unit id
+  std::vector<std::string> displayOn_;
+  struct DisplayIndex {
+    const std::vector<std::string>* names = nullptr;
+    std::vector<const Model*> models;  // (by index; filled as far as the list was when looked at)
+    std::vector<unsigned char> known;
+  } displayIndex_;
   // [spikes] A kind's meshes made ahead on a thread of the cache's own (MakeAhead): what Build's LoadScm calls would make of
   // its levels' files with the very inputs Build will give them (its plan, its skeleton, each level's flags), their buffers
   // prepared on the device; Build takes each by those inputs (a key of them all) and finishes its buffers, and makes any it

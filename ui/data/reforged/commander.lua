@@ -1,4 +1,4 @@
--- Reforged AI: the commander as a weapon (ours, 2026-12-02; round 4 against M28, "Spearhead", the planner's step 1).
+-- Reforged AI: the commander as a weapon (ours, 2026-12-02; round 4 against M28, "Spearhead", plan step 1).
 -- Written for this project; nothing of it comes from another AI. The levels with `spearhead`, from 6:30:
 --   Upgrades  read off the commander's own blueprint (Enhancements), so every faction's work: first the cheapest one
 --             that raises its gun (range, damage or rate), then one for its health, regeneration or a shield; begun
@@ -11,7 +11,8 @@
 -- M28's commander killed more of ours than any other unit (4,147 and 5,489 mass by 17:00); ours stood among the
 -- factories from seven minutes, with no upgrade and no overcharge.
 
-local function Dist(x1, z1, x2, z2) return VDist2(x1, z1, x2, z2) end
+-- [r17-perf] (round 17 fix 7: the engine's VDist2 itself, not a Lua function around it: the same numbers, one call less)
+local Dist = VDist2
 local function Ground(x, z) return { x, GetTerrainHeight(x, z), z } end
 local function Gone(u) return (not u) or u.Dead or u:BeenDestroyed() end
 local function PosOf(u)
@@ -305,7 +306,7 @@ function Step(st)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
--- The keep (round 4, the planner's step 1 after Spearhead, 2026-12-02; the levels with `keep`). Our commander's
+-- The keep (round 4, plan step 1 after Spearhead, 2026-12-02; the levels with `keep`). Our commander's
 -- death is the game: in ten games of the build before it, seven ended by a snipe (tactical missiles 4, gunships and
 -- strategic bombers 3) with our army still standing, once with 180 land units in the field. From 10:00 the commander
 -- sits at the seat, the far side of the base from the enemy, and only helps the work there; the base crew puts up

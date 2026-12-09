@@ -525,8 +525,8 @@ int l_SessionIsMultiplayer(lua_State* L) {
   return 1;
 }
 
-// [supcom-fork] moho64ui_IsGameHost() (ours, 2026-12-08; the user: "when you're selected as a spectator, if you're the
-// host, you should be able to pause the game"): whether this player hosts the game: a local game's one player always;
+// [supcom-fork] moho64ui_IsGameHost() (ours, 2026-12-08; requested: a watcher who
+// hosts the game can pause it): whether this player hosts the game: a local game's one player always;
 // in a network game the lobby's host (UserState::Config::host). The original has no such question.
 int l_IsGameHost(lua_State* L) {
   const UserState::Config& c = UserState::From(L)->config();

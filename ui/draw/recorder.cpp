@@ -64,15 +64,18 @@ int PaintThreads() {
 }
 constexpr long long kBandPixels = 256 * 1024;  // a band's least share: below it the threads cost more than they save
 
-// (`slowest`: when given, each command is timed and the slowest kept there with its time)
+// (`slowest`: when given, each command is timed and the slowest kept there with its time. `only`: when given, the
+// numbers of the commands that may reach `r`, in their order; the others are left out, as Replay would leave them.)
 void PaintRegion(const std::vector<DrawCommand>& commands, SoftwareTarget& target, const IntRect& r, uint32_t clearColor,
-                 std::pair<const DrawCommand*, double>* slowest = nullptr) {
+                 std::pair<const DrawCommand*, double>* slowest = nullptr, const std::vector<int>* only = nullptr) {
   target.ClearRect(r, clearColor);
-  if (!slowest) {
-    for (const DrawCommand& c : commands) Replay(c, target, r);
-    return;
-  }
-  for (const DrawCommand& c : commands) {
+  const size_t n = only ? only->size() : commands.size();
+  for (size_t k = 0; k < n; ++k) {
+    const DrawCommand& c = commands[only ? static_cast<size_t>((*only)[k]) : k];
+    if (!slowest) {
+      Replay(c, target, r);
+      continue;
+    }
     const auto t0 = std::chrono::steady_clock::now();
     Replay(c, target, r);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -242,10 +245,35 @@ IntRect IncrementalPainter::Paint(std::vector<DrawCommand>& now, SoftwareTarget&
   IntRect changed;
   std::pair<const DrawCommand*, double> slow{nullptr, 0.0};
   auto* timing = timeCommands ? &slow : nullptr;
+  // [reclaimoverlay] (ours, 2026-12-09) Each command's number in a list for each row of tiles its pixels reach: a region
+  // replays only the commands of its rows, in their order, not every command of the frame. Many small regions in a
+  // frame (150 reclaim labels moving with the camera: some 300 of them, against thousands of commands) cost their
+  // number times all the commands otherwise. The same pixels: a command left out would not reach the region.
+  std::vector<std::vector<int>> rows;
+  std::vector<int> picked;
+  if (!full && regions.size() > 1) {
+    rows.resize(static_cast<size_t>(tilesY));
+    for (size_t i = 0; i < now.size(); ++i) {
+      const IntRect b = now[i].bounds.Intersect(whole);
+      if (b.empty()) continue;
+      for (int ty = b.y0 / kTile; ty <= (b.y1 - 1) / kTile; ++ty) rows[static_cast<size_t>(ty)].push_back(static_cast<int>(i));
+    }
+  }
+  auto commandsFor = [&](const IntRect& r) -> const std::vector<int>* {
+    if (rows.empty()) return nullptr;
+    const int ty0 = r.y0 / kTile, ty1 = (r.y1 - 1) / kTile;
+    if (ty0 == ty1) return &rows[static_cast<size_t>(ty0)];
+    picked.clear();
+    for (int ty = ty0; ty <= ty1; ++ty) picked.insert(picked.end(), rows[static_cast<size_t>(ty)].begin(), rows[static_cast<size_t>(ty)].end());
+    std::sort(picked.begin(), picked.end());
+    picked.erase(std::unique(picked.begin(), picked.end()), picked.end());
+    return &picked;
+  };
   for (const IntRect& r : regions) {
     const int bands = static_cast<int>(std::min<long long>({PaintThreads(), r.area() / kBandPixels, r.y1 - r.y0}));
+    const std::vector<int>* only = commandsFor(r);
     if (bands <= 1) {
-      PaintRegion(now, target, r, clearColor, timing);
+      PaintRegion(now, target, r, clearColor, timing, only);
     } else {
       std::vector<std::thread> threads;
       threads.reserve(static_cast<size_t>(bands - 1));
@@ -253,7 +281,7 @@ IntRect IncrementalPainter::Paint(std::vector<DrawCommand>& now, SoftwareTarget&
         const int rows = r.y1 - r.y0;
         const IntRect part{r.x0, r.y0 + rows * i / bands, r.x1, r.y0 + rows * (i + 1) / bands};
         SoftwareTarget view(SoftwareTarget::ViewOf{target});  // (its own clip: the rows are this thread's alone)
-        PaintRegion(now, view, part, clearColor, i == 0 ? timing : nullptr);
+        PaintRegion(now, view, part, clearColor, i == 0 ? timing : nullptr, only);
       };
       for (int i = 1; i < bands; ++i) threads.emplace_back(band, i);
       band(0);

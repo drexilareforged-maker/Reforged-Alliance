@@ -1,4 +1,4 @@
--- [supcom-fork] Area reclaim over a big area with several engineers (the user: "outline half the map"): six engineers
+-- [supcom-fork] Area reclaim over a big area with several engineers (the size asked for: a box over about half the map): six engineers
 -- made by the cheat callback, the camera far out, a box over most of the screen. Each engineer gets one order, they
 -- take different props (they spread), and they keep going. Run it as the game test with a session that has
 -- CheatsEnabled = 'true', --frames 400000.

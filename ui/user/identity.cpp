@@ -113,7 +113,8 @@ void Make(std::vector<std::pair<std::string, std::string>> mounts, std::string c
   if (auto bytes = hostfs::ReadFile(hostfs::ProgramFile())) m.program = Hex(Vfs::HashBytes(*bytes));
   Vfs copy;
   for (const auto& [host, mp] : mounts) copy.Mount(host, mp, true);
-  const Vfs::Identity code = copy.Identify("/", kSimExts, {"/maps/", "/mods/", "/loc/", "/moho64ui/"}, &g_stop, &cache);
+  // ([fatboychoice] /reforged-art/: Reforged's own art, which only the renderer reads since ui-51: src/script/mount.cpp)
+  const Vfs::Identity code = copy.Identify("/", kSimExts, {"/maps/", "/mods/", "/loc/", "/moho64ui/", "/reforged-art/"}, &g_stop, &cache);
   Vfs own;
   // [supcom-fork] (the fixes of the game's own scripts where the files are the original's: src/sim/sim.cpp FixesHookFolder)
   const std::string fixes = OurFolder("MOHO64_FIXES_DIR", copy.Exists("/lua/version.lua") ? "data/fixes" : "data/fixes-stock"),

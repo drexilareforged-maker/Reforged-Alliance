@@ -36,13 +36,13 @@ constexpr float kRoost[4] = {-0.03f, 0.08f, 0.10f, 0.0f};
 // What the shaders share: the kinds' sizes, wingbeats and colours, and the random numbers (the same hash as the
 // ground cover's, its own seeds).
 const char kKinds[] = R"hlsl(
-static const float kSpan[4] = {0.32, 0.46, 0.38, 0.56};      // wingspan, world units (two to three times a real bird's)
+static const float kSpan[4] = {BIRD_SPANS};                 // wingspan, world units ([birdsgrass] Wildlife::kSpans)
 static const float kChord[4] = {1.0, 1.15, 1.0, 0.8};       // how broad the wings are
 static const float kReach[4] = {0.95, 1.0, 1.0, 1.15};      // how long
 static const float kBeat[4] = {8.0, 3.4, 5.6, 2.4};          // wingbeats a second
 static const float kGlide[4] = {0.2, 0.55, 0.3, 0.72};       // share of the time a calm bird glides
-static const float kApart[4] = {0.45, 1.0, 0.6, 1.3};        // how close it lets the next bird come
-static const float kSees[4] = {3.0, 5.5, 4.0, 7.0};          // how far round it keeps with its flock
+static const float kApart[4] = {0.16, 0.35, 0.21, 0.45};     // how close it lets the next bird come ([birdsgrass] with the
+static const float kSees[4] = {1.8, 3.3, 2.4, 4.2};          // smaller birds: a tighter flock) how far round it keeps with its flock
 static const float3 kTop[4] = {float3(0.035, 0.034, 0.04), float3(0.026, 0.026, 0.03), float3(0.24, 0.24, 0.26), float3(0.42, 0.44, 0.47)};
 static const float3 kUnder[4] = {float3(0.04, 0.038, 0.04), float3(0.03, 0.03, 0.032), float3(0.2, 0.2, 0.21), float3(0.72, 0.72, 0.7)};
 static const float3 kTip[4] = {float3(0.03, 0.03, 0.034), float3(0.022, 0.022, 0.025), float3(0.05, 0.05, 0.055), float3(0.025, 0.025, 0.028)};
@@ -286,7 +286,7 @@ VOut VS(uint id : SV_VertexID) {
   if (far > shown.w) return o;
   float grown = v.w > 0 ? 1 - v.w : v.w < 0 ? 1 + v.w : 1;
   float span = kSpan[kind] * shown.x * (0.85 + 0.3 * LifeRand(LifeHash(h + 22)));
-  span = max(span, shown.y * far * 2.5) * grown;  // (at least two and a half pixels across)
+  span = max(span, shown.y * far) * grown;  // (at least Wildlife::birdFloorPixels across: shown.y)
   // its frame: forward along its flight, banked into its turn
   float speed = length(v.xyz);
   float3 forward = speed > 0.05 ? v.xyz / speed : float3(0, 0, 1);
@@ -836,7 +836,12 @@ bool Wildlife::Ready() {
   if (!tried_) {
     tried_ = true;
     std::string error;
-    const std::string defines = "#define FLOCKS " + std::to_string(kFlocksMost) + "\n#define PER_CELL " + std::to_string(kFirefliesPerCell) + "\n";
+    std::string defines = "#define FLOCKS " + std::to_string(kFlocksMost) + "\n#define PER_CELL " + std::to_string(kFirefliesPerCell) + "\n";
+    {  // [birdsgrass] the kinds' wingspans (kSpans)
+      char spans[160];
+      std::snprintf(spans, sizeof spans, "#define BIRD_SPANS %.4f, %.4f, %.4f, %.4f\n", kSpans[0], kSpans[1], kSpans[2], kSpans[3]);
+      defines += spans;
+    }
     const std::string step = std::string(kViewShaderBlock) + defines + kKinds + kStep;
     gfx::ComputeDesc cd;
     cd.name = "wildlife: the birds' step";
@@ -986,8 +991,10 @@ bool Wildlife::Update(const View& view, const Camera& camera, float time, float 
   k.mapInfo[2] = heightUnit;
   const float pixel = 2 * std::tan(camera.fovY * 0.5f) / static_cast<float>(std::max(view.height, 1));
   k.shown[0] = birdScale;
-  k.shown[1] = pixel;
-  k.shown[2] = 1 - Smooth(85, 240, camera.distance);  // (fewer as the camera rises; none from the strategic zoom)
+  pixelAtOne = pixel;
+  k.shown[1] = pixel * birdFloorPixels;
+  k.shown[2] = 1 - Smooth(birdsFadeFrom, birdsFadeTo, camera.distance);  // (fewer as the camera rises; [birdsgrass] none from birdsFadeTo)
+  birdsShare = k.shown[2];
   k.shown[3] = camera.distance * 1.6f + 120;          // (and none farther from the eye)
   k.eye[0] = view.eye.x;
   k.eye[1] = view.eye.y;

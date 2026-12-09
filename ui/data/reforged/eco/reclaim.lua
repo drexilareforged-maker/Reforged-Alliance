@@ -147,8 +147,8 @@ kR12Window = 2             -- (its window round the chosen cell, in cells each w
 kR12ChainStep = 16         -- (the next item queued within this of the last, the best by its mass over (the way + kR12ChainPad))
 kR12ChainPad = 3
 
--- 2026-12-04 night, reclaim like M28 (P1; the user: "reclaiming is an economy issue and it's the exact reason why they
--- have a better army"; st.L.reclaim15, on in the development line). Module fields (the upvalue limit).
+-- 2026-12-04 night, reclaim like M28 (P1; the reason given: reclaim is an economy matter, and the reason the other
+-- AI's army is better; st.L.reclaim15, on in the development line). Module fields (the upvalue limit).
 --   our own dead first: every kRingEvery the wrecks within kRingR of our start (the ring) are listed; the zone's job
 --     'reclaim:<zone>:ring' (priority kPrioRing, so it may pull) takes one engineer per kRingPerEng of their mass, up to
 --     kRingMaxEng, each on the wreck worth most a second (its mass over the walk) and those round it; a wreck with an
@@ -203,6 +203,25 @@ end
 -- (2026-12-04 night) reclaim like M28
 local function R15(st)
     return st and st.L and st.L.reclaim15 and true or false
+end
+
+-- (2026-12-05, the review: P3's eco/siege.lua InReach) a place within their remembered artillery or missile reach
+-- and outside our cover: no reclaimer goes there (our missile losses of 7 to 19k were mostly units outside the
+-- umbrella). False without the siege module (r15Siege / r15Spot off: st.r15 nil)
+local SiegeMod = nil
+local function InReach(st, x, z)
+    if SiegeMod == nil then
+        local ok, m = pcall(import, '/moho64ui/reforged/eco/siege.lua')
+        SiegeMod = (ok and type(m) == 'table' and type(rawget(m, 'InReach')) == 'function') and m or false
+    end
+    if not SiegeMod or not st.r15 then return false end
+    local ok, r = pcall(SiegeMod.InReach, st, x, z)
+    if ok and r then
+        local R = st.eco and st.eco.reclaim
+        if R then R.inReach = (R.inReach or 0) + 1 end
+        return true
+    end
+    return false
 end
 
 -- the stop at high mass storage, in force (round 12, P2: never with its flag)
@@ -777,11 +796,11 @@ local function Status(st, A, R)
                 if zs then ours = ours + math.max(0, zs.oMass or 0) end
             end
         end
-        Say(st, A, string.format('reclaim15: rate %.1f a second, ahead %.0f, known on our side %.0f; the ring: wrecks made %.0f, taken by us %.0f, gone otherwise %.0f, standing %d; this minute %d orders, way to the first item %.0f, %d hops, %d replaced before reaching it, %d reached after %.0f s',
+        Say(st, A, string.format('reclaim15: rate %.1f a second, ahead %.0f, known on our side %.0f; the ring: wrecks made %.0f, taken by us %.0f, gone otherwise %.0f, standing %d; this minute %d orders, way to the first item %.0f, %d hops, %d replaced before reaching it, %d reached after %.0f s; places refused in their artillery or missile reach %d',
             st.reclaimRate or 0, st.reclaimAhead or 0, ours, R.ringMade, R.ringTaken, R.ringGone, table.getn(R.ringIds),
             R.issues or 0, (R.issues or 0) > 0 and R.issueWay / R.issues or 0, R.hops or 0, R.yoyo or 0, R.arrN or 0,
-            (R.arrN or 0) > 0 and R.arrT / R.arrN / 10 or 0))
-        R.issues, R.issueWay, R.hops, R.yoyo, R.arrN, R.arrT = 0, 0, 0, 0, 0, 0
+            (R.arrN or 0) > 0 and R.arrT / R.arrN / 10 or 0, R.inReach or 0))
+        R.issues, R.issueWay, R.hops, R.yoyo, R.arrN, R.arrT, R.inReach = 0, 0, 0, 0, 0, 0, 0
     end
 end
 
@@ -826,25 +845,37 @@ end
 -- the best few cells of the given zones' lists for an engineer at (ex, ez): { idx, ... } best first
 local function PickCells(st, R, ex, ez, lists, mode, range)
     local best = {}   -- { { idx =, s = }, ... } ascending, kCandidates at most
+    -- [r17-perf] (round 17 fix 6: the memory's tables, the tick and the mode read once a call, not once a cell, and Value
+    -- written out here; the same numbers in the same order)
+    local cellsOf, bad, engOn, tick = R.cells, R.cellBad, R.cellEng, st.tick
+    local vm = (mode == 'energy' and 1) or (mode == 'rush' and 2) or (mode == 'big' and 3) or ((mode == 'r12' or mode == 'ring') and 4) or 5
+    local r15 = mode == 'r12' and R.r15
+    local r12 = mode == 'r12'
     for l = 1, table.getn(lists) do
         local cells = lists[l]
         for i = 1, table.getn(cells) do
             local idx = cells[i]
-            local rec = R.cells[idx]
-            if rec and not ((R.cellBad[idx] or 0) > st.tick) then
-                local v = Value(rec, mode)
+            local rec = cellsOf[idx]
+            if rec and not ((bad[idx] or 0) > tick) then
+                local v
+                if vm == 4 then v = rec.mid or 0
+                elseif vm == 1 then if rec.energy >= kTreeCellMinE then v = rec.energy else v = 0 end
+                elseif vm == 2 then v = rec.large
+                elseif vm == 3 then v = rec.huge
+                elseif rec.mass >= kCellMinMass then v = rec.mass
+                else v = 0 end
                 if v > 0 then
                     local d = VDist2(ex, ez, rec.x, rec.z)
                     if not range or d <= range then
-                        local k = R.cellEng[idx] or 0
-                        if mode == 'r12' and R.r15 then
+                        local k = engOn[idx] or 0
+                        if r15 then
                             -- (reclaim15: the seconds of engineer time a mass: the walk and the work at the measured
                             -- rates (wrecks or trees), the cell's take per engineer on it capped)
                             local take = math.min(kTakeCap, v / (1 + k))
                             local rate = kTreeRate
                             if (rec.wreck or 0) >= 0.5 * v then rate = kWreckRate end
                             d = ((d + kCrowdDist * k) / kEngSpeed + take / rate) / math.max(1, take)
-                        elseif mode == 'r12' then
+                        elseif r12 then
                             -- (round 12, P2: by value, the cell's mass per engineer on it over the way there)
                             d = (d + kR12DistPad + kCrowdDist * k) / math.max(1, v / (1 + k))
                         else
@@ -903,6 +934,7 @@ end
 local function CellSafe(st, A, R, idx)
     local rec = R.cells[idx]
     if not rec then return false end
+    if InReach(st, rec.x, rec.z) then return false end
     if not R.side[idx] then
         local zr = R.byId[R.zoneOf[idx] or 0]
         if not zr or zr.ownership == 'theirs' then return false end
@@ -1199,6 +1231,7 @@ local function StartWreck(st, A, R, eng, job)
     if (R.bad[id] or 0) > st.tick then return false end
     local m = PropMass(p)
     local x, _, z = p:GetPositionXYZ()
+    if InReach(st, x, z) then return false end
     local it = { p = p, m = m, e = PropEnergy(p, m), x = x, z = z, id = id, sid = tostring(id) }
     Issue(st, A, R, eng, { it }, 'wreck', job.key, job.cell, 0)
     eng.EcoReclaim.wreck = p
@@ -1217,7 +1250,7 @@ local function StartRing(st, A, R, eng, job)
             local c = R.claim[w.id]
             if not (c and c.untilTick > st.tick and c.eng ~= myId) then
                 local m = PropMass(w.p)
-                if m >= kRingMin and (A.EnemyNear(st, w.x, w.z, kRingEnemyR) or 0) <= 0 then
+                if m >= kRingMin and (A.EnemyNear(st, w.x, w.z, kRingEnemyR) or 0) <= 0 and not InReach(st, w.x, w.z) then
                     local s = (VDist2(ex, ez, w.x, w.z) / kEngSpeed + m / kWreckRate) / m
                     if not bs or s < bs then best, bs = w, s end
                 end
@@ -1369,7 +1402,7 @@ local function RingJob(st, R, zone, out)
                 w.zone = (zr and zr.id) or false
             end
             local c = R.claim[w.id]
-            if w.zone == zone.id and not (c and c.untilTick > st.tick) and not w.p:BeenDestroyed() then
+            if w.zone == zone.id and not (c and c.untilTick > st.tick) and not w.p:BeenDestroyed() and not InReach(st, w.x, w.z) then
                 local m = PropMass(w.p)
                 mass, sx, sz = mass + m, sx + w.x * m, sz + w.z * m
             end
@@ -1650,7 +1683,7 @@ function CommanderReclaim(st, A, want)
     end
     if table.getn(moves) > kAcuMaxMoves then return false end
     local x, z = A.PosOf(acu)
-    if (A.EnemyNear(st, x, z, kAcuEnemyR) or 0) > 0 then return false end
+    if (A.EnemyNear(st, x, z, kAcuEnemyR) or 0) > 0 or InReach(st, x, z) then return false end
     local floor = kAcuMin
     if want == 'mass' then floor = kAcuMassFloor
     elseif (st.massRatio or 1) < kAcuLowRatio then floor = kAcuMinLow end

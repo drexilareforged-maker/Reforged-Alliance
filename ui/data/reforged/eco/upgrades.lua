@@ -122,6 +122,7 @@ local K = {
     liveT3T2 = 15,
     liveHelpers = 2,
     livePrioHelp = 40,
+    liveT3Helpers = 4,
     liveStorageMin = 2,        -- (storage only in a zone with this many T2/T3 extractors)
     liveStorageDraw = 8,       -- (a storage's draw for the budget's room: 200 mass in about 25 s)
 }
@@ -499,6 +500,16 @@ local function MaxFrom(st, A, stored, goodEnergy)
     end
     local maxFrom = best - 1
     if maxFrom < 1 and stored >= K.bankT1 and goodEnergy then maxFrom = 1 end
+    -- ([r17-2a] step 2a, item 4, st.L.r17Tech: the level's own extractor timing, which only the old Upgrades read, on
+    -- both paths (the live calculator's too, which asks this with nothing stored): T1 extractors may go up from mexUpAt
+    -- (6:00) with t2At (10) a second, T2 ones from t3MexAt (70), whatever our best factory; the live calculator's own
+    -- gates (its clock, budgets, forecast) still decide each start)
+    local L = st.L
+    if L and L.r17Tech then
+        local inc = st.massInAvg or st.massIn or 0
+        if maxFrom < 1 and (st.tick or 0) >= (L.mexUpAt or 1e9) and inc >= (L.t2At or 1e9) then maxFrom = 1 end
+        if maxFrom < 2 and inc >= (L.t3MexAt or 1e9) then maxFrom = 2 end
+    end
     return maxFrom, best
 end
 
@@ -699,6 +710,19 @@ local function LiveDecide(st, A, U, list, maxFrom)
     end
     if maxFrom < 1 then maxFrom = 1 end
     if maxFrom < 2 and tick >= K.liveT3From and ourT2 >= K.liveT3T2 then maxFrom = 2 end
+    -- (round 16 split, r16Split: only the safe set goes up (eco/live.lua SafePoint); T2 to T3 from r16T3From, one at a
+    -- time; the outer points stay tier 1)
+    if st.L.r16Split then
+        local safe = {}
+        local t3up = 0
+        for _, c in ipairs(list) do
+            if Lv.SafePoint(st, c.x, c.z) then table.insert(safe, c) end
+            if c.upgrading and c.tech == 2 then t3up = t3up + 1 end
+        end
+        list = safe
+        maxFrom = 1
+        if tick >= Lv.K.r16T3From and t3up == 0 then maxFrom = 2 end
+    end
     local inc = (st.eco.live and st.eco.live.inc) or st.massInAvg or 0
     local cap = math.max(2, math.floor(inc / Lv.K.maxUpPer))
     U.budget, U.maxFrom, U.ourT2, U.ourT3 = cap, maxFrom, ourT2, ourT3
@@ -723,6 +747,8 @@ local function LiveDecide(st, A, U, list, maxFrom)
         if not ok then break end
         Start(st, A, U, c, chain and 'chain' or 'budget')
         Lv.Started(st, 'up', c.m, d.m * hx, pred, c.uid .. '>' .. c.up, job)
+        -- (round 16: one T2 to T3 at a time)
+        if st.L.r16Split and c.tech >= 2 then maxFrom = 1 end
         if chain then chain.used = true end
         running, spent = running + 1, spent + UnitsOf(c.tech)
         starts = starts + 1
@@ -768,6 +794,7 @@ local function Decide(st, A, U, list, byKey)
     local inc = st.massInAvg or st.massIn or 0
     local target = Target(U, inc, running, ourT3, energyShort, massStall)
     local maxFrom, bestFT = MaxFrom(st, A, stored, eR >= K.bankEnergy and not energyShort)
+    -- ([r17-2a] r17Tech: the level's t2At / t3MexAt / mexUpAt are in MaxFrom)
     -- (round 8, E2: from 6:00 a share of the income is the upgrades', and T1 extractors may go up with no T2 factory)
     local e2 = st.L and st.L.eco_e2
     local reserveOn = e2 and tick >= K.e2ReserveFrom
@@ -985,6 +1012,11 @@ end
 -- (A.Free keeps every building 3 off the mass points, which is just where storage belongs)
 local function Fits(st, A, sid, x, z, ssize)
     if x < 8 or z < 8 or x > (st.mapW or 0) - 8 or z > (st.mapH or 0) - 8 then return false end
+    -- (P4, with ecoLive: nothing new inside their remembered artillery or missile reach outside our cover, P3's InReach)
+    if st.L and st.L.ecoLive then
+        local Lv = Live()
+        if Lv and Lv.InTheirReach and Lv.InTheirReach(st, x, z) then return false end
+    end
     local half = (ssize + 2) / 2 - 0.01
     local spots = A.Spots and A.Spots()
     for _, s in ipairs(spots and spots.mass or {}) do
@@ -1172,6 +1204,12 @@ end
 
 function Jobs(st, A, zone, out)
     if not st or not A or not zone or not out or not On(st) then return end
+    -- (round 15 E: eco/live.lua's jobs (help on factory steps; with ecoHold, eco/hold.lua's rebuilds and guards), in
+    -- every zone, also one with no extractor of ours left)
+    if st.L.ecoLive then
+        local Lv = Live()
+        if Lv and Lv.Jobs then Lv.Jobs(st, A, zone, out) end
+    end
     local U = st.eco and st.eco.upgrades
     if not U or not U.zoneSum or zone.id == nil then return end
     local s = U.zoneSum[zone.id]
@@ -1180,7 +1218,8 @@ function Jobs(st, A, zone, out)
     if n > 0 then
         for _, c in ipairs(s.ups) do
             if not A.Gone(c.m) and c.m:IsUnitState('Upgrading') and not c.m:IsPaused() then
-                local rec = HelpJob(zone, c, n)
+                -- (round 16: the one T2 to T3 at a time gets liveT3Helpers)
+                local rec = HelpJob(zone, c, (st.L.r16Split and c.tech >= 2) and math.max(n, K.liveT3Helpers) or n)
                 -- (round 15 E: the live calculator's helpers come after power, extractors and the reclaim floor)
                 if st.L.ecoLive and not (st.eco.plan and st.eco.plan.active) then rec.priority = K.livePrioHelp end
                 table.insert(out, rec)
@@ -1188,9 +1227,4 @@ function Jobs(st, A, zone, out)
         end
     end
     StorageJob(st, A, U, zone, s, out)
-    -- (round 15 E: help on the factories' tier steps, eco/live.lua's jobs)
-    if st.L.ecoLive then
-        local Lv = Live()
-        if Lv and Lv.Jobs then Lv.Jobs(st, A, zone, out) end
-    end
 end

@@ -1,5 +1,5 @@
--- [supcom-fork] Spectating (SupCom 64, the user, 2026-11-29): "a spectate option so I can watch them all fight while
--- being able to see everything", and "select a player in game so I can only see what they see". A launched game of
+-- [supcom-fork] Spectating (SupCom 64, requested): a spectate option to watch every army with
+-- everything visible, and a player picked in the game to see only what that player sees. A launched game of
 -- two AI armies whose table makes the player its one observer (the launcher's skirmish with no slot of his:
 -- Observers = { {OwnerID '1'} }, AllowObservers true). Checked: the player watches the whole map from the start (no
 -- focus army, observing); the note that says how to switch comes; a click on an army's name in FAF's score list

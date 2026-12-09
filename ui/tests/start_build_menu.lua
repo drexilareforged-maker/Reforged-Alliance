@@ -1,5 +1,5 @@
--- [supcom-fork] The build menu at the game's start (2026-12-01; the user: "when the game starts the commander is
--- highlighted but nothing buildable appears unless I click off and reclick the commander"). The game's own gamemain
+-- [supcom-fork] The build menu at the game's start (reported: at the start the commander was
+-- selected but showed nothing to build until clicked off and on again). The game's own gamemain
 -- selects the commander 3 s after the first frame; the commander's warp-in keeps it busy for its first 2.1 s of game
 -- time. This logs, every half second, the selection, what GetUnitCommandData says it can build, and what the
 -- construction panel shows; and checks that once the warp-in is over the panel offers what the commander builds,

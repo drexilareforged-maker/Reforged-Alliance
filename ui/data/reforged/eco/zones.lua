@@ -1,5 +1,5 @@
--- Reforged AI: the zone map of the round-7 economy (ours, 2026-12-03 night; the user: "Lets start building in
--- everything we got from the m28 analysis"). Written for this project from a plain-words description
+-- Reforged AI: the zone map of the round-7 economy (ours, 2026-12-03; requested: everything learned
+-- from the M28 analysis built in). Written for this project from a plain-words description
 -- (archive/ai-plans/m28-clean-room-economy.md, "Units"); nothing of it comes from another AI. The contract:
 -- archive/ai-plans/round-7-build-contract.md, "Zones".
 --

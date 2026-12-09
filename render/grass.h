@@ -130,7 +130,9 @@ class GroundCover {
   // usable cells (then no plants).
   bool SetPlants(const JsonValue& cover, TextureCache* textures, const std::string& folder);
   float plantCell = 0.3f;     // one spot (a clump, a flower, ...) or none in a cell this wide
-  float plantTallest = 0.24f; // world units: the tallest plant's height
+  // ([birdsgrass] 2026-12-09, a player's report on the live game: the grass too tall; no taller than a tank's tracks, the
+  // Striker 0.5 tall in all: the plants 0.15 and the blades 0.12, they were 0.24 and 0.22)
+  float plantTallest = 0.15f; // world units: the tallest plant's height
   // spots a square world unit where the table says 1 (Chris, 2026-10-17, having seen them at 15: on; 0 none)
   float plantDensity = 15;
   float plantBoost = 2.75f;   // the low plants this many times their real proportion to the tallest, up to the cap
@@ -147,8 +149,8 @@ class GroundCover {
   float leavesBaked = 1.30f;
   int drawnPlants = 0;        // (the last Draw: spots gone through)
 
-  float bladeHeight = 0.22f;  // the tallest blade, world units
-  float bladeWidth = 0.025f;  // at its foot
+  float bladeHeight = 0.12f;  // the tallest blade, world units ([birdsgrass] 0.22 before)
+  float bladeWidth = 0.018f;  // at its foot ([birdsgrass] 0.025 before, kept in proportion)
   float cell = 0.15f;         // one tuft of three blades (or none) in a cell this wide
   float farthest = 50;        // no grass at all when the camera is farther from what it looks at (a blade is then
                               // less than a pixel)

@@ -25,6 +25,14 @@
 #include "user/retest.h"
 #include "user/user_state.h"
 
+#ifdef MOHO64UI_WORLD_PICTURE
+namespace render {  // [trails] (tests only; render/ribbons.cpp)
+void MeasureTrailsForTests(bool on);
+bool TrailsMeasuredForTests();
+std::string TrailsForTests();
+}  // namespace render
+#endif
+
 namespace moho::ui {
 
 // --- key codes ---
@@ -321,7 +329,9 @@ const std::vector<const char*>& ConsoleNames() {
         "remaster_sea_sparkle", "remaster_unit_detail", "remaster_cloud_layout", "remaster_storm_clouds", "remaster_night_sky",
         "remaster_menu_background", "remaster_menu_sound", "remaster_haze_mist", "remaster_warpin_colours",
         "remaster_water_mirror", "remaster_wrecks_once_seen", "remaster_allies_pause_marks", "remaster_head_lamp_colour",
-        "remaster_wreck_poses", "remaster_land_mirror", "remaster_contrail_vapour", "remaster_outside_shadows"};
+        "remaster_wreck_poses", "remaster_land_mirror", "remaster_contrail_vapour", "remaster_outside_shadows",
+        "remaster_birds", "remaster_grass",  // ([birdsgrass])
+        "reforged_display_model"};  // ([fatboychoice] the Options' Fatboy Model)
     std::sort(all.begin(), all.end(), ConNameLess);
     return all;
   }();
@@ -413,6 +423,13 @@ int l_LooksForTests(lua_State* L) {
   lua_pushstring(L, "wreckPoses");
   lua_pushboolean(L, looks.wreckPoses);
   lua_rawset(L, -3);
+  lua_pushstring(L, "displayModels");  // ([fatboychoice] the options on, as a list: { 'fatboy' })
+  lua_newtable(L);
+  for (size_t i = 0; i < looks.displayModels.size(); ++i) {
+    lua_pushstring(L, looks.displayModels[i].c_str());
+    lua_rawseti(L, -2, static_cast<int>(i) + 1);
+  }
+  lua_rawset(L, -3);
   lua_pushstring(L, "strongWaterMirror");
   lua_pushboolean(L, looks.strongWaterMirror);
   lua_rawset(L, -3);
@@ -421,6 +438,12 @@ int l_LooksForTests(lua_State* L) {
   lua_rawset(L, -3);
   lua_pushstring(L, "outsideShadows");
   lua_pushboolean(L, looks.outsideShadows);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "birds");  // [birdsgrass]
+  lua_pushboolean(L, looks.birds);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "grass");
+  lua_pushboolean(L, looks.grass);
   lua_rawset(L, -3);
   lua_pushstring(L, "headLampColour");  // (0 White, 1 Faction, 2 Team)
   lua_pushnumber(L, looks.headLampColour);
@@ -1346,7 +1369,7 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
   }
   // The speed keys' commands (FA exe 0x88d1b0, 0x88d280, 0x88d220, 0x88e150): one step up to at
   // most 50, one step down to at least -10, back to 0, or a number brought into those bounds.
-  // [supcom-fork] (2026-11-30, the user's online games at +19 to +30: a network game's speed goes to +10 at most, ten
+  // [supcom-fork] (2026-11-30, online games played at +19 to +30: a network game's speed goes to +10 at most, ten
   // times normal speed. Between two PCs over the internet the game ran at about four times whatever was asked, the
   // beats waiting for each other's; and a player left alone with +30 asked had the game race as fast as the PC went.)
   const int top = UserState::From(L)->config().net ? 10 : 50;
@@ -1500,6 +1523,25 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     on = a == std::string::npos ? !on : (rest[a] != '0' && rest.compare(a, 5, "false") != 0);
     return;
   }
+  if (Upper(name) == "REFORGED_DISPLAY_MODEL") {
+    // [fatboychoice] (2026-12-09, game ui-51) "reforged_display_model <option> 0|1": a unit drawn from one of Reforged's own
+    // model folders, or the game's own (LookSettings::displayModels; the Options' Fatboy Model sends "fatboy"). From the
+    // next world made. Without a value: the options on, printed.
+    const std::vector<std::string> words = Words(rest);
+    std::vector<std::string>& on = Looks().displayModels;
+    if (words.empty()) {
+      std::string list;
+      for (const std::string& o : on) list += (list.empty() ? "" : " ") + o;
+      return ConsolePrint(L, "reforged_display_model: " + (list.empty() ? std::string("none (every unit the game's own)") : list));
+    }
+    std::string option = words[0];
+    for (char& c : option) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const std::string v = words.size() > 1 ? Upper(words[1]) : std::string("1");
+    const bool want = !(v == "0" || v == "OFF" || v == "FALSE" || v == "ORIGINAL");
+    on.erase(std::remove(on.begin(), on.end(), option), on.end());
+    if (want) on.insert(std::lower_bound(on.begin(), on.end(), option), option);
+    return;
+  }
   {  // the program's own looks (LookSettings): "<name> <value>", from the Options menu
     const std::string key = Upper(name);
     const size_t at = rest.find_first_not_of(" \t");
@@ -1595,7 +1637,7 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
         key == "REMASTER_STEALTH_VEIL" || key == "REMASTER_SEA_SPARKLE" || key == "REMASTER_UNIT_DETAIL" ||
         key == "REMASTER_STORM_CLOUDS" || key == "REMASTER_WRECKS_ONCE_SEEN" || key == "REMASTER_ALLIES_PAUSE_MARKS" ||
         key == "REMASTER_WRECK_POSES" || key == "REMASTER_LAND_MIRROR" || key == "REMASTER_CONTRAIL_VAPOUR" ||
-        key == "REMASTER_OUTSIDE_SHADOWS" ||
+        key == "REMASTER_OUTSIDE_SHADOWS" || key == "REMASTER_BIRDS" || key == "REMASTER_GRASS" ||
         key == "REMASTER_NIGHT_SKY") {  // (the renderer's switches: 0 off, 1 on)
       bool& on = key == "REMASTER_ATMOSPHERE"         ? looks.atmosphere
                  : key == "REMASTER_SOFT_SHADOWS"     ? looks.softShadows
@@ -1626,6 +1668,8 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
                  : key == "REMASTER_LAND_MIRROR"      ? looks.strongWaterMirror
                  : key == "REMASTER_CONTRAIL_VAPOUR"  ? looks.contrailVapour
                  : key == "REMASTER_OUTSIDE_SHADOWS"  ? looks.outsideShadows
+                 : key == "REMASTER_BIRDS"            ? looks.birds  // [birdsgrass]
+                 : key == "REMASTER_GRASS"            ? looks.grass
                                                       : looks.weatherEffects;
       if (!value.empty()) on = value[0] == '1' || Upper(value).rfind("ON", 0) == 0 || Upper(value).rfind("TRUE", 0) == 0;
       return;
@@ -2020,6 +2064,19 @@ FrameCostMeter& FrameCost() {
   return meter;
 }
 
+// [trails] (tests only) A picture of the window asked by a test's script (moho64ui_CaptureForTests), taken by the
+// window's loop (main.cpp) at its next frame.
+namespace {
+std::mutex gCaptureMutex;
+std::string gCaptureAsked;
+}  // namespace
+std::string TakeCaptureForTests() {
+  std::lock_guard<std::mutex> lock(gCaptureMutex);
+  std::string asked;
+  asked.swap(gCaptureAsked);
+  return asked;
+}
+
 void FrameCostMeter::Start() {
   measuring = true;
   settle = kSettle;
@@ -2135,6 +2192,37 @@ void RegisterKeyMapBindings(lua_State* L) {
     lua_pushnumber(S, LongFrames().thresholdMs);
     return 2;
   });
+#ifndef REFORGED_RELEASE
+  // [trails] moho64ui_CaptureForTests(path) -> true: the window's next frame saved as a PNG at `path` (nothing without a
+  // window); moho64ui_TrailsForTests() -> the text of a Lua table, each trail the last frame drew (render/ribbons.cpp:
+  // its file, what it is on, its Size and life, the band drawn, its longest step, its widest half width, ...): the first
+  // call starts the measuring and gives "{}". Both only in a run with a test script (TestFileWritesAllowed; elsewhere
+  // false / nil), and not in a release build.
+  lua_register(L, "moho64ui_CaptureForTests", [](lua_State* S) -> int {
+    if (!TestFileWritesAllowed() || !lua_isstring(S, 1)) {
+      lua_pushboolean(S, 0);
+      return 1;
+    }
+    {
+      std::lock_guard<std::mutex> lock(gCaptureMutex);
+      gCaptureAsked = lua_tostring(S, 1);
+    }
+    lua_pushboolean(S, 1);
+    return 1;
+  });
+  lua_register(L, "moho64ui_TrailsForTests", [](lua_State* S) -> int {
+#ifdef MOHO64UI_WORLD_PICTURE
+    if (TestFileWritesAllowed()) {
+      if (!render::TrailsMeasuredForTests()) render::MeasureTrailsForTests(true);
+      const std::string text = render::TrailsForTests();
+      lua_pushstring(S, text.empty() ? "{}" : text.c_str());
+      return 1;
+    }
+#endif
+    lua_pushnil(S);
+    return 1;
+  });
+#endif
   lua_register(L, "moho64ui_LifeBars", l_LifeBars);
   lua_register(L, "moho64ui_ConsolePostFromThread", l_ConsolePostFromThread);
   // moho64ui_SimPrint(...): the simulation's print, here (its lines wait for the next frame). The

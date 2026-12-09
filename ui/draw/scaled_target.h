@@ -1,4 +1,4 @@
-// [supcom-fork] OURS (2026-12-06, the user: "let's work on the ui scaling"): the interface drawn `scale` times bigger
+// [supcom-fork] OURS (requested: an interface scale): the interface drawn `scale` times bigger
 // (maui/interface_scale.h). The controls draw in the interface's coordinates; this target multiplies every rectangle
 // and clip by the scale on the way to the target below (the recorder, or the window's picture), tiles pictures at
 // the scaled size, and stretches the blocks of pixels it is given (a copy of them, made a picture). Glyphs alone

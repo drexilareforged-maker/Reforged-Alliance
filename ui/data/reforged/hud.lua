@@ -323,7 +323,7 @@ local function CreateScoreBoard()
     g.back:SetSolidColor('b0081014')
     LayoutHelpers.FillParent(g.back, g)
     g.back:DisableHitTest()
-    -- the game speed line (2026-12-08, the user: "chosen and real speed are different", and ui-45's first staging showed
+    -- the game speed line (reported: the chosen and the real speed differ, and ui-45's first staging showed
     -- only the real one, small, in the header): the speed asked for and the real one, on a line of their own at the
     -- top, the real one green when it keeps up, yellow a little behind, orange far behind. Before ui-45 the clock said
     -- "(+10, real +6)" and ran under the unit count. The line shows with the board turned off too.

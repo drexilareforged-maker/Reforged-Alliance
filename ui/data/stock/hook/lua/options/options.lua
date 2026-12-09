@@ -1026,6 +1026,43 @@ local looks = {
     },
 }
 
+-- [birdsgrass] Birds and Grass (2026-12-09, a player's report on the live game: the birds and the grass drawn too big): two
+-- parts of Ground Detail a player may leave out, World::wildlife (the birds, the gulls, the fireflies) and World::groundCover
+-- (the grass blades and the low plants among them), in Ground & Weather (remasterSections). On by default; Off at the start
+-- of a Vanilla game (ui/game/gamemain.lua); in no preset. One block of its own.
+for _, item in {
+    {
+        title = "Birds",
+        key = 'remaster_birds',
+        tip = "Small flocks of birds over the woods and gulls over the shores, that scatter when fighting comes near, and fireflies at dusk. Part of Ground Detail. Off at the start of a Vanilla game.",
+        type = 'toggle',
+        default = 1,
+        set = Look("remaster_birds"),
+        custom = {
+            states = {
+                { text = "<LOC _Off>", key = 0 },
+                { text = "<LOC _On>", key = 1 },
+            },
+        },
+    },
+    {
+        title = "Grass",
+        key = 'remaster_grass',
+        tip = "Grass and low plants on the ground near the camera, pressed flat round units and buildings. Part of Ground Detail. Off at the start of a Vanilla game.",
+        type = 'toggle',
+        default = 1,
+        set = Look("remaster_grass"),
+        custom = {
+            states = {
+                { text = "<LOC _Off>", key = 0 },
+                { text = "<LOC _On>", key = 1 },
+            },
+        },
+    },
+} do
+    table.insert(looks, item)
+end
+
 -- Ray Tracing's default (Chris, 2026-10-18: every look on at its highest): On where the card can ray trace; where it
 -- cannot, its one state, Off. Asked when it is read, as its states are (the card is known once a picture opened).
 for _, item in looks do
@@ -1051,7 +1088,7 @@ local remasterSections = {
                                  'remaster_temporal_upscale', 'remaster_frame_generation' } },
     { "Sky & Light", { 'remaster_atmosphere', 'remaster_cloud_layout', 'remaster_storm_clouds', 'remaster_night_sky',
                        'remaster_haze_mist', 'remaster_soft_shadows', 'remaster_outside_shadows', 'remaster_ray_tracing' } },
-    { "Ground & Weather", { 'remaster_rich_ground', 'remaster_ground_detail', 'remaster_snow_tracks',
+    { "Ground & Weather", { 'remaster_rich_ground', 'remaster_ground_detail', 'remaster_grass', 'remaster_birds', 'remaster_snow_tracks',
                             'remaster_weather_effects', 'remaster_season' } },
     { "Water", { 'remaster_water_ripples', 'remaster_ocean_glitter', 'remaster_sea_sparkle', 'remaster_shore_soak',
                  'remaster_land_mirror', 'remaster_water_mirror' } },
@@ -1226,8 +1263,8 @@ table.insert(options.ui.items, {
     },
 })
 
--- (2026-12-05: the Key Bindings import from another game client's profile is left out of Reforged, the user: "make
--- sure we don't mention or use any code from m28 or FAF")
+-- (2026-12-05: the Key Bindings import from another game client's profile is left out of Reforged, by request:
+-- no code of M28 or FAF used or named)
 
 -- What plays behind the main menu (Chris approved the flight on 2026-11-08: docs/ui-menuflight.md; the ui chat's lead
 -- put both here, on the Interface tab, until the Remaster options are laid out anew): the live flight over a staged
@@ -1407,9 +1444,10 @@ do
 end
 
 -- [supcom-fork] Reforged's in-game information and helpers (ours, 2026-12-01; the QoL list's part B), under a header
--- of their own in the Interface tab. Each is on at first. Read where they work: /moho64ui/reforged/hud.lua (score board,
--- economy panel, stall warning, Notify), paint.lua (map painting), our hooks of orders.lua (hotkey labels) and
--- construction.lua (upgrades on one bar); the range rings and the icon size are the engine's console variables.
+-- of their own in the Interface tab. Each is on at first, but the upgrades on one bar (off since 2026-12-09). Read
+-- where they work: /moho64ui/reforged/hud.lua (score board, economy panel, stall warning, Notify), paint.lua (map
+-- painting), our hooks of orders.lua (hotkey labels) and construction.lua (upgrades on one bar); the range rings and
+-- the icon size are the engine's console variables.
 do
     local function Toggle(title, key, tip, set)
         return {
@@ -1468,12 +1506,16 @@ do
         end,
         custom = { text = "Open" },
     }) end
-    table.insert(items, Toggle("Commander Upgrades on One Bar", 'reforged_upgrades_one_bar',
-        "A commander's upgrades of every slot (both arms and the back) show together, whichever slot tab is chosen."))
+    -- (2026-12-09, fix 39: off unless chosen, under a key of its own; our construction.lua hook says why)
+    local oneBar = Toggle("Commander Upgrades on One Bar", 'reforged_upgrades_all_slots',
+        "A commander's upgrades of every slot (both arms and the back) show together, whichever slot tab is chosen. "
+        .. "Off: each slot tab lists its own slot's upgrades, as in the original game.")
+    oneBar.default = 0
+    table.insert(items, oneBar)
     table.insert(items, Toggle("Range Rings Under the Mouse", 'reforged_rings_all',
         "The weapon and intel range rings of any unit under the mouse: an enemy's and an ally's too, not only your own.",
         function(key, value, startup) ConExecute("range_RenderHighlightedAll " .. tostring(value)) end))
-    -- (2026-12-06, the user: "let's work on the ui scaling": the whole interface bigger for 1440p and 4K screens;
+    -- (requested: an interface scale: the whole interface bigger for 1440p and 4K screens;
     -- the program draws it bigger and keeps the text sharp, maui/interface_scale.h. Taken up at once: the interface is
     -- laid out again, as after a window's resize; the program also reads it at its start)
     table.insert(items, {
@@ -1531,6 +1573,40 @@ do
             },
         },
     })
+end
+
+-- [fatboychoice] (ours, 2026-12-09, game ui-51; requested: the Fatboy's community model made each player's own choice, the
+-- original's model by default) The Fatboy's model in the Video tab, among the game's own graphics rows (before our header):
+-- the original game's own (the default) or the community-made one by mochegonni (data/art, mounted at /reforged-art;
+-- data/art/display_models.bp). Only the player's own picture: the simulation poses the game's own skeleton for every
+-- player and replay (render/display_models.h). The program takes it from the next map opened (ui/user/keymap.cpp,
+-- reforged_display_model; LookSettings::displayModels). Not offered in a Vanilla game, which draws the game's own
+-- (each game has a state of its own, which reads this file anew; the program also leaves it out there).
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local row = {
+            title = "Fatboy Model",
+            key = 'reforged_fatboy_model',
+            tip = "The look of the UEF's Fatboy. Original: the game's own model. Community: the Fatboy remade by mochegonni, a member of the Reforged community. Only your own picture changes: the Fatboy fights the same, and other players and replays show the model each viewer chose. From the next game (or map) on.",
+            type = 'toggle',
+            default = 'original',
+            set = function(key, value, startup)
+                ConExecute("reforged_display_model fatboy " .. (value == 'community' and "1" or "0"))
+            end,
+            custom = {
+                states = {
+                    { text = "Original", key = 'original' },
+                    { text = "Community (by mochegonni)", key = 'community' },
+                },
+            },
+        }
+        local items = options.video.items
+        local at = table.getn(items) + 1
+        for i, item in items do
+            if item.type == 'header' and item.title == "FA Remastered" then at = i break end
+        end
+        table.insert(items, at, row)
+    end
 end
 
 -- Our options' tips in the game's tooltip table: FAF's dialog shows only Tooltips["options_" .. key]

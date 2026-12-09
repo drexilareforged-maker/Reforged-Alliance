@@ -75,10 +75,22 @@ class Wildlife {
   void DrawFireflies(const View& view);
   // (from a frame drawn for something else - the minimap - or with the option off: the next Update starts the
   // birds' clock afresh, so they do not leap)
-  void Pause() { lastTime_ = -1; }
+  void Pause() { lastTime_ = -1; birdsDrawn = flocksDrawn = 0; birdsShare = 0; }  // ([birdsgrass] none drawn: the counts say so)
 
   // Tuning and numbers (viewer --wildlife-*).
-  float birdScale = 1;       // the birds' size, times their own (about twice a real bird's, to read from the game's camera)
+  float birdScale = 1;       // the birds' size, times their own (kSpans)
+  // [birdsgrass] (2026-12-09, a player's report on the live game: the birds too big) Each kind's wingspan, world units
+  // (the shaders' kSpan, made from these): starlings, crows, pigeons, gulls. A Striker is 0.7 wide and 0.9 long, a
+  // commander 2 tall: a starling a tenth of the tank, a gull a third, specks from the game's camera. They were
+  // 0.32-0.56, a gull most of a tank's width.
+  static constexpr float kSpans[4] = {0.08f, 0.16f, 0.12f, 0.22f};
+  float birdFloorPixels = 1.5f;  // [birdsgrass] at least this many pixels across (a speck; it was 2.5)
+  // [birdsgrass] fewer as the camera rises from birdsFadeFrom and none from birdsFadeTo (the camera's distance from what
+  // it looks at, world units; they were 85 and 240, birds in view from the strategic zoom's edge; 35 and 75 left 42% of them at the
+  // game's zoom 70)
+  float birdsFadeFrom = 25, birdsFadeTo = 55;
+  float pixelAtOne = 0;      // (the last Update: a pixel's width a world unit from the eye; tests)
+  float birdsShare = 0;      // [birdsgrass] (the last Update: the share of each flock's birds drawn at the camera's height; tests)
   float fireflyStrength = 1; // how bright the fireflies glow
   float fireflyDensity = 1;  // how many there are
   bool verbose = false;      // says where the flocks are and what they do

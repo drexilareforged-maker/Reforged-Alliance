@@ -1,5 +1,5 @@
--- [supcom-fork] The campaign from the launcher (ours, 2026-12-06; the user: "add an option for campaign to start or
--- continue"). This file is a hook: the program reads it after the game's /lua/ui/uimain.lua, which stays as it is.
+-- [supcom-fork] The campaign from the launcher (ours, 2026-12-06; requested: a launcher option to start or continue the
+-- campaign). This file is a hook: the program reads it after the game's /lua/ui/uimain.lua, which stays as it is.
 -- The launcher's Campaign buttons start the game with "-- /campaign new | continue | select". The first time the front
 -- end starts it opens, in place of the main menu, through the game's own campaign screens:
 --   new       the first operation's briefing (campaignmanager.LaunchBriefing, as after a won operation);

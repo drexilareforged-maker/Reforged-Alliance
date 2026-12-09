@@ -87,7 +87,7 @@ if GetArmiesTable and GetArmiesTable() then
             LOG("TEST note: this player leaves the battle at tick " .. GameTick())
             LOG("TEST done: " .. failed .. " failed")
             -- (as a player does: the menu's Exit, FAF's SafeQuit, which ends this player's session and then closes the
-            -- program. The user's game of 2026-11-30: the other player's world stood still from that tick on.)
+            -- program. A player's game of 2026-11-30: the other player's world stood still from that tick on.)
             -- (FAF's scripts have SafeQuit; the original game's menu ends the session, then closes the program)
             local esc = import('/lua/ui/dialogs/eschandler.lua')
             if rawget(esc, 'SafeQuit') then

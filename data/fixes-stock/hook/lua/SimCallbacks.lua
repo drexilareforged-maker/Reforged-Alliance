@@ -16,7 +16,7 @@ local function SC64Army(u)
 end
 
 
--- [supcom-fork] Area reclaim, the simulation's half: the hunt (the user, 2026-11-28). Joined to the end of
+-- [supcom-fork] Area reclaim, the simulation's half: the hunt (by request). Joined to the end of
 -- /lua/SimCallbacks.lua when Sim::fixes is on; never in the playback of the original's replays. The interface's half
 -- is ui/data/lua/areareclaim.lua: a box dragged in the reclaim mode sends
 --   RemasterReclaimArea { Corners = { {x, z} x 4 }, Clear = bool }   with the selected units, and Stop sends
@@ -314,8 +314,8 @@ do
 end
 
 
--- [supcom-fork] Reforged's attack-move button, the simulation's half (ours, 2026-12-01; the user: "write up some scripts
--- to replace the FAF scripts that were removed ... make sure it's your own scripts"). The interface's half is
+-- [supcom-fork] Reforged's attack-move button, the simulation's half (ours, 2026-12-01; requested: our
+-- own scripts in place of the removed FAF scripts). The interface's half is
 -- /moho64ui/reforged/attackmove.lua: a click on the ground in the button's order mode sends
 --   ReforgedAttackMove { Location = {x, y, z}, Clear = bool }   with the selected units.
 -- Every mobile unit of the sender's among them is given an aggressive move there (it goes there and fights whatever it
@@ -347,8 +347,8 @@ do
 end
 
 
--- [supcom-fork] Engineering drones for every faction (ours, 2026-12-01; the user: "the little helper drones exclusive to
--- UEF should be made an option in the lobby to apply to every faction"). With the lobby option ReforgedDrones = 'all',
+-- [supcom-fork] Engineering drones for every faction (ours, 2026-12-01; requested: the UEF commander's
+-- helper drones as a lobby option for every faction). With the lobby option ReforgedDrones = 'all',
 -- a commander of any faction but the UEF (which has the game's own drone upgrades) may have up to two of the UEF
 -- commander's drones (UEA0001), bought by the interface's drone button:
 --   ReforgedDrone {}   with the selected units
@@ -489,9 +489,9 @@ do
 end
 
 
--- [supcom-fork] Orders for a factory's queued units, the simulation's half (ours, 2026-12-03; the user: "when you have
--- something queued in a factory you can select that queued item and give it commands different than the factory
--- itself. If something individual wasn't selected for a queued item then it just follows the orders the factory has").
+-- [supcom-fork] Orders for a factory's queued units, the simulation's half (ours, 2026-12-03; requested:
+-- a factory's queued item can be selected and given orders of its own,
+-- different from the factory's; an item given none follows the factory's orders).
 -- The interface's half is /moho64ui/reforged/queueorders.lua: a click in its order mode sends
 --   ReforgedQueueOrders { Factory = entity id, Offset = n, Count = n, Id = blueprint, Location = {x, y, z},
 --                         Kind = 'move' | 'attackmove', Add = bool }   with the selected units (the factory)

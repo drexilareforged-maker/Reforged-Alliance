@@ -52,3 +52,22 @@ do
         end,
     }
 end
+
+-- [r17-2a] (round 17 step 2a, item 2) The game's own fault, which bites the
+-- Reforged AI: ConstructionUnit.OnUnpaused (defaultunits.lua 1580-1583) starts the build effects again on
+-- self:GetUnitBeingBuilt() whatever became of that unit. An engineer paused on a structure that is destroyed meanwhile
+-- (an unfinished structure nobody works on decays away) and then unpaused forks CreateBuildEffects on the destroyed
+-- unit, and the Cybran build bots' IssueGuard (effectutilities.lua 445, "Invalid target set in IssueGuard") and the UEF
+-- beams (effectutilities.lua 165, "Game object has been destroyed") raise. The Reforged AI's stall manager
+-- (eco/stall.lua) pauses engineers and lets them go when their build is lost, so its Cybran and UEF games had them: 17
+-- of the 29 script errors of the matrix r17-perf. Now no build effects start on a unit already destroyed (or none);
+-- nothing else changes.
+do
+    local UnitBeforeEffects = Unit
+    Unit = Class(UnitBeforeEffects) {
+        StartBuildingEffects = function(self, unitBeingBuilt, order)
+            if not unitBeingBuilt or unitBeingBuilt:BeenDestroyed() then return end
+            return UnitBeforeEffects.StartBuildingEffects(self, unitBeingBuilt, order)
+        end,
+    }
+end

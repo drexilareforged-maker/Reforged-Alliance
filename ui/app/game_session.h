@@ -202,6 +202,9 @@ class GameSession {
     // map brings one; "mirror" is the look before that, the map laid out again mirrored on every
     // map. ("surround", that land's own choice for a day, is read as "beyond".)
     std::string edge = "beyond";
+    // [fatboychoice] The game is a Vanilla one (its option ReforgedMode 'vanilla'): every unit drawn as the game's own,
+    // whatever the player's Fatboy Model says (DisplayModelsWanted).
+    bool vanilla = false;
   };
   Sky sky;
   // What plays the world's sounds (the host's sound system); nullptr: the simulation is not asked
@@ -756,6 +759,9 @@ class GameSession {
   void LetGoOfScan(std::unique_ptr<Timeline> scan);
   void SeekReached();  // after beats: a jump that got there (or to the replay's end) is over
   void ReadLookOptions(lua_State* L, int options);  // the lobby's Remaster... options into skyNow_
+  // [fatboychoice] The units a world made now draws from Reforged's own model folders (WorldPicture::SetDisplayModels): the
+  // player's choice (LookSettings::displayModels), none for a Vanilla game's world (`game`: the game's; else the menus').
+  std::vector<std::string> DisplayModelsWanted(bool game) const;
   void StartReplayFile(const SessionDescription& session, const Sim& sim);
   void OpenPicture();
   bool pictureDue_ = false;

@@ -1,5 +1,5 @@
--- [supcom-fork] The build range of commanders and engineers as a ring on the ground (ours, 2026-12-01; the user: "I no
--- longer see the commanders influence range for building things"). This file is a hook: the program reads it after
+-- [supcom-fork] The build range of commanders and engineers as a ring on the ground (ours, 2026-12-01; reported:
+-- the commander's build range was no longer shown). This file is a hook: the program reads it after
 -- the game's /lua/ui/game/rangeoverlayparams.lua, which stays as it is, and before multifunction.lua hands each overlay
 -- to the engine (SetOverlayFilter).
 --

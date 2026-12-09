@@ -1,5 +1,5 @@
--- Reforged's ten more army colours (ours, 2026-12-01; the user: "write up some scripts to replace the FAF scripts that
--- were removed so we can get those functions back"), numbers 11 to 20, after the original game's ten. Picked to stand
+-- Reforged's ten more army colours (ours, 2026-12-01; requested: our own scripts in place of the removed FAF
+-- scripts, so that their functions come back), numbers 11 to 20, after the original game's ten. Picked to stand
 -- apart from those ten and from each other. Our hook of /lua/GameColors.lua adds them to the game's lists; the
 -- launcher's list (launcher/ui/data.js colors) and the server's count (server/src/setup.rs COLORS) follow this one.
 Extra = {

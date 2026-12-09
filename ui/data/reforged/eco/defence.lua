@@ -25,6 +25,13 @@ local Specs = {
     { name = 'ring', fn = 'Ring', minTech = 1, prio = 52, n = 3, at = 'home' },
     { name = 'keep1', fn = 'Keep', minTech = 1, prio = 55, n = 2, at = 'seat' },
     { name = 'post', fn = 'Post', minTech = 1, prio = 60, n = 5, at = 'home' },
+    -- ([r17-2a] step 2a, item 3: the volley's six tactical missile launchers at the hold point from 11:00, ai.lua
+    -- VolleyBuilds, which only the old engineer stage ran; with st.L.volley. ai.lua's EcoStep fires them, Volley)
+    { name = 'volley', fn = 'Volley', minTech = 2, prio = 48, n = 1, at = 'hold', flag = 'volley' },
+    -- ([r17-2a] item 5: round 11's builds, which only the old engineer stage ran: with st.L.r11Navy the anti-air by
+    -- each naval yard and torpedo launchers where their ships stood, with st.L.r11Tmd the missile defences by each
+    -- cluster of our structures; ai.lua R11Builds)
+    { name = 'r11', fn = 'R11', minTech = 1, prio = 46, n = 2, at = 'home', flags = { 'r11Navy', 'r11Tmd' } },
 }
 
 local function State(st)
@@ -102,6 +109,11 @@ function Summary(st)
         local key = 'def:' .. Specs[i].name
         table.insert(parts, string.format('%s %d/%d', Specs[i].name, S.started[key] or 0, S.refused[key] or 0))
     end
+    -- ([r17-2a] the experimental jobs)
+    for _, name in { 'exp', 'exphelp', 'radar' } do
+        local key = 'def:' .. name
+        if S.started[key] or S.refused[key] then table.insert(parts, string.format('%s %d/%d', name, S.started[key] or 0, S.refused[key] or 0)) end
+    end
     local names = {}
     for k in S.ends do table.insert(names, k) end
     table.sort(names)
@@ -112,6 +124,30 @@ end
 
 function Jobs(st, A, zone, out)
     if not (st and st.L and st.L.r13Def) or not zone or not zone.home or not A or not A.R13 then return end
+    -- ([r17-2a] item 4, st.L.r17Radar: the level's radarAt (2:30), ai.lua R17Radar: one radar at home while none of
+    -- ours stands, before the board's 9:00 and outside the defence share; resting a minute after a refusal)
+    if st.L.r17Radar and A.R13.Radar and (st.tick or 0) >= (st.L.radarAt or 1e9) then
+        local S0 = State(st)
+        local key = 'def:radar'
+        local rest = S0.empty[key] and st.tick - S0.empty[key] < 600
+        if not rest and st.brain and st.cats and st.cats.radar and st.brain:GetCurrentUnits(st.cats.radar) < 1 then
+            table.insert(out, {
+                key = key, priority = 40, zone = zone, bp = R.bp, minTech = 1, x = st.x, z = st.z, maxEngineers = 1,
+                Start = function(st2, A2, eng)
+                    local ok, res = pcall(A2.R13.Radar, st2, eng)
+                    if not ok then WARN('Reforged def army ' .. tostring(st2.index) .. ': ' .. key .. ': ' .. tostring(res)) end
+                    if ok and res then
+                        S0.started[key] = (S0.started[key] or 0) + 1
+                        return true
+                    end
+                    S0.empty[key] = st2.tick
+                    S0.refused[key] = (S0.refused[key] or 0) + 1
+                    return false
+                end,
+                Done = Done,
+            })
+        end
+    end
     if (st.tick or 0) < R.from then return end
     local S = State(st)
     Follow(st, A, S)
@@ -121,13 +157,22 @@ function Jobs(st, A, zone, out)
         local key = 'def:' .. spec.name
         local active = S.active[key] and st.tick - S.active[key] < R.maxAge
         local resting = S.empty[key] and st.tick - S.empty[key] < R.empty
-        if active or (room and not resting) then
+        local off = spec.flag and not st.L[spec.flag]
+        if spec.flags then
+            off = true
+            for _, f in ipairs(spec.flags) do if st.L[f] then off = false end end
+        end
+        if off then
+            -- (a spec behind level flags of its own, off)
+        elseif active or (room and not resting) then
             local x, z = Place(st, A, spec.at)
             table.insert(out, {
                 key = key, priority = spec.prio, zone = zone, bp = R.bp * spec.n, minTech = spec.minTech, x = x, z = z,
                 maxEngineers = spec.n,
                 Start = function(st2, A2, eng)
                     local ok, res = pcall(A2.R13[spec.fn], st2, eng)
+                    -- ([r17-2a] a fault in a job's placement is said, not passed over)
+                    if not ok then WARN('Reforged def army ' .. tostring(st2.index) .. ': ' .. key .. ': ' .. tostring(res)) end
                     if ok and res then
                         S.active[key] = st2.tick
                         S.started[key] = (S.started[key] or 0) + 1
@@ -142,6 +187,37 @@ function Jobs(st, A, zone, out)
                 Done = Done,
             })
         end
+    end
+    -- ([r17-2a] step 2a, items 3 and 4, st.L.r17Exp: the experimentals, ai.lua R17Experimental (TryExperimental's
+    -- rules), outside the defence share: 'def:exp' begins one (a tier-3 engineer), 'def:exphelp' helps the one under way)
+    if st.L.r17Exp and A.R13.ExperimentalWanted then
+        local help, may = A.R13.ExperimentalWanted(st)
+        local function ExpJob(key, n, minTech, prio)
+            return {
+                key = key, priority = prio, zone = zone, bp = R.bp * n, minTech = minTech, x = st.x, z = st.z, maxEngineers = n,
+                Start = function(st2, A2, eng)
+                    local ok, res = pcall(A2.R13.Experimental, st2, eng)
+                    if not ok then WARN('Reforged def army ' .. tostring(st2.index) .. ': ' .. key .. ': ' .. tostring(res)) end
+                    if ok and res then
+                        S.started[key] = (S.started[key] or 0) + 1
+                        return true
+                    end
+                    S.refused[key] = (S.refused[key] or 0) + 1
+                    return false
+                end,
+                Done = function(st2, A2, eng)
+                    if A2.Gone(eng) then return true end
+                    local j = eng.ReforgedJob
+                    if not j or j.kind ~= 'experimental' then return true end
+                    local age = st2.tick - (j.tick or 0)
+                    if j.help and (A2.Gone(j.help) or not j.help:IsUnitState('Building')) then return age >= R.grace end
+                    if age >= 6000 then return true end
+                    return age >= R.grace and eng:IsIdleState()
+                end,
+            }
+        end
+        if may then table.insert(out, ExpJob('def:exp', 1, 3, 42)) end
+        if help > 0 then table.insert(out, ExpJob('def:exphelp', math.min(help, 6), 1, 44)) end
     end
     -- (round 15 S, r15Siege: the siege set's job, eco/siege.lua, under the same share)
     if st.L.r15Siege then

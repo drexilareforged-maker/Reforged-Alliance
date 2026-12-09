@@ -102,9 +102,8 @@ local function GoneU(u)
     return (not u) or u.Dead or (u.BeenDestroyed and u:BeenDestroyed()) or false
 end
 
-local function Dist(x1, z1, x2, z2)
-    return VDist2(x1, z1, x2, z2)
-end
+-- [r17-perf] (round 17 fix 7: the engine's VDist2 itself, not a Lua function around it: the same numbers, one call less)
+local Dist = VDist2
 
 local function PosOf(u)
     local p = u:GetPosition()

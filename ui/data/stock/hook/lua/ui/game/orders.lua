@@ -1,5 +1,5 @@
--- [supcom-fork] Reforged's attack-move button in the orders panel (ours, 2026-12-01; the user: "write up some scripts to
--- replace the FAF scripts that were removed so we can get those functions back. Just make sure it's your own scripts").
+-- [supcom-fork] Reforged's attack-move button in the orders panel (ours, 2026-12-01; requested: our own
+-- scripts in place of the removed FAF scripts, so that their functions come back).
 -- This file is a hook: the program reads it after the game's /lua/ui/game/orders.lua, which stays as it is, in the same
 -- chunk, so it sees that file's locals (defaultOrdersTable, orderCheckboxMap, commonOrders, the slots).
 --
@@ -114,8 +114,8 @@ do
     ReforgedExtraButtons = ExtraButtons
 end
 
--- [supcom-fork] Reforged's engineering drone button (ours, 2026-12-01; the user: "the little helper drones exclusive to
--- UEF should be made an option in the lobby to apply to every faction"). With the lobby option ReforgedDrones = 'all',
+-- [supcom-fork] Reforged's engineering drone button (ours, 2026-12-01; requested: the UEF commander's
+-- helper drones as a lobby option for every faction). With the lobby option ReforgedDrones = 'all',
 -- a selection that holds a commander of a faction other than the UEF gets this button: a click buys an engineering
 -- drone for each such commander that has room for one (two at most), the simulation's ReforgedDrone (our hook of
 -- /lua/SimCallbacks.lua). The UEF commander keeps the game's own drone upgrades. The button is the panel's own Assist

@@ -20,7 +20,7 @@ bool TextureSize(const Vfs* vfs, const std::string& vpath, int* width, int* heig
 // left for TextureSize to find (and log) as before.
 // [supcom-fork] stop (may be null): when it turns true the prefetch ends before its next file; what it has not taken
 // TextureSize reads when asked. (A launch straight from the command line comes 0.9 s into the run, and waited for
-// all of them: 11.7 s without a frame, the user's log of 2026-11-28.)
+// all of them: 11.7 s without a frame, a game log of 2026-11-28.)
 void PrefetchTextureSizes(const Vfs* vfs, const std::atomic<bool>* stop = nullptr);
 
 }  // namespace moho::ui

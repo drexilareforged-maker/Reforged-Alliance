@@ -1,4 +1,4 @@
-// [supcom-fork] OURS (2026-12-06, the user: "let's work on the ui scaling"): the interface's scale.
+// [supcom-fork] OURS (requested: an interface scale): the interface's scale.
 //
 // The original draws its interface at fixed pixel sizes, so at 1440p or 4K it is small. With a scale s, the game's
 // scripts lay the interface out on a screen s times smaller (the root frame of head 0 is the window's size / s) and

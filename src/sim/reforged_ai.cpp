@@ -1,5 +1,5 @@
-// The Reforged AI's slow parts in C++ (ours, written for this project, 2026-12-02; the user: "lets just put slower
-// parts in C++, a mix"). The AI's decisions stay in its Lua (ui/data/reforged/ai.lua, command.lua, threat.lua); what
+// The Reforged AI's slow parts in C++ (ours, written for this project, 2026-12-02; requested: the slow parts in C++, a mix
+// of the two languages). The AI's decisions stay in its Lua (ui/data/reforged/ai.lua, command.lua, threat.lua); what
 // is here does the counting those files did in loops, the same arithmetic in the same order, so that a game plays out
 // the same with or without it (the scripts keep their Lua for an engine without this table).
 //
@@ -257,7 +257,7 @@ int l_ThreatAlong(lua_State* L) {
   return 1;
 }
 
-// ---- ReforgedFast.Battle (round 2, the planner's step 3) --------------------------------------------------------
+// ---- ReforgedFast.Battle (round 2, plan step 3) --------------------------------------------------------
 // A fight foretold, in one dimension: two forces a gap apart, steps of half a second for up to `seconds` (90).
 //   - The advancing side (1 ours, 2 theirs, 3 both) closes the gap at its slowest moving unit's speed, until every
 //     armed unit of it reaches (the gap at its shortest reach).
@@ -641,7 +641,7 @@ int l_BattleTest(lua_State* L) {
   return 1;
 }
 
-// ---- ReforgedFast.Battle2 (round 3, the planner's step 3) -------------------------------------------------------
+// ---- ReforgedFast.Battle2 (round 3, plan step 3) -------------------------------------------------------
 // The predictor that counts what reaches us. Our force stands at one place (0); each of theirs has its own distance
 // from it. Their units come on (`theirsAdvance`) each at its own speed until its own reach covers us, else stand where
 // they are (artillery and ships shelling, guns). Ours either stand (mode 0, hold), or come on at our slowest speed
@@ -808,7 +808,7 @@ int l_Battle2(lua_State* L) {
   return 4;
 }
 
-// ---- ReforgedFast.EcoForecast (round 6, task R, Fable's 5a) ----------------------------------------------------
+// ---- ReforgedFast.EcoForecast (round 6, task R, plan item 5a) ----------------------------------------------------
 // The economy ahead, tick by tick, by the rules the calculator measured in the engine (tools/eco_calc/calc.js): a
 // shortage gives every build the same share, the lower of mass's and energy's (stored plus this tick's income over
 // what is asked); producers with upkeep produce at the energy share; a build progresses on the last tick's share and
@@ -924,7 +924,7 @@ int l_EcoForecast(lua_State* L) {
 }
 
 
-// ---- ReforgedFast.Battle3 (round 6, the fight work, Fable's review 9) ------------------------------------------
+// ---- ReforgedFast.Battle3 (round 6, the fight work, review 9) ------------------------------------------
 // The fight simulator measured against the game (tools/fight/sim.py is its reference, line for line): every unit at
 // its own place; each walks at its speed to the nearest enemy, firing as it goes, and stops once the nearest enemy is
 // within its kind's measured share of its reach (unarmed escorts at `unarmedStop`); each weapon takes the nearest

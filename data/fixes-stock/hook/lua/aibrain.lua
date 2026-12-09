@@ -6,21 +6,21 @@
 --    state), and the Reforged AI is started on it. It has no skirmish systems of the game's (SkirmishSystems stays
 --    unset, so ScenarioUtilities.InitializeArmies starts none).
 --
--- 2. An AI takes over a player who leaves (step 6 task F; the user: "have an AI take over someones spot if they leave
---    or disconnect"). When the last player who commands an army is gone, the lockstep ends their command source on
+-- 2. An AI takes over a player who leaves (step 6 task F; requested: an AI takes the place of a player who leaves or is
+--    disconnected). When the last player who commands an army is gone, the lockstep ends their command source on
 --    every player's game at the same beat and the engine calls the army's AbandonedByPlayer; the game's own rule then
 --    defeats the army. With the lobby option SC64AITakeover = 'on' a human army goes on under the Reforged AI
 --    instead, from the army as it stands.
 do
     local ReforgedAI = '/moho64ui/reforged/ai.lua'
 
-    -- (2026-12-06, the user: "a toggle ... to play vanilla FA without my additional scripts. So it will be reforged or
-    -- vanilla": the lobby's ReforgedMode. In a Vanilla game a Reforged AI's key, should one reach it, plays the game's
+    -- (requested: a switch to play plain Forged Alliance without the Reforged scripts, Reforged or
+    -- Vanilla: the lobby's ReforgedMode. In a Vanilla game a Reforged AI's key, should one reach it, plays the game's
     -- own AI of about its strength; the launcher offers only the game's own AIs there)
     local VanillaAI = { reforged_novice = 'easy', reforged_apprentice = 'medium', reforged = 'medium', reforged_intermediate = 'medium',
         reforged_advanced = 'adaptive', reforged_extreme = 'adaptive' }
-    -- (2026-12-08, the user: "our reforged ai is broken and causing the game to crash after sometime ... remove the
-    -- reforged AI for now. We will bring it back once fixed": a build whose interface files hold reforged/out.lua never
+    -- (requested: the Reforged AI out for now, after crashes in
+    -- long games, and back once fixed: a build whose interface files hold reforged/out.lua never
     -- starts the Reforged AI. Every Reforged key plays the game's own AI of about its strength, as in a Vanilla game, from
     -- any launcher, rehost or resume; and no AI takes over a player who leaves (2. below: the game's own rule, so with
     -- Share on Defeat their units go to a teammate). The development source has no out.lua, so its tools still play it.
@@ -88,8 +88,8 @@ do
     end
 end
 
--- 3. Share on defeat (ours, 2026-12-01; the user: "write up some scripts to replace the FAF scripts that were removed so
---    we can get those functions back. Just make sure it's your own scripts"). With the lobby option ReforgedShare =
+-- 3. Share on defeat (ours, 2026-12-01; requested: our own scripts in place of the removed
+--    FAF scripts, so that their functions come back). With the lobby option ReforgedShare =
 --    'allies', a defeated army's units go to a teammate still in the game, instead of being destroyed 20 seconds later
 --    by the game's own rule (AIBrain.OnDefeat's KillArmy, which then finds only what could not be handed over). The
 --    teammate: a human one before an AI, then the one with the most units, then the lower army number. Commanders are

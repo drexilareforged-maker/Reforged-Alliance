@@ -114,6 +114,9 @@ kT3LandT2Factories = 5      -- T3 land after this many T2 land factories at home
 kT3LandRich = 120
 kT3LandMass = 90            -- ... and this much mass/s, or a T3 extractor, or this many T2 ones:
 kT3LandT2Mex = 4
+kR17T3T2 = 2                -- ([r17-2a] r17Tech: T2 land factories at home for T3 land from the level's t3At income)
+kR17TopSlack = 12           -- ([r17-2a] r17EngCap: T2/T3 builders this many over the board's engineer cap)
+kR17SinkIdle = 3            -- ([r17-2a] r17Sink: idle factories that hold the full store's new factory)
 kT3LandEnergy = 500         -- (not in the description: a T3 factory's draw wants a T2 power base)
 kFewTopEngineers = 2        -- fewer T2+ engineers than this: one first, before a T3 upgrade
 kAirT3Units = 5             -- T3 air after this many T2 aircraft from the factory ...
@@ -543,6 +546,11 @@ local function Census(st, A, S)
                         upgrading = f:IsUnitState('Upgrading') or (f.EcoUpgradeIssued ~= nil and st.tick - f.EcoUpgradeIssued < kIssuedTicks)
                     end
                     local r = { f = f, id = id, air = isAir, tech = tech, done = done, x = x, z = z, upgrading = upgrading and true or false }
+                    -- ([r17-2a] r17Sink: the finished factories standing idle, and the tier-1 land ones among them)
+                    if st.L.r17Sink and done and not upgrading and f:IsIdleState() and not f:IsPaused() then
+                        C.idle = (C.idle or 0) + 1
+                        if tech == 1 and not isAir then C.idleLand1 = (C.idleLand1 or 0) + 1 end
+                    end
                     table.insert(C.list, r)
                     C.total = C.total + 1
                     if isAir then C.air = C.air + 1 else C.land = C.land + 1 end
@@ -679,6 +687,15 @@ local function NextKind(st, A, C, P)
     end
     -- (round 15 M, r15Small: a small map's air factory waits for three land factories and for 6:00 or their aircraft)
     if st.L.r15Small and st.r15m and st.r15m.noAir then return 'landFactory' end
+    -- ([r17-2a] r17Sink: no new air factory while one of ours stands idle: the air rule (ai.lua Factories, the fields'
+    -- levels) caps the aircraft, and on a full store SCMP_028 Extreme stood 23 T1 air factories, 22 of them idle)
+    if st.L.r17Sink then
+        for _, r in C.list do
+            if r.air and r.done and not r.upgrading and not A.Gone(r.f) and r.f:IsIdleState() and not r.f:IsPaused() then
+                return 'landFactory'
+            end
+        end
+    end
     if air < AirWanted(st, land, air) then return 'airFactory' end
     return 'landFactory'
 end
@@ -732,7 +749,13 @@ local function MoreTarget(st, A, S, C, P, mi)
     if mi > C.capacity + (P.land + P.air) * kPerTier[1] then want = math.max(want, have + 1) end
     -- (the mass piling up, with no stall for two minutes)
     if (st.massRatio or 0) >= kFloatRatio and st.tick - (S.lastMassStall or 0) >= kFloatNoStallTicks then
-        if ReserveOpen(st) then
+        -- ([r17-2a] r17Sink: no new factory for the pile while kR17SinkIdle of ours stand idle: the wave-3 smoke's SCMP_009
+        -- Extreme stood 70 factories at 20:00, 59 of them idle (55 tier-1 land ones under eco\siege.lua's tier-1 army
+        -- cap), with 17,750 mass lost to the full store; the pile goes to their tier steps instead, eco\live.lua TechWant)
+        if st.L.r17Sink and (C.idle or 0) >= kR17SinkIdle then
+            S.r17SinkHeld = (S.r17SinkHeld or 0) + 1
+            Why(S, 'more: r17 sink, factories idle')
+        elseif ReserveOpen(st) then
             -- (E2: the pile is the upgrades' while they could use more of their reserve)
             S.e2Float = (S.e2Float or 0) + 1
             Why(S, 'more: e2 reserve for the upgrades')
@@ -840,6 +863,11 @@ local function StartNew(st, A, zone, kind, cheap, eng)
     local x, z = A.FindPlace(st, id, cx, cz, 1, kPlaceRingsNear)
     if not x then x, z = A.FindPlace(st, id, cx, cz, kPlaceRingsNear + 1, kPlaceRingsFar) end
     if not x then return Why(S, 'new factory: no place') end
+    -- (P4, with ecoLive: no new factory inside their remembered artillery or missile reach outside our cover, P3's InReach)
+    if st.L.ecoLive then
+        local Lv = Mod('live')
+        if Lv and Lv.InTheirReach and Lv.InTheirReach(st, x, z) then return Why(S, 'new factory: in their reach') end
+    end
     if not A.Build(st, eng, 'factory', id, x, z, kHoldTicks) then return Why(S, 'new factory: refused') end
     eng.EcoFactory = { tick = st.tick, x = x, z = z, id = id }
     S.started = S.started + 1
@@ -1530,6 +1558,9 @@ local function Decide(st, A, S)
     -- (round 13, B: tech in order, and nothing else)
     if R13On(st) and R13Tech(st, A, S, C) then return end
     -- (round 15 E: the live calculator's tier steps, and nothing else)
+    -- ([r17-2a] r17Early: from 6:30 E2's first T2 land factory comes before the live calculator's say, which held it
+    -- "early" on a poor map's income; E2HQ itself waits for no T2 land factory standing and none going up)
+    if st.L.r17Early and st.tick >= kE2HQBy and E2HQ(st, A, S, C) then return end
     if st.L.ecoLive and LiveTech(st, A, S, C) then return end
     if E2HQ(st, A, S, C) then return end
     -- (round 10, E1c: T2 factories the most behind the reference line)
@@ -1578,8 +1609,14 @@ local function Decide(st, A, S)
         return (byZone[k] or 0) < perZone, z
     end
 
+    -- ([r17-2a] step 2a, item 4, st.L.r17Tech: the level's own tech timing, which only the old Upgrades read: the first
+    -- T2 land factory from twice the level's t2At (20 mass/s at Advanced and Extreme, not 40), and T3 land from the
+    -- level's t3At (40) with kR17T3T2 T2 land factories at home in place of 4 to 6. The r17-perf matrix: NO_T3 in 7
+    -- Advanced and 4 Extreme games, NO_T2 in 4 and 6, at +13 to +35 of income)
+    local hqMass = kHQMass
+    if st.L and st.L.r17Tech and st.L.t2At then hqMass = math.min(kHQMass, 2 * st.L.t2At) end
     -- 1. the first T2 land factory by the income (the central rule): 40 mass/s, 250 E/s, no extractor going up
-    if C.landTier[2] + C.landTier[3] == 0 and landUp2 == 0 and mi >= kHQMass and energy >= kHQEnergy and M.up == 0 then
+    if C.landTier[2] + C.landTier[3] == 0 and landUp2 == 0 and mi >= hqMass and energy >= kHQEnergy and M.up == 0 then
         for _, c in cands do
             if not c.r.air and c.r.tech == 1 then
                 local room, z = Room(c.r)
@@ -1631,6 +1668,7 @@ local function Decide(st, A, S)
     local needT2 = kT3LandT2Factories
     if mi >= kT3LandRich then needT2 = needT2 - 1 end
     if PowerLow(st) then needT2 = needT2 + 1 end
+    if st.L and st.L.r17Tech and st.L.t3At and mi >= st.L.t3At then needT2 = math.min(needT2, kR17T3T2) end
     if homeT2 >= needT2 and (mi >= kT3LandMass or M.t3 >= 1 or M.t2 >= kT3LandT2Mex) then
         if energy < kT3LandEnergy then
             Why(S, 'upgrade T3 land: energy income')
@@ -1774,6 +1812,17 @@ local function Status(st, A, S)
         extra = extra .. string.format('; r12: engineers for the reclaim by value this minute %d', S.r12Eng or 0)
         S.r12Eng = 0
     end
+    -- ([r17-2a] r17EngCap: engineers the cap refused this minute, every rule's asks counted)
+    if L.r17EngCap then
+        extra = extra .. string.format('; r17: engineers held by the cap this minute %d', S.r17CapHeld or 0)
+        S.r17CapHeld = 0
+    end
+    -- ([r17-2a] r17Sink: the full store's new factories held by idle ones this minute, and the idle ones now)
+    if L.r17Sink then
+        extra = extra .. string.format('; r17 sink: new factories held by idle ones this minute %d, idle now %d (tier-1 land %d)',
+            S.r17SinkHeld or 0, C.idle or 0, C.idleLand1 or 0)
+        S.r17SinkHeld = 0
+    end
     -- (round 13, B: only with the flag)
     if L.r13Spend then
         extra = extra .. string.format('; r13: units of the mix table ordered this minute %d', S.r13Units or 0)
@@ -1875,6 +1924,20 @@ end
 
 -- the factory makes an engineer of tier t, if it can: the tier, with the blueprint on factory.EcoEngineerBp
 local function Hand(st, A, S, factory, t)
+    -- (round 17 step 2a, r17EngCap, from 3:00: no engineer over the board's cap, eco/board.lua's EngineerCap, whichever
+    -- rule asks; T2 and T3 builders up to kR17TopSlack over it, for the steps only they build)
+    if st.L and st.L.r17EngCap and (st.tick or 0) >= 1800 then
+        local B = Mod('board')
+        local cap = B and B.EngineerCap and B.EngineerCap(st)
+        if cap then
+            local E = Engineers(st, A, S)
+            local n = E.total + E.making[1] + E.making[2] + E.making[3] + S.handNow[1] + S.handNow[2] + S.handNow[3]
+            if n >= cap + ((t >= 2) and kR17TopSlack or 0) then
+                S.r17CapHeld = (S.r17CapHeld or 0) + 1
+                return nil
+            end
+        end
+    end
     for _, id in (A.Choices(st, factory, 'engineer') or {}) do
         if A.Fact(id).tech == t then
             S.handNow[t] = S.handNow[t] + 1
@@ -2072,6 +2135,11 @@ local function WantCore(st, A, factory)
     end
     local ftech = Tier(A.Fact(factory:GetUnitId()).tech)
     local isLand = EntityCategoryContains(categories.LAND, factory) and not EntityCategoryContains(categories.AIR, factory)
+    -- (round 16, r16Split: below the security target, with our engineers at the plan's count, the turn is the army's)
+    if isLand and st.L.r16Split then
+        local Lv = Mod('live')
+        if Lv and Lv.ArmyFirst and Lv.ArmyFirst(st, A) then return nil end
+    end
     -- (round 15 E, st.L.ecoLive after the hand-over: a T2/T3 land factory makes the T2/T3 builders first, eco/live.lua's
     -- WantTop: the big generators and the T3 steps need them)
     if isLand and ftech >= 2 and st.L.ecoLive then
@@ -2172,7 +2240,8 @@ local function R13Candidates(st, A, f)
         - categories.SCOUT - categories.EXPERIMENTAL
     local df, flak = {}, {}
     for _, id in (EntityCategoryGetUnitList(dfCat) or {}) do
-        if f:CanBuild(id) then table.insert(df, id) end
+        -- [r17-2a] (ai.lua's r17Picks: no unit whose weapon is its own death; Cybran's Fire Beetle was the dearest)
+        if f:CanBuild(id) and not (st.L and st.L.r17Picks and A.Fact(id).suicide) then table.insert(df, id) end
     end
     if tech == 2 then
         for _, id in (EntityCategoryGetUnitList(base * categories.ANTIAIR * categories.TECH2) or {}) do

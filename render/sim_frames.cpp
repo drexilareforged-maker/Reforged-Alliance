@@ -1181,6 +1181,7 @@ bool SimFrames::FrameAt(double tick, Frame* out) {
   out->beams.clear();
   out->entities.clear();
   out->blend = 0;
+  out->displayPosed = false;  // [fatboychoice] (its bones are set anew below: the simulation's poses)
   for (size_t i = namesForFrames_.size(); i < names_.size(); ++i) namesForFrames_.push_back(names_[i]);
   out->blueprints = &namesForFrames_;
   if (beats_.empty()) {

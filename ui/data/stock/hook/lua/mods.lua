@@ -1,6 +1,6 @@
 -- FA Remastered: our fixes of other mods, on when their mod is (this file is a hook: the program reads it after the
 -- game's /lua/mods.lua, which stays as it is). [supcom-fork] 2026-12-01: upstream's swap of M28AI for its variant is
--- out (the user: "remove m28 and everything related to it"); a mod a player installs is left as it is.
+-- out (requested: M28 and everything related to it removed); a mod a player installs is left as it is.
 do
     local GameGetSelectedMods = GetSelectedMods
     function GetSelectedMods()

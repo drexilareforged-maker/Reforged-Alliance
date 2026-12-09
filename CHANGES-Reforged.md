@@ -51,28 +51,29 @@ The game, `build-ui/moho64ui.exe`:
 | (source, not staged: 2026-12-01 evening) | (the program as ui-30's) | the Reforged AI's new core for Advanced and Extreme: a fair threat map (`ui/data/reforged/threat.lua`), the land army's scored jobs and each unit's own orders five times a second (`command.lua`: focus fire, kiting, the hurt sent back for repair, squads breaking off), the engineers' scored choice of extractor, field or rock; its settings tuned by `tools/ai_tune.py` |
 | ui-37 (2026-12-02) | a9354410... | rejoining a battle under way (game fix 29): the player's game catches up from the battle's replay while the others play on, the lockstep lets them back in at a beat every game agrees on, the AI hands their army back; hotbuild keys and the build icons' keys, the mass markers' size (game fix 28); the Reforged AI as ui-35's (v3) |
 | ui-38 (2026-12-03) | 7f0468dd... | orders for a factory's queued units (game fix 31): Alt and a left click on a queued item, then clicks on the ground, give that item's units their own orders in place of the factory's; the engine of game fix 30 (the AI's slow parts in C++); the Reforged AI as ui-35's (v3) |
-| ui-39 (2026-12-03) | bab6a206... | Alt and a right click on a queued item adds one more at the queue's end as an entry of its own (game fix 32), so each can be given its own orders; the Reforged AI as ui-35's (v3). Promoted to the playable build on the user's word |
-| ui-40 (2026-12-04) | ac2e41bb... | ui-39's game with the Reforged AI v4 as the ladder tests it (the threat map, the army's scored jobs and unit-by-unit orders, the engineers' scored choices, the tuned values, the commander kept behind the base, and rounds 1 to 6's keeps; its slow parts in C++), the strongest we have measured against M28 (median defeat 29:19 over ten games on Seton's Clutch; v3's games there ended at 13 to 23 min); the round 7 to 13 code (the economy modules, the calculator's opening, the fight simulator's gate, the defence graft) in the files but switched off; the engine's `ReforgedFast.Battle3` (the fight simulator) added. Promoted to the playable build on the user's word |
-| ui-41 (2026-12-05) | da70395c... (the release engine, with the scripts' sandbox) | the Reforged AI's development line as scoreboard dev3 measured it (staged from work/ai-ladder/snap-rel41 = snap-dev3 with the interface layer below, release.ps1 -From): adjacency for every structure (the game's own bonus tables read at run time), reclaim (own wrecks first, fields by value), the live economy calculator (budgets by income, extractor and factory upgrades), small-map play (army first against an early rush), the siege answers (spotters first; Aeon umbrella and duel group; UEF set), rounds 7-13 economy and defences (Advanced and Extreme; the lower levels as ui-40); the game's own classic AIs listed again after ours (the lobby's AI list keeps the game's list, ours first); the Key Bindings import from another client's profile removed; the launcher's messages for the battle's display kept for it when the menu's loop reads them first (a server notice sent as the battle began was dropped); game fix 33 (the UEF factories' pause). **Scrubbed** (tools/release_scrub.py, run by release.ps1 -Stage): no comment in the build's scripts, no file serving another script set, the few names of the reference AI renamed; 0 mentions left. Against the reference AI on Seton's Clutch median defeat 29:30 over ten games (ui-40 29:19); against the Rush AI 3 of 4 alive at 40:00 on SCMP_007/016. Promoted on the user's word ("go ahead and push out ui-41") |
+| ui-39 (2026-12-03) | bab6a206... | Alt and a right click on a queued item adds one more at the queue's end as an entry of its own (game fix 32), so each can be given its own orders; the Reforged AI as ui-35's (v3). Promoted to the playable build on request |
+| ui-40 (2026-12-04) | ac2e41bb... | ui-39's game with the Reforged AI v4 as the ladder tests it (the threat map, the army's scored jobs and unit-by-unit orders, the engineers' scored choices, the tuned values, the commander kept behind the base, and rounds 1 to 6's keeps; its slow parts in C++), the strongest we have measured against M28 (median defeat 29:19 over ten games on Seton's Clutch; v3's games there ended at 13 to 23 min); the round 7 to 13 code (the economy modules, the calculator's opening, the fight simulator's gate, the defence graft) in the files but switched off; the engine's `ReforgedFast.Battle3` (the fight simulator) added. Promoted to the playable build on request |
+| ui-41 (2026-12-05) | da70395c... (the release engine, with the scripts' sandbox) | the Reforged AI's development line as scoreboard dev3 measured it (staged from work/ai-ladder/snap-rel41 = snap-dev3 with the interface layer below, release.ps1 -From): adjacency for every structure (the game's own bonus tables read at run time), reclaim (own wrecks first, fields by value), the live economy calculator (budgets by income, extractor and factory upgrades), small-map play (army first against an early rush), the siege answers (spotters first; Aeon umbrella and duel group; UEF set), rounds 7-13 economy and defences (Advanced and Extreme; the lower levels as ui-40); the game's own classic AIs listed again after ours (the lobby's AI list keeps the game's list, ours first); the Key Bindings import from another client's profile removed; the launcher's messages for the battle's display kept for it when the menu's loop reads them first (a server notice sent as the battle began was dropped); game fix 33 (the UEF factories' pause). **Scrubbed** (tools/release_scrub.py, run by release.ps1 -Stage): no comment in the build's scripts, no file serving another script set, the few names of the reference AI renamed; 0 mentions left. Against the reference AI on Seton's Clutch median defeat 29:30 over ten games (ui-40 29:19); against the Rush AI 3 of 4 alive at 40:00 on SCMP_007/016. Promoted on request (the release of ui-41 approved) |
 | ui-42 (2026-12-06) | da70395c... (ui-41's release engine, unchanged) | ui-41 with one fix to the Reforged AI's lower levels (Novice, Apprentice, Intermediate share a plain path): Intermediate built no extractor in 6 games of 10 in the AI matrix (tools/ai_matrix run-1), the live game's too. Cause: the factories wanted followed the momentary mass income; a reading of +5 at 0:47 with no extractor made it begin a second factory on the opening's store, and at +1 after it no build finished for minutes, so no engineer came free for an extractor. Now the lower levels size their factories by their extractors' income, as the higher levels do since v3, and a mass stall with energy in store no longer asks for generators. Staged from work/ai-ladder/snap-rel42 = snap-rel41 with that change (ui/data/reforged/ai.lua WantedFactories, NeedPower); the sim fixes and mods unchanged since ui-41 |
 | ui-43 (2026-12-06) | c1a52c08... (the release engine with the interface scale) | the interface scale (Options > Interface Scale 100-250%: the original's layouts drawn bigger with sharp text, the mouse pointer, both heads, the minimap at the window's pixels; maui/interface_scale.h, draw/scaled_target.h, maui/scaled_world_source.h); Reforged or Vanilla (the lobby's ReforgedMode: Vanilla leaves out every Reforged addition, the engine's fixes kept; ui/data/reforged/mode.lua and the data/fixes-stock hooks); the campaign from the launcher (/campaign new|continue|select, ui/data/stock/hook/lua/ui/uimain.lua) and the original's briefing working again (the FAF-era briefing hook emptied); the lower AI levels' light reclaim and navy on ui-42's AI. Staged from work/ai-ladder/snap-rel44 (the source's ui/data with snap-rel43's AI + the navy) |
 | ui-44 (2026-12-08) | b8118536... (the release engine with the stealth veil fix) | the stealth veil only on units that have stealth: the original game's scripts switch every intel kind on for every unit (Unit.lua SetupIntel, EnableUnitIntel(nil)), and the veil read that switch alone, so every unit of the player's side wore a shimmering cyan veil and outline after the warp-in (sim_view.h UnitView::stealthOn: its blueprint has it and it is on; render/sim_frames.cpp intelOn from it). Scripts and AI as ui-43 (snap-rel44) |
-| ui-45 (2026-12-08) | 40347f55... (the release engine: ui-44's stealth veil fix and moho64ui_IsGameHost) | the score panel and spectating (the user's report): the armies' lines keep one order, by team then army number (by score they changed places every second, "like a Christmas tree"; Reforged games, Vanilla keeps the original's); the clock is the original's line again and the game speed got a line of its own at the top of our score board, the speed asked for and the real one ("Game speed +10  Real +6", the real one green, yellow or orange as it keeps up; shown with the board turned off too; in the clock it ran under the unit count, and the first staging's small "Real speed" header went unseen: the user, "you removed the ability to see the real game speed"); a watcher (an observer, or a player watching on after defeat) clicks an army's line to look through it and the Observer line for the whole map again (the original does it in replays only; FAF's list did it before the move to the original's scripts); a watcher's unit count is every army's together, an army looked through its own; the pause button for a watcher who hosts (local games, and a network game's host by the new moho64ui_IsGameHost); the spectating note no longer fails at every frame (the original's announcement needs a control to grow from); our board hides its unused rows after showing itself (they came back); our board keeps left of the original's commander and idle-unit icons when it reaches down to them (in a 4v4 it covered the commander's icon); the Observer line and the speed slider refuse the score panel's Show while a player plays (re-staged the same day: the first ui-45 drew them over the player's own line); snapshot work/ai-ladder/snap-rel45 = snap-rel44 + score.lua, tabs.lua, gamemain.lua hooks, reforged/hud.lua |
+| ui-45 (2026-12-08) | 40347f55... (the release engine: ui-44's stealth veil fix and moho64ui_IsGameHost) | the score panel and spectating (a report): the armies' lines keep one order, by team then army number (by score they changed places every second, "like a Christmas tree"; Reforged games, Vanilla keeps the original's); the clock is the original's line again and the game speed got a line of its own at the top of our score board, the speed asked for and the real one ("Game speed +10  Real +6", the real one green, yellow or orange as it keeps up; shown with the board turned off too; in the clock it ran under the unit count, and the first staging's small "Real speed" header went unseen, reported as the real game speed gone); a watcher (an observer, or a player watching on after defeat) clicks an army's line to look through it and the Observer line for the whole map again (the original does it in replays only; FAF's list did it before the move to the original's scripts); a watcher's unit count is every army's together, an army looked through its own; the pause button for a watcher who hosts (local games, and a network game's host by the new moho64ui_IsGameHost); the spectating note no longer fails at every frame (the original's announcement needs a control to grow from); our board hides its unused rows after showing itself (they came back); our board keeps left of the original's commander and idle-unit icons when it reaches down to them (in a 4v4 it covered the commander's icon); the Observer line and the speed slider refuse the score panel's Show while a player plays (re-staged the same day: the first ui-45 drew them over the player's own line); snapshot work/ai-ladder/snap-rel45 = snap-rel44 + score.lua, tabs.lua, gamemain.lua hooks, reforged/hud.lua |
 | ui-46 (2026-12-08) | a002b892... (the release engine: ui-45's + the art mount) | the Fatboy's new model, made by a community member in Blender and converted here: `src/data/art/units/uel0401/` holds the unit's meshes (lod0 51,576 triangles, 98,248 vertices, SCM version 6 = 32-bit indices; lod1 6,188 triangles), its skeleton (the original's 82 bone names, order and parents, the blueprint and the unit's script name them; every bone placed on the new model: the four triple-barrel turrets, the barrels' pitch bones and muzzles at the barrel tips, the riot guns at the front pipes, the build bone inside the back), its build animation (the rest pose, the original's 14.37 s) and its textures (albedo 2048 DXT1, spec/team 1024 DXT5, normals 2048 DXT5; lod1 512/256), under the original's file names. `src/script/mount.cpp` [reforged-art]: MountFromInitFile mounts `<program>/../data/art` (or `<program>/data/art`) at / before the init file's folders, so its files win (the first mount wins) in every program that mounts the game (the game, the simulation's tools, the replay timeline's scan); none there, nothing mounted. The simulation poses the new bones (muzzle places differ from the original's), so players need the same build (the lobby's version check) and replays of older builds with a Fatboy will not play back the same. `tools/release.ps1` copies data/art; `tools/opensource_pack.py` leaves it out until its maker agrees to publication. Checked on the dev build and the staged build (windowed test games, tools/reforged_tests.ps1 -Test fatboy_picture.lua): drawn with team colour, the turrets turn and fire from the barrels (four bots killed), the riot guns at the front, the shield, built tanks roll out 1.6 units behind the hull and drive off. Gates not run: the change adds files and a mount, and the G1 game has no Fatboy. Scripts and AI as ui-45 (snap-rel45) |
-| ui-47 (2026-12-08) | 09dc0047... (the release engine: ui-46's + the two fixes below) | three reports from a player (Robogear) before the next update. The selection box: a unit is in it when its middle OR the place it stands at (where its icon and health bar are drawn) shows inside; before, only the middle of its model's box counted, so a box over a commander's lower part passed him by (render/world.cpp World::UnitsIn [boxsel]; ui/tests/box_select.lua: the lower part, the middle, beside him; it failed before the fix). The UEF gauss shells (the Striker, the Pillar, the UEF ships: TDFGauss01's two trails): the hairline trail gauss_cannon_polytrail_01 (0.016 wide, 0.45 s) is no longer drawn as a hot tracer, whose least width of a pixel and heat made it a bright yellow line some 11 map units long behind every shell (a column of tanks joined them into one beam); it is drawn as its file says, never under half a pixel wide and dimmed by what it lacks in width, a smooth faint streak; the short wide _02 stays the shell's glowing tracer (render/ribbons.cpp ReadKind/Lay [tracerhair]; seen in windowed captures, ui/tests/shells_picture.lua). Our own panels on the original game's scripts, which lack FAF's helpers they were made with: the replay timeline failed to load in every replay ("Error importing /lua/ui/controls/ninepatch.lua"), the report's question, the photo mode, the command palette and the radial ping failed as they opened. Now: our own nine-patch (ui/data/lua/ninepatch.lua: NinePatch, PanelFrame, DialogFrame), stock-layer hooks adding LayoutHelpers.ScaleNumber/InvScaleNumber and Tooltip.AddControlTooltipManual (ui/data/stock/hook/lua/maui/layouthelpers.lua, ui/game/tooltip.lua), our own input dialog for the report, the original's small button for Take Photo, the key action names from keydescriptions, the ping's own army from GetArmiesTable, FAF's escape stack used only where it exists (ui/tests/panels_stock.lua: 17 checks, no script warnings). Snapshot work/ai-ladder/snap-rel47 = snap-rel45 + those interface files; AI as ui-45/46 |
-| ui-48 (2026-12-08) | 09dc0047... (the release engine, as ui-47) | the Reforged AI out for now (the user: "our reforged ai is broken and causing the game to crash after sometime ... remove the reforged AI for now. We will bring it back once fixed"): the build's ui/data holds reforged/out.lua, so data/fixes-stock's aibrain.lua plays the game's own AI for every Reforged key (Novice easy, Apprentice and Intermediate medium, Advanced and Extreme adaptive), from any launcher, rehost or resume, and lets no AI take over a player who leaves (the game's own rule: the army is defeated; with Share on Defeat its units go to a teammate); the game's lobby lists only its own AIs (aitypes.lua hook). The development source has no out.lua. The Fatboy model credited to its maker, mochegonni (data/art/CREDITS.txt). Checked: an AI-against-AI game keyed Reforged Intermediate against Advanced played to a win at 18:25 by the game's own AIs, no Reforged AI started; online_test -LeaveAt 150 (the leaver's army defeated at tick 155, the host plays to 850, 11 ok each); -Rejoin equal over 1,122 beats (the rejoined player has no army, as expected). |
-| ui-49 (2026-12-09) | 6534cc84... (the release engine: ui-48's + game fix 34, built from a frozen copy of the source) | game fix 34 (below): the crash of the user's game of 2026-12-08 08:34, which could close a long game with any opponents. A debris shell's launcher that is no unit is now kept until its last shell is deleted. The scripts are ui-48's (the Reforged AI still out). Checked: every beat's fingerprint equal to ui-48's engine to tick 12,000 in both orders (8 classic AIs, Seton's Clutch); with the dead-object trap, ui-48's engine faults at tick 1557 and ui-49's plays 3 maps to 30:00; without it, ui-48's engine crashed in 1 of 3 games at the user's own address and ui-49's played 7 of 7 to 30:00; the game keyed Reforged played by the classic AIs; online_test -LeaveAt 150 and -Rejoin as ui-48's; app_test 108 ok. |
+| ui-47 (2026-12-08) | 09dc0047... (the release engine: ui-46's + the two fixes below) | three reports from a player before the next update. The selection box: a unit is in it when its middle OR the place it stands at (where its icon and health bar are drawn) shows inside; before, only the middle of its model's box counted, so a box over a commander's lower part passed him by (render/world.cpp World::UnitsIn [boxsel]; ui/tests/box_select.lua: the lower part, the middle, beside him; it failed before the fix). The UEF gauss shells (the Striker, the Pillar, the UEF ships: TDFGauss01's two trails): the hairline trail gauss_cannon_polytrail_01 (0.016 wide, 0.45 s) is no longer drawn as a hot tracer, whose least width of a pixel and heat made it a bright yellow line some 11 map units long behind every shell (a column of tanks joined them into one beam); it is drawn as its file says, never under half a pixel wide and dimmed by what it lacks in width, a smooth faint streak; the short wide _02 stays the shell's glowing tracer (render/ribbons.cpp ReadKind/Lay [tracerhair]; seen in windowed captures, ui/tests/shells_picture.lua). Our own panels on the original game's scripts, which lack FAF's helpers they were made with: the replay timeline failed to load in every replay ("Error importing /lua/ui/controls/ninepatch.lua"), the report's question, the photo mode, the command palette and the radial ping failed as they opened. Now: our own nine-patch (ui/data/lua/ninepatch.lua: NinePatch, PanelFrame, DialogFrame), stock-layer hooks adding LayoutHelpers.ScaleNumber/InvScaleNumber and Tooltip.AddControlTooltipManual (ui/data/stock/hook/lua/maui/layouthelpers.lua, ui/game/tooltip.lua), our own input dialog for the report, the original's small button for Take Photo, the key action names from keydescriptions, the ping's own army from GetArmiesTable, FAF's escape stack used only where it exists (ui/tests/panels_stock.lua: 17 checks, no script warnings). Snapshot work/ai-ladder/snap-rel47 = snap-rel45 + those interface files; AI as ui-45/46 |
+| ui-48 (2026-12-08) | 09dc0047... (the release engine, as ui-47) | the Reforged AI out for now (requested: the Reforged AI out for now, after crashes in long games, and back once fixed): the build's ui/data holds reforged/out.lua, so data/fixes-stock's aibrain.lua plays the game's own AI for every Reforged key (Novice easy, Apprentice and Intermediate medium, Advanced and Extreme adaptive), from any launcher, rehost or resume, and lets no AI take over a player who leaves (the game's own rule: the army is defeated; with Share on Defeat its units go to a teammate); the game's lobby lists only its own AIs (aitypes.lua hook). The development source has no out.lua. The Fatboy model credited to its maker, mochegonni (data/art/CREDITS.txt). Checked: an AI-against-AI game keyed Reforged Intermediate against Advanced played to a win at 18:25 by the game's own AIs, no Reforged AI started; online_test -LeaveAt 150 (the leaver's army defeated at tick 155, the host plays to 850, 11 ok each); -Rejoin equal over 1,122 beats (the rejoined player has no army, as expected). |
+| ui-49 (2026-12-09) | 6534cc84... (the release engine: ui-48's + game fix 34, built from a frozen copy of the source) | game fix 34 (below): the crash of a player's game of 2026-12-08 08:34, which could close a long game with any opponents. A debris shell's launcher that is no unit is now kept until its last shell is deleted. The scripts are ui-48's (the Reforged AI still out). Checked: every beat's fingerprint equal to ui-48's engine to tick 12,000 in both orders (8 classic AIs, Seton's Clutch); with the dead-object trap, ui-48's engine faults at tick 1557 and ui-49's plays 3 maps to 30:00; without it, ui-48's engine crashed in 1 of 3 games at the user's own address and ui-49's played 7 of 7 to 30:00; the game keyed Reforged played by the classic AIs; online_test -LeaveAt 150 and -Rejoin as ui-48's; app_test 108 ok. |
 | ui-50 (2026-12-09) | d6319768... (the release engine, built from a frozen copy of the source, `work/r17/src-ui50`) | ui-49 + game fix 35 (No Rush holds: orders, factory rallies, patrols and weapons outside the circle are refused until the timer ends), round-17 ports 1–3 (smoother games with AI players: CanPathTo without the search where its answer is known, the battle predictor without allocations, the sound bookkeeping by halving), game fix 36 (opening the minimap no longer crashes the game), and the hotkey presets (Options → Interface → Hotkey Preset or Key Bindings (F1): Original, Reforged (Alt) as before and the default, Reforged (single key: E extractor, R power, F land factory and so on, Shift queues five), any action or build family on any key; `ui/data/reforged/hotkeys.lua`, hooks of keymapper, keyactions, keydescriptions, options, construction and the key bindings dialog). The scripts are ui-48's plus the presets' eight files (the Reforged AI still out). Checked: every beat's fingerprint equal to ui-49's engine with No Rush off (12,002 of 12,002 lines in both orders); with the dead-object trap 3 maps to 30:00 and without it 2 more games, no crash; the No Rush test 12/12 and 20/21 in both modes (the known coarse wreck check); the reported 4v4 lobby 6,000 ticks with 0 beats over 100 ms; reforged_hotkeys 112 ok (17 in Vanilla), reforged_qol 41 ok, reforged_features 36 ok and 1 known miss of the released layout (also on ui-49; 37 ok without `reforged/out.lua`); minimap_open 12 ok twice in a live window; the game keyed Reforged played by the classic AIs; online_test -Direct and -Rejoin as ui-49's; app_test 108 ok. |
+| ui-51 (2026-12-09) | 4fff6661... (the release engine, built from a frozen copy of the source, `work/r17/src-ui51`) | ui-50 + game fixes 37 (shot trails start at the muzzle and keep their own width), 38 (the birds and the grass at a tank's scale, Options rows Birds and Grass), 39 (each commander upgrade tab lists its own slot's upgrades again; scripts), 40 (the idle engineers button), 41 (a wreck, a rock or a tree reclaimed by pointing at what is drawn), 42 (the reclaim labels no longer slow the game) and 43 (the Fatboy's model a player's choice, the original's by default), the main menu's Skirmish opening its lobby again (two stock hooks), and the Reforged AI back as round 17 step 2a left it (`work/ai-ladder/snap-r17a5`'s AI files and its three stock hooks: the `sim/Unit.lua` guard, `effectutilities.lua` and `ai/aiattackutilities.lua`; fix 42's `reclaimlabels.lua`; `reforged/out.lua` gone, so its four levels and the AI takeover are back). The scripts are `work/ai-ladder/snap-rel51`. Checked: every beat's fingerprint equal to ui-50's engine with ui-50's scripts (12,002 of 12,002 lines in both orders, the lua= field left out); the Fatboy battle the same game under Original and Community (1,807 of 1,807 lines headless, 1,808 of 1,808 shared lines in a hidden window); fatboy_choice 24, 24 and 12 ok, 0 failed, on the staged build too (its "display models" line under Community only); upgrade_slots 225 ok in 5 runs; idle_engineers 47, 40 and 45 ok; the trails: Strikers 0 odd rows of 783, the UEF sweep 0 of 15,873, Seraphim T1 artillery 2-4 odd of about 1,750 in a game with the allied Reforged AI playing (one shell's path at tick 108; 0 of 1,626 and 0 of 1,899 on the same engine with the AI out, its sharpest turn 18 and 8 degrees, as fix 37 measured); birds_grass 19, 4 and 4 ok; reclaim_hover 46 ok and reclaim_labels 38 ok at 100% and 200%, and with the labels on, 5,967 frames checked against a full redraw, 0 unlike; minimap_open 12 ok twice; box select 5 ok twice; lobby_import 7 ok (the Reforged levels first in the AI list, then the classic AIs) and lobby_open 2 ok; options_tabs 64 ok and 1 known miss (Video's rows, also on ui-50); on the release exe: No Rush 0 failed in both modes, the reported 4v4 lobby 6,000 ticks with 0 beats over 100 ms (the longest 88.7 ms), reforged_hotkeys 112 ok (17 in Vanilla), reforged_qol 43 ok, reforged_features 37 ok; eight Reforged AIs of every level to 12,000 ticks in both orders on the ordinary build and once on the staged release exe (the same game beat by beat as the ordinary build's): 0 crashes, 0 errors of the Reforged AI or our fixes, 1 known error of the game's own scripts in the same game (defaultunits.lua(1621), a build animation on a unit already destroyed; rare, not mended yet); the AI matrix, 20 games over every level, 1v1 and 4 or 8 armies, on SCMP_007, SCMP_009 and the water map SCMP_020: 0 crashes, 0 script errors of any kind (its behaviour gate, round 17's bar for the AI's play, not met at several levels); with the dead-object trap 3 maps to 30:00 and without it 2 more games: no crash, 0 script errors; online_test on the staged release exe with sc64-online of launcher 0.17.0 and server 0.7.1: host and join 11 ok each and equal over 447 beats; a player who leaves at tick 155 taken over by the Reforged AI (6 units after a minute); the rejoin 11 ok in all three games, equal over 154 and 1,122 beats, the army handed back; app_test 327 ok (launcher 0.17.0) and the playable 0.16.5 launcher 108 ok against server 0.7.1. |
 | ui-36 (2026-12-01) | a3008249... | the QoL list's in-game parts, ours (game fix 27): score board, economy panel with one-click extractor upgrades, stall warning, Notify, map painting, hotkey labels, commander upgrades on one bar, range rings of any unit under the mouse, strategic icon size, chat mute and cooldown and commands; decapitation, the overflow switch, the reconnect window; UI mods and muted players from the launcher; the server's notice in a running game; the Reforged AI as ui-35's (v3) |
 | ui-35 (2026-12-01) | 5c40dfb2... | live replays, a replay played as its file grows (game fix 25); the score panel's clock says the real game speed beside the one asked for (game fix 26); the Reforged AI as ui-34's (v3: the new core waits for its tuning) |
 | ui-34 (2026-12-01) | f757d8cc... (the program as ui-30's) | the commander's build menu there at the start without a click; engineering drones for every faction as a lobby option, ours; the game speed adjustable from the launcher's lobby (game fix 24) |
 | ui-33 (2026-12-01) | f757d8cc... (the program as ui-30's) | area reclaim on the original's scripts mended (the box stayed on the screen and nothing was reclaimed: the hunt used FAF's `EntityId` field, and the box's bitmaps were left to a dragger OnDestroy the original's class never runs); the build range ring of commanders and engineers, ours (game fix 23); the Reforged AI as in the test build ui-32 and after |
 | ui-32 (2026-12-01, the test build) | f757d8cc... (the program as ui-30's) | the Reforged AI's economy on M28's marks: the spend shared out as M28 shares it (factories on its clock to 21, tier-2 factories before extractor upgrades, no guns before seven minutes, power to its curve), the near fields before the far extractors, the land army held home until it outweighs the enemy by the clock, the hunt in minutes four to seven only, the commander home after seven |
-| ui-31 (2026-12-01) | f757d8cc... (the program as ui-30's) | the Reforged AI version 3: the economy rebuilt (reclaim crews on whole fields and the big wrecks, every mass point of its half, guards on the outer extractors, power and upgrades paced by the store), the Advanced level's commander forward with an escort and its bombers behind its scouts; the lobby's list of AIs is the Reforged AI alone (the user: "just have the reforged AI") |
+| ui-31 (2026-12-01) | f757d8cc... (the program as ui-30's) | the Reforged AI version 3: the economy rebuilt (reclaim crews on whole fields and the big wrecks, every mass point of its half, guards on the outer extractors, power and upgrades paced by the store), the Advanced level's commander forward with an escort and its bombers behind its scouts; the lobby's list of AIs is the Reforged AI alone (requested: the Reforged AI only in the list) |
 | ui-30 (2026-12-01) | f757d8cc... | plus our own attack-move button, reclaim labels, ten more army colours and Share on defeat, all our own scripts on the original's; the units drawn in their lobby colour on the original's scripts (game fix 22) |
 | ui-29 (2026-12-01) | 1b195918... | Reforged on the original game's own scripts only: no FAF code and no M28 in the build; the Reforged AI back in four levels beside the game's own AIs (game fix 21) |
 | ui-28 (2026-12-01) | 6a475c87... (the program as ui-27's) | the Reforged AI left out of the lobbies' lists for now: M28 and the game's own AIs only |
-| ui-27 (2026-11-30) | 6a475c87... (as ui-26: the program is the same; the AI is in data/ and ui/data/) | plus the Reforged AI in levels (Novice to Advanced offered; Extreme in the code, left out of the lists, the user 2026-12-01); ui-26's fix 20 in it (ui-26 was staged, never published). Live 2026-12-01 |
+| ui-27 (2026-11-30) | 6a475c87... (as ui-26: the program is the same; the AI is in data/ and ui/data/) | plus the Reforged AI in levels (Novice to Advanced offered; Extreme in the code, left out of the lists, by request); ui-26's fix 20 in it (ui-26 was staged, never published). Live 2026-12-01 |
 | ui-26 (2026-11-30) | 6a475c87... | plus a player who quits an online game no longer stops it for the others, and an online game's speed asked for stops at +10 (game fix 20) |
 | ui-25 (2026-11-30) | 447d04f9... | plus the Reforged AI (ours), the engine's switch to the original game's own scripts where the game's files are those, and our first layer for them (game fixes 18 and 19) |
 | ui-24 (2026-11-30) | 394b0d25... | plus an AI taking over a player who leaves, and online games saved and resumed from a launcher lobby (game fixes 16 and 17) |
@@ -199,7 +200,7 @@ The fork was faster in 5 of 5 pairs. Median p95 went from 42.24 to 37.29 ms (â�
 
 ### Game fix 1: Save no longer hangs (2026-11-28)
 
-The user's first long game: they pressed Save, named it "bang", and the "Saving game..." box never closed.
+In a long game, Save was pressed and the save given a name, and the "Saving game..." box never closed.
 
 - **Cause:** upstream's `InternalSaveGame` is a logged stub, since saved games are not built (`docs/ui-roadmap.md`). FAF's save dialog (`saveload.lua`) and Quick Save (`gamemain.lua`) close their box only when the callback runs. The stub never called it.
 - **Change:** `ui/user/special_files.cpp`, `l_InternalSaveGame`:
@@ -214,11 +215,11 @@ The user's first long game: they pressed Save, named it "bang", and the "Saving 
   - A second save gets "savetest 2".
   - FAF's Quick Save keeps "quicktest".
   - `../../escape` becomes "Saved game".
-- **The user's own game:** `LastGame.SCFAReplay` was copied to `bang.SCFAReplay`, with SHA-256 identical. It plays back: 33,491 beats (55:49), 10 armies, launched as the Replays menu does. The background moments scan re-simulated 18,561 ticks at 7.2Ã— game speed before the window closed.
+- **A player's own game:** `LastGame.SCFAReplay` was copied to `bang.SCFAReplay`, with SHA-256 identical. It plays back: 33,491 beats (55:49), 10 armies, launched as the Replays menu does. The background moments scan re-simulated 18,561 ticks at 7.2Ã— game speed before the window closed.
 
 ### Game fix 2: area reclaim, and draggers that never ended (2026-11-28)
 
-The user: "I can't select an engineer and hit reclaim then drag over an area". FAF 3841 wrote an area reclaim and then switched it off. It is commented out in `commandmode.lua` `OnReclaimIssued` and in `options.lua`, and its sim callback `ExtendReclaimOrder` returns at once. So it is off in FAF too.
+Requested: area reclaim, by selecting an engineer, pressing reclaim and dragging over an area. FAF 3841 wrote an area reclaim and then switched it off. It is commented out in `commandmode.lua` `OnReclaimIssued` and in `options.lua`, and its sim callback `ExtendReclaimOrder` returns at once. So it is off in FAF too.
 
 - **How it works now:**
   - Reclaim mode (the button or its key), then a left press on the ground or on a wreck and a drag. A ring on the ground shows the circle.
@@ -244,11 +245,11 @@ The user: "I can't select an engineer and hit reclaim then drag over an area". F
 
 ### Game fix 2b: area reclaim becomes a box and a hunt (2026-11-28, the same day)
 
-The user's design, which replaces the circle above:
-- A square drag "just like selecting all units in an area", not a circle.
-- Engineers go to the nearest item, then the next nearest, whatever its type, "till every item is gone", over areas as big as half the map.
+The design asked for, which replaces the circle above:
+- A square drag, as when selecting units in an area, not a circle.
+- Engineers go to the nearest item, then the next nearest, whatever its type, until every item in the area is gone, over areas as big as half the map.
 - Never anything that is a unit, such as friendly extractors.
-- "If I need something specific to reclaim I specifically target it."
+- Something specific is reclaimed by targeting it directly.
 
 - **Interface,** `ui/data/lua/areareclaim.lua`, rewritten:
   - In reclaim mode, a left drag draws a box on the screen: four 1-pixel edges and a light fill of MAUI bitmaps over the world view, which the mouse passes through.
@@ -279,10 +280,10 @@ The user's design, which replaces the circle above:
 
 ### Game fix 2c: after a box, back to selecting; the press gives no order of its own (2026-11-28, build ui-4)
 
-- **The user's report:** after a box, the mouse stayed in reclaim mode, and a left click then gave one reclaim order. The user wants it to go "back to select".
-- **Found in the user's log** (`supcom-fork_20261128-100830.log`, ui-3):
+- **The report:** after a box, the mouse stayed in reclaim mode, and a left click then gave one reclaim order. It should go back to selection mode.
+- **Found in a game log** (`supcom-fork_20261128-100830.log`, ui-3):
   - The engine gives an order-mode left order at the press, before anyone knows a box follows. On bare ground it gives none. Then only the box's release could end the mode, and with Shift it didn't. FAF's beat ends the mode after Shift is let go only once an order was given. That is the case at 2116.5 s: a press with no order, and a reclaim at the next click, 2121.1 s.
-  - Where the press was over something, it reclaimed that: at 588.9 s the user's own extractor (ueb1103 at 653.5, 463.5), and at 583.8 s an M28 ally's commander. The ally said "Why are you reclaiming my Engineer Commander?". With Shift, that order would have stayed queued before the hunt.
+  - Where the press was over something, it reclaimed that: at 588.9 s the player's own extractor (ueb1103 at 653.5, 463.5), and at 583.8 s an M28 ally's commander. The ally said "Why are you reclaiming my Engineer Commander?". With Shift, that order would have stayed queued before the hunt.
 - **Fix:**
   - `ui/maui/worldview.cpp`:
     - The press's order code is now `WorldView::LeftOrderPress`.
@@ -302,7 +303,7 @@ The user's design, which replaces the circle above:
 
 ### Game fix 3: the score screen's moments found as the game is played (2026-11-28, build ui-5)
 
-- **Found in the user's log** (`supcom-fork_20261128-133307.log`, ui-4, a 71-minute game of 8 armies): when the game ended, the score screen's moments (commanders killed, experimentals, nukes, the fighting strip) were found by playing the game's replay a second time, headless, on one thread: 884 s. The window fell to about 25 frames a second meanwhile.
+- **Found in a game log** (`supcom-fork_20261128-133307.log`, ui-4, a 71-minute game of 8 armies): when the game ended, the score screen's moments (commanders killed, experimentals, nukes, the fighting strip) were found by playing the game's replay a second time, headless, on one thread: 884 s. The window fell to about 25 frames a second meanwhile.
 - **Fix:** the same reads, made on the game's own sim after each beat.
   - `src/sim/moments.h`, `moments.cpp`: the scan's observer becomes `moho::MomentsWatch`, which appends to a `Moments` under its lock. `ScanReplayMoments` uses it too, with the same reads in the same order as before.
   - `ui/app/game_session.cpp`:
@@ -318,13 +319,13 @@ The user's design, which replaces the circle above:
 
 ### Game fix 4: no 11.7 s first frame on a direct launch (2026-11-28, build ui-5)
 
-- **Found in the user's log** (same game): the launcher starts the game with `--session`, so the launch comes in the first frame, 0.9 s into the run. That frame waited for two start-up reader threads: one reads every `.dds` under `/textures/ui` for its size, the other decodes the lobby's faction paintings. Measured in the long-frame line: 11,679 ms of host time, all before the PreGameData line, where the join is. The freeze watch dumped at 10 s, at every launch.
+- **Found in a game log** (same game): the launcher starts the game with `--session`, so the launch comes in the first frame, 0.9 s into the run. That frame waited for two start-up reader threads: one reads every `.dds` under `/textures/ui` for its size, the other decodes the lobby's faction paintings. Measured in the long-frame line: 11,679 ms of host time, all before the PreGameData line, where the join is. The freeze watch dumped at 10 s, at every launch.
 - **Fix:** `ui/app/main.cpp` `JoinedThread::StopAndJoin`: at a launch, the threads are told to stop before their next file, then joined (`maui/texture_info.cpp` `PrefetchTextureSizes` and `draw/textures.cpp` `DecodeTexturesAhead` take a stop flag). What they didn't take ahead is read when first used, as before they existed. Started from the menus, they are long done and nothing changes.
-- **Measured here** (ui-5, Ryzen 7 7700X, warm file cache, the postgame test's 1v1 on SCMP_009): the wait at the launch is 31 ms, against 259 ms for the same launch on the build before. The user's 11.7 s was a cold start; it can't be repeated here without emptying the file cache.
+- **Measured here** (ui-5, Ryzen 7 7700X, warm file cache, the postgame test's 1v1 on SCMP_009): the wait at the launch is 31 ms, against 259 ms for the same launch on the build before. The reported 11.7 s was a cold start; it can't be repeated here without emptying the file cache.
 
 ### Game fix 5: every game's replay kept, not only the last (2026-11-28, build ui-6)
 
-- **Found:** the game writes each game's replay to `replays/<profile>/LastGame.SCFAReplay`, as the original does, so every game before the last was lost unless saved by hand. On 2026-11-28 a test game started from the launcher wrote over the user's own game of 18:46.
+- **Found:** the game writes each game's replay to `replays/<profile>/LastGame.SCFAReplay`, as the original does, so every game before the last was lost unless saved by hand. On 2026-11-28 a test game started from the launcher wrote over a player's own game of 18:46.
 - **Fix:** `ui/app/game_session.cpp` `KeepLastGame`, called by `StartReplayFile` before it opens `LastGame` for the new game:
   - The old file moves to `Game_<when it was last written>.SCFAReplay` beside it, with its bookmarks file.
   - The game's Replay dialog and the launcher's Replays page both list it.
@@ -342,7 +343,7 @@ The user's design, which replaces the circle above:
 
 ### Game fix 7: no stutter after a victory, or while paused, at a raised game speed (2026-11-28, build ui-8)
 
-- **Found in the user's log** (`supcom-fork_20261128-213719.log`, ui-7): the user won at 67:16 of game time, 3,706 units on the map, at a raised speed. From the victory until they quit, every frame took 158â€“225 ms. Its host part was 103â€“125 ms: "(host: the game's beats)", made of ten "(beat: the sync given to the interface's scripts)" of 2.5â€“4.8 ms each, plus each beat's picture update.
+- **Found in a game log** (`supcom-fork_20261128-213719.log`, ui-7): the player won at 67:16 of game time, 3,706 units on the map, at a raised speed. From the victory until they quit, every frame took 158â€“225 ms. Its host part was 103â€“125 ms: "(host: the game's beats)", made of ten "(beat: the sync given to the interface's scripts)" of 2.5â€“4.8 ms each, plus each beat's picture update.
 - **Cause:** a paused beat (the game paused, or over: EndGame) moves no game time and runs inline in the frame's loop, not on the beats' thread. The beats due (`due_`, the game speed times the frame's time, capped at 1 s) all ran, up to ten a frame.
 - **Fix:** `ui/app/game_session.cpp`:
   - `RunDueBeats`: a local game runs one paused beat a frame at most, then lets go of the rest of `due_`.
@@ -410,7 +411,7 @@ The user's design, which replaces the circle above:
 
 ### Game fix 10: real saved games, the replay route (2026-11-29, build ui-11)
 
-- **Why:** Save kept a replay and said saving wasn't built (game fix 1). Load said the same. The user's long games had no way back.
+- **Why:** Save kept a replay and said saving wasn't built (game fix 1). Load said the same. Long games had no way back.
 - **A save is the game's replay so far:** `special_files.cpp` `InternalSaveGame` writes it as `savegames/<profile>/<name>.SCFASaveGame`, so FAF's Load dialog lists it. Then it calls `callback(true)`.
   - A network game isn't saved, since its other players couldn't continue it. The callback says so, and every player keeps the replay anyway.
 - **Load continues it live:** `LoadSavedGame` tells the original's saves ("RGMH": they can't be loaded, and say so) from ours, then calls the host's `continueSaved`.
@@ -430,7 +431,7 @@ The user's design, which replaces the circle above:
   - The two runs' fingerprints are **equal on all 302 beats**: before the save point, at it, and after.
   - **ingame:** a new game, at tick 50 `LoadSavedGame` from the game's own state. The game was left, and the save continued. Its fingerprints are also equal to the first run's on all 302 beats.
   - **`--load <file>`** (the launcher's Continue): continued, caught up at tick 151, live. A file that isn't a save is refused with the reason, and the main menu comes up.
-- **The user's 56-minute game "bang"** (a copy) continued as a save: 33,491 beats (31,101 ticks) caught up in 615.6 s, then live.
+- **A 56-minute test game** (a copy) continued as a save: 33,491 beats (31,101 ticks) caught up in 615.6 s, then live.
   - Measured here: no window, 16 threads, about 50 ticks a second.
   - A long game takes minutes to load. The load's speed is a step 3 task.
 
@@ -571,7 +572,7 @@ The renderer only: the simulation, and so both gates, are untouched. Every chang
 
 ### Game fix 11: spectating (2026-11-30, build ui-16)
 
-- **The user asked** (2026-11-29): to take themself out of the armies and watch AIs fight, seeing everything, and to pick a player in the game to see only what that player sees.
+- **Requested:** a way to leave the armies and watch AIs fight, seeing everything, and to pick a player in the game to see only what that player sees.
 - **What was there:** the engine already ran a game whose player is an observer (FAF's lobby's Go Observer; network observers, `tools/net_tests.ps1`). FAF's score list already switches views: a click on an army's name gives that army's view, and its Observer line gives the whole map. Two things blocked it: the launcher's skirmish page always gave the player a slot, and it launched with `AllowObservers = false`, so a watching player couldn't switch views.
 - **Changes in the fork:**
   - `ui/app/game_session.cpp`: in a local game with no focus army, the player's command source is set to 0. It is his observer's seat, since a local game's sources are its human armies' owners and then its observers. Before, the value could be left over from the previous network game.
@@ -603,7 +604,7 @@ The renderer only: the simulation, and so both gates, are untouched. Every chang
 
 ### Game fix 14: online battles straight from the launcher's lobby (2026-11-30, build ui-22)
 
-- **Why:** the user, 2026-11-30: "move the multiplayer lobby to the launcher and not the game. It should be just like skirmish." The lobby (map, options, AIs, each player's start, faction, team and colour, Ready, chat) is now the launcher's, kept on our server (step 6 task E). The game has to start the battle without a lobby screen of its own.
+- **Why:** requested: the multiplayer lobby in the launcher, not in the game, working as the Skirmish page does. The lobby (map, options, AIs, each player's start, faction, team and colour, Ready, chat) is now the launcher's, kept on our server (step 6 task E). The game has to start the battle without a lobby screen of its own.
 - **Changes** (Lua only; the program is ui-21's):
   - `ui/data/lua/sc64_direct.lua` (new, `/moho64ui/lua/sc64_direct.lua`): a lobby object with no screen, after FAF's automatch lobby (`autolobby.lua`) but for our setups, with AIs, options and observers. The host's game gets its launcher's setup (`SC64Setup`: Skirmish's `--session` text, checked by the launcher for a plain table, read here with `loadstring` and nothing else in reach) and hosts. Each joiner joins and connects to the others (the launcher's `ConnectToPeer`), is sent the setup, and answers once connected to all of them with its identity and its copy of the map and mods, as `lobby.lua`'s hook checks them (game fix 9). The host compares: equal, it sends `Launch` with the setup and everyone launches with it, each with its own copy of the mods (`Mods.GetGameMods`, as FAF's lobby). Not equal, or someone not connected in 240 s: `SC64Problem` to the launcher, which calls the start off for everyone. A screen says who the game is connecting to.
   - `ui/data/hook/lua/ui/menus/main.lua` `SC64GpgNetRun`: CreateLobby with init mode 1 (FAF's automatch kind) makes that lobby; `SC64Setup` (ours) goes to it. Init mode 0 is FAF's `lobby.lua`, as before.
@@ -621,7 +622,7 @@ The renderer only: the simulation, and so both gates, are untouched. Every chang
 
 ### Game fix 16: an AI takes over a player who leaves (2026-11-30, build ui-24)
 
-- **Why:** the user, 2026-11-30: "have an AI take over someones spot if they leave or disconnect" (step 6 task F).
+- **Why:** requested: an AI takes the place of a player who leaves or is disconnected (step 6 task F).
 - **Before:** a player who left or was disconnected had their army defeated by the game's rule (`AbandonedByPlayer`: DisconnectShare). FAF's lobby option AIReplacement offers only Off; the Adaptive AI keeps its takeover code for AI armies only.
 - **Change** (`data/fixes/hook/lua/aibrain.lua`, new; the engine's script fixes, so live games and their replays alike): with the lobby option `SC64AITakeover = 'on'` (the launcher's "When a Player Leaves: An AI takes over", on by default in online lobbies), a human army abandoned takes the Adaptive AI's class and runs that AI's own takeover (its managers set up from the army as it stands, its skirmish systems started). Everything runs in the simulation, on every player's game at the beat the lockstep ends the player's source.
 - **The launcher's AIs belong to nobody** (OwnerID ""): with the host's command source they were defeated when the host left.
@@ -629,7 +630,7 @@ The renderer only: the simulation, and so both gates, are untouched. Every chang
 
 ### Game fix 17: online games saved, and resumed from a launcher lobby (2026-11-30, build ui-24)
 
-- **Why:** the user, 2026-11-30: saves "like they do in stellaris": the host saves, and the game resumes in a lobby in the launcher where its players take their seats back or an AI plays them.
+- **Why:** requested: online games saved and resumed later, as in other strategy games: the host saves, and the game resumes in a lobby in the launcher where its players take their seats back or an AI plays them.
 - **Saving** (`ui/user/special_files.cpp` InternalSaveGame; the menu hook `ui/data/hook/lua/ui/game/tabs.lua`): an online game of the launcher (the GPGNet link up) is saved as any game, the replay so far; the menu has Save Game in it; the launcher is told (`SC64Saved [file, name]`) and writes the seats beside the save (`<save>.sc64.json`). LAN games of the game's own lobby still aren't saved.
 - **Resuming** (`ui/app/game_session.cpp` `LaunchNetworkResume`, new; `LaunchNetwork` takes it when the configuration has `SC64Resume`): the session and its orders from the save, as `ContinueSaved`, but a network game: one client per source of the save, each with the uid of whoever sits in its seat now (`SC64Resume.Seats`), the empty ones left out from the first live beat (so the AI takes their armies: game fix 16), those that ended in the save left out with no source to end again. Every player's game runs the save's beats on its own, as fast as they go, then the lockstep starts: all games alike, so the same game. `RunDueBeats` takes the save's orders first in a network game (`net_ && resume_`).
   - Found on the way: a continued save's catch-up ran 50 beats a frame only because `fastForwardTo - tick` wrapped once its first beat had run; a resumed online game is at tick 0 there and ran none. It now asks for 50 (10 in a window) itself. Single-player continues run as before.
@@ -789,7 +790,7 @@ The renderer only (`render/`): the simulation, and so both gates, are untouched.
 
 ### Game fix 18: the original game's own scripts, without FAF's (2026-11-30, build ui-25)
 
-The user, 2026-11-30: "run the game's own original scripts from each player's install, with our own layer on top". FAF's game scripts carry no licence; the original scripts are part of the game each player owns.
+Requested: the game run on the original game's own scripts from each player's install, with our own layer on top. FAF's game scripts carry no licence; the original scripts are part of the game each player owns.
 
 - `src/sim/sim.cpp`: `CreatePrefetchSet` in the simulation's state (the original `simInit.lua` 232 makes one; FAF's no longer does); `FixesHookFolder(vfs)` takes `data/fixes-stock` when the game's files hold no `/lua/version.lua` (FAF's own file), else `data/fixes` as before; the fireball aliases (they name an emitter file of FAF's) only with FAF's files.
 - `ui/app/main.cpp`: our interface hooks from `/moho64ui/stock/hook` for the original's files, `/moho64ui/hook` for FAF's. `ui/user/identity.cpp`: the same fixes folder in a game's identity.
@@ -799,7 +800,7 @@ The user, 2026-11-30: "run the game's own original scripts from each player's in
 
 ### Game fix 19: the Reforged AI (2026-11-30, build ui-25)
 
-The user, 2026-11-30: "make our own AI called reforged AI". `ui/data/reforged/ai.lua`, ours from nothing (about 780 lines): it asks only the engine, so it plays on either kind of scripts; arrays and sorted lists only, no clock, so every player's game and every replay takes the same steps.
+Requested: an AI of our own, the Reforged AI. `ui/data/reforged/ai.lua`, ours from nothing (about 780 lines): it asks only the engine, so it plays on either kind of scripts; arrays and sorted lists only, no clock, so every player's game and every replay takes the same steps.
 
 - Every two seconds: a census; one job for each idle engineer and the commander (power, the nearest free mass point, factories, defences, helping); a unit for each idle factory (engineers, then tanks, artillery and anti-air, or fighters and bombers, the best tier it can build); upgrades of extractors and factories; waves that leave home when big enough and go from the nearest enemy building to the next; everyone at home called to enemies near the base.
 - Its seats: the lobby key `reforged`. FAF's scripts: `data/fixes/hook/lua/aibrains/index.lua` and `ui/data/reforged/brain_faf.lua`; the game's lobby lists it first ("AI: Reforged"). The original's scripts: `data/fixes-stock/hook/lua/aibrain.lua`.
@@ -808,18 +809,18 @@ The user, 2026-11-30: "make our own AI called reforged AI". `ui/data/reforged/ai
 
 ### Game fix 20: a player who quits an online game stopped it for everyone (2026-11-30, build ui-26)
 
-The user, after a game with a friend on ui-25: "when I left he told me it froze", and "I sped it up to times 19 and I think it may not have actually been going that fast".
+Reported after an online game on ui-25: when one player left, the game froze for the other; and at a raised speed (+19) the game seemed not to run as fast as asked.
 
 - **What happened.** Every way out of a live game goes through FAF's `SafeQuit` (or the menu's End Game), which calls `SessionEndGame()`. That is an order in the command stream (EndGame: one more beat, then the simulation stands), and in a network game every player's simulation takes every order. So one player quitting ended the simulation for all: the friend's replays in the vault show it (game 1: 3,008 beats in the stream, the game's tick stopped at 2,879, the tick the user left; game 2: 29,613 beats, the tick stopped at 3,892: 103 s of empty beats). Our earlier leave test closed the program without `SafeQuit` and missed it.
 - **Reproduced:** `online_test.ps1 -Direct -LeaveAt 300`, the leaver now quitting through `SafeQuit`: the staying game stood at tick 306 for 200 s (167,747 beats in its stream) until the test killed it.
 - **The fix:** `SessionEndGame` in a network game makes this player leave the lockstep first (`NetBeatExchange::LeaveGame`: every link closed once its queue is out, every other client ejected here), then gives the order, which now ends only this player's own game (the score screen still gets its last beat). The others lose the link, eject the client at once and play on. Files: `ui/net/beat_exchange_net.{h,cpp}`, `ui/user/user_state.h` (`NetGameLink::Leave`), `ui/app/game_session.{h,cpp}` (`NetLeave`), `ui/user/user_units.cpp` (`RequestSessionEnd`).
-- **Speed.** The user's log: +19 asked, 60 s of game time in 15 s of the clock: four times normal speed (in the second game about two times); 9,668 of 20,030 frames "showed the world standing still (the next beat not there yet)". Between two PCs through the relay each beat waits for the other's, five beats ahead, which is what holds it. Asked speeds beyond that only matter once a player is alone: then the game raced as fast as the PC went. A network game's speed asked for now stops at **+10** (`ui/user/session_bindings.cpp` `SetGameSpeedTo`, `ui/user/keymap.cpp`); a game on one PC keeps FAF's +50. Going faster between two PCs would need the orders' delay to grow with the speed: not done.
+- **Speed.** A game log: +19 asked, 60 s of game time in 15 s of the clock: four times normal speed (in the second game about two times); 9,668 of 20,030 frames "showed the world standing still (the next beat not there yet)". Between two PCs through the relay each beat waits for the other's, five beats ahead, which is what holds it. Asked speeds beyond that only matter once a player is alone: then the game raced as fast as the PC went. A network game's speed asked for now stops at **+10** (`ui/user/session_bindings.cpp` `SetGameSpeedTo`, `ui/user/keymap.cpp`); a game on one PC keeps FAF's +50. Going faster between two PCs would need the orders' delay to grow with the speed: not done.
 - **Checked:** the same test now: the leaver "leaves the game: 1 link(s) closed", the other ejects it at beat 305, "the Adaptive AI takes over army 3", plays on to tick 1,000 and beyond, longest frame 16 ms; with `-Speed 24 -LeaveAt 900`: "adjusting game speed to +10", ejected at 908, on to 1,601. `ui_tests.ps1` game.lua 219 ok, endgame_menu.lua 17 ok (one PC: End Game as before); `online_test.ps1 -Direct` equal over 443 beats.
 - Tests: `tools/online_test.ps1 -Speed N`; `ui/tests/online_direct.lua` leaves through `SafeQuit` and notes its longest frame.
 
 ### The Reforged AI in five levels (2026-11-30, build ui-27)
 
-The user: "is there different models of it. Can we do a novice, apprentice, advanced intermediate and extreme".
+Requested: the Reforged AI in levels: Novice, Apprentice, Intermediate, Advanced and Extreme.
 
 - `ui/data/reforged/ai.lua` (version 2): one AI, five levels by the lobby key: `reforged_novice`, `reforged_apprentice`, `reforged` (Intermediate, as before), `reforged_advanced`, `reforged_extreme`. A level sets how often it thinks (every 6 s down to 0.8 s), its engineers and factories per income, how far it techs (Novice tech 1 only, Apprentice tech 2) and expands, its first attack's time and wave sizes, and from Advanced on: scouting, shields, up to four experimentals at once, bomber raids on the least defended economy, the commander stepping out of a losing fight, and all waves going for the enemy commander once what is in the field is twice the enemy's known army.
 - Fair play: every level knows only what its army has seen (the engine's `GetUnitsAroundPoint` gives a brain the enemy units it has intel of). **Extreme** plays as Advanced with a quarter more income (`GiveResource` each step), as the original game's own AIx do; said so in the file and the launcher's patch note.
@@ -827,15 +828,15 @@ The user: "is there different models of it. Can we do a novice, apprentice, adva
 - Keys: `data/fixes/hook/lua/aibrains/index.lua` (FAF's scripts), `data/fixes-stock/hook/lua/aibrain.lua` (the original's: any key beginning with "reforged"); the game lobby's lists (`ui/data/hook` and `ui/data/stock/hook`, `aitypes.lua`); the launcher (`launcher/ui/data.js`, `since: 27`). `data/fixes/hook/lua/aibrain.lua`: a log line at each army's defeat or victory (the ladder reads it).
 - The ladder (headless AI-against-AI games, Seton's Clutch, starts 1 and 2, FAF's scripts, up to 50 game minutes; scratchpad `ladder.ps1`), final code: Apprentice beat Novice 4 of 4 (both sides, two seeds); Intermediate beat Apprentice 4 of 4; Advanced beat Intermediate 3 of 4 (with the earlier home-defence fix, 2 of 2 on seed 777; 1 of 2 on seed 4242); Extreme beat Advanced 3 of 4. Against FAF's Adaptive AI (seed 777): Extreme won from start 1; Intermediate won from start 1; **Advanced lost from both starts**. On the original game's scripts: Extreme beat Novice. No AI script error in any game.
 
-- 2026-12-01, the user: "leave out extreme". Extreme is left out of the lobbies' lists (`ui/data/hook` and `ui/data/stock/hook`, `aitypes.lua`) and the launcher's; its level stays in `ai.lua` and its key in `index.lua`, offered nowhere. ui-27 restaged so, then promoted and published.
+- By request, Extreme is left out of the lobbies' lists (`ui/data/hook` and `ui/data/stock/hook`, `aitypes.lua`) and the launcher's; its level stays in `ai.lua` and its key in `index.lua`, offered nowhere. ui-27 restaged so, then promoted and published.
 
 ### The Reforged AI left out for now (2026-12-01, build ui-28)
 
-The user, after M28 beat Reforged Advanced 3 of 3 and Extreme 2 of 2 on the ladder: "remove reforged for the time being and use m28 and classic". The game lobbies' lists (`ui/data/hook/lua/ui/lobby/aitypes.lua`, `ui/data/stock/hook/lua/ui/lobby/aitypes.lua`) no longer offer it; the launcher's list neither (launcher 0.8.0, which also gives a saved Skirmish slot that names an AI it no longer offers the default AI). Its code stays (`ui/data/reforged/`), and its keys still start it (`data/fixes/hook/lua/aibrains/index.lua`, `data/fixes-stock/hook/lua/aibrain.lua`), so it can come back with a list entry. On FAF's scripts the AI that takes over a player who leaves is FAF's Adaptive AI, as before.
+After M28 beat Reforged Advanced 3 of 3 and Extreme 2 of 2 on the ladder, the Reforged AI was taken out for the time being in favour of M28 and the classic AIs. The game lobbies' lists (`ui/data/hook/lua/ui/lobby/aitypes.lua`, `ui/data/stock/hook/lua/ui/lobby/aitypes.lua`) no longer offer it; the launcher's list neither (launcher 0.8.0, which also gives a saved Skirmish slot that names an AI it no longer offers the default AI). Its code stays (`ui/data/reforged/`), and its keys still start it (`data/fixes/hook/lua/aibrains/index.lua`, `data/fixes-stock/hook/lua/aibrain.lua`), so it can come back with a list entry. On FAF's scripts the AI that takes over a player who leaves is FAF's Adaptive AI, as before.
 
 ### Game fix 21: Reforged on the original game's own scripts only (2026-12-01, build ui-29)
 
-The user: "we need to remove m28 and everything related to it from the launcher, the same of any FAF scripts ... add back in just reforged AI and classic". From ui-29 a build holds nothing of FAF's and nothing of M28's, and the game runs on the scripts of the player's own install, with our layer on top (game fix 18's stock layer, `data/fixes-stock` and `ui/data/stock/hook`).
+Requested: M28 and everything related to it removed from the launcher, as any FAF scripts were, with only the Reforged AI and the classic AIs offered. From ui-29 a build holds nothing of FAF's and nothing of M28's, and the game runs on the scripts of the player's own install, with our layer on top (game fix 18's stock layer, `data/fixes-stock` and `ui/data/stock/hook`).
 
 - `play/init_play.lua`: mounts the game's own `gamedata\*.scd` (the wildcard: `src/script/mount.cpp`), movies, sounds, maps and fonts, then the player's Documents maps and mods; `hook = { '/schook' }`. No FAF folder.
 - `src/ui/app/main.cpp`: upstream's mount of the M28 variant and `--m28` taken out, and `ui/data/stock/hook/lua/mods.lua`'s swap of M28 for the variant (our mod fixes stay); `ui/tests/m28_variant.lua` moved to the archive. The program's own folder is found by `ui/data/hook` or `ui/data/stock/hook`, so a build without the FAF layer (`ui/data/hook`) still finds `/moho64ui`.
@@ -849,7 +850,7 @@ The user: "we need to remove m28 and everything related to it from the launcher,
 
 ### Game fix 22: our own attack-move, reclaim labels, colours and share (2026-12-01, build ui-30)
 
-The user: "write up some scripts to replace the FAF scripts that were removed so we can get those functions back. Just make sure it's your own scripts". Written anew for Reforged on the original game's own scripts and its hook points (its ability order mode and `UserVerifyScript`, its sim callbacks, its Sync, its lobby options, its `TransferUnitsOwnership`), without FAF's code: nothing of FAF's is in them. (FAF's colour file showed its first lines once in a search, by mistake; our ten colours were picked on their own, and none of them is one of its values.)
+Requested: our own scripts in place of the removed FAF scripts, so that their functions come back. Written anew for Reforged on the original game's own scripts and its hook points (its ability order mode and `UserVerifyScript`, its sim callbacks, its Sync, its lobby options, its `TransferUnitsOwnership`), without FAF's code: nothing of FAF's is in them. (FAF's colour file showed its first lines once in a search, by mistake; our ten colours were picked on their own, and none of them is one of its values.)
 
 - **Attack-move button.** `ui/data/reforged/attackmove.lua` (the order mode, the game's own RULEUCC_Script kind, with this file as its `UserVerifyScript`: the click becomes our sim callback, no script order is sent), `ui/data/stock/hook/lua/ui/game/orders.lua` (the button: the game's Move button with our mark, `ui/data/reforged/textures/attack_move_mark.png`, drawn by a script of ours; in a free slot of the panel's second half, for a selection that can move and attack, out when the game's own buttons, ability and drone buttons need the room), `data/fixes-stock/hook/lua/SimCallbacks.lua` (`ReforgedAttackMove`: an aggressive move for the sender's mobile units, cleared first without Shift), the key action `reforged_attack_move` (no key at first) and its tooltip. Alt and a right click was already the engine's (ui/maui/worldview.cpp).
 - **Reclaim labels.** `data/fixes-stock/hook/lua/sim/Prop.lua` (Prop as a class made from the game's, so Wreckage, Tree and TreeGroup have it: the game's Class gives a derived class its base's definition, not fields put in the base later; each beat's `Sync.ReforgedReclaim` tells of the props whose mass changed: made, damaged, gone), `data/fixes-stock/hook/lua/sim/Unit.lua` (a prop partly reclaimed tells of what is left when its reclaimer stops), `ui/data/stock/hook/lua/UserSync.lua` and `ui/data/reforged/reclaimlabels.lua` (a grid of the map kept by the beats; while Ctrl and Shift are held, or always after the key action `reforged_reclaim_labels`, the props in view summed by what lies close on the screen, at most 150 labels of 10 mass or more, worked out again ten times a second and following the camera every frame; "Wrecks appear only once seen" kept).
@@ -860,10 +861,10 @@ The user: "write up some scripts to replace the FAF scripts that were removed so
 
 ### Game fix 23: area reclaim on the original's scripts, and a build range ring (2026-12-01, build ui-33)
 
-The user: "The addition of the reclaim select and area square isn't working. It just leaves a giant highlighted square on the screen and doesn't select anything. Also I no longer see the commanders influence range for building things."
+Reported: the reclaim select and area square did not work (a large highlighted square stayed on the screen and nothing was selected), and the commander's build range was no longer shown.
 
 - **Area reclaim.** Two faults of the move to the original's scripts (ui-29), both in our files:
-  - The hunt (`data/fixes-stock/hook/lua/SimCallbacks.lua`) keyed its claims by the prop's `EntityId` field, which FAF's scripts keep and the original's don't: the first claim, `job.claims[nil] = unit`, stopped the callback ("table index is nil", the user's log of 14:50). Now `IdOf` asks `GetEntityId()` where the field is missing, and the hunt finds its order in the queue by the id as text on both sides (the original's id is a number).
+  - The hunt (`data/fixes-stock/hook/lua/SimCallbacks.lua`) keyed its claims by the prop's `EntityId` field, which FAF's scripts keep and the original's don't: the first claim, `job.claims[nil] = unit`, stopped the callback ("table index is nil", a game log of 14:50). Now `IdOf` asks `GetEntityId()` where the field is missing, and the hunt finds its order in the queue by the id as text on both sides (the original's id is a number).
   - The box (`ui/data/lua/areareclaim.lua`) destroyed its bitmaps in the dragger's `OnDestroy`. The engine's dragger `Destroy` frees the object and runs no script (ui/maui/ui_manager.cpp `l_Dragger_Destroy`); FAF's Dragger class ran `OnDestroy` itself, the original's has none, so the box stayed on the screen for good. Now `Cleanup` runs before `Destroy`, at the release and at a cancel; `OnDestroy` calls the class's own only where there is one.
   - Test `ui/tests/area_reclaim.lua` on the original's scripts (`tools/reforged_tests.ps1 -Test area_reclaim.lua`): 23 ok, 0 failed, a new check that the box is gone from the screen; 18 targets in 20 s, the median step 3.0; its first box now 40 x 40 (within 10 of the start the original's map has a single prop's middle). The friendly-building part is skipped there (the game's own scripts have no `CheatSpawnUnit`).
 - **Build range ring**, ours: `ui/data/stock/hook/lua/ui/game/rangeoverlayparams.lua`. The engine draws a unit's "Miscellaneous" overlay at its blueprint's `AI.StagingPlatformScanRadius` for the units in the overlay's categories (ui/user/range_rings.cpp); on the original's scripts that was OVERLAYMISC alone, so no builder had one. The hook adds the walking builders (commanders, sub-commanders, engineers, not flying drones) to the overlay's categories and gives their interface blueprints the radius MaxBuildDistance + their footprint + 1 (the engine's build check, sim/build.cpp `InBuildRange`, for the smallest building): 12 for the UEF commander. The interface's blueprints only: the simulation's are another copy, and it reads that radius of no unit that walks. Test `ui/tests/build_range.lua`: 5 ok, 0 failed (48 blueprints given a radius; the selected commander's ring 12.00 at its feet; gone when unselected).
@@ -871,15 +872,15 @@ The user: "The addition of the reclaim select and area square isn't working. It 
 
 ### Game fix 24: the build menu at the start, drones for every faction, the game speed (2026-12-01, build ui-34)
 
-The user: "when the game starts the commander is highlighted but nothing buildable appears unless I click off and reclick the commander", "selecting time slowing or increasing as an option in the lobby is gone and I would like it back", "the little helper drones exclusive to UEF should be made an option in the lobby to apply to every faction".
+Requested: the commander's build menu shown at the game's start without clicking off and on the commander again; the game speed option back in the lobby; the UEF commander's helper drones as a lobby option for every faction.
 
-- **The build menu at the start.** The original's OnFirstUpdate selects the commander once, 3 s after the first frame; each commander's warp-in keeps it unselectable, busy and its orders blocked for its first 2.1 s of game time, and nothing makes the panels again afterwards (the engine re-sends a selection only on `RequestRefreshUI`). On our engine the two need not keep the original's pace, so the one selection was refused (a test run: never selected) or came before the panels could show what the commander builds (the user's game). `ui/data/stock/hook/lua/ui/game/gamemain.lua` `ReforgedStartSelect`: from 3.2 s, once game tick 25 is past and the interface is shown, and while the player has picked nothing else, the selection is made anew, as a click off and back on would. Test `ui/tests/start_build_menu.lua`: 3 ok, 0 failed (selected anew at tick 50; 9 buildable; the construction tab enabled and open).
+- **The build menu at the start.** The original's OnFirstUpdate selects the commander once, 3 s after the first frame; each commander's warp-in keeps it unselectable, busy and its orders blocked for its first 2.1 s of game time, and nothing makes the panels again afterwards (the engine re-sends a selection only on `RequestRefreshUI`). On our engine the two need not keep the original's pace, so the one selection was refused (a test run: never selected) or came before the panels could show what the commander builds (a player's game). `ui/data/stock/hook/lua/ui/game/gamemain.lua` `ReforgedStartSelect`: from 3.2 s, once game tick 25 is past and the interface is shown, and while the player has picked nothing else, the selection is made anew, as a click off and back on would. Test `ui/tests/start_build_menu.lua`: 3 ok, 0 failed (selected anew at tick 50; 9 buildable; the construction tab enabled and open).
 - **Engineering drones for every faction**, ours. Lobby option `ReforgedDrones` (`uef`, the original, or `all`; in the launcher and in the game's own lobby, `ui/data/stock/hook/lua/ui/lobby/lobbyOptions.lua`). With `all`, a selection holding a commander of a faction other than the UEF gets a Drone button in the orders panel (`ui/data/stock/hook/lua/ui/game/orders.lua`: the game's Assist picture with the word Drone, before the attack-move button when room is short; tooltip `reforged_drone`). The sim callback `ReforgedDrone` (`data/fixes-stock/hook/lua/SimCallbacks.lua`) pays the UEF commander's own drone upgrade's cost from its blueprint (LeftPod: 120 mass, 2,400 energy, build time 400 at the commander's build rate) by the game's own economy event, as a teleport is paid; the commander goes on working; then the UEF commander's drone (UEA0001) comes out of it, guards (assists) it, and dies with it; two at most. Another faction's drone builds nothing of the UEF's (a build restriction on UEF units): it assists, repairs, reclaims and captures. The UEF commander keeps the game's own upgrades.
 - **Game speed.** The engine always read the original's `GameSpeed` option (sim/session.cpp: `fast` +4, `adjustable` lets the speed keys work); the launcher never offered it and sent `normal`, so + and - did nothing in its games (the original's own single-player games are always adjustable). Launcher 0.11.2: the option Game Speed, Adjustable first, then Normal and Fast (+4); online lobbies take it too (the server takes any option).
 - Test `ui/tests/drones_speed.lua` (an Aeon player, `ReforgedDrones=all`, `GameSpeed=adjustable`; `tools/reforged_tests.ps1` now takes `-Faction` and `-Options`): 10 ok, 0 failed (the speed 0 to +1 and back by the keys' commands; the button; a drone after 46 s, building 0 kinds, guarding its commander; a second; never a third).
 ### Game fix 25: live replays, `--replay-live` (2026-12-01, for build ui-35)
 
-The user: "Replay search and live replays." Launcher 0.12.0 and server 0.4.0 carry an online game's replay to anyone who watches, a few minutes behind (server `src/live.rs`): each player's launcher sends its game's replay file as it grows, and a watcher's launcher appends what the server hands out to a file in the replays folder. The engine plays that file as it grows:
+Requested: replay search and live replays. Launcher 0.12.0 and server 0.4.0 carry an online game's replay to anyone who watches, a few minutes behind (server `src/live.rs`): each player's launcher sends its game's replay file as it grows, and a watcher's launcher appends what the server hands out to a file in the replays folder. The engine plays that file as it grows:
 
 - `--replay-live` with `--replay <file>` (`ui/app/main.cpp`, `GameSession::SetLiveReplay`). The replay opens as any replay, then runs ahead to 20 beats short of the newest it has (the replay player's own catch-up, `seekTo_`).
 - `GameSession::LiveReplayMore` (`ui/app/game_session.cpp`), at the start of every frame's beats: a live replay whose stream has reached the end of what it has looks at its file (twice a second at most, by its size), reads what was added, and adds the **whole** messages to the stream (`WholeMessagesEnd`). A message only partly there waits for its rest: the command stream must never read past what is whole, or it ends the replay with an error. Nothing else changes; the stream reads on from where it stopped.
@@ -887,7 +888,7 @@ The user: "Replay search and live replays." Launcher 0.12.0 and server 0.4.0 car
 
 ### Game fix 26: the real game speed on the score panel's clock (2026-12-01, build ui-35)
 
-The user: "add a count for the real game speed and not just what you adjust the game speed to. So if I set it to twenty as an example, it should be likely less than that and I need it to reflect that like when it did before we removed the FAF scripts." Ours, written on the original's score panel (FAF's files not read): `ui/data/stock/hook/lua/ui/game/score.lua`, a hook of the original's `/lua/ui/game/score.lua`.
+Requested: a count of the real game speed beside the speed asked for (at a set speed of +20 the real one is likely lower), as the clock showed before the FAF scripts were removed. Ours, written on the original's score panel (FAF's files not read): `ui/data/stock/hook/lua/ui/game/score.lua`, a hook of the original's `/lua/ui/game/score.lua`.
 
 - **What it shows.** The original's `_OnBeat` and `NoteGameSpeedChanged` write the clock line as before ("12:34 (+20)"); then ours writes it again with the real speed: "12:34 (+20, real +13)".
 - **How it's measured.** Game time against the PC's clock (`CurrentTime`) over the last three seconds, on the game's own scale: the engine runs 10^(speed/10) times as fast, so +10 is ten times.
@@ -899,7 +900,7 @@ The user: "add a count for the real game speed and not just what you adjust the 
 
 ### Game fix 27: the QoL list's in-game parts (2026-12-01, build ui-36)
 
-The user: "so do ingame info, lobby and game rules, and the launcher and online stuff we haven't done yet" (goals/qol-ideas.md, parts B, C and D). All ours, on the original game's scripts; nothing of FAF's read.
+Requested: the in-game information, the lobby and game rules, and the launcher and online parts of the list not yet built (goals/qol-ideas.md, parts B, C and D). All ours, on the original game's scripts; nothing of FAF's read.
 
 - **Score board** (`ui/data/reforged/hud.lua`): under the original's score panel, a row per army the player may see in full (own and allies'; every army for an observer and in a replay): mass and energy income a second, units, army value (mass built less lost), mass killed. Enemies keep only their score, in the original's panel. From the original's own Sync.Score (`/lua/aibrain.lua` SyncScores; its income stat is per tick, shown times ten).
 - **Economy panel** (`hud.lua`): under the economy bar, the focus army's extractors by tier and how many are upgrading, from the simulation every 2 s (`data/fixes-stock/hook/lua/simInit.lua`, Sync.ReforgedEconomy: read only); Upgrade T1 / Upgrade T2 select the idle ones (UISelectionByCategory), order each kind its UpgradesTo, and put the selection back.
@@ -920,7 +921,7 @@ The user: "so do ingame info, lobby and game rules, and the launcher and online 
 
 ### Game fix 28: hotbuild keys, keys on the build icons, the mass markers' size (2026-12-02, build ui-37)
 
-The user: "and mass marker key thing" (goals/qol-ideas.md: mass marker size, and keys on the build icons). Ours; FAF's hotbuild not read.
+Requested: the mass marker and build-icon key items (goals/qol-ideas.md: mass marker size, and keys on the build icons). Ours; FAF's hotbuild not read.
 
 - **Hotbuild** (`ui/data/reforged/hotbuild.lua`; key actions in our hooks of `keymap/keyactions.lua`, `keydescriptions.lua`, `keymapper.lua`): sixteen families (land, air and naval factory, extractor, power and hydrocarbon, storage, fabricator, point defense, anti-air, torpedo, shield, intel, artillery, missiles and missile defense, experimental, and the factories' engineer), each a key action with Alt and a letter at first where that key is free. A press starts placing the family's lowest tier the selection can build (a factory's: queues it, 5 with Shift); again within 2 s, the next. The original's Build Mode (B) is left as it is.
 - **Keys on the build icons** (hook of `construction.lua`, `CommonLogic`'s `SetControlToType`): each icon shows its family's key ("A+E") in its top right corner; the Options' Hotkey Labels turns these and the order buttons' off.
@@ -929,7 +930,7 @@ The user: "and mass marker key thing" (goals/qol-ideas.md: mass marker size, and
 
 ### Game fix 29: rejoining a battle under way (2026-12-02, build ui-37)
 
-The user: "You pick what you think is best for redoing games and do it". Picked: a true hot-join (only the player coming back catches up; the others play on, waiting a moment at the hand-over), over everyone's games going back through a save. Step 6 part 3.
+Requested: a way to rejoin games, the approach left to the developers. Picked: a true hot-join (only the player coming back catches up; the others play on, waiting a moment at the hand-over), over everyone's games going back through a save. Step 6 part 3.
 
 - **Lockstep** (`src/sim/lockstep.h/.cpp`): a client that left asks to come back; each other client puts a mark in its own next batch (`Lockstep::RejoinMark`, stream type 40, ours). The first mark merged at beat b lets it back in at b + `RejoinLead()` (3 x input delay + 30): every client's transport is told (`BeatExchange::Readmit`), the mark goes into the merged stream with b added, and at the way back its command sources are given back at its place in the order (stream type 41 `ReforgedRestoreSource`, before its batch). A client that never comes stays out.
 - **Simulation** (`src/sim/command_stream.cpp` `RestoreCommandSource`, `Army::headerSources`): the source goes back to the armies its header gave it, and the brain's `OnReforgedRejoin` is called; a replay's client may name the source again. Our `aibrain.lua` hook puts that method on a brain the AI took over: the AI's thread ends, the army is the player's again.
@@ -941,7 +942,7 @@ The user: "You pick what you think is best for redoing games and do it". Picked:
 
 ### Game fix 30: the Reforged AI's slow parts in C++; the tuning's settings; the AI's Stop (2026-12-02, in the source, in no build yet)
 
-The user: "lets just put slower parts in C++, a mix". The AI's decisions stay in its Lua; only the loops measured as slow are done in C++, with the same arithmetic in the same order, so that a game plays out the same.
+Requested: the AI's slow parts in C++, the rest in Lua. The AI's decisions stay in its Lua; only the loops measured as slow are done in C++, with the same arithmetic in the same order, so that a game plays out the same.
 
 - **Measured first** (this PC, build-ui before the change, `MOHO64_PROFILE=1 MOHO64_PROFILE_LUATOTAL=<file>`, Reforged Advanced against Reforged Advanced, Seton's Clutch, seed 777, 40 minutes, the original scripts): ticks 484.6 s in all, mean 20.2 ms, p95 108, p99 185, max 458 (a tick has 100 ms at normal speed); Lua 81.5% of the tick time, the AI's threads 378 s. By function (of 376 s sampled): ai.lua's TryReclaim with PropMass 231 s (every prop near an idle engineer, up to three overlapping squares of up to 320, weighed in Lua), threat.lua's Sum and Along 55 s.
 - **`src/sim/reforged_ai.cpp`** (ours; registered in `sim.cpp` with the engine's script fixes, beside `Remastered`): the global `ReforgedFast` with `Props(x0, z0, x1, z1, minMass[, homeX, homeZ, enemies])` (the props GetReclaimablesInRect gives, in its order, not being destroyed, of PropMass at least minMass, as a flat list prop, mass, x, z and its length; with the enemies' starts, less those nearer an enemy than 0.8 of their distance from home), `ThreatSum(T, layers, x, z, r)` and `ThreatAlong(T, layers, x0, z0, x1, z1, r)` (threat.lua's float arithmetic step by step). `ui/data/reforged/ai.lua` (TryReclaim and its cluster) and `threat.lua` (Sum, Along) use them when the table is there (`st.fast`, `T.fast`) and keep their Lua otherwise; the AI's start line says which.
@@ -952,7 +953,7 @@ The user: "lets just put slower parts in C++, a mix". The AI's decisions stay in
 
 ### Game fix 31: orders for a factory's queued units (2026-12-03, build ui-38)
 
-The user: "when you have something queued in a factory you can select that queued item and give it commands different than the factory itself. If something individual wasn't selected for a queued item then it just follows the orders the factory has." Our own scripts, on the original game's (stock) hooks; no engine change.
+Requested: a factory's queued item can be selected and given orders of its own, different from the factory's; a queued item given none follows the factory's orders. Our own scripts, on the original game's (stock) hooks; no engine change.
 
 - **The interface** (`ui/data/reforged/queueorders.lua`; the hook `ui/data/stock/hook/lua/ui/game/construction.lua` wraps the panel's `OnClickHandler`): with one factory selected, Alt and a left click on an item of its build queue chooses that item (all of its count). The game goes into an order mode of the abilities' kind (RULEUCC_Script, as the attack-move button), so a click is not the factory's order: a left click on the ground sends that item's units there (Ctrl: an attack-move), Shift adds more points and keeps the mode until it is let go. A click without Alt does what the game's does (left adds, right takes away).
 - **The simulation** (`data/fixes-stock/hook/lua/SimCallbacks.lua`, `ReforgedQueueOrders`): the factory's units are numbered as it begins them (its focus unit watched every tick from the first such order); the item's units (its count, after the units ahead of it in the queue, the one under way the first) are given the item's orders in place of the factory's once finished and rolled out. A unit of another blueprint at that number (the queue changed meanwhile) keeps the factory's orders. Deterministic: only the order's data and the simulation's state decide.
@@ -961,14 +962,14 @@ The user: "when you have something queued in a factory you can select that queue
 
 ### Game fix 32: one more of a queued item, as an entry of its own (2026-12-03, build ui-39)
 
-The user: "if you hit alt and right click something in queue it now adds that item twice in queue, so not make it so the number goes up but actually adds it again. Example would be engineer, tank, engineer. This allows me to give different directions to different engineers being built in the queue ... Alt left allows me to give a direction and alt right will be to add it to the queue again not just bring up its build count."
+Requested: Alt and a right click on a queued item adds one more of it to the queue as an entry of its own (for example engineer, tank, engineer), not a higher count, so that each engineer built can be given different orders; Alt and a left click gives an item its orders.
 
 - **The engine** (`ui/user/user_units.cpp`, `GetQueueOrders(unit)`, reads only): a factory's build queue as its orders one by one ({order = command id, id = blueprint, count}). The panel's own list (`SetCurrentFactoryForQueueDisplay`) merges orders of the same unit that follow one another, as the original does. The simulation keeps each order apart already (each `IssueBuildFactory` is its own command).
 - **The interface** (`ui/data/reforged/queueorders.lua` `Append` and `Entries`; the construction hook): Alt and a right click on a queue entry issues one more of it at the queue's end and marks its new order (by command id) to be shown apart. While a single selected factory has such a mark, the panel shows its queue by orders (merged as before except at the marks); each entry keeps the engine's place for the game's own clicks and its own offset for Alt and a left click (game fix 31). Marks go when their orders are done or gone. The original's display is untouched otherwise.
 - **Tests:**
   - `ui/tests/reforged_queueorders_split.lua` (an engineer and a tank queued; Alt and a right click on the engineer twice gives engineer, tank, engineer, engineer, four entries; Alt and a left click on the third and fourth sends them to B and C): 12 ok, 0 failed (the first engineer and the tank at the rally, the others 1 from B and 0 from C);
   - `reforged_queueorders_click` 11 ok, `reforged_features` 37 ok, `reforged_qol` 40 ok.
-- Staged as ui-39 (exe `bab6a206`) with ui-35's AI (v3), and **promoted to the playable build** on the user's word ("after you do this push it to the playable build"); `play-previous` holds ui-35.
+- Staged as ui-39 (exe `bab6a206`) with ui-35's AI (v3), and **promoted to the playable build** by request (straight to the playable build after this fix); `play-previous` holds ui-35.
 
 ### Game fix 33: the UEF factories' pause while they upgrade (2026-12-04, in the source, in no build yet)
 
@@ -978,7 +979,7 @@ The user: "if you hit alt and right click something in queue it now adds that it
 
 ### The release engine (2026-12-05, build ui-41)
 
-- The user: "a separate release build and removing the prior is fine". `ui/build_ui.py --no-debug --define REFORGED_RELEASE --out build-release` builds the program players get. With `REFORGED_RELEASE`, it leaves out the option and mounting for another script set's own unit remasters (`--remasters-faf`), the test mod's folder in the game's identity (`/mods/m28-variant/`), and the other script set's name in the log.
+- Approved: a separate release build, the earlier one removed. `ui/build_ui.py --no-debug --define REFORGED_RELEASE --out build-release` builds the program players get. With `REFORGED_RELEASE`, it leaves out the option and mounting for another script set's own unit remasters (`--remasters-faf`), the test mod's folder in the game's identity (`/mods/m28-variant/`), and the other script set's name in the log.
 - Two comments inside the embedded render scripts and one shader comment were reworded, in every build.
 - The test program in `build-ui` keeps all of it, for the ladder's tests.
 - `tools/release.ps1 -Stage -EngineFrom build-release` takes the release program: its exe and dll, no debug symbols.
@@ -1002,7 +1003,7 @@ The user: "if you hit alt and right click something in queue it now adds that it
 
 ### Game fix 34: a shell's launcher that is no unit stays allocated while the shell lives (2026-12-09, in build ui-49, the release engine `6534cc84`; also in the source and the dev build `build-ui` `EB537575`)
 
-The crash of the user's game of 2026-12-08 08:34 (ui-43, Seton's Clutch, 7 Intermediate Reforged AIs, tick 6464): an access violation on the beat worker in `render::SimFrames::Beat` (the [byunit] block, `nameOf(launcher->blueprint->id)`). Cause and evidence: `archive/ai-plans/round-17-crash.md`.
+The crash of a player's game of 2026-12-08 08:34 (ui-43, Seton's Clutch, 7 Intermediate Reforged AIs, tick 6464): an access violation on the beat worker in `render::SimFrames::Beat` (the [byunit] block, `nameOf(launcher->blueprint->id)`). Cause and evidence: `archive/ai-plans/round-17-crash.md`.
 
 - **What was wrong:** the original game's death script (`defaultexplosions.lua`, `_CreateScalableUnitExplosion`) throws a dying unit's debris with `obj:CreateProjectile` on a script entity, then calls `obj:Destroy()` straight away. The debris shells name that entity as their launcher (a plain pointer, `Projectile::launcher`). Since 2026-11-11 (`Sim::FreeDeadLevel` 3) the purge at the end of the beat deletes the entity, and the shells pointed at a freed block. Three places read through that pointer:
   - the picture's copy of the beat, in the same beat (`sim_view.cpp` ProjectileViews, `sim_frames.cpp` [byunit]);
@@ -1027,7 +1028,7 @@ The crash of the user's game of 2026-12-08 08:34 (ui-43, Seton's Clutch, 7 Inter
     - Parallel order: 31 games. SCMP_009 had 15 (5 with the trap), SCMP_001 had 8 (4) and SCMP_008 had 8 (4).
     - Original order: 6 games, 2 a map (1 with the trap).
     - Held script entities at once: 9 to 74 a game.
-  - **Without the trap**, the unfixed exe (`3F9C27E3`) crashed in 3 of 6 games on SCMP_009 (seeds 51 to 56, minutes 7, 7 and 20), at the user's own offset and address (`+0x2acad3`, reading `0xffffffff3e800008`). The fixed exe played the same 6 seeds to 30:00.
+  - **Without the trap**, the unfixed exe (`3F9C27E3`) crashed in 3 of 6 games on SCMP_009 (seeds 51 to 56, minutes 7, 7 and 20), at the reported crash's offset and address (`+0x2acad3`, reading `0xffffffff3e800008`). The fixed exe played the same 6 seeds to 30:00.
 
 ### Round 17 port 1: CanPathTo without the search where its answer is known (2026-12-09, in build ui-50, the release engine `d6319768`; also in the dev build `build-ui` `EB537575`)
 
@@ -1091,7 +1092,7 @@ Round 17's measurements (`archive/ai-plans/round-17-perf.md`): `Unit:CanPathTo` 
     - long frames went from 285 to 2;
     - the longest frame went from 11,287 ms to 149 ms.
   - **The sound tests:** `sound`, `sound_device`, `sound_banks` and `sound_loops` give the same verdicts on the unported and the ported build (29, 12, 17 and 10 ok). On both builds `sound_loops` fails "the four structures' hums run": a fault already there, not this change's.
-  - **Not checked yet:** the sweep in a game in a window (`MOHO64UI_LONG_FRAMES`), which needs the user's desktop.
+  - **Not checked yet:** the sweep in a game in a window (`MOHO64UI_LONG_FRAMES`), which needs a desktop session.
 
 ### Game fix 35: No Rush keeps the armies home (2026-12-09, in build ui-50, the release engine `d6319768`; also in the source; the release patch `work/report-timevans/norush.patch`)
 
@@ -1173,3 +1174,725 @@ violation in the NVIDIA driver (`nvwgf2umx.dll+0x43ed0c`, reading `0x28`), the s
   changed.
 - **Not covered:** a visible or full-screen window, graphics cards other than this one, online sessions, the second
   screen's minimap.
+
+### Hotkey presets and custom keys (2026-12-09, in build ui-50; scripts only, no engine change)
+
+After a player's note that Alt keys are less handy than single keys. Ours; FAF's hotbuild and key bindings not read.
+Replaces game fix 28's hotbuild keys; its keys live on as the preset Reforged (Alt).
+
+- **A key carries up to three things, tried in order** (`ui/data/reforged/hotbuild.lua`, rewritten; `hotkeys.lua`,
+  new): a building family (builders place it; a building that upgrades into the family is upgraded), a unit family
+  (a factory queues it), then the key's own order. Every family key has a Shift twin (keeps placing; 5 at a factory).
+  The same family pressed again within 2 s gives the next one in it. A held key repeats only its order. Nothing fires
+  while chat or the rename box has the keyboard.
+- **Presets** (Options, Interface tab, Hotkey Preset; or the three buttons at the top of Key Bindings, F1; kept in
+  the profile): **Original** (the game's own keys, no families); **Reforged (Alt)**, the default (game fix 28's keys,
+  plus the Shift twins, unit families at factories, Alt-Q engineer, Alt-U upgrade the selection); **Reforged (single
+  key)**. A grid preset is not built: the original construction panel is one scrolling row whose places change with
+  the selection, so a grid needs a build menu of its own.
+- **Single key** (builders build / factories queue / otherwise the key's order): E extractor / engineer / Reclaim;
+  R power / – / Repair; C storage / – / Capture; V fabricator / – / reset camera; F land factory / air transport /
+  Ferry; G air factory; H naval factory / – / nearest factory; D point defense / tank, gunship, warship / Dive;
+  T anti-air / flak, fighter, AA boat / Track; N torpedo defense / torpedo bomber, sub / Nuke; X shield / support;
+  J radar, sonar, omni / scout; B artillery / artillery, bomber / Build Mode; K missiles and missile defense;
+  I experimental / – / Assist; U upgrade the selection / – / Transport. Untouched: Q, W, A, S, M, P, O, L, Z, Y, the
+  digits and control groups.
+- **Collisions:** the family wins only while the selection can build something in it; otherwise the key gives its
+  old order. For builders in single key every displaced order stays on Alt and the letter (engineers reclaim with
+  Alt-E, repair with Alt-R, capture with Alt-C); the preset's tip says so. Key Bindings lists every key of an order,
+  and the order buttons show the key that gives the order for the current selection.
+- **Custom keys** (`ui/data/stock/hook/lua/ui/dialogs/keybindings.lua`, new hook; hooks of `keymap/keymapper.lua`,
+  `keyactions.lua`, `keydescriptions.lua`, `options/options.lua`, `ui/game/construction.lua`): Key Bindings lists the
+  families first, then every game action; Assign Key takes a press and says what it will change before OK; Unbind;
+  Reset to Preset. Each preset keeps its own changes. A player's existing key map counts as Reforged (Alt)'s.
+- **Vanilla mode:** the game's own key map, no families, the two Options rows not offered, Key Bindings read only.
+  Observers and replays: no family active.
+- **Test** (`ui/tests/reforged_hotkeys.lua`, new): 112 ok, 0 failed on the release engine `d6319768`; 17 ok, 0 failed
+  in Vanilla mode; `reforged_qol.lua` 41 ok, 0 failed.
+- **Open:** a repeated press at a factory moves to the next unit of the family (several of one unit: Shift for 5, or
+  wait 2 s); the order buttons' labels refresh at the next selection change; in cheat games the lobby's debug keys
+  (Alt-T/A/Q/W/D/V/B/N) still win.
+
+### Game fix 37: shot trails start at the muzzle and keep their own width; a tracer's heat stays near its shell (2026-12-09, in build ui-51, the release engine `4fff6661`; the patch `work/trails/trails.patch`)
+
+A player's pictures of the live game (ui-48/49) showed two faults. Over a row of Strikers firing, "a bright whitish
+streak a few tank-lengths long hanging in the air at an odd angle", and "this happens with t1 seraphim arty too". In a
+T2 fight, "long straight bright pale-yellow lines, some doubled, running from the tanks to the targets and beyond,
+like beams". Both are reproduced in the hidden live window from the pictures' camera heights: Strikers at 30, Pillars
+under shields against Rhinos at 60, Seraphim T1 artillery at 35. Every trail is measured each frame against its file
+(`ui/tests/trails_fight.lua`).
+
+- **What was wrong (1, every faction): the fold.** A trail began at the event's place. That is the shell's place at
+  the end of the beat that made it: the muzzle plus one whole step, 3.8 units for a Striker's shell. Since
+  `[shellstart]`, a shell in its first beat is drawn from its muzzle on, so it came out of the muzzle behind its own
+  trail's first place. Every trail of every unit therefore began with a fold: a step out, then back. Turns of 178-180
+  degrees were measured in all of them. On a tracer the swollen white head lay along that fold: a white bar, and a thin
+  gold line at an angle to it. That is the chevron in the Striker picture.
+- **What was wrong (2): the tracer swell multiplied the file's width.** The tracer look widens a trail toward its
+  shell, up to 4.3 times. It multiplied the file's own `Size` as well as the pixel floor. `gauss_cannon_polytrail_02`
+  (`Size` 0.25, the core of the UEF gauss shell) was drawn up to 1.075 each side: a white bar 2.15 units wide (three
+  Striker widths), 30-78 pixels at the pictures' heights. `default_polytrail_01` (`Size` 0.05) was drawn up to 0.215.
+- **What was wrong (3): the heat ran over the trail's whole life.** The tracer look's white, orange and red ran along
+  each trail's whole life. On a trail that lasts long, that drew a bright yellow line 10-25 units behind every shell.
+  `default_polytrail_01` lasts 0.7 s. The sweep found it on the UEF commander's shell, the Cybran electron bolters
+  (Wagner, Loyalist), the Trebuchet's and the Cybran T2 artillery's shells, and both Seraphim T1 artillery shells. The
+  original draws the file's faint white there: `ramp_white_03`, whose alpha is at most 0.17.
+- **What was wrong (4): a hairline at the modern look's full glow.** `gauss_cannon_polytrail_01` is 0.032 wide and
+  lasts 0.45 s (`ramp_white_19`, alpha up to 0.37). Since `[tracerhair]` it is drawn at least half a pixel wide, but
+  2.5 times as bright as its file. Each barrel made a bright white line 9-12 units long: the doubled lines from the
+  Pillars.
+- **The fix:**
+  - `render/effects.cpp`, `CreateTrail`: a trail starts where its thing is drawn. For a new shell that is its muzzle,
+    as the original's first segment is.
+  - `render/ribbons.cpp`, `Lay`: the tracer's swell widens only the pixel floor (`max(Size, 0.6 px x swell)`). A
+    trail drawn wider than a pixel is as wide as its file says.
+  - The shader and `Lay`: the heat runs by how long ago, over the first 0.12 s (`kTracerHeat`, about two shell
+    lengths). Behind that, a longer trail cools into its file's own colour, without the modern look's glow. A trail of
+    0.12 s or less (the gauss core 0.039 s, the Cybran laser 0.05 s) is drawn exactly as before.
+  - The hairline adds its file's light without the glow.
+  - All marked `[trails]`.
+- **Test hooks** (`[trails]`, compiled out under `REFORGED_RELEASE`):
+  - `moho64ui_TrailsForTests()`: each trail the last frame drew, as Lua rows. These give its file, its shell and
+    unit, and its drawn length, longest step, sharpest turn, widest (world units and pixels), the part drawn in the
+    heat, and its places. From `render/ribbons.cpp`; `render/effects.cpp` tags each trail with its shell.
+  - `moho64ui_CaptureForTests(path)`: the window's next frame as a PNG. Uses `ui/user/keymap.cpp` and
+    `ui/app/main.cpp`; only where a test may write files.
+- **Tests:**
+  - `ui/tests/trails_fight.lua`: one unit's fight, pictured and measured.
+  - `ui/tests/trails_sweep.lua`: every listed unit fires at a target in its own lane. Each trail file, shell and unit
+    gets its most drawn length beside its life at its speed, its widest beside its `Size`, its sharpest turn, and the
+    part drawn in the heat.
+  - `ui/tests/ident_watch.lua`: the identity runs' camera.
+- **Checked** in the hidden live window (1600x900, this PC's RTX 3080, under the other builders' load):
+  - Builds: ui-50's code with the measures (`exe-diag`) against the fix.
+  - Strikers: odd trails 341 of 804 rows before, 6 of 783 after. The 6 were steps laid one slow frame apart, which the
+    check now allows for. Sharpest turn 179 degrees before, 2 after. Gauss core widest 1.075 (54 px) before, 0.250
+    (12.6 px) after.
+  - Pillars: odd trails 352 of 992 before, 15 of 1,028 after (the same slow-frame steps). Turn 180 before, 1 after;
+    core 1.075 before, 0.250 after.
+  - Seraphim T1 artillery: odd trails 691 of 1,592 before, 0 of 1,853 after. Turn 180 before, 18 after (the shell
+    that splits). Width 0.215 before, 0.063 after.
+  - Pictures: `work/trails/pictures/striker-before-after.png`, `pillar-before-after.png`,
+    `serarty-before-after.png`.
+  - The sweep (`ui/tests/trails_sweep.lua`, `work/trails/sweep.sh`) on Open Palms, one run a faction:
+    - The units: 17 UEF, 14 Cybran, 14 Aeon and 13 Seraphim land units and defences, two of each.
+    - The targets: Bricks that hold their fire and take no damage (`work/trails/ident/sweep_hold.lua`, test only).
+    - Odd trails: UEF 7,029 of 16,513 rows before, 0 of 16,455 after. Cybran 6,294 of 19,965 before, 0 of 19,960
+      after. Aeon 2,312 of 5,162 before, 0 of 5,336 after. Seraphim 5,277 of 22,379 before, 0 of 22,372 after.
+    - Every one of the 81 rows (a unit, a trail file and a shell) turned 176-180 degrees before (the fold) and 0-6 after.
+    - In the heat: `default_polytrail_01`'s 4.3-23.4 units before, 2.2-8.2 after. That covers the ACU, Wagner,
+      Loyalist, Trebuchet, Cybran T2 artillery and both Seraphim T1 artillery shells.
+    - Widest: the gauss core 1.075 before and 0.250 after (Striker, Pillar, Triad). `default_polytrail_01` 0.215
+      before and 0.118-0.181 after: its 0.05, plus the pixel floor's swell, under 3 pixels.
+    - Every other trail is as wide as its file before and after, and as long within 10%.
+    - The table: `work/trails/runs/sweep-table.txt`. Pictures at the 150th step: `work/trails/pictures/sweep-before-after.png`.
+    - No trail from 14 units, before and after alike. None of them has a trail in its files: beams (Rhino,
+      Cybran and Seraphim T2 point defences), shells that carry only particle emitters (Lobo, Medusa, Fervor, Flare,
+      Aeon point defences, Miasma, Serenity), and missiles (the UEF and Cybran MMLs, the Spearhead).
+  - Nothing the simulation reads changed: every beat's fingerprint equal to ui-50's ordinary engine (build-dev50 `9669ee26` with ui-50's scripts, snap-rel50) in the fixed build (`558BF861`, with the two script hooks): 2,414 of 2,414 beats (241 s on Seton's Clutch, seed 7, in the hidden live window, the camera moving among three heights). The game was set up by the simulation itself (`work/trails/ident/ident_fight.lua`): rows of Strikers, Pillars and Seraphim T1 artillery against Mantises, Rhinos and Medusas at ticks 40, 600 and 1200. Compared by `work/trails/fpsame.py`; the fixed run had one beat more at its end, because the test ends on the interface clock. Again with the final build (`0A938586`, both fixes): 2,406 of 2,406 beats equal.
+  - The release build (`REFORGED_RELEASE`, `work/trails/src/build-trails-release`, `279D25D7`) compiles, and holds neither `moho64ui_TrailsForTests` nor `moho64ui_CaptureForTests`.
+- **Not covered:**
+  - Navy, aircraft and T3 artillery structures are not in the sweep (minimum ranges over 150, water).
+  - The T2 picture's lines are not proven to be one thing; the player's replay was not available. Three trails drew long
+    bright lines from tanks to their targets in ui-50's code. Two are mended here: the Pillar's hairlines at 2.5 times
+    their file's light, and the 0.7 s heat on `default_polytrail_01`. The third is the Riptide's riot gun, unchanged. Its
+    files draw it so: `riot_gun_polytrail_tank_01-03`, 0.4 s at 40 a second, pale-yellow dashes in
+    `riotgun_munition_05`, three shots a second. Together they make a near-steady line from each gun to its target. Like
+    every effect that adds its light, they get the modern look's glow (2.5 times). If the player's lines were these,
+    the next step is a look decision about that glow, not a fault in the trails.
+  - Beams are not trails. The Rhino's particle cannon is drawn as its file says: `glow_streak_red`, a short streak
+    sliding along the beam.
+  - Trails' `LODCutoff` is not used. The engine notes give it no drawing role for trails, so a far camera still draws
+    the hairlines faintly.
+  - Graphics cards other than this one.
+
+### Game fix 38: the birds and the grass at a tank's scale, and Options rows Birds and Grass (2026-12-09, in build ui-51, the release engine `4fff6661`; the patch `work/trails/birds-grass.patch`)
+
+A player's report on the live game (ui-50): the birds and the grass drawn too big. Measured here in the hidden live window
+beside a Striker (0.7 wide, 0.5 tall, 0.9 long by its blueprint) and a UEF commander (1 wide, 2 tall), from the camera's
+heights 7 (from the side), 14, 32 and 70 (`ui/tests/birds_grass.lua`).
+
+- **What was wrong (the birds):**
+  - Their wingspans were 0.32 (starlings), 0.46 (crows), 0.38 (pigeons) and 0.56 (gulls) map units: half to four fifths
+    of a Striker's width, "two to three times a real bird's, to read from the game's camera".
+  - They were never less than 2.5 pixels across, and they were drawn until the camera stood 240 from the ground (fading
+    from 85), out to the strategic zoom's edge. There a Striker is under 4 pixels wide, so each bird was drawn two thirds
+    of a tank's width.
+- **What was wrong (the grass):** the blades were up to 0.22 tall and the plants up to 0.24, about half a Striker's
+  height and well over its tracks. At the near camera they hid the tracks and the commander's feet.
+- **The fix (the sizes):**
+  - `render/wildlife.h` / `wildlife.cpp`:
+    - Wingspans 0.08, 0.16, 0.12 and 0.22 (`Wildlife::kSpans`, passed to the shaders as `BIRD_SPANS`): a starling about
+      a tenth of a Striker's width, a gull a third.
+    - At least 1.5 pixels across (was 2.5).
+    - The flock keeps closer together in proportion (`kApart`, `kSees` scaled by about 0.35).
+    - Fewer from a camera distance of 25 and none from 55 (were 85 and 240). Fireflies are unchanged.
+  - `render/grass.h`: blades up to 0.12 tall and 0.018 wide (were 0.22 and 0.025); plants up to 0.15 (were 0.24). The
+    3D plant models (`modelTallest`, 0.6) are left as they are: they are bushes, not grass.
+- **The fix (the options):**
+  - `ui/data/stock/hook/lua/options/options.lua`: two rows, Birds and Grass (Off/On), in the Remastered tab's Ground &
+    Weather section after Ground Detail.
+    - One self-contained block before the Ray Tracing default, plus their two keys in that section's line.
+    - Kept in the profile as `remaster_birds` and `remaster_grass`, like every Options row.
+    - Set live: the row sends the console command, and the world follows at once.
+    - Default On. In no preset.
+  - `ui/data/stock/hook/lua/ui/game/gamemain.lua`: at each game's start the two are set.
+    - In a Vanilla game (`/moho64ui/reforged/mode.lua`) both are Off, whatever the profile says. The rows turn them on
+      again for that game.
+    - In the others they are as the profile has them, On where it has no value.
+    - Why at the start and not in the rows' default: the front end writes every row's value into the profile when it
+      starts, before any game is known. A default that asked for the mode could never be seen.
+    - The program keeps its looks from one game to the next, so a Vanilla game's Off is put back for the next game.
+  - The program (`ui/user/keymap.cpp`, `user_state.h`, `ui/app/game_session.cpp`):
+    - The console commands `remaster_birds` and `remaster_grass` (0/1) set `looks.birds` and `looks.grass`.
+    - With either off, the Ground Detail bundle's `wildlife` or `groundCover` is left out (`WorldLooks`). The bundle is
+      laid again when either changes.
+    - Ground Detail Off still turns both off, whatever the rows say.
+  - Birds covers everything `World::wildlife` draws: the birds, the gulls over the shores and the fireflies at dusk.
+- **Test hooks:**
+  - `moho64ui_DeviceState().world` also gives: `wildlife`, `groundCover`, the grass's heights, the last frame's blades,
+    plants and birds drawn, the birds' wingspans, pixel floor, fade and share drawn at the camera's height
+    (`birdsShare`), and the flocks' homes.
+  - `render/wildlife.h` `Pause` and `render/world.cpp` clear the last frame's counts when nothing is drawn, so a
+    switched-off world reports none.
+  - `moho64ui_Looks()` gives `birds` and `grass`.
+- **Tests:**
+  - `ui/tests/birds_grass.lua`:
+    - A Striker and a commander are put down 8 east of the home of the nearest land flock that is aloft and at least 60
+      from the commander. A nearer flock flees from the commander's warp-in for half a minute.
+    - They are pictured and measured at four heights, three rounds.
+    - The profile's and the mode's values are checked.
+    - The switches are turned off and on from the console, the world following each at once, and Ground Detail is
+      checked over both.
+    - `BGFlock` (pictures with the flock's home in the middle) and `BGFlockAt` (that home, for ui-50's build).
+  - `ui/tests/options_tabs.lua`: 63 rows on the Remastered tab (was 61), Grass and Birds after Ground Detail, default On.
+- **Checked** in the hidden live window (1600x900, this PC's RTX 3080). Builds: ui-50's code with the measures
+  (`exe-diag`), and the fix (`exe-bg3`, `0A938586`) with ui-50's scripts and the two hooks. Open Palms at noon, clear sky.
+  - Sizes at the four heights (7, 14, 32, 70):
+    - The pixel floor: 0.008, 0.016, 0.037 and 0.080 map units (ui-50's 2.5 pixels: 0.013, 0.027, 0.062, 0.133).
+    - The birds: all drawn at 7, 14 and 32 (25-64 birds of 3-6 flocks round the camera), none at 70. ui-50 drew them
+      at every height.
+    - Grass blades drawn: 34,347, 37,632 and 201,243, and none at 70. No low plants grow in this meadow.
+  - Every check passed:
+    - Both On: 19 ok.
+    - Both Off in the profile: 4 ok (nothing drawn).
+    - A Vanilla game: 4 ok (both Off).
+    - A Vanilla game with both On in the profile: 19 ok. They start Off, the rows turn them on, and the switches and
+      Ground Detail work as in a Reforged game.
+  - Pictures (`work/trails/pictures`):
+    - `birds-grass-before-after.png`: ui-50 and the fix at the four heights, the units at the same place (793, 337).
+    - `grass-close-before-after.png`: the grass round the tank and the commander at 7 and 14.
+    - `birds-grass-off.png`: Birds Off, then both Off.
+    - The birds are a few pixels across over dark woods at the new scale: hard to find in a still, so the counts are
+      the proof they are drawn (pictures centred on a flock's home, `BGFlock`, showed none of them plainly, ui-50's
+      bigger birds included).
+  - `options_tabs.lua` (the front end): 64 ok, 1 failed. The failure ("Video's rows got 11, want 14") is ui-50's own: its
+    test fails the same on ui-50's build (62 ok, 1 failed).
+  - The release build (`REFORGED_RELEASE`, `work/trails/src/build-trails-release`, `279D25D7`) compiles. It holds neither
+    `moho64ui_TrailsForTests` nor `moho64ui_CaptureForTests`. The device state's new fields are in it, as the device state
+    is in ui-50's release.
+  - Nothing the simulation reads changed. Every beat's fingerprint is equal to ui-50's ordinary engine (build-dev50
+    `9669ee26` with ui-50's scripts, snap-rel50) in the fixed build (`0A938586`, both fixes, with the two script hooks):
+    2,406 of 2,406 beats. The run: 240 s on Seton's Clutch, seed 7, in the hidden live window, the camera moving among
+    three heights. The game was set up by the simulation itself (`work/trails/ident/ident_fight.lua`). Compared by
+    `work/trails/fpsame.py`. The base run had eight beats more at its end, because the test ends on the interface clock.
+- **Not covered:**
+  - A visible or full-screen window, graphics cards other than this one, the second screen.
+  - In a Vanilla game the Options dialog shows the profile's value (On) while both are Off. The game's dialog runs a
+    row's `set` only when its value differs from the profile's (`/lua/options/optionsLogic.lua`, `SetCurrent`). So
+    pressing OK with the row at On leaves them Off; Off, Apply, On, Apply turns them on. The console commands work at
+    once. Not tested in the dialog itself.
+  - The low plants' new height (0.15) was not seen in a picture: the meadow measured has none.
+
+### Game fix 39: each commander upgrade tab lists its own slot's upgrades again (2026-12-09, in build ui-51, the release engine `4fff6661`; scripts only, no engine change; the patch `work/panels/panels.patch`)
+
+A long-time player's report on ui-50: "the ACU upgrade menu is broken: all upgrades are now located in one place". He
+said it worked in the previous update.
+
+- **What was wrong:** in the construction panel's enhancement tab, every slot tab (Back, the left arm, the right arm)
+  listed every slot's upgrades. On ui-50, headless, with a new profile, each tab of the UEF commander listed 12 of 12.
+- **When it started:** not with a recent build. Each snapshot was run with its own engine and a new profile: snap-rel41,
+  43, 44, 45, 47, 48 and 50 behave the same, all upgrades on every tab. The cause is game fix 27 (ui-36, 2026-12-01),
+  the QoL feature "Commander Upgrades on One Bar" (our hook of `construction.lua`), which has been on by default ever
+  since. From ui-44 it is off in a Vanilla game only; a player who last played Vanilla, or the original game, saw the
+  tabs per slot.
+- **The fix:** the option is now off unless the player turns it on, so each slot tab lists only its own slot's
+  upgrades, as in the original game.
+  - The option has a new key, `reforged_upgrades_all_slots`, with default Off.
+  - A new default on the old key would change nobody's panel. The original's `optionsLogic.GetCurrent` stores every
+    option's default in the profile at its first reading, so the old key's On (`reforged_upgrades_one_bar = 1`) is
+    already in every player's profile.
+  - The old key is no longer read. A player who wants every slot on one bar turns the option on again: Options,
+    Interface tab, Commander Upgrades on One Bar.
+  - Files:
+    - `ui/data/stock/hook/lua/ui/game/construction.lua`: `On()` reads the new key, true only for 1 or true; the comment
+      explains why.
+    - `ui/data/stock/hook/lua/options/options.lua`: the toggle has the new key, `default = 0`, and a tooltip saying what
+      Off does; the header comment now names the exception.
+  - Nothing else changes: when the option is on, one bar works as before.
+- **Test** `ui/tests/upgrade_slots.lua` (new, 225 checks).
+  - It spawns the four factions' commanders and support commanders: uel0001, ual0001, url0001, xsl0001, uel0301,
+    ual0301, url0301 and xsl0301.
+  - For each of them, with the mouse as a player does, it opens the enhancement tab and checks there is one tab per
+    slot.
+  - On each slot tab it checks that the panel lists exactly that slot's upgrades, and that the icons drawn are all
+    that slot's.
+  - It then orders that slot's first upgrade by a click and checks the order's enhancement and slot, the Script order
+    in the unit's queue, and that the work has begun (GetWorkProgress > 0). If the icon is out of view, the test
+    first clicks the panel's own arrows; that happens only with every slot on one bar at 200%, where the right arm's
+    upgrades come last. The previous slot's upgrade is stopped before each tab is read: the stop refreshes the panel
+    and sets its scroll back to the start. Done after the scrolling, as in a first version of the test, this made
+    the click land on another icon.
+  - It checks that the option is off on a new profile.
+  - With `/allslots` and the option on in the profile, it expects every slot on every tab in a Reforged game, and only
+    the tab's own slot in a Vanilla one.
+- **`ui/tests/reforged_qol.lua`** (in the source tree, `work/panels/panels-qol-test.patch`): the one-bar check now
+  reads the new key and makes three checks: off at first; off, the left arm's bar shows its own upgrades only; on,
+  every slot's. That makes 43 checks instead of 41.
+- **Checked**, headless, with a scratch profile, the fixed scripts on the fixed engine `B3E0312C` (fix 40)
+  (`work/panels/runs/batch1`, `batch3b`, `batch5`):
+  - ui-50 as it is (snap-rel50's scripts, its engine): 176 ok, 49 failed. Each of the 24 tabs listed every slot's
+    upgrades and showed other slots' icons, and the option is not off on a new profile.
+  - Fixed, per slot, scale 100%: 225 ok, 0 failed for each faction (1 to 4).
+  - Fixed, per slot, scale 200%: 225 ok, 0 failed for each faction.
+  - Fixed, Vanilla: 225 ok, 0 failed at 100% (Aeon) and at 200% (Cybran, Seraphim).
+  - Option on, Vanilla: 225 ok, 0 failed (still per slot).
+  - A profile holding the old key's 1: 225 ok, 0 failed (per slot).
+  - Option on, Reforged: 201 ok, 0 failed at 100% (UEF, Cybran) and at 200% (UEF, Aeon, Seraphim). That is 24
+    fewer checks: with every slot on one bar, the "every icon shown is of this slot" check is skipped.
+  - ui-50 as it is at 200%, where one bar is on: 200 ok, 1 failed (the new key is absent there). Ordering each
+    slot's upgrade after scrolling works on the live build too.
+  - Run again after the test's last change (the stop moved before each tab): UEF at 100%, Cybran at 200%, Seraphim
+    in Vanilla at 200%, the four option-on runs, and both ui-50 runs, with the results above.
+  - In `tools/reforged_tests.ps1`'s own game (the player, an allied Reforged AI, an enemy Rush AI, its bare profile),
+    through `work/panels/run.ps1 -ThreeArmies` (`work/panels/runs/batch3b`):
+    - upgrade_slots: 225 ok, 0 failed.
+    - reforged_hotkeys: 112 ok, 0 failed; in Vanilla 17 ok, 0 failed.
+    - reforged_qol (the new version): 43 ok, 0 failed.
+    - reforged_features: 36 ok, 1 failed, the known miss of the released layout ("from higher up, the props round
+      them share fewer labels").
+    - On ui-50 as it is (unfixed engine, snap-rel50's scripts): reforged_hotkeys 112 ok, 0 failed; the old
+      reforged_qol 41 ok, 0 failed; the new reforged_qol 40 ok, 3 failed (the option's new key missing, not off at
+      first, the left arm's bar with 12 upgrades for its own 3), so the new checks catch the fault.
+- **Pictures** from the hidden live window (`work/panels/runs/batch2`: before, ui-50 as it is, 176 ok, 49 failed;
+  after, UEF at 100%, Cybran at 200% and Aeon in Vanilla, 225 ok, 0 failed each):
+  `work/panels/shots/before/upgrades-uel0001-<slot>-1.png` shows every slot's twelve upgrades on the Back tab.
+  `work/panels/shots/after/upgrades-<unit>-<slot>-<scale>.png` (9 pictures) show each tab with its own slot only.
+- **Not covered:** a visible or full-screen window (the pictures come from the hidden live window,
+  `MOHO64UI_HIDDEN_WINDOW=1`), online sessions, and graphics cards other than this RTX 3080. A player who turned the
+  old option on deliberately sees per-slot tabs once and has to turn it on again.
+
+### Game fix 40: the idle engineers button no longer a black square for the commander (2026-12-09, in build ui-51, the release engine `4fff6661`; engine only, `ui/user/user_units.cpp`; the patch `work/panels/panels-engine.patch`, against `work/r17/src-ui50`)
+
+A long-time player's report on ui-50: the "free engis" indicator is a black square with the count "1".
+
+- **What was wrong:** the commander counted as an idle engineer.
+  - At a game's start, with only the commander standing, the avatars column showed an idle engineers button with
+    count "1" and no picture. `GetIdleEngineers()` returned uel0001, and the button's icon was the clear colour
+    `00000000` over its black inside: only the count's digit was drawn there.
+  - With one tech 1 engineer the count was 2.
+  - Same on every snapshot run (ui-41 to ui-50), and on every faction.
+- **The cause:** our engine's `GetIdleEngineers` took every `ENGINEER` with an empty queue, commanders included.
+  - The original's `avatars.lua` picks the button's picture from the idle units' TECH1, TECH2, FIELDENGINEER, TECH3
+    and SUBCOMMANDER groups (`Factions[f].IdleEngTextures`). A commander is in none of them, so the picture stays at
+    `SetSolidColor('00000000')`, and the count is every unit in the list.
+  - The original program's own sets, read from the FA exe:
+    - An idle engineer is ENGINEER and not COMMAND, not SCOUT, not UNTARGETABLE (the flag at +0x3dd, made at
+      0x8c55cc, 0x8c5613, 0x8c5643).
+    - An idle factory is FACTORY and STRUCTURE (+0x3de; 0x8c541f, 0x8c54f2).
+    - Idle means: not being built or dead, not attached (+0x1a2: docked, loaded, stored), and an empty command list.
+      The beat's update is at 0x8c68a1..0x8c6936. `GetIdleEngineers` reads the army's set at 0x8b8300 (army+0x1f8),
+      `GetIdleFactories` the one at 0x8b8370 (army+0x204).
+  - Inherited from upstream `7fd310d`; every build up to ui-50 has it.
+- **The same fault nearby** (the same two functions, mended by the same change):
+  - The idle factories button counted mobile factories: the carriers (UAS0303, URS0303, XSS0303) and the
+    experimentals with a factory (UEL0401 Fatboy, UAA0310 Czar, UAS0401 Tempest, UES0401 Atlantis). An idle
+    experimental alone gave the idle factories button as a black square too: it has no tech level of 1 to 3.
+  - The Cybran build drone (URA0001, UNTARGETABLE) counted as an idle engineer.
+  - Docked or loaded engineers and factories counted.
+  - The Cycle Engineers key (`cycle_engineers`: the original `avatars.lua`'s `GetEngineerGeneric`, which steps
+    through `GetIdleEngineers`) also selected the commander. The Select Nearest Idle Engineer key
+    (`select_idle_engineer`, `UI_SelectByCategory +nearest +idle ENGINEER`) is a selection by category, not these
+    lists, and is unchanged.
+- **The fix** (`ui/user/user_units.cpp`, `l_GetIdleEngineers` and `l_GetIdleFactories`, marked `[idle-lists]` with the
+  exe addresses): both lists now use the original's sets. Engineers are ENGINEER without COMMAND, SCOUT or
+  UNTARGETABLE. Factories are FACTORY that are also STRUCTURE. Idle is not being built, not attached, and an empty
+  queue. No script changes. The simulation is untouched: these are interface functions.
+  - The release needs an engine rebuild. The fixed dev build of `work/r17/src-ui50` is
+    `work/panels/src/build-dev50/moho64ui.exe` (SHA-256 `B3E0312C1E2E5078...`), also copied as
+    `work/panels/exe-fix/moho64ui-ladder.exe`.
+- **Test** `ui/tests/idle_engineers.lua` (new):
+  1. The commander alone and idle: not an idle engineer, and no idle engineers button.
+  2. With the lobby's drones for every faction (ReforgedDrones=all, Aeon, Cybran, Seraphim): a drone bought for the
+     commander guards it and is not counted. Told to stop, it goes straight back to assisting its commander (the
+     original's own pod order, AssistCommander), so it is never idle while its commander lives.
+  3. Two each of T1, T2, the UEF's T2 field engineer, T3, and the support commander, one tier after the other. Each
+     time the button's picture is that tier's engineer of the player's faction: the right file, in the game's files,
+     loaded, and drawn. Drawn means two things, measured at 25 points over the button: the picture changes at least
+     a quarter of them, compared with the interface drawn without it, and at least a fifth of them are bright. The
+     black square measures 0.08 and 0.08: only its count's digit, which is the icon's child in the original
+     `avatars.lua`, so it is hidden with it. Every fixed picture measures 0.56 to 0.88 changed and 0.40 to 0.72
+     bright. The count is the idle engineers alone, and the list beside it counts each tier.
+  4. An idle Fatboy is not an idle factory and gives no button. A tech 1 land factory gives the idle factories button
+     with its faction's picture, drawn, count "1".
+- **Checked**, headless, with a scratch profile, the fixed engine `B3E0312C` with the fix 39 scripts
+  (`work/panels/runs/batch4`):
+  - UEF at scale 100% and 200%: 47 ok, 0 failed each.
+  - Aeon, Cybran and Seraphim at scale 100% and 200%: 40 ok, 0 failed each.
+  - With ReforgedDrones=all, Aeon and Cybran at 100% and Seraphim at 200%: 45 ok, 0 failed each. The drone came
+    after 41 s of game time; stopped, its orders were AssistCommander.
+  - Vanilla (Cybran): 40 ok, 0 failed.
+  - The unfixed engine (`9669EE26`, the dev build of ui-50's tree), same scripts: UEF 37 ok, 10 failed; Aeon with
+    drones 33 ok, 12 failed. The commander alone gave the button with count 1 and the picture `colour 00000000`.
+    Each count was one too many, and the Fatboy was an idle factory.
+  - In `tools/reforged_tests.ps1`'s own game (three armies, through `work/panels/run.ps1 -ThreeArmies`,
+    `work/panels/runs/batch3b`): idle_engineers 47 ok, 0 failed; reforged_hotkeys 112 ok and 17 ok in Vanilla,
+    reforged_qol 43 ok, reforged_features 36 ok and the 1 known miss, all on the fixed engine.
+  - In the hidden live window (`MOHO64UI_HIDDEN_WINDOW=1`, never shown; `work/panels/runs/batch2`): before, on ui-50
+    as it is, 37 ok, 10 failed, the same faults. After: UEF at 100% and 200% 47 ok each; Cybran with drones 45 ok;
+    Aeon at 200% and Seraphim at 100% 40 ok each; 0 failed in all.
+  - Pictures: `work/panels/shots/before/avatars-uef-commander-alone-1.png` shows the reported black square with "1"
+    under the commander's portrait. `work/panels/shots/after/avatars-<faction>-<step>-<scale>.png` (20 pictures:
+    commander-alone, engineers, engineers-list, factories) show no button for the commander alone, then the
+    engineer pictures and the factory picture. At 200% the pictures are in the interface's own 960 x 540 units.
+- **Not covered:**
+  - A visible or full-screen window (pictures from the hidden live window), online sessions, other graphics cards.
+  - A UEF commander's own pod (UEA0001 from the UEF's pod upgrade): only the lobby's drones were tested. They use
+    the same unit and the same AssistCommander order.
+  - `GetArmyAvatars`: ours takes COMMAND units. The original reads a blueprint field (+0x1F4 > 0). Not compared; no
+    fault seen.
+
+### Game fix 41: a wreck, a rock or a tree reclaimed by pointing at what is drawn (2026-12-09, in build ui-51, the release engine `4fff6661`; the patch `work/reclaim/hover.patch`)
+
+A player's report on ui-50 (a player): "it's still quite difficult to target wreckage in order to start reclaiming
+it. I mean having the reclaim icon automatically appear in place of the mouse cursor when I hover over a reclaimable
+object, so that I can collect it right away".
+
+- **When:** with an engineer or a commander selected, the pointer over a wreck (any size, from any height or angle),
+  over a single tree's trunk, or over a rock's top or sides. Big tree groups worked, since their box on the ground is
+  large.
+- **What was wrong:** the cursor (`GetRightMouseButtonOrder`) and the right click both took the point of the ground
+  under the pointer and asked the simulation for a prop whose box lay within 4 pixels of it there
+  (`CanReclaimAtPlace`, `MapUnitsOf(4)`). A wreck's box in the simulation is the default wreck blueprint's 0.3 x 0.5,
+  times its unit's draw scale (0.07 for a Mech Marine, 0.02 to 0.04 units across). So only the few pixels round the
+  middle of the wreck's place on the ground counted. Anything that stands up from the ground (a hull, a trunk) puts
+  the ground under the pointer behind it. Every build up to ui-50 has it.
+- **The fix** (marked `[reclaimhover]`):
+  - A new pick of the drawn props (`render/prop_pick.cpp`, `World::PropAt`; through `WorldPicture`, `WorldSource`,
+    the interface-scale wrapper and the game session's picture).
+  - The line of sight through the pointer is tested against each prop's model box as the picture places it: a
+    wreck's box in its unit's pose, grown by 4 pixels, nearest the eye first. A box the line passes through wins over
+    one it only comes near.
+  - Only the simulation's props are tested: the map's own (not the render-only decor) and those made in the game. A
+    wreck held back as unseen is not in the picture, so it is not found. A prop smaller than the model renderer draws
+    (1.5 pixels) is not found either.
+  - The prop found is given back by its own place. The interface then asks the simulation which prop stands there
+    (`kDrawnPropWithin` 0.25), so the simulation's choice stays the game's.
+  - The cursor, the right click and the Reclaim order's left click (`IssueLeftOrder`) try the drawn prop first, then
+    the ground test as before.
+  - `SelectionCanReclaim` is asked first. With no builder selected nothing is asked, so nothing changes: a tank still
+    moves, and nothing selected still gives no order.
+  - A living unit under the pointer still wins, as before (the unit test comes first).
+- **Test** (`ui/tests/reclaim_hover.lua`, new; needs the hidden live window, `TestSpawn` and the test-only
+  `work/reclaim/test_callbacks.lua`):
+  - Three tanks' wrecks of three sizes (UEF T1 and T2 tanks, a Seraphim T3 tank) on clear ground near the commander,
+    an engineer selected.
+  - Six views: close and low, close from above, middle low and steep, far and far turned. In each, 8 points of each
+    wreck's shape are looked at (its middle, sides, ends and top, two low corners), as the cursor's script asks
+    (`GetRightMouseButtonOrder`) and as the cursor shows. Every point must give Reclaim and the reclaim cursor.
+  - A right click on the wreck's side gives the engineer a Reclaim order aimed at that wreck. Clear ground beside it
+    still gives a move.
+  - Our tank standing on a wreck still gives its own order (guard). A tank selected over a wreck still moves.
+    Nothing selected still gives no order.
+  - The same six views over three single trees (tree groups near the start broken by `TestBreakTrees`, 3 points up
+    each trunk) and the three biggest rocks near the start (8 points each).
+  - Run at interface scale 100% (1920x1080) and 200% (the view 960x540 in layout units).
+- **Checked** in the hidden live window on this PC (Ryzen 7 7700X, RTX 3080), Seton's Clutch (SCMP_009), a scratch
+  profile, ui-50's scripts:
+  - Unfixed, the engine `9669EE26` (build-dev50): 18 ok, 28 failed. Per view: wrecks 0, 1, 0, 1, 4 and 3 of 24
+    points; single trees 0, 4, 2, 3, 3 and 3 of 9; rocks 15 or 16 of 16 (rocks mostly worked). A right click on the
+    wreck's side gave the engineer a Move.
+  - Fixed, the engine `8E959F53` (work/reclaim/src = src-ui50 with both patches, the dev configuration): 46 ok,
+    0 failed at interface scale 100% (1920x1080) and 200% (the view 960x540). Every view gave 24 of 24, 9 of 9 and
+    16 of 16. The right click gave Reclaim aimed at that wreck.
+  - The same build: `reforged_qol.lua` 41 ok, 0 failed; `reforged_hotkeys.lua` 112 ok, 0 failed; `box_select.lua`
+    5 ok, 0 failed (hidden window, 1600x900).
+  - The simulation: identical. `tools/ai_ladder/crash_soak.ps1 -Fp` on Seton's Clutch, seed 31, 8 Reforged AIs,
+    12,000 ticks with the world's picture, in both beat orders. The engine `9669EE26` with src-ui50's scripts
+    against `8E959F53` with the fixed ones: 12,002 of 12,002 fingerprint lines equal in each order (the last
+    totals `54c5777ae8a42c71` parallel, `d62bdebfff8f11a8` original). The AI and army log lines are equal too (1,538
+    and 1,559). Only the unhashed `lua=` field (the sim's Lua heap in KB, kept out of the total by
+    `src/sim/fingerprint.h`) differs, by 1 KB at 241 and 224 beats. Its object serial is equal at every beat. The same run proves both fixes (one build has both).
+- **Not covered:** the minimap and the second view of a split screen still use the ground test. A posed wreck's box
+  is its model's rest-pose bounds. A visible or full-screen window, other graphics cards, online sessions.
+
+### Game fix 42: the reclaim labels no longer slow the game (2026-12-09, in build ui-51, the release engine `4fff6661`; the patch `work/reclaim/overlay.patch`)
+
+A player's report on ui-50 (a player): "Pressing and holding the Ctrl+Shift key combination (which displays the amount
+of reclaimable matter) causes a significant drop in performance".
+
+- **When:** holding Ctrl and Shift (or the labels always on) on a map with many props in view: a forest whose tree
+  groups have broken into single trees, or a battlefield of a few hundred wrecks. Also a hitch of 0.2 to 0.5 s each
+  time the keys go down. Game fix 22's labels (ui-30) and every build since have it.
+- **What was wrong** (measured with an instrumented copy of the module, `work/reclaim/snap-diag`):
+  - Which props share a label was worked out ten times a second. It was also worked out at every beat that told of
+    any prop change anywhere, so once frames were slow it ran every frame.
+  - Each working-out made a group for every prop in view when close up (5,006 groups over the broken forest, 9,275
+    over the wrecks). It then asked the view where each group was on the screen.
+  - Each `view:Project` cost 37 us. The engine gathered the picture's views again for every call (`GatherViews`
+    walks every control of the interface). So one working-out took 250 to 500 ms, of which projection was 244 to
+    491 ms.
+  - Every frame, all 150 labels were also projected and moved again, and their boxes' layout functions run again:
+    8 to 13 ms a frame.
+  - Found after the first three parts below: with the camera moving, the labels still cost 2 to 3.5 ms a frame. The
+    interface's painter replays every command of the frame for each region it paints again. Labels moving with the
+    camera make some 300 small regions, against the interface's thousands of commands. The engine's own fault, met
+    by anything that moves in many places of the screen at once.
+- **The fix**, in four parts:
+  - The module (`ui/data/reforged/reclaimlabels.lua`, rewritten):
+    - Every beat keeps a grid of the map up to date from what the simulation tells: cells of 16 with their props'
+      count, mass and middle. Coarser squares (32 to 4096 across) are summed when first asked and kept until a prop
+      under them changes.
+    - Which props share a label is worked out only when the labels are shown, when the camera stops after moving,
+      five times a second while it moves, and when a prop in the part looked at changes (at most twice a second).
+      Standing still, nothing is worked out.
+    - Each working-out looks at no more than 600 sums, and only at those inside the ground the view shows. Close up
+      these are the props themselves, or squares of 2, 4 or 8 within the cells. Farther off they are the finest grid
+      whose squares are at least 44 pixels on the screen.
+    - The sums are then taken biggest first. Each joins a label within 44 pixels on the screen or gets its own, up
+      to 150 labels. Groups under 10 mass are dropped. So the biggest always shows, and small amounts merge or drop
+      when zoomed out.
+    - With an engine without the view's own labels (below), MAUI labels are used: made ahead, 10 every 0.05 s
+      before the keys go down, used again, and moved only when the camera moved, on whole pixels.
+  - The engine, `view:Project` (`ui/maui/worldview.cpp`, `ProjectPoint`, marked `[reclaimoverlay]`): it uses this
+    frame's picture when that is already made for the camera as it is now and at the view's size, without gathering
+    the views again (`PictureOfThisFrame`). The answer is the same. Only a view put up or taken down in the same
+    frame after the picture was made is seen one frame later. 37.2 us a call before, 0.9 us after.
+  - The engine, the view's own labels (`ui/maui/worldview.cpp`, `DrawWorldLabels`, new Lua methods
+    `view:SetWorldLabels` and, for tests, `view:WorldLabelsDrawn`, marked `[reclaimoverlay]`): the module hands
+    the labels over once per working-out (place and text). The view draws them every frame where their places are,
+    in the look the MAUI labels had: the body font at 12, a box of `b4101410` 8 wider and 2 taller than the text,
+    the text `ffb4e65a` with a black shadow. So nothing of the labels runs in Lua while the camera moves. They are
+    drawn after the custom names and the economy overlay, under the view's child controls, and not in the photo
+    mode.
+  - The engine, the interface's painter (`ui/draw/recorder.cpp`, `IncrementalPainter::Paint`, marked
+    `[reclaimoverlay]`): the interface is painted only where its drawing changed, in regions of 32-pixel tiles.
+    Each region replayed every command of the frame. Labels moving with the camera make some 300 small regions
+    against the interface's thousands of commands. Now each command's number is listed for each row of tiles it
+    reaches, and a region replays only its rows' commands, in their order. The pixels are the same: a command left
+    out would not reach the region (the dirty check below: 5,537 frames compared with a full redraw, 0 unlike).
+- **Checked**, measured here: this PC (Ryzen 7 7700X, RTX 3080), the hidden live window at 1920x1080, the frame
+  rate uncapped, a scratch profile, ui-50's scripts. Other builders' games ran on the PC at the same time, so the
+  frame times drift between runs; each line's off and on are measured in turns.
+  - The scenes (`ui/tests/reclaim_overlay_perf.lua`), on Seton's Clutch (SCMP_009, 1024x1024):
+    - mapstart: 5,489 props told at the start;
+    - trees: all 4,662 tree groups broken into single trees, 100,080 props;
+    - wrecks: plus 600 UEF tank wrecks in a field of 20 by 30 near the commander, 100,599 props, 3,128 of them
+      within 70 of the field's middle (33,659 mass).
+  - Each at three zooms (55, 180, 600), the camera still and then panning (40 units a second, there and back).
+  - 5 rounds of: 1.5 s off, the keys down, 1.5 s on, the keys up.
+  - Frame times are the wall clock between frames (`moho64ui_WallSeconds` at each frame), not BENCH samples.
+  - "On/off" is the frame rate with the labels over without them (median of the rounds; worst round in brackets).
+  - Before: the engine `9669EE26` (build-dev50) with ui-50's module. After: the engine `8E959F53` with the new
+    module.
+
+    | scene, zoom, camera | before: on/off | after: on/off | before: frame off -> on (ms) | after: frame off -> on (ms) | keys down, the first 0.5 s's longest frame, before -> after (ms) | labels |
+    |---|---|---|---|---|---|---|
+    | mapstart close still | 1.002 (0.992) | 0.962 (0.956) | 20.0 -> 20.0 | 8.5 -> 8.5 | 32 -> 10 | 2 |
+    | mapstart close moving | 1.012 (0.936) | 0.996 (0.974) | 18.6 -> 18.6 | 8.1 -> 8.1 | 28 -> 10 | 0 |
+    | mapstart middle still | 0.968 (0.914) | 0.999 (0.930) | 18.6 -> 18.6 | 7.6 -> 7.6 | 37 -> 9 | 39 |
+    | mapstart middle moving | 0.923 (0.899) | 1.020 (1.008) | 25.8 -> 28.2 | 7.6 -> 7.5 | 52 -> 9 | 38 |
+    | mapstart far still | 1.015 (0.966) | 1.009 (0.984) | 27.5 -> 27.1 | 10.4 -> 10.3 | 64 -> 12 | 150 |
+    | mapstart far moving | 0.833 (0.622) | 0.989 (0.963) | 23.5 -> 30.0 | 10.2 -> 10.1 | 59 -> 13 | 150 |
+    | trees close still | 1.001 (0.921) | 0.987 (0.975) | 25.4 -> 26.0 | 7.3 -> 7.4 | 110 -> 9 | 5 |
+    | trees close moving | 1.027 (0.978) | 1.004 (0.973) | 27.6 -> 26.9 | 7.3 -> 7.3 | 87 -> 9 | 2 |
+    | trees middle still | **0.085** (0.080) | 1.000 (0.999) | 19.5 -> 230.7 | 8.2 -> 8.2 | 277 -> 10 | 81 |
+    | trees middle moving | **0.131** (0.119) | 1.004 (0.973) | 26.4 -> 199.1 | 8.3 -> 8.4 | 339 -> 9 | 81 |
+    | trees far still | 1.031 (0.865) | 0.984 (0.949) | 27.7 -> 29.9 | 10.6 -> 10.7 | 80 -> 13 | 150 |
+    | trees far moving | 0.899 (0.582) | 0.989 (0.988) | 30.6 -> 34.2 | 10.4 -> 10.5 | 78 -> 14 | 150 |
+    | wrecks close still | **0.135** (0.126) | 0.999 (0.995) | 19.7 -> 148.9 | 8.2 -> 8.2 | 179 -> 10 | 150 |
+    | wrecks close moving | **0.078** (0.065) | 0.948 (0.937) | 12.3 -> 148.8 | 8.5 -> 9.0 | 189 -> 11 | 150 |
+    | wrecks middle still | **0.045** (0.038) | 0.998 (0.984) | 17.9 -> 393.3 | 8.7 -> 8.7 | 391 -> 11 | 150 |
+    | wrecks middle moving | **0.055** (0.041) | 0.945 (0.923) | 20.3 -> 382.6 | 8.7 -> 9.2 | 30 -> 11 | 150 |
+    | wrecks far still | 1.039 (0.892) | 1.001 (0.999) | 18.9 -> 18.6 | 10.3 -> 10.3 | 61 -> 12 | 150 |
+    | wrecks far moving | 0.763 (0.656) | 0.996 (0.984) | 19.1 -> 25.3 | 10.5 -> 10.5 | 62 -> 13 | 150 |
+
+  - After: no scene costs more than 5.5% of the frame rate (worst: wrecks middle moving, 0.945). With the keys
+    down, the first half second's longest frame is no longer than the off phases' (9 to 14 ms against 8 to 18). The
+    labels' own showing takes 0.5 to 2.9 ms. A working-out takes 0.6 to 1.7 ms, from at most 600 sums.
+  - In parts (the same scenes, engines between): with the new module alone on the old engine, the moving scenes
+    ran at 0.41 to 0.65 of the frame rate without labels (its projections at 37 us). With `PictureOfThisFrame` and
+    the view's own labels but not the painter's index (the engine `4C834E24`), moving over the wrecks ran at 0.70 to
+    0.75. The painter's index brought it to 0.95.
+  - `ui/tests/reclaim_overlay_bench.lua` on the final engine: `view:Project` 37.2 us before, 0.8 us after. 150 MAUI
+    labels moved every frame: 15.4 ms a frame against 7.1 with none before the painter's index, 6.8 against 7.2
+    after. 150 labels drawn by the view with the camera panning: 7.4 ms a frame against 6.8 without them.
+  - The labels still show the right amounts (`ui/tests/reclaim_labels.lua`, new: 38 ok, 0 failed at 100% and at
+    200%, and with `MOHO64UI_DIRTY_CHECK=1`: 5,537 frames compared with a full redraw, 0 unlike):
+    - a big wreck alone gets its own label, written as its mass (756), where it is;
+    - a field of 20 wrecks close up is labelled with exactly its mass (3,564);
+    - at zooms 90, 260 and 600 the field's mass and the big wreck's are in the labels, each label where its props
+      are (to a pixel) and written as its mass;
+    - the labels follow the camera, none moved by the script;
+    - standing still for 2 s, nothing is worked out again;
+    - a new wreck in view gets its label within a second;
+    - with 100,211 props, zooms 180 and 600: at most 150 labels, the biggest first, the field's and the wreck's mass
+      in them;
+    - let go, the labels go and the view draws none.
+  - The same build: `reforged_qol.lua` 41/0, `reforged_hotkeys.lua` 112/0, `box_select.lua` 5/0,
+    `reforged_features.lua` 37/0 (with and without the Reforged AI's `out.lua`), after one check was restated:
+    - The check "from higher up, the props round them share fewer labels" counted labels within 40 of the wrecks,
+      close up and at zoom 260. Close up, the view shows only part of that circle (275.7 mass in it against 493.7
+      from higher up). So more labels came into view from higher up, though each holds more: 11 close, 13 at 260.
+      ui-50 failed the same check without the AI too (36/1).
+    - It now compares labels for the mass: 13 for 493.7 against 11 for 275.7 (`ui/tests/reforged_features.lua`,
+      in the overlay patch).
+  - The simulation: identical. `tools/ai_ladder/crash_soak.ps1 -Fp` on Seton's Clutch, seed 31, 8 Reforged AIs,
+    12,000 ticks with the world's picture, in both beat orders. The engine `9669EE26` with src-ui50's scripts
+    against `8E959F53` with the fixed ones: 12,002 of 12,002 fingerprint lines equal in each order (the last
+    totals `54c5777ae8a42c71` parallel, `d62bdebfff8f11a8` original). The AI and army log lines are equal too (1,538
+    and 1,559). Only the unhashed `lua=` field (the sim's Lua heap in KB, kept out of the total by
+    `src/sim/fingerprint.h`) differs, by 1 KB at 241 and 224 beats. Its object serial is equal at every beat.
+- **Not covered:**
+  - A visible or full-screen window, 4K, other graphics cards. The perf scenes ran at interface scale 100% only (the
+    labels test at 200% too).
+  - The panning speed was one (40 units a second). Zooming while the keys are held was not measured.
+  - The labels are drawn in the main world view only, as before. Not in the second view of a split screen, nor in
+    the photo mode.
+  - The labels test does not fail on the unfixed build in a useful way: it needs the module's new `Laid` (the
+    unfixed build's numbers are in the table instead).
+  - Each patch alone was applied to a fresh src-ui50 but not built alone; the build measured has both.
+
+### The main menu's Skirmish opens its lobby again (2026-12-09, in build ui-51, the release engine `4fff6661`; scripts only, two stock hooks)
+
+Found from the flow-field test copy: the game's own main menu, Skirmish, opened no lobby on the original game's
+scripts (the same with the live ui-50; unseen because battles start from the launcher's lobby, which never loads the
+game's lobby module). Two causes, both in our interface hooks for the original's scripts (`ui/data/stock/hook`):
+
+- **The lobby module did not load:** `lua/ui/lobby/lobby.lua` (our hook) wrapped `GetAIPlayerData`, which the original
+  game's lobby has not, so the import stopped with "access to nonexistent global variable GetAIPlayerData" and
+  Skirmish did nothing. The wrapped block is the old FA-Remaster "Remastered AI" settings dialog, which nothing
+  offers now. It now runs only `if rawget(getfenv(1), 'GetAIPlayerData')` (`[menu-skirmish]`). The hook has been the
+  same since at least ui-41's snapshot.
+- **The host's setup was cut short:** the original lobby's `UpdateGame` ends with `lobbyComm:UpdateSteamLobby{...}`
+  (`lua/ui/lobby/lobby.lua` 1061 of the original's scripts), which our engine's lobby has not; each call failed and cut
+  short its caller. A new hook `lua/ui/lobby/lobbycomm.lua` gives `LobbyComm` an empty `UpdateSteamLobby` (with
+  `rawset`: a class takes no new field once defined, `class.lua` 273). There is no Steam lobby list; the launcher
+  lists games.
+- **Tests** (new, `ui/tests/lobby_import.lua`: the lobby module loads and has its entry points; `ui/tests/lobby_open.lua`:
+  `CreateLobby` and `HostGame` as the original's `ButtonSkirmish` does them, `lua/ui/menus/main.lua` 909-922): first
+  proven in the flow-field copy (4 ok and 2 ok); the counts on ui-51 are in the ui-51 row above.
+- Nothing the simulation reads changed: these are interface scripts.
+
+### Game fix 43: the Fatboy's model a player's choice, the original's by default (2026-12-09, in build ui-51, the release engine `4fff6661`; the patch `work/fatboy/fatboy.patch`)
+
+Requested: the Fatboy's community model made each player's own choice, the original's model by default, since many players prefer the original. Since ui-46 every
+player saw the community-made Fatboy by mochegonni (data/art, mounted at `/` in front of the game's files), and the
+simulation posed its skeleton too. Now each player chooses it for his own picture, and the game itself is the
+original's again.
+
+- **When:** every game, replay and saved game with a Fatboy (uel0401), from ui-46 to ui-50.
+- **What was wrong:** the community model was not a look but a replacement: its files shadowed the game's own
+  `/units/uel0401/*`, so the simulation read its skeleton (the muzzles, the build bone, the build animation's bones)
+  and every player had to see it. A toggle on that layout would have split the simulation between players.
+- **The fix** (marked `[fatboychoice]`):
+  - **Where the files are** (`src/script/mount.cpp`): data/art is mounted at `/reforged-art`, where it shadows none of
+    the game's files. The simulation reads the original Fatboy from the player's own install again, through the
+    game's own mounts, as before ui-46; no file moved on disk. The identity check (`ui/user/identity.cpp`) leaves
+    `/reforged-art/` out, as it does `/moho64ui/`.
+  - **Which units** (`data/art/display_models.bp`, new): a table the renderer reads. Each entry names a unit, the option
+    that turns it on and its folder; only the Fatboy is in it now. Nothing of it is read while no option is on.
+  - **How it is drawn** (`render/models.cpp`, `models.h`): a unit whose option is on is built from the folder's files of
+    the same names (its meshes and textures; no remaster, lamps or LabVisuals of it). Its model keeps the game's
+    skeleton beside the drawn one (`Model::simBones`). The drawn skeleton must list the game's bones first, with the
+    same names, order and parents; otherwise the unit is drawn as its own and a warning is logged. The Fatboy's lists
+    82 of 82.
+  - **How it moves** (`render/display_models.cpp`, `.h`, new): each frame, after `SimFrames::FrameAt` and before
+    anything reads the frame, each display unit's bone poses (the game skeleton's, as the simulation gives them) are
+    carried over to the drawn skeleton. Each bone gets the game bone's turn from its rest, and its own move against
+    its parent. Bone numbers stay the same, so effects, hidden bones, pick boxes and selection marks follow the drawn
+    model. A wreck's pose is carried over the same way (`render/world.cpp`, `TakeWreckPose`).
+  - **When** (`render/world_picture.cpp`, `ui/app/game_session.cpp`): the choice is given to each world as it is made:
+    a map's opening, the loading thread's world, the warm frames' beat, a world remade after a lost graphics device
+    (which keeps the lost world's choice), and the menu flight's world taken over by a game (only where it draws the
+    same). A Vanilla game draws every unit as the game's own.
+  - **The row** (`ui/data/stock/hook/lua/options/options.lua`, a self-contained block): Options, Video, **Fatboy
+    Model**: Original (the default) or Community (by mochegonni). It is kept in the profile and applies from the next
+    game or map. Not offered in a Vanilla game. It sends the console's `reforged_display_model fatboy 0|1`
+    (`ui/user/keymap.cpp`, `LookSettings::displayModels`; `moho64ui_Looks().displayModels` for tests).
+- **The shells under Community:** they start at the simulation's muzzles, which are the original's. The drawn barrel
+  tips are elsewhere: the main guns by 0.62 to 1.07 world units (about one barrel length: the community barrel is
+  0.93 long, the original's 0.78), the anti-air by 0.28 to 0.49, the torpedoes by 0.39. The riot guns are off by 5.9
+  to 6.7 units, most of the hull's length (SizeZ 8): the community model has them at the front, the original at the
+  hull's sides. Muzzle flashes and smoke are drawn at the drawn tips (they are attached to bones). Not mended here. A
+  drawing-only mend is possible: the frame's shell would keep its launcher's id and muzzle bone, and the picture would
+  move each new shell by the drawn tip's offset from the simulation's, fading out over about 0.3 s.
+- **Test switch:** none new. The hidden live window of game fix 36 (`MOHO64UI_HIDDEN_WINDOW=1`) is used. The proofs'
+  test-only battle (`work/fatboy/tools/battle_sim.lua`, game option `FatboyBattle`) is not part of the build.
+- **Checked** (measured here on an RTX 3080, SCMP_009; the engine `F2F7BEFA` built from `work/fatboy/src`, the
+  scripts `work/fatboy/snap` = snap-rel50 with this options.lua; for comparison ui-50's `build-dev50` engine
+  `9669EE26`):
+  - **The same Fatboy game under each setting.** A test-only battle (seed 7, 1,800 ticks): one Fatboy firing all its
+    weapons (204 main-gun, 30 riot, 158 anti-air and 16 torpedo shells), one in the sea, one half built, one killed
+    into a wreck. Original and Community in the hidden window: 1,811 of 1,811 beat fingerprints equal, their lua part
+    too. Headless, Original, Community and the ui-50 engine without data/art (the files as before ui-46): 1,807 of
+    1,807 equal. The 36 muzzle places the simulation logged are the same in all three.
+  - **ui-50 as shipped**, with data/art mounted at `/`, parts from tick 50 (50 of 1,807 equal), when the Fatboy's
+    factory starts. Its muzzles are up to 6.5 units elsewhere: ui-46 to ui-50 simulated the community skeleton.
+  - **The replay.** The Original game's replay, watched with Original and with Community: 180 of 180 state lines
+    equal to the live game's.
+  - **A game without a Fatboy.** 8 adaptive AIs, seed 31, 6,000 ticks, headless: this engine with Community, against
+    ui-50's `9669EE26` with snap-rel50: 6,007 of 6,007 equal.
+  - **The new `ui/tests/fatboy_choice.lua`:** 29 ok, 0 failed with Community and with Original (hidden window, with
+    the box part); 12 ok, 0 failed in Vanilla (no row; the profile set to Community).
+  - **The log.** With Community it says `render: display models: uel0401 drawn from /reforged-art/units/uel0401
+    (option fatboy; 82 bones, the game's 82)`. With Original, and in Vanilla, no such line: nothing of the community
+    model is read.
+  - **Pictures** (hidden window, the replay held at each scene's tick, 3 zooms): standing (shield bubble, selection
+    marks, shadow), turrets turned and firing, half built in the build-up effect, the wreck, and the strategic icons
+    at the far zoom. Each is right under each setting.
+  - **Existing tests:** reforged_qol 41 ok, 0 failed; reforged_hotkeys 112 ok, 0 failed (Vanilla 17 ok, 0 failed);
+    box_select 5 ok, 0 failed with each setting.
+- **Not covered:**
+  - Saved games were not run. A save holds the simulation, which no longer reads the community files.
+  - Replays and saves from ui-46 to ui-50 with a Fatboy in them play out differently on ui-51, because their
+    simulation used the community skeleton. Those without a Fatboy are the same.
+  - The release engine (`REFORGED_RELEASE`) was not built. The change has no `#if` of its own.
+  - Online sessions, a visible window, other graphics cards.
+  - The unit view's picture is the game's 2D icon, the same under both settings.
+  - The community folder's `uel0401_aactivate.sca` is no longer used: the drawn model follows the game's own
+    animation through the simulation's skeleton.
+  - The shells' starts under Community (above).
+
+### The Reforged AI back, as round 17 step 2a left it (2026-12-09, in build ui-51; scripts only)
+
+The Reforged AI was out of the builds from ui-48 to ui-50 (`ui/data/reforged/out.lua`: every Reforged seat played the
+game's own AI of about its strength, and no AI took over a player who dropped). ui-51 brings it back as round 17 step
+2a left it, the snapshot that step's last matrix judged (`snap-r17a5`):
+
+- **Removed:** `ui/data/reforged/out.lua`. The lobby lists the four Reforged levels first again, then the game's own
+  AIs (`ui/data/stock/hook/lua/ui/lobby/aitypes.lua`, unchanged), and the online lobby option "When a player leaves"
+  hands a dropped player's army to the AI again.
+- **The AI's scripts, as that snapshot has them:** `ui/data/reforged/ai.lua`, `command.lua`, `commander.lua` and
+  `eco/` (`board`, `defence`, `expand`, `factories`, `live`, `plan`, `power`, `reclaim`, `safety`, `siege`, `stall`,
+  `upgrades`, and the new `hold.lua` and `plan_data10r.lua`). Among round 17's changes in them:
+  - round 17's smoothness shifts (`r17Timing`, `r17Large`, `r17Quiet`, `r17NavalReach`);
+  - every level picks a unit for its role (`r17Picks`: the cheapest full engineer of a tier, the toughest tank for
+    its mass, never a unit whose weapon is its own death, a bomber before a gunship, the cheapest experimental);
+  - Advanced and Extreme: a raid group picks its target again only every few steps, at most 3 groups a step
+    (`r17Raid`), and what was built and never switched on is on (generators away from the attacked side, a chain of
+    free mass points, the first tier-2 land factory by its own rules, strong points, the navy and its anti-air,
+    missile defences, launcher volleys, experimentals, radar, tier-3 by the clock, points over water).
+- **Three hooks of the game's own scripts** (`data/fixes-stock`, the simulation's layer; they run in every game):
+  - `hook/lua/sim/Unit.lua`: no build effects start on a unit already destroyed. An engineer paused on a structure
+    that decays meanwhile and then unpaused raised "Invalid target set in IssueGuard" (`effectutilities.lua` 445, the
+    Cybran build bots) or "Game object has been destroyed" (165, the UEF beams).
+  - `hook/lua/effectutilities.lua`: the Aeon and Seraphim factory build effects' threads end with the factory's own
+    effects bag ("Game object has been destroyed" in `SetSpeed`, lines 590 and 665).
+  - `hook/lua/ai/aiattackutilities.lua`: the classic AI's engineer asks for transports for a platoon that no longer
+    exists ("Attempt to set attribute 'MovementLayer' on nil", line 952); it now gets none, and its build loop's own
+    check ends the thread.
+  - Where the original would raise no error, each plays as before. In the round's matrix of 75 games the game's own
+    scripts raised 29 errors before them and 0 after.
+- **The engine side** is ui-50's: `src/sim` is the same in the source and in the ui-51 tree (only `script/mount.cpp`
+  differs, from game fix 43), so the AI's C++ part (`src/sim/reforged_ai.cpp`) is the one the snapshot was tested with.

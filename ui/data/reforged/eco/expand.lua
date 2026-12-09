@@ -126,6 +126,36 @@ local function R15Out(st, x, z)
     return (S and S.small and S.covered and not S.covered(st, x, z)) and true or false
 end
 
+-- (round 16, P2, the plan, flag r16Chain, with r15Small: on maps other than Seton's Clutch a plain chain of the
+-- free points inside the army's cover as it grows (ai.lua R15MCovered), nearest our start first, each its own job
+-- 'r16:<zone>:<i>' at kR16Prio whatever the zone's owner, kR16Max listed at once; a point is safe when nothing of
+-- theirs that fights stands within kR16SafeR (the brain's own search). An engineer done with one is free beside the
+-- next: the board's nearest-engineer pick makes the chain. r15o SCMP_007: 8 to 19 extractors to the Rush AI's 40 to 56,
+-- the free points of our side in zones listed as theirs or unsafe getting no job)
+local kR16Prio = 16             -- (after the board's urgent power (15), before its extractors (18) and reclaim (20))
+local kR16Max = 6
+local kR16SafeR = 40
+local R16Seton = nil
+local function R16On(st)
+    if not (st.L and st.L.r16Chain and st.L.r15Small and st.r15m and st.r15m.covered) then return false end
+    if R16Seton == nil then
+        local m = string.upper(tostring((ScenarioInfo and ScenarioInfo.map) or ''))
+        R16Seton = string.find(m, 'SCMP_009', 1, true) ~= nil
+    end
+    return not R16Seton
+end
+
+local function R16Safe(st, A, x, z)
+    return (st.brain:GetNumUnitsAroundPoint(st.cats.enemyFighting, A.Ground(x, z), kR16SafeR, 'Enemy') or 0) == 0
+end
+
+local function R16Key(key)
+    -- (keyed 'r16:', a kind of its own: the board's extractor cap and rank (round 12's) leave it alone, and at kR16Prio
+    -- it goes before the other extractors and reclaim. r16a at 29 and r16b as 'mex:r16:' (ranked 18, under the cap) took
+    -- no engineer while 14 to 18 points stood free: every engineer was on a job ranked higher)
+    return type(key) == 'string' and string.sub(key, 1, 4) == 'r16:'
+end
+
 local function State(st)
     st.eco = st.eco or {}
     local s = st.eco.expand
@@ -498,8 +528,13 @@ local function StartPoint(st, A, eng, zid, i, key)
     local zone = ZoneById(st, zid)
     local p = zone and zone.points and zone.points[i]
     if type(p) ~= 'table' then return false end
-    if not zone.home and Unsafe(st, zone) then return false end
     local x, z = PX(p), PZ(p)
+    -- (round 16, r16Chain: a chain point's safety is its own, not its zone's)
+    if R16Key(key) then
+        if not R16Safe(st, A, x, z) then return false end
+    elseif not zone.home and Unsafe(st, zone) then
+        return false
+    end
     local pk = PKey(x, z)
     local c = LiveClaim(st, s, A, pk)
     if c and c.eng ~= eng then return false end
@@ -587,7 +622,9 @@ local function DonePoint(st, A, eng, zid, i, key)
     local x, z = PX(p), PZ(p)
     if MexStands(st, A, x, z) then return true end
     local s = State(st)
-    if not zone.home and Unsafe(st, zone) and not Working(eng) then
+    local unsafe = (not zone.home) and Unsafe(st, zone)
+    if R16Key(key) then unsafe = not R16Safe(st, A, x, z) end
+    if unsafe and not Working(eng) then
         StopWalk(st, s, eng)
         return true
     end
@@ -742,6 +779,20 @@ end
 -- the Start and Done of a key, made once (the board is handed the same functions every second)
 local function PointFns(s, zid, i)
     local key = 'mex:' .. zid .. ':' .. i
+    local f = s.fns[key]
+    if not f then
+        f = {
+            start = function(st, A, eng) return StartPoint(st, A, eng, zid, i, key) end,
+            done = function(st, A, eng) return DonePoint(st, A, eng, zid, i, key) end,
+        }
+        s.fns[key] = f
+    end
+    return f, key
+end
+
+-- (round 16, r16Chain) a chain point's job functions: the point's own Start and Done, its key 'r16:'
+local function R16Fns(s, zid, i)
+    local key = 'r16:' .. zid .. ':' .. i
     local f = s.fns[key]
     if not f then
         f = {
@@ -1142,6 +1193,8 @@ local function Status(st, A, s, zones)
             s.r12stuckAll or 0, s.r12blocked or 0)
         s.r12stuck, s.r12logs, s.r12blocked = 0, 0, 0
     end
+    -- (round 16, r16Chain)
+    if s.r16 then text = text .. string.format('; r16 chain: %d under way, %d free safe points in the cover', s.r16.mine or 0, s.r16.free or 0) end
     if A and A.Log then
         A.Log(st, 'expand', text)
     else
@@ -1149,6 +1202,55 @@ local function Status(st, A, s, zones)
     end
     s.starts = { mex = 0, finish = 0, nb = 0, raze = 0, wreck = 0, far = 0 }
     s.stops, s.bads = 0, 0
+end
+
+-- (round 16, r16Chain) the chain's jobs, listed with the home zone's: the points under way stay listed; then the free
+-- covered points (no finished extractor of anyone's, not claimed by another job, not marked bad, safe), nearest our
+-- start first, up to kR16Max; any zone, its owner whoever. Every point is seen once (zones in their order, points in
+-- theirs; ties by the point's key)
+local function R16Jobs(st, A, s, out)
+    local covered = st.r15m.covered
+    local mine, cands, nMine = {}, {}, 0
+    for _, zone in ipairs(Zones(st) or {}) do
+        if type(zone) == 'table' and type(zone.points) == 'table' then
+            for i, p in ipairs(zone.points) do
+                if type(p) == 'table' and not p.hydro then
+                    local x, z = PX(p), PZ(p)
+                    if x and z and covered(st, x, z) then
+                        local pk = PKey(x, z)
+                        local key = 'r16:' .. zone.id .. ':' .. i
+                        local c = LiveClaim(st, s, A, pk)
+                        if c then
+                            if c.key == key then
+                                nMine = nMine + 1
+                                table.insert(mine, { zone = zone, i = i, x = x, z = z })
+                            end
+                        else
+                            local bad = s.bad[pk]
+                            if not (bad and bad > st.tick) and not MexStands(st, A, x, z) and R16Safe(st, A, x, z) then
+                                table.insert(cands, { zone = zone, i = i, x = x, z = z, pk = pk, d = VDist2(x, z, st.x, st.z) })
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    for _, m in ipairs(mine) do
+        local f, key = R16Fns(s, m.zone.id, m.i)
+        Emit(out, key, kR16Prio, m.zone, kT1BP, m.x, m.z, 1, f)
+    end
+    table.sort(cands, function(a, b)
+        if a.d ~= b.d then return a.d < b.d end
+        return a.pk < b.pk
+    end)
+    local room = kR16Max - nMine
+    for j = 1, math.min(room, table.getn(cands)) do
+        local c = cands[j]
+        local f, key = R16Fns(s, c.zone.id, c.i)
+        Emit(out, key, kR16Prio, c.zone, kT1BP, c.x, c.z, 1, f)
+    end
+    s.r16 = { mine = nMine, free = table.getn(cands) }
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -1164,6 +1266,8 @@ function Jobs(st, A, zone, out)
     -- (contested, dangerous, or run from lately: no new jobs, and it sends nobody on)
     local closed = (not isHome) and Unsafe(st, zone)
     PointJobs(st, A, s, zone, out, isHome, closed)
+    -- (round 16, r16Chain: the chain, with the home zone's jobs)
+    if isHome and R16On(st) then R16Jobs(st, A, s, out) end
     local plan = s.plan
     if closed or not plan then return end
     for _, e in ipairs(plan.bySrc[zone.id] or {}) do

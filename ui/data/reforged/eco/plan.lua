@@ -1,4 +1,4 @@
--- Reforged AI, the economy: the plan follower (ours, 2026-12-04; the user: make the in-game AI carry out the economy
+-- Reforged AI, the economy: the plan follower (ours, 2026-12-04; requested: make the in-game AI carry out the economy
 -- calculator's best opening exactly, and debug execution until the game matches the calculator). Behind the flag
 -- st.L.eco_plan (off by default; meant with m28eco and eco_e1c on, eco_e1d off). With the flag off eco/eco.lua does
 -- not call this module and st.eco.plan is nil.
@@ -29,7 +29,7 @@
 -- pauses (all lifted). Every build's start and finish, every factory unit's, each engineer's coming out, refusals,
 -- moved places and pauses are logged ('PLAN ...' lines) beside the plan's times, and a minute line holds the game's
 -- counts against the plan's (tools/eco_calc/plan_compare.py reads them). Ten errors: the plan hands over.
--- Round 12, P1 (2026-12-04, Fable's plan archive/ai-plans/round-12-plan.md), only with st.L.eco_plan10 (and
+-- Round 12, P1 (2026-12-04, the plan archive/ai-plans/round-12-plan.md), only with st.L.eco_plan10 (and
 -- eco_plan): the plan is eco/plan_data10.lua's (the calculator's plan to 10:00, handed over at its end, 10:00) and
 -- its builders' actions include reclaim jobs ('reclaim' j: reclaims[j], the props in order, each by its place and
 -- mass): the props found at their places (kPropFind) are ordered reclaimed in order (IssueReclaim), the job over once
@@ -86,10 +86,19 @@ kOffLateN = 8               -- ... number this many
 kCheckLast = 4800           -- (round 14) the checkpoint: at each whole minute to this tick, the engineers standing ...
 kCheckShare = 0.8           -- ... under this share of the plan's at that minute: the plan hands over (seed 777: 86% or more)
 kCheckMin = 4               -- (not while the plan has fewer engineers than this)
+kCheckGap = 3               -- (2026-12-05: nor while ours are fewer than the plan's by less than this: p1rr-777-B, 7 of
+                            -- the plan's 9 at 3:00 with none lost, its engineers 13 s late, handed over)
 kSpareAhead = 200           -- a builder whose own next action is due within this (ticks) takes no lost builder's job
 kHandR = 60                 -- ... nor one farther than this from it (a spare builder: any)
 kRebuildEvery = 10          -- (2026-12-05) after an early hand-over the engineers counted against the plan this often
 kRebuildSoft = 0.6          -- ... and every other unit an engineer while under this share of the plan's count
+kSweepEvery = 5             -- (2026-12-05, st.L.planSweep) the commander, on its way to a build or waiting for its next
+kSweepR = 9                 -- action, reclaims the props within this of it (its reach is 10) ...
+kSweepMin = 5               -- ... of this mass or more (the tree groups of 6 and the rocks), ...
+kSweepItems = 4             -- ... this many at a time, ...
+kSweepNear = 4              -- ... not within this of the build it goes to (it begins it there), ...
+kSweepStore = 0.8           -- ... nor over this share of the mass store, ...
+kSweepEnemyR = 40           -- ... nor with enemy fighting units this near
 kReplaceUntil = 3600        -- a lost engineer is replaced by a new one (a spare) until this tick (6:00): the raids that
                             -- break the plan come early, and later losses are a small share (seed 777 A: from 5:39)
 
@@ -180,7 +189,10 @@ end
 
 local function FindSeat(st, A)
     -- (round 12: the plan to 10:00 with reclaim jobs, only with eco_plan10)
-    local D = Mod((st.L and st.L.eco_plan10) and 'plan_data10' or 'plan_data')
+    -- (2026-12-05: a test game's st.L.planData names another data module of eco/, as 'plan_data10r')
+    local name = (st.L and st.L.eco_plan10) and 'plan_data10' or 'plan_data'
+    if st.L and type(st.L.planData) == 'string' and string.find(st.L.planData, '^plan_data[%w_]*$') then name = st.L.planData end
+    local D = Mod(name)
     local seats = D and rawget(D, 'Seats')
     if type(seats) ~= 'table' then return nil, 'no plan data (eco/plan_data.lua)' end
     local fk = FactionKey(st)
@@ -531,10 +543,70 @@ local function NearProps(P, x, z, r)
     return out
 end
 
+-- (2026-12-05, st.L.planSweep: M28 has its commander reclaim the items near it as it moves) the commander on its way
+-- to build b (b nil: waiting for its next action): the props in its reach reclaimed first, then build b ordered again
+-- (true: it was sent). Not with the store nearly full, nor with enemies near, nor at the build's place
+local function SweepNo(P, why)
+    P.sweepWhy = P.sweepWhy or {}
+    P.sweepWhy[why] = (P.sweepWhy[why] or 0) + 1
+    return false
+end
+
+local function Sweep(st, A, P, B, b, tick)
+    if not (st.L and st.L.planSweep) then return false end
+    if P.sweepTick and tick - P.sweepTick < kSweepEvery then return false end
+    P.sweepTick = tick
+    local u = B.unit
+    if not u or Gone(u) then return false end
+    if u:IsUnitState('Building') or u:IsUnitState('Reclaiming') or u:IsUnitState('Repairing') or u:IsUnitState('Upgrading') then return SweepNo(P, 'state') end
+    -- (its orders: the build alone (b), or none (waiting); a sweep's reclaims still queued, or a move on, are left be)
+    local ok, q = pcall(u.GetCommandQueue, u)
+    local nq = (ok and type(q) == 'table') and table.getn(q) or 99
+    if (b and nq > 1) or (not b and nq > 0) then return SweepNo(P, 'queue') end
+    if (st.massRatio or 0) > kSweepStore then return SweepNo(P, 'store') end
+    local x, z = A.PosOf(u)
+    if b and A.Dist(x, z, b.ox or b.x, b.oz or b.z) < kSweepNear then return SweepNo(P, 'near') end
+    if (A.EnemyNear(st, x, z, kSweepEnemyR) or 0) > 0 then return SweepNo(P, 'enemy') end
+    local list, small = {}, 0
+    for _, it in ipairs(NearProps(P, x, z, kSweepR)) do
+        if it.m >= kSweepMin then
+            table.insert(list, it)
+            if table.getn(list) >= kSweepItems then break end
+        else
+            small = small + 1
+        end
+    end
+    if not list[1] then return SweepNo(P, small > 0 and 'small' or 'none') end
+    IssueClearCommands({ u })
+    local m = 0
+    for _, it in ipairs(list) do
+        IssueReclaim({ u }, it.p)
+        P.propTaken[it.key] = true
+        m = m + it.m
+    end
+    if b then IssueBuildMobile({ u }, A.Ground(b.ox or b.x, b.oz or b.z), b.d.bp, {}) end
+    P.sweep = P.sweep or { n = 0, items = 0, m = 0 }
+    P.sweep.n, P.sweep.items, P.sweep.m = P.sweep.n + 1, P.sweep.items + table.getn(list), P.sweep.m + m
+    return true
+end
+
 -- begin reclaim job a.j of builder B: the props found ordered reclaimed in the plan's order
 local function ReclaimBegin(st, A, P, B, a, tick)
     local R = P.rjobs[a.j]
     if not R or R.state ~= 'wait' then return 'skip' end
+    -- (2026-12-05, the review: none into their remembered artillery or missile reach outside our cover, P3's
+    -- eco/siege.lua InReach; the job's first prop stands for its place)
+    local S = st.r15 and Mod('siege')
+    local q1 = R.d.props and R.d.props[1]
+    if S and q1 and type(rawget(S, 'InReach')) == 'function' then
+        local ok, r = pcall(S.InReach, st, q1[1], q1[2])
+        if ok and r then
+            R.state = 'failed'
+            P.r.reach = (P.r.reach or 0) + 1
+            LOG(string.format('PLAN army %d r%d refused %d by %s: in their artillery or missile reach', st.index, R.j, tick, B.name))
+            return 'skip'
+        end
+    end
     local u = B.unit
     local list, mass = {}, 0
     for i, q in ipairs(R.d.props or {}) do
@@ -894,6 +966,8 @@ local function BuilderStep(st, A, P, B, tick)
                     if Order(st, A, P, B, b, tick) == 'skip' then B.cur = nil end
                     return
                 end
+                -- (st.L.planSweep: the commander on its way reclaims what it passes)
+                if B.isAcu and b.state == 'issued' and a.a == 'build' and Sweep(st, A, P, B, b, tick) then return end
                 Keep(st, A, P, B, c, b, tick)
                 return
             end
@@ -922,7 +996,10 @@ local function BuilderStep(st, A, P, B, tick)
     end
     B.redo = nil
     local nx = B.actions[B.k + 1]
-    if not nx then return end
+    if not nx then
+        if B.isAcu then Sweep(st, A, P, B, nil, tick) end
+        return
+    end
     -- (a help comes next: the builder sets off for its structure now, as the calculator counts its walk from when it
     -- was free)
     if nx.a == 'resume' and B.pre ~= B.k + 1 then
@@ -937,7 +1014,10 @@ local function BuilderStep(st, A, P, B, tick)
         end
         B.pre = B.k + 1
     end
-    if tick < nx.t then return end
+    if tick < nx.t then
+        if B.isAcu then Sweep(st, A, P, B, nil, tick) end
+        return
+    end
     local r = Begin(st, A, P, B, nx, tick)
     if r == 'wait' then
         B.waitSince = B.waitSince or tick
@@ -1081,6 +1161,11 @@ local function Minute(st, A, P, tick)
         LOG(string.format('PLAN army %d minute %d reclaim: game reclaimed %.0f, jobs %.0f (props gone %d) | plan reclaimed %s | jobs begun %d of %d due, done %d; props found %d of %d, missing %d, redo %d, trees of broken groups %d, cut %d',
             st.index, m, rec, P.r.got, P.r.gone, tostring(row and row.reclaimed or '-'), P.r.begun, due, P.r.done, P.r.found, P.r.props, P.r.missing, P.r.redo, P.r.trees or 0, P.r.cut or 0))
     end
+    if st.L and st.L.planSweep then
+        local S, W = P.sweep or { n = 0, items = 0, m = 0 }, P.sweepWhy or {}
+        LOG(string.format('PLAN army %d minute %d commander sweeps %d: props %d, mass %.0f; not swept: state %d, queue %d, store %d, near %d, enemy %d, small %d, none %d',
+            st.index, m, S.n, S.items, S.m, W.state or 0, W.queue or 0, W.store or 0, W.near or 0, W.enemy or 0, W.small or 0, W.none or 0))
+    end
 end
 
 local function HandOver(st, A, P, why, tick)
@@ -1114,9 +1199,12 @@ local function HandOver(st, A, P, why, tick)
     Say(st, A, string.format('%s the plan handed over (%s): builds begun %d, done %d of %d; refused %d, moved %d, failed %d, safety %d, lost %d, extra units %d, early %d, skipped %d; saving %d s; %d engineers keep their builds; %d errors',
         Tm(tick), why, begun, done, table.getn(P.builds), P.n.refused, P.n.moved, P.n.failed, P.n.taken, P.n.lost, P.n.extra,
         P.n.early, P.n.skipped, math.floor(P.savingTicks / 10), kept, P.errors))
+    if P.sweep then
+        Say(st, A, string.format('%s the commander swept %d times: %d props, %.0f mass', Tm(tick), P.sweep.n, P.sweep.items, P.sweep.m))
+    end
 end
 
--- the plan off course (round 13; the coordinator: seed 3, start 1, M28's tanks from 2:12 killed the plan's builders one
+-- the plan off course (round 13; the review: seed 3, start 1, M28's tanks from 2:12 killed the plan's builders one
 -- by one, 23 by 10:00, and nothing replaced them or rebuilt power): kOffLostN of the plan's engineers lost and at least
 -- kOffLostShare of those out, or kOffLateN builds of the plan not begun kOffLate ticks after their start. Measured
 -- (seed 777, p1g2 and p1old2, both starts): at most 12% of the engineers out lost (once 3 were), at most 3 builds 60 s
@@ -1191,7 +1279,7 @@ local function Tick(st, A, P, tick)
             -- (standing only; the new ones on order for lost ones are logged, not counted)
             local alive = Count(st, categories.ENGINEER * categories.MOBILE - categories.COMMAND)
             LOG(string.format('PLAN army %d checkpoint %d: engineers %d (%d on order) of the plan\'s %d', st.index, m, alive, OnOrder(P), row.eng))
-            if alive < kCheckShare * row.eng then
+            if alive < kCheckShare * row.eng and row.eng - alive >= kCheckGap then
                 LOG(string.format('PLAN army %d off course %d: engineers %d of the plan\'s %d at %d:00', st.index, tick, alive, row.eng, m))
                 return HandOver(st, A, P, string.format('off course: engineers %d of the plan\'s %d at %d:00', alive, row.eng, m), tick)
             end
@@ -1243,6 +1331,13 @@ end
 -- plan's count by the clock, every other unit of a factory an engineer, the rest left to the army. (p1rb1-3-A: engineers
 -- first to the plan's count by the clock, 77 at 10:00, with 2 to 5 factories, left no army from 7:59 and lost at 21:59)
 function RebuildState(st, P)
+    -- (only with st.L.planRebuild, a test game's: eco/live.lua answers the seed-3 collapse now (P4: the T2 request waits
+    -- for energy, the army floor, 3 land factories), and the two together did worse on the same snapshot: seed 3
+    -- 26:28 / 23:34 against live.lua's alone 27:13 / 29:12 (p1rx-3, p1rxnr-3))
+    if not (st.L and st.L.planRebuild) then
+        P.rebuild, P.rebuildHard = false, false
+        return
+    end
     local tick = st.tick or GetGameTick()
     if P.rebuildTick and tick - P.rebuildTick < kRebuildEvery then return end
     P.rebuildTick = tick
@@ -1257,7 +1352,8 @@ function RebuildState(st, P)
         if not P.rebuildN then P.rebuildN = math.floor(PlanEngAt(P, P.doneTick or tick) + 0.5) end
         local want = PlanEngAt(P, tick)
         P.rebuildHard = have < P.rebuildN
-        P.rebuild = P.rebuildHard or have < kRebuildSoft * want
+        local soft = (st.L and type(st.L.rebuildSoft) == 'number') and st.L.rebuildSoft or kRebuildSoft
+        P.rebuild = P.rebuildHard or have < soft * want
         P.rebuildHave, P.rebuildWant = have, want
     end
     local now = P.rebuild and (P.rebuildHard and 'hard' or 'soft') or 'off'

@@ -1,0 +1,18 @@
+-- Reforged's display models (2026-12-09, game ui-51): units the renderer may draw from one of this folder's model
+-- folders in place of the game's own model, each a player's own choice in the Options (Video: the row of its Option).
+-- Only the picture changes: the simulation poses the game's own skeleton for every player and every replay, and the
+-- renderer carries each bone's motion over to the drawn model's skeleton (render/display_models.h). This folder is
+-- mounted at /reforged-art (src/script/mount.cpp), where it shadows none of the game's files.
+--   Unit:   the unit's blueprint id
+--   Option: the option that turns it on (the console's "reforged_display_model <Option> 1"; Options, Video)
+--   Folder: where its files are: each of the unit's own mesh and texture files whose name is there is read from there
+--           instead. Its finest mesh's skeleton must list the game's skeleton's bones first, by the same names, in the
+--           same order, with the same parents (it may have more after them): else the unit is drawn as its own.
+-- None is read while its option is off: with every option off nothing of this folder is loaded.
+DisplayModels {
+    {
+        Unit = 'uel0401',   -- the UEF's Fatboy: the community-made model by mochegonni (CREDITS.txt beside this file)
+        Option = 'fatboy',
+        Folder = '/reforged-art/units/uel0401',
+    },
+}
