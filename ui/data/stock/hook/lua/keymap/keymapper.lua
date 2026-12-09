@@ -37,17 +37,10 @@ RemasterOwnKeys = {
 -- "toggle economy", Shift-R and Alt-R its repair / spread attack / reclaim labels, Ctrl-Alt-R the hotbuild preset's
 -- reclaim labels). Without --retest the action does not exist, and a saved key map that holds it from a run with
 -- --retest is read without it (GetUserKeyMap below), so the game's key mapper never meets an action it does not know.
--- [supcom-fork] Reforged's hotbuild keys (ours, 2026-12-02; /moho64ui/reforged/hotbuild.lua): Alt and a letter for each
--- family of buildings, each only where that key is free (the original's Alt-L life bars, and the debug keys Alt-A and
--- Alt-T, are left alone: none of ours uses them).
-do
-    local ok, hotbuild = pcall(import, '/moho64ui/reforged/hotbuild.lua')
-    if ok and hotbuild and hotbuild.Families then
-        for _, f in hotbuild.Families do table.insert(RemasterOwnKeys, { key = f.key, action = f.action }) end
-    else
-        WARN("Reforged hotbuild: its keys: " .. tostring(hotbuild))
-    end
-end
+-- [supcom-fork] Reforged's hotbuild keys (ours, 2026-12-02; /moho64ui/reforged/hotbuild.lua) are not among these since
+-- 2026-12-09: their keys are the hotkey preset's (/moho64ui/reforged/hotkeys.lua: Original, Reforged (Alt), the
+-- default, Alt and a letter for each family where that key is free, as at first, or Reforged (single key)) and the
+-- player's own, kept in layers of their own beside this map (see GetKeyMappings below).
 local remasterRetest = rawget(_G, 'moho64ui_RetestList') and moho64ui_RetestList() and true or false
 if remasterRetest then
     table.insert(RemasterOwnKeys, { key = 'Ctrl-Shift-R', action = 'remaster_retest' })
@@ -81,12 +74,35 @@ function RemasterAddOwnKeys(map)
     return RemasterAddOwn(map)
 end
 
-local RemasterGetDefaultKeyMap = GetDefaultKeyMap
-function GetDefaultKeyMap(includeDebugKeys)
-    return RemasterAddOwn(RemasterGetDefaultKeyMap(includeDebugKeys))
+-- [supcom-fork] (2026-12-09) the game's own functions as they are, for /moho64ui/reforged/hotkeys.lua (a Vanilla game's
+-- keys, a preset's defaults)
+RemasterGameDefaultKeyMap = GetDefaultKeyMap
+local RemasterGetUserKeyMap = GetUserKeyMap
+function RemasterGameUserKeyMap(includeDebugKeys)
+    return RemasterGetUserKeyMap(includeDebugKeys)
+end
+local RemasterGameGetKeyActions = GetKeyActions
+local RemasterGameGetKeyMappings = GetKeyMappings
+
+local function RemasterHotkeys()
+    local ok, hotkeys = pcall(import, '/moho64ui/reforged/hotkeys.lua')
+    if ok and hotkeys then return hotkeys end
+    WARN("Reforged hotkeys: " .. tostring(hotkeys))
+    return nil
 end
 
-local RemasterGetUserKeyMap = GetUserKeyMap
+-- The default map: the game's own with the program's own keys where free; (2026-12-09) and the hotkey preset's orders
+-- that a family's key took, on Alt and that letter (Reforged (single key): Alt-E Reclaim), where free
+function GetDefaultKeyMap(includeDebugKeys)
+    local hotkeys = RemasterHotkeys()
+    if hotkeys and not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local ok, map = pcall(hotkeys.DefaultOrders, hotkeys.Preset(), includeDebugKeys)
+        if ok and map then return map end
+        WARN("Reforged hotkeys: the default keys: " .. tostring(map))
+    end
+    return RemasterAddOwn(RemasterGameDefaultKeyMap(includeDebugKeys))
+end
+
 function GetUserKeyMap(includeDebugKeys)
     local map = RemasterGetUserKeyMap(includeDebugKeys)
     if not map then return nil end
@@ -100,6 +116,46 @@ function GetUserKeyMap(includeDebugKeys)
     local seen = {}
     for _, action in RemasterPrefs.GetFromCurrentProfile(remasterSeenKey) or {} do seen[action] = true end
     return RemasterAddOwn(map, seen)
+end
+
+-- [supcom-fork] (2026-12-09) The current map as the game's scripts read it (the order buttons' labels, the tooltips'
+-- keys): the orders' map with the hotbuild families on their keys, each key as it works for the selection now
+-- (hotkeys.lua MergedMap: a builder's Reclaim button shows Alt-E in Reforged (single key), a transport's Ferry button
+-- F). The engine's own map is made by GetKeyMappings below, a family's key giving its order whenever the selection
+-- cannot build the family.
+function GetCurrentKeyMap(includeDebugKeys)
+    local hotkeys = RemasterHotkeys()
+    local ok, map = false, nil
+    if hotkeys then ok, map = pcall(hotkeys.MergedMap, includeDebugKeys) end
+    if not ok or not map then
+        if hotkeys then WARN("Reforged hotkeys: the current keys: " .. tostring(map)) end
+        return GetUserKeyMap(includeDebugKeys) or GetDefaultKeyMap(includeDebugKeys)
+    end
+    return map
+end
+
+-- The engine's key map (the engine calls this at its start; hotkeys.lua after every change): each order on its key,
+-- and a key with a family runs hotkeys.lua's Key, which builds or gives the key's order. A Vanilla game: the game's.
+function GetKeyMappings(includeDebugKeys)
+    local hotkeys = RemasterHotkeys()
+    if hotkeys then
+        local ok, t = pcall(hotkeys.EngineTable, includeDebugKeys)
+        if ok and t then return t end
+        WARN("Reforged hotkeys: the engine's keys: " .. tostring(t))
+    end
+    return RemasterGameGetKeyMappings(includeDebugKeys)
+end
+
+-- The key actions; in a Vanilla game without the hotbuild families (nothing of them is offered there)
+function GetKeyActions(includeDebugKeys)
+    local actions = RemasterGameGetKeyActions(includeDebugKeys)
+    if import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local ok, hotbuild = pcall(import, '/moho64ui/reforged/hotbuild.lua')
+        if ok and hotbuild and hotbuild.Families then
+            for _, f in hotbuild.Families do actions[f.action] = nil end
+        end
+    end
+    return actions
 end
 
 -- the key an action is on now (FAF's mapper has this; the game's own has not: ours for both kinds of actions)
@@ -117,13 +173,41 @@ local function RemasterNoteSeen()
         RemasterPrefs.SetToCurrentProfile(remasterSeenKey, nil)
     end
 end
-local RemasterSetUserKeyMapping = SetUserKeyMapping
+function RemasterNoteSeenNow()
+    RemasterNoteSeen()
+end
+-- (2026-12-09) a mapping written into the orders' map only, never the families beside it (GetCurrentKeyMap shows them
+-- together); a family goes to its layer (hotkeys.lua Bind)
 function SetUserKeyMapping(key, oldKey, action)
-    RemasterSetUserKeyMapping(key, oldKey, action)
+    local hotkeys = RemasterHotkeys()
+    if hotkeys then
+        local ok, why = pcall(function()
+            local hotbuild = import('/moho64ui/reforged/hotbuild.lua')
+            if hotbuild.Family(action) then
+                hotkeys.Bind(action, key)
+                return
+            end
+            local map = {}
+            for k, a in hotkeys.Current().orders do map[k] = a end
+            if oldKey then map[hotkeys.Normalize(oldKey) or oldKey] = nil end
+            map[hotkeys.Normalize(key) or key] = action
+            RemasterPrefs.SetToCurrentProfile("UserKeyMap", map)
+            RemasterNoteSeen()
+            hotkeys.Changed()
+        end)
+        if ok then return end
+        WARN("Reforged hotkeys: SetUserKeyMapping: " .. tostring(why))
+    end
+    local newMap = GetUserKeyMap() or GetDefaultKeyMap()
+    newMap[key] = action
+    if oldKey then newMap[oldKey] = nil end
+    RemasterPrefs.SetToCurrentProfile("UserKeyMap", newMap)
     RemasterNoteSeen()
 end
 local RemasterClearUserKeyMap = ClearUserKeyMap
 function ClearUserKeyMap()
     RemasterClearUserKeyMap()
     RemasterNoteSeen()
+    local hotkeys = RemasterHotkeys()
+    if hotkeys then pcall(hotkeys.Changed) end
 end

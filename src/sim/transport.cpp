@@ -12,6 +12,7 @@
 
 #include "core/log.h"
 #include "script/script_state.h"
+#include "sim/ai_brain.h"  // [norush]
 #include "sim/air.h"
 #include "sim/build.h"
 #include "sim/collision.h"
@@ -3918,6 +3919,7 @@ int l_IssueTransportLoad(lua_State* L) {
   std::shared_ptr<UnitCommand> c;  // created with the first accepted unit
   for (Unit* u : set) {
     if (!ValidLoadIssue(sim, L, u, T)) continue;
+    if (T && NoRushRefuses(sim, u->army, T->position.x, T->position.z)) continue;  // [norush] (ProcessUnitCommand, ai_brain.h)
     if (!c) {
       c = NewCommand(sim, CommandType::TransportLoadUnits);
       if (T) {
@@ -3974,9 +3976,11 @@ int IssueUnload(lua_State* L, bool specific) {
   }
   for (Unit* u : set) {
     if (u->layer == "Seabed") continue;
+    if (NoRushRefuses(sim, u->army, c->pos.x, c->pos.z)) continue;  // [norush] (ProcessUnitCommand, ai_brain.h)
     Append(u, c);
   }
-  for (Unit* u : extra) Append(u, c);
+  for (Unit* u : extra)
+    if (!NoRushRefuses(sim, u->army, c->pos.x, c->pos.z)) Append(u, c);  // [norush]
   PushUnitCommand(L, c);
   return 1;
 }
@@ -4013,6 +4017,7 @@ int l_IssueFerry(lua_State* L) {
   c->hasPos = true;
   for (Unit* u : set) {
     if (u->dead) continue;
+    if (NoRushRefuses(sim, u->army, p.x, p.z)) continue;  // [norush] (ProcessUnitCommand, ai_brain.h)
     Append(u, c);
   }
   PushUnitCommand(L, c);
@@ -4055,6 +4060,7 @@ int l_IssueTeleportToBeacon(lua_State* L) {
   }
   for (Unit* u : set) {
     if (u->dead || u->layer == "Seabed" || (!u->transport && !u->transportedBy)) continue;
+    if (c->hasPos && NoRushRefuses(sim, u->army, c->pos.x, c->pos.z)) continue;  // [norush] (ProcessUnitCommand, ai_brain.h)
     Append(u, c);
   }
   return 0;

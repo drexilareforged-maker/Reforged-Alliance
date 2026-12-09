@@ -81,6 +81,17 @@ do
         end
     end
 
+    -- (2026-12-09) the engine's key map made for this game when its interface is made: a Vanilla game gets the game's
+    -- own keys (none of the hotkey presets' or the player's hotbuild keys), a Reforged game the preset's
+    -- (/moho64ui/reforged/hotkeys.lua; the key map is otherwise made once, at the program's start)
+    local SetupConstructionControlBeforeKeys = SetupConstructionControl
+    function SetupConstructionControl(parent, inMFDControl, inOrdersControl)
+        local group = SetupConstructionControlBeforeKeys(parent, inMFDControl, inOrdersControl)
+        local ok, why = pcall(function() import('/moho64ui/reforged/hotkeys.lua').Changed() end)
+        if not ok then WARN("Reforged hotkeys: this game's keys: " .. tostring(why)) end
+        return group
+    end
+
     -- (for the tests) the keys the build icons show now: { [blueprint] = text }
     function ReforgedBuildKeys()
         local out = {}

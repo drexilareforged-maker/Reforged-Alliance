@@ -35,6 +35,7 @@
 #include "core/dmath.h"
 #include "core/log.h"
 #include "script/script_state.h"
+#include "sim/ai_brain.h"  // [norush]
 #include "sim/ai_build.h"
 #include "sim/ai_platoon.h"
 #include "sim/blueprints.h"
@@ -4527,6 +4528,7 @@ std::shared_ptr<UnitCommand> IssueFactoryCommand(Sim& sim, const std::vector<Uni
   std::shared_ptr<UnitCommand> c;
   for (Unit* x : units) {
     if (x->dead || x->transportedBy) continue;
+    if (NoRushRefuses(sim, x->army, pos.x, pos.z)) continue;  // [norush] (0x6f14d0's test, ai_brain.h; a target always)
     if (!IsFactoryBuilder(sim, x)) continue;
     if (!c) {
       c = std::make_shared<UnitCommand>();
@@ -5276,6 +5278,7 @@ int l_IssueMoveOffFactory(lua_State* L) {
     // OnStopBuild handed the upgrade (StopBuild), FAF's roll-off gave that factory shell a Move the original's never has.
     if (!(LiveCommandCaps(L, u) & 0x1u) || IsImmobileFactory(*sim, u)) continue;
     if (c->units.count(u)) continue;
+    if (NoRushRefuses(*sim, u->army, p.x, p.z)) continue;  // [norush] (ProcessUnitCommand's test, ai_brain.h)
     if (c->units.empty()) {  // (made for the first unit that takes it, as IssueToUnits 0x6f12c0)
       AssignEngineCommandId(*sim, c);
     }

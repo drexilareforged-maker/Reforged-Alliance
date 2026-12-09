@@ -64,6 +64,16 @@ void FileWave::Read(int64_t frame, int count, int16_t* out) {
   }
 }
 
+// [r17-perf] Round 17 fix 10 (archive/ai-plans/round-17-perf.md): a voice by its number, found by halving. The voices
+// lie in the order they were added (Add's push_back, numbers counting up; removing keeps the order), so the list is in
+// order of number and each number is there at most once: the one the scans of the whole list found. (A run without a
+// window has no mixer: no voice ever ends, and the scans made every cue cost the number of handles times voices.)
+template <class List>
+static auto* FindVoice(List& voices, int id) {
+  auto it = std::lower_bound(voices.begin(), voices.end(), id, [](const auto& v, int i) { return v.id < i; });
+  return (it != voices.end() && it->id == id) ? &*it : nullptr;
+}
+
 int Mixer::Add(std::shared_ptr<WaveData> wave, float gain, float pitch, int loops, int category, int delayMs, int sound) {
   if (!wave || wave->frames <= 0 || wave->channels < 1) return 0;
   Voice v;
@@ -82,8 +92,7 @@ int Mixer::Add(std::shared_ptr<WaveData> wave, float gain, float pitch, int loop
 
 void Mixer::Start(int voice) {
   std::lock_guard<std::mutex> lock(mutex_);
-  for (Voice& v : voices_)
-    if (v.id == voice) v.started = true;
+  if (Voice* v = FindVoice(voices_, voice)) v->started = true;  // [r17-perf]
 }
 
 void Mixer::SetTimeCurves(int voice, std::shared_ptr<const TimeCurves> curves) {
@@ -152,32 +161,33 @@ void Mixer::StopAll() {
 
 void Mixer::Place(int voice, float left, float right) {
   std::lock_guard<std::mutex> lock(mutex_);
-  for (Voice& v : voices_)
-    if (v.id == voice) v.left = left, v.right = right;
+  if (Voice* v = FindVoice(voices_, voice)) v->left = left, v->right = right;  // [r17-perf]
 }
 
 bool Mixer::PlaceOf(int voice, float* left, float* right) {
   std::lock_guard<std::mutex> lock(mutex_);
-  for (const Voice& v : voices_)
-    if (v.id == voice) {
-      *left = v.left, *right = v.right;
-      return true;
-    }
-  return false;
+  const Voice* v = FindVoice(voices_, voice);  // [r17-perf]
+  if (!v) return false;
+  *left = v->left, *right = v->right;
+  return true;
 }
 
 bool Mixer::Alive(int voice) {
   std::lock_guard<std::mutex> lock(mutex_);
-  for (const Voice& v : voices_)
-    if (v.id == voice) return true;
+  return FindVoice(voices_, voice) != nullptr;  // [r17-perf]
+}
+
+bool Mixer::AnyAlive(const std::vector<int>& voices) {  // [r17-perf]
+  std::lock_guard<std::mutex> lock(mutex_);
+  for (int id : voices)
+    if (FindVoice(voices_, id)) return true;
   return false;
 }
 
 bool Mixer::Ready(int voice) {
   std::lock_guard<std::mutex> lock(mutex_);
-  for (const Voice& v : voices_)
-    if (v.id == voice) return !v.wave || v.wave->Ready();
-  return true;
+  const Voice* v = FindVoice(voices_, voice);  // [r17-perf]
+  return !v || !v->wave || v->wave->Ready();
 }
 
 // (The voices lie in the order they were added and a sound's voices are added together, so a sound's number, its

@@ -38,6 +38,7 @@
 #include "core/speculate.h"
 #include "script/script_state.h"
 #include "sim/air.h"
+#include "sim/ai_brain.h"  // [norush]
 #include "sim/blueprints.h"
 #include "sim/build.h"
 #include "sim/collision.h"
@@ -1815,6 +1816,10 @@ const std::vector<Unit*>& BlipsInRange(Sim& sim, Unit* u, int period) {
   if (R <= 0 || !u->army) return u->blipCache;
   int a = u->army->index - 1;
   Vec3 p = u->position;
+  // [norush] While the army's no-rush timer runs, a unit standing outside its circle is no candidate (Steam build
+  // 0x6b3762..0x6b37e7 reads the circle, 0x6b3933..0x6b3982 tests each unit; ai_brain.h).
+  NoRushCircle nr;
+  const bool noRush = NoRushCircleOf(sim, u->army, &nr);
   // The units of armies that are neither this one nor allied nor none (ForNonAlliedUnitsInRect: the others' runs in the
   // grid are passed over untouched); the other tests as before. All are reads and the list is sorted below, so leaving
   // the allies out first changes nothing (speed only).
@@ -1824,6 +1829,7 @@ const std::vector<Unit*>& BlipsInRange(Sim& sim, Unit* u, int period) {
     // jbe: strict, and a NaN distance is left out); ours kept one at exactly R.
     if (!(R * R > Dist2XZ(t->position, p))) return;
     if (a < 0 || a >= 16 || !HasBlip(t, a)) return;
+    if (noRush && OutsideNoRush(nr, t->position.x, t->position.z)) return;  // [norush]
     u->blipCache.push_back(t);
   });
   std::sort(u->blipCache.begin(), u->blipCache.end(), [](const Unit* x, const Unit* y) { return x->id < y->id; });
@@ -1834,6 +1840,7 @@ const std::vector<Unit*>& BlipsInRange(Sim& sim, Unit* u, int period) {
       if (Relation(u->army, t->army) == 2) return;
       if (!(R * R > Dist2XZ(t->position, p))) return;
       if (a < 0 || a >= 16 || !HasBlip(t, a)) return;
+      if (noRush && OutsideNoRush(nr, t->position.x, t->position.z)) return;  // [norush]
       old.push_back(t);
     });
     std::sort(old.begin(), old.end(), [](const Unit* x, const Unit* y) { return x->id < y->id; });

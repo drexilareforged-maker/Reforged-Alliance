@@ -1431,7 +1431,43 @@ do
     table.insert(items, Toggle("Map Painting", 'reforged_map_paint',
         "Hold Ctrl and Alt and drag with the right mouse button to draw on the map: your allies see it, and so does the replay. Ctrl, Alt and a right click wipes your drawings. Off: you draw nothing and see nobody's."))
     table.insert(items, Toggle("Hotkey Labels", 'reforged_hotkey_labels',
-        "Each order button shows the key that gives its order, and each build icon its hotbuild key (Alt and a letter at first: press it again for the next tier), from your key bindings."))
+        "Each order button shows the key that gives its order, and each build icon its hotbuild key (from the Hotkey Preset and your own keys: press it again for the next tier), from your key bindings."))
+    -- (2026-12-09, a long-time player: single keys, presets and keys of one's own; /moho64ui/reforged/hotkeys.lua.
+    -- `set` runs before the options are saved, so the value goes in; at the program's start it is only noted. Not
+    -- offered in a Vanilla game: each game has a state of its own, which reads this file anew)
+    local reforgedHotkeys = not import('/moho64ui/reforged/mode.lua').Vanilla()
+    if reforgedHotkeys then table.insert(items, {
+        title = "Hotkey Preset",
+        key = 'reforged_hotkeys',
+        tip = "Which keys build. Original: the game's own keys, no hotbuild. Reforged (Alt): Alt and a letter builds (Alt-E an extractor). Reforged (single key): the letter alone builds while the selection can build something of its family (E an extractor, at a factory E an engineer), and gives its order otherwise; Alt and the letter always gives the order (Alt-E Reclaim). Key Bindings (F1) shows every key and lets you put any of them on any key. Reforged games only: a Vanilla game keeps the game's own keys.",
+        type = 'toggle',
+        default = 'alt',
+        set = function(key, value, startup)
+            local ok, why = pcall(function() import('/moho64ui/reforged/hotkeys.lua').SetPreset(value, startup) end)
+            if not ok then WARN("Reforged hotkeys: the preset: " .. tostring(why)) end
+        end,
+        custom = {
+            states = {
+                { text = "Original", key = 'original' },
+                { text = "Reforged (Alt)", key = 'alt' },
+                { text = "Reforged (single key)", key = 'single' },
+            },
+        },
+    }) end
+    if reforgedHotkeys then table.insert(items, {
+        title = "Key Bindings",
+        key = 'reforged_key_bindings',
+        tip = "Every key action with its keys: choose a preset, put any action or hotbuild family on any key (what the key did before is shown first), or reset to the preset. In a game also F1.",
+        type = 'button',
+        default = 0,
+        remasterNotSearched = true,
+        set = function(key, value, startup) end,
+        update = function(control, value)
+            local ok, why = pcall(function() import('/lua/ui/dialogs/keybindings.lua').CreateUI() end)
+            if not ok then WARN("Reforged hotkeys: Key Bindings: " .. tostring(why)) end
+        end,
+        custom = { text = "Open" },
+    }) end
     table.insert(items, Toggle("Commander Upgrades on One Bar", 'reforged_upgrades_one_bar',
         "A commander's upgrades of every slot (both arms and the back) show together, whichever slot tab is chosen."))
     table.insert(items, Toggle("Range Rings Under the Mouse", 'reforged_rings_all',

@@ -513,8 +513,7 @@ int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName
   ++played_;
   // Forget the cues that have ended.
   for (auto h = handles_.begin(); h != handles_.end();) {
-    bool alive = false;
-    for (int v : h->second) alive = alive || mixer_.Alive(v);
+    const bool alive = mixer_.AnyAlive(h->second);  // [r17-perf] (one lock a handle)
     h = alive ? std::next(h) : handles_.erase(h);
   }
   int handle = nextHandle_++;

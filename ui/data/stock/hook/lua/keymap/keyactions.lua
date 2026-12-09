@@ -89,12 +89,21 @@ end
 
 -- [supcom-fork] Reforged's hotbuild (ours, 2026-12-02; /moho64ui/reforged/hotbuild.lua): a key per family of buildings,
 -- the family's lowest tier the selection can build, pressed again the next. Their keys: our keymapper.lua hook.
+-- (2026-12-09) also the factories' unit families and the upgrade, under categories of their own in Key Bindings; a
+-- key with a family runs /moho64ui/reforged/hotkeys.lua's Key (keymapper's GetKeyMappings), which gives the key's own
+-- order when the selection cannot build the family. The command below is what the family does alone.
 do
     local ok, hotbuild = pcall(import, '/moho64ui/reforged/hotbuild.lua')
-    for _, f in (ok and hotbuild and hotbuild.Families) or {} do
+    for i, f in (ok and hotbuild and hotbuild.Families) or {} do
         keyActions[f.action] = {
             action = 'UI_Lua import("/moho64ui/reforged/hotbuild.lua").Press("' .. f.action .. '")',
-            category = 'orders',
+            category = (f.kind == 'unit') and 'reforged_hotunit' or 'reforged_hotbuild',
+            order = i,
         }
+    end
+    local okCats, cats = pcall(import, '/lua/keymap/keycategories.lua')
+    if okCats and cats and cats.keyCategories then
+        cats.keyCategories['reforged_hotbuild'] = 'Hotbuild: buildings (engineers and commanders)'
+        cats.keyCategories['reforged_hotunit'] = 'Hotbuild: units (factories)'
     end
 end

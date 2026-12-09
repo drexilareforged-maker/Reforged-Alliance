@@ -258,8 +258,21 @@ void PathGrid::ApplyTerrainChanges() const {
   }
   GridScratch local;  // (only when the grid was made without Navigation's buffers)
   GridScratch& s = scratch_ ? *scratch_ : local;
+  std::vector<uint8_t> had;  // [r17-perf] which cells had caps (Component's numbers hold while none turns to or from 0)
   for (const Rect& r : pending_) {
+    const bool watch = compValid_;
+    if (watch) {
+      had.clear();
+      for (int z = r.z0; z <= r.z1; ++z)
+        for (int x = r.x0; x <= r.x1; ++x) had.push_back(cells_[static_cast<size_t>(z) * w_ + x] != 0);
+    }
     MobileCheckCapsRect(*map_, fp_, blocking_, r.x0, r.z0, r.x1, r.z1, cells_.data(), s);
+    if (watch) {
+      size_t k = 0;
+      for (int z = r.z0; z <= r.z1; ++z)
+        for (int x = r.x0; x <= r.x1; ++x)
+          if ((cells_[static_cast<size_t>(z) * w_ + x] != 0) != (had[k++] != 0) && compValid_) compValid_ = false, ++componentDrops;
+    }
     if (GridCheck()) {
       ++g_check.rects;
       CheckCells(*map_, fp_, blocking_, r.x0, r.z0, r.x1, r.z1, cells_.data(), "rect");
@@ -353,6 +366,44 @@ uint8_t Navigation::CellCaps(const NamedFootprint& fp, int x, int z, bool caller
       return it->second->Caps(x, z);
   }
   return MobileCheckCaps(*map_, fp, blocking_.data(), x, z);
+}
+
+// [r17-perf] Round 17 fix 1: the components of the cells with caps, 4-connected (navigation.h).
+int32_t PathGrid::Component(int x, int z) const {
+  if (x < 0 || z < 0 || x >= w_ || z >= h_) return -1;
+  if (pendingAny_) ApplyTerrainChanges();
+  if (!compValid_) {
+    const size_t n = static_cast<size_t>(w_) * h_;
+    comp_.assign(n, -1);
+    std::vector<int32_t> stack;
+    int32_t next = 0;
+    for (size_t i = 0; i < n; ++i) {
+      if (!cells_[i] || comp_[i] >= 0) continue;
+      comp_[i] = next;
+      stack.push_back(static_cast<int32_t>(i));
+      while (!stack.empty()) {
+        const int32_t c = stack.back();
+        stack.pop_back();
+        const int cx = c % w_, cz = c / w_;
+        auto visit = [&](int nx, int nz) {
+          if (nx < 0 || nz < 0 || nx >= w_ || nz >= h_) return;
+          const size_t j = static_cast<size_t>(nz) * w_ + nx;
+          if (cells_[j] && comp_[j] < 0) {
+            comp_[j] = next;
+            stack.push_back(static_cast<int32_t>(j));
+          }
+        };
+        visit(cx + 1, cz);
+        visit(cx - 1, cz);
+        visit(cx, cz + 1);
+        visit(cx, cz - 1);
+      }
+      ++next;
+    }
+    compValid_ = true;
+    ++componentBuilds;
+  }
+  return comp_[static_cast<size_t>(z) * w_ + x];
 }
 
 void PathGrid::Block(int x0, int z0, int x1, int z1, int delta, uint8_t occ) {
@@ -661,6 +712,151 @@ bool Navigation::FindPath(const NamedFootprint& fp, const Vec3& from, const Vec3
   }
   if (reached) out->back() = {gx + hx, to.y, gz + hz};
   return true;
+}
+
+// [r17-perf] Round 17 fix 1 (archive/ai-plans/round-17-perf.md): CanReach (navigation.h). Its search is FindPath's A*
+// node for node (the same open list order: push_heap / pop_heap are what std::priority_queue does), with the cost and
+// closed marks in buffers kept between calls, stamped per search, and without the path (CanPath reads only whether
+// it ends in the goal's cell, which it does exactly when the search reaches the goal).
+namespace {
+struct ReachNode {
+  float f, h;
+  int32_t i;
+  bool operator<(const ReachNode& o) const { return f != o.f ? f > o.f : h > o.h; }
+};
+}  // namespace
+
+struct Navigation::ReachScratch {
+  std::vector<float> g;        // the cost to a cell, valid where mark is gen (open) or gen + 1 (closed)
+  std::vector<uint32_t> mark;  // else the cell is not seen in this search (FindPath's 1e30)
+  uint32_t gen = 0;
+  std::vector<ReachNode> heap;  // the open list
+};
+
+bool Navigation::CanReach(const NamedFootprint& fp, const Vec3& from, const Vec3& to) {
+  MOHO_ZONE("CanReach (grid)");
+  const PathGrid* g = Grid(fp);
+  if (!g) return true;  // (FindPath's path is {to}: it ends in the goal's cell)
+  const float hx = fp.sizeX * 0.5f, hz = fp.sizeZ * 0.5f;
+  // (FindPath's escape from the structures the unit stands in, and its test of a cell)
+  std::vector<OccupiedRect> escape;
+  {
+    int ox = static_cast<int>(std::nearbyint(from.x - hx)), oz = static_cast<int>(std::nearbyint(from.z - hz));
+    if (g->Blocked(ox, oz))
+      for (const auto& r : structures_)
+        if (r.x0 < ox + g->sizeX && ox < r.x1 && r.z0 < oz + g->sizeZ && oz < r.z1) escape.push_back(r);
+  }
+  auto pass = [&](int x, int z) -> bool {
+    if (g->Passable(x, z)) return true;
+    if (escape.empty() || !g->Caps(x, z)) return false;
+    for (int cz = std::max(0, z); cz < std::min(map_->height(), z + g->sizeZ); ++cz)
+      for (int cx = std::max(0, x); cx < std::min(map_->width(), x + g->sizeX); ++cx) {
+        const size_t i = static_cast<size_t>(cz) * map_->width() + cx;
+        if (!occ_[i] && !occWater_[i]) continue;
+        bool mine = false;
+        for (const auto& r : escape) mine = mine || (r.x0 <= cx && cx < r.x1 && r.z0 <= cz && cz < r.z1);
+        if (!mine) return false;
+      }
+    return true;
+  };
+  ++searches;
+  lastWork = 1;
+  int sx = static_cast<int>(std::nearbyint(from.x - hx)), sz = static_cast<int>(std::nearbyint(from.z - hz));
+  int gx = static_cast<int>(std::nearbyint(to.x - hx)), gz = static_cast<int>(std::nearbyint(to.z - hz));
+  const int tx = gx, tz = gz;  // the goal's own cell (CanPath's GoalCell: the same rounding)
+  const int W = g->width(), H = g->height();
+  sx = std::clamp(sx, 0, W - 1);
+  sz = std::clamp(sz, 0, H - 1);
+  gx = std::clamp(gx, 0, W - 1);
+  gz = std::clamp(gz, 0, H - 1);
+  if (sx == gx && sz == gz) {  // (FindPath's path is {to})
+    ++reachExits[0];
+    return true;
+  }
+  // FindPath's path ends in a cell of the map that can be stood on (or in none): never in a goal cell off the map or
+  // one that cannot be stood on (FindPath moves such a goal to the nearest cell that can)
+  if (gx != tx || gz != tz || !pass(gx, gz)) {
+    ++reachExits[1];
+    return false;
+  }
+  const int32_t comp = g->Component(gx, gz);
+  if (g->Component(sx, sz) != comp && g->Component(sx + 1, sz) != comp && g->Component(sx - 1, sz) != comp &&
+      g->Component(sx, sz + 1) != comp && g->Component(sx, sz - 1) != comp) {
+    ++reachExits[2];
+    return false;
+  }
+  lastWork = static_cast<uint64_t>(std::max(std::abs(gx - sx), std::abs(gz - sz))) + 1;
+  if (LineOfSightP(pass, sx, sz, gx, gz)) {
+    ++reachExits[3];
+    return true;
+  }
+  ReachScratch local;  // (a call inside a parallel task: buffers of its own)
+  if (!reach_) reach_ = std::make_unique<ReachScratch>();
+  ReachScratch& r = InParallelTask() ? local : *reach_;
+  const size_t N = static_cast<size_t>(W) * H;
+  if (r.mark.size() != N) {
+    r.g.assign(N, 0.0f);
+    r.mark.assign(N, 0);
+    r.gen = 0;
+  }
+  if (r.gen >= 0xFFFFFFF0u) {
+    std::fill(r.mark.begin(), r.mark.end(), 0u);
+    r.gen = 0;
+  }
+  r.gen += 2;
+  const uint32_t open = r.gen, shut = r.gen + 1;
+  auto idx = [W](int x, int z) { return static_cast<size_t>(z) * W + x; };
+  auto heur = [&](int x, int z) {
+    float ax = static_cast<float>(std::abs(x - gx)), az = static_cast<float>(std::abs(z - gz));
+    return ax >= az ? ax + az * 0.41421356f : az + ax * 0.41421356f;
+  };
+  std::vector<ReachNode>& q = r.heap;
+  q.clear();
+  auto push = [&](const ReachNode& n) {
+    q.push_back(n);
+    std::push_heap(q.begin(), q.end());
+  };
+  const size_t s = idx(sx, sz), goal = idx(gx, gz);
+  r.g[s] = 0;
+  r.mark[s] = open;
+  push({heur(sx, sz), heur(sx, sz), static_cast<int32_t>(s)});
+  const int kMaxExpand = 400000;
+  int expandedHere = 0;
+  bool reached = false;
+  static const int DX[8] = {1, -1, 0, 0, 1, 1, -1, -1};
+  static const int DZ[8] = {0, 0, 1, -1, 1, -1, 1, -1};
+  while (!q.empty()) {
+    const ReachNode n = q.front();
+    std::pop_heap(q.begin(), q.end());
+    q.pop_back();
+    const size_t i = static_cast<size_t>(n.i);
+    if (r.mark[i] == shut) continue;
+    r.mark[i] = shut;
+    if (i == goal) {
+      reached = true;
+      break;
+    }
+    if (++expandedHere > kMaxExpand) break;
+    const int x = static_cast<int>(i % W), z = static_cast<int>(i / W);
+    for (int k = 0; k < 8; ++k) {
+      const int nx = x + DX[k], nz = z + DZ[k];
+      if (!pass(nx, nz)) continue;
+      if (k >= 4 && (!pass(nx, z) || !pass(x, nz))) continue;
+      const size_t j = idx(nx, nz);
+      if (r.mark[j] == shut) continue;
+      const float c = r.g[i] + (k >= 4 ? 1.41421356f : 1.0f);
+      if (c < (r.mark[j] == open ? r.g[j] : 1e30f)) {
+        r.g[j] = c;
+        r.mark[j] = open;
+        const float hh = heur(nx, nz);
+        push({c + hh, hh, static_cast<int32_t>(j)});
+      }
+    }
+  }
+  expanded += expandedHere;
+  lastWork += static_cast<uint64_t>(expandedHere);
+  ++reachExits[reached ? 4 : 5];
+  return reached;
 }
 
 }  // namespace moho

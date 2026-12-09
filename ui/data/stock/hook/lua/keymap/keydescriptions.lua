@@ -36,6 +36,12 @@ end
 do
     local ok, hotbuild = pcall(import, '/moho64ui/reforged/hotbuild.lua')
     for _, f in (ok and hotbuild and hotbuild.Families) or {} do
-        keyDescriptions[f.action] = 'Build: ' .. f.name .. ' (press again for the next tier)'
+        if f.kind == 'unit' then
+            keyDescriptions[f.action] = 'Factory: ' .. f.name .. ' (press again for the next tier; with Shift: 5)'
+        elseif f.kind == 'upgrade' then
+            keyDescriptions[f.action] = f.name
+        else
+            keyDescriptions[f.action] = 'Build: ' .. f.name .. ' (press again for the next tier)'
+        end
     end
 end

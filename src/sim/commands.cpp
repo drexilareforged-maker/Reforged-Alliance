@@ -1,4 +1,5 @@
 // Unit commands and their Lua bindings (see commands.h).
+#include "sim/ai_brain.h"  // [norush]
 #include "sim/air.h"
 #include "sim/commands.h"
 #include "sim/entity_grid.h"
@@ -21,6 +22,7 @@
 #include "core/crash.h"
 #include "core/dmath.h"
 #include "core/log.h"
+#include "core/profile.h"  // [r17-perf] (prof::NowMs: R17CanPathAB)
 #include "script/script_state.h"
 #include "sim/blueprints.h"
 #include "sim/build.h"
@@ -669,8 +671,8 @@ bool AtPatrolGoal(Sim& sim, Unit* u, const PatrolData& p) {
 //   (blueprint ReclaimEnergyMax bp+0x1a8 / ReclaimMassMax bp+0x1a4 > 0); and not one this patrol already sent the
 //   unit to reclaim (the set +0xc8, 0x61c540); weight 1.
 // Each must stand within the playable rect with a margin of 1 (STIMap::IsWithin 0x62ca60, 0x61bfd3; U's army's
-// whole-map flag, vt+0xb8) and, while the no-rush timer (army+0x1cc) runs, within its circle (not modelled: no replay
-// has no-rush). The least weight x 3D distance squared from U wins (strictly less, from +inf 0x10b19a4).
+// whole-map flag, vt+0xb8) and, while the no-rush timer (army+0x1cc) runs, within its circle ([norush]: modelled since
+// game fix 35, ai_brain.h). The least weight x 3D distance squared from U wins (strictly less, from +inf 0x10b19a4).
 // Seen: Skirmish 1268, engineer 0x700007 on AggressiveMove reclaims a prop 1 cell away first (its navigator idle
 // until the reclaim child moves it at 1274); ours walked off toward the goal.
 Entity* PatrolReclaimTarget(Sim& sim, Unit* u, PatrolData& p) {
@@ -694,6 +696,8 @@ Entity* PatrolReclaimTarget(Sim& sim, Unit* u, PatrolData& p) {
   std::vector<Entity*> cand;
   sim.entityGrid().GatherBox(boxMn.x, boxMn.z, boxMx.x, boxMx.z, 3, &cand);
   const bool wholeMap = Sim::UseWholeMap(u->army);
+  NoRushCircle nr;  // [norush] the army's circle while its timer runs (the centre read once, 0x62273f..0x62279c)
+  const bool noRush = NoRushCircleOf(sim, u->army, &nr);
   Entity* best = nullptr;
   float bestD = std::numeric_limits<float>::infinity();
   for (Entity* e : cand) {
@@ -736,6 +740,7 @@ Entity* PatrolReclaimTarget(Sim& sim, Unit* u, PatrolData& p) {
     }
     const Vec3& q = e->position;
     if (!sim.map() || !sim.IsWithin(q.x, q.z, 1.0f, wholeMap)) continue;  // IsWithin(1, the army's flag)
+    if (noRush && OutsideNoRush(nr, q.x, q.z)) continue;  // [norush] (Steam 0x622abc..0x622b2a)
     const float dx = u->position.x - q.x, dy = u->position.y - q.y, dz = u->position.z - q.z;
     const float d = (dx * dx + dy * dy + dz * dz) * w;
     if (bestD > d) {
@@ -1802,8 +1807,12 @@ bool RefusesWhileEnhancing(const Unit* u, bool clear, int type) {
 // playable rect (STIMap::IsWithin 0x6efcf9, margin 0, the unit's army's whole-map flag): 0x6efe44, the unit does not
 // take the order. Every way an order reaches a unit goes through it (UNIT_IssueCommand 0x6f12c0: the command
 // stream, the scripts' Issue* functions, the platoons, the factories, the auto-attack).
+// [norush] Right after it, on the same place (0x6efd0x; the Steam build's 0x6f6789..0x6f6803): while the unit's
+// army's no-rush timer runs, a place outside the army's circle is refused too (ai_brain.h NoRushRefuses).
 bool RefusesTargetOutside(Sim& sim, const Unit* u, const Vec3* target) {
-  return target && sim.map() && !sim.IsWithin(target->x, target->z, 0.0f, Sim::UseWholeMap(u->army));
+  if (!target) return false;
+  if (sim.map() && !sim.IsWithin(target->x, target->z, 0.0f, Sim::UseWholeMap(u->army))) return true;
+  return NoRushRefuses(sim, u->army, target->x, target->z);  // [norush]
 }
 
 // ProcessUnitCommand, the Guard case (0x6f08a7: the type switch 0x6efdc2, index type - 2 = 13; IssueGuard, the
@@ -2158,12 +2167,15 @@ static bool ReclaimOrderValid(lua_State* L, const Unit* u, Entity* t);
 
 // UNIT_IssueFactoryCommand 0x6f14d0 for a stream order (command_stream.md 5.5): the command goes to the rally
 // queue of every factory among the units (the orders its products inherit), not to the factories' own queues.
-// (Not built: the army's +0x1c4..+0x1d8 distance test on the target, meaning not traced.)
+// [norush] The army's +0x1c4..+0x1d8 distance test on the target is the no-rush rule (game fix 35, ai_brain.h): with
+// a target (type not 0) whose issue point (+0x18 / +0x20: for a stream order on an entity the stream's own point) is
+// outside the circle of a factory's army while its timer runs, that factory does not get the order.
 std::shared_ptr<UnitCommand> IssueFactoryFromStream(Sim& sim, const std::vector<Unit*>& units,
                                                     const StreamIssueData& d, bool clear) {
   std::shared_ptr<UnitCommand> c;
   for (Unit* u : units) {
     if (u->dead || u->transportedBy) continue;
+    if (d.target.type != 0 && NoRushRefuses(sim, u->army, d.target.pos.x, d.target.pos.z)) continue;  // [norush]
     if (!IsFactoryBuilder(sim, u)) continue;
     if (!c) {
       c = MakeStreamCommand(sim, d);
@@ -3179,17 +3191,60 @@ int l_GetCurrentMoveLocation(lua_State* L) {
   return 1;
 }
 
+// [r17-perf] Round 17 fix 1: the answer from Navigation::CanReach (the same answers, without the search where its
+// answer is known). MOHO64_R17_CANPATH=old answers as before (FindPath and the goal's cell); =ab both, the old one
+// given, every difference logged (R17CanPathAB).
+void R17CanPathAB(Sim& sim, Unit* u, const Vec3& to, bool old, double oldMs);
+int R17Mode(const char* var) {
+  const char* v = getenv(var);
+  return !v ? 0 : std::strcmp(v, "old") == 0 ? 1 : std::strcmp(v, "ab") == 0 ? 2 : 0;
+}
+
 bool CanPath(Sim& sim, Unit* u, const Vec3& to) {
   if (!u->motion.bp || !u->motion.bp->mobile()) return false;
   if (u->motion.bp->motionType == kMotionAir) return true;
-  std::vector<Vec3> path;
   const NamedFootprint& f = UnitFootprint(u);  // (Unit:CanPathTo 0x6cba42: Entity::GetFootprint)
-  if (!sim.navigation().FindPath(f, u->position, to, &path) || path.empty()) return false;
-  // reachable only if the path ends in the goal's cell
-  int gx, gz, ex, ez;
-  GoalCell(f, to.x, to.z, &gx, &gz);
-  GoalCell(f, path.back().x, path.back().z, &ex, &ez);
-  return gx == ex && gz == ez;
+  static const int mode = R17Mode("MOHO64_R17_CANPATH");  // [r17-perf]
+  if (mode == 0) return sim.navigation().CanReach(f, u->position, to);
+  const double t0 = mode == 2 ? prof::NowMs() : 0;
+  std::vector<Vec3> path;
+  bool ok = sim.navigation().FindPath(f, u->position, to, &path) && !path.empty();
+  if (ok) {  // reachable only if the path ends in the goal's cell
+    int gx, gz, ex, ez;
+    GoalCell(f, to.x, to.z, &gx, &gz);
+    GoalCell(f, path.back().x, path.back().z, &ex, &ez);
+    ok = gx == ex && gz == ez;
+  }
+  if (mode == 2) R17CanPathAB(sim, u, to, ok, prof::NowMs() - t0);
+  return ok;
+}
+
+// [r17-perf] MOHO64_R17_CANPATH=ab: CanReach asked too; the calls, the differences (each logged, the first 50) and
+// both ways' times, logged every 2,000 calls and at every difference.
+void R17CanPathAB(Sim& sim, Unit* u, const Vec3& to, bool old, double oldMs) {
+  static uint64_t calls = 0, differ = 0, trues = 0;
+  static double oldTotal = 0, newTotal = 0;
+  const double t0 = prof::NowMs();
+  const bool fast = sim.navigation().CanReach(UnitFootprint(u), u->position, to);
+  newTotal += prof::NowMs() - t0;
+  oldTotal += oldMs;
+  ++calls;
+  trues += old ? 1 : 0;
+  const bool diff = fast != old;
+  if (diff && ++differ <= 50)
+    Logf(LogLevel::Warning, "r17 canpath ab DIFFER tick %u unit %u %s from (%.2f, %.2f) to (%.2f, %.2f): old %d new %d",
+         sim.tick(), u->id, UnitFootprint(u).name.c_str(), u->position.x, u->position.z, to.x, to.z, old ? 1 : 0,
+         fast ? 1 : 0);
+  if (diff || calls % 2000 == 0) {
+    const uint64_t* e = sim.navigation().reachExits;
+    Logf(LogLevel::Info,
+         "r17 canpath ab: tick %u calls %llu differ %llu true %llu; old %.1f ms new %.1f ms; new by start %llu "
+         "goal-cell %llu component %llu sight %llu reached %llu not %llu; labels made %llu, dropped by a change %llu",
+         sim.tick(), (unsigned long long)calls, (unsigned long long)differ, (unsigned long long)trues, oldTotal,
+         newTotal, (unsigned long long)e[0], (unsigned long long)e[1], (unsigned long long)e[2],
+         (unsigned long long)e[3], (unsigned long long)e[4], (unsigned long long)e[5],
+         (unsigned long long)PathGrid::componentBuilds, (unsigned long long)PathGrid::componentDrops);
+  }
 }
 
 int l_CanPathTo(lua_State* L) {

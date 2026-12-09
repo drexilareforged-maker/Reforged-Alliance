@@ -7,7 +7,7 @@ repositories of their own. Download Reforged from [reforgedalliance.com](https:/
 Releases. You need your own copy of Forged Alliance
 (Steam; GOG should work too): no game files are included, and the game's are read from your install.
 
-This source matches game build **ui-49**, the one the Reforged launcher installs.
+This source matches game build **ui-50**, the one the Reforged launcher installs.
 
 ## Built on FA Remastered
 
@@ -23,9 +23,9 @@ note that it describes the engine on its own (single player, on FAF's scripts). 
   games resumed later, an AI taking over a player who drops, rejoining a battle under way) and LAN games
   (`ui/net`, `src/sim`).
 - **The Reforged AI** (`ui/data/reforged/ai.lua`, its slow parts in C++: `src/sim/reforged_ai.cpp`), beside the game's
-  classic AIs. **Switched off for now** (since build ui-48: it could crash long games): `ui/data/reforged/out.lua`
-  makes every Reforged AI seat play the game's own AI of about its strength, and lets no AI take over a player who
-  drops. Delete that file to build the game with it on; it comes back in a later build once fixed.
+  classic AIs. **Out of this build** (since build ui-48) while it is being reworked and tested across maps, and it
+  will return when it passes: `ui/data/reforged/out.lua` makes every Reforged AI seat play the game's own AI of about
+  its strength, and lets no AI take over a player who drops. Delete that file to build the game with it on.
 - **The interface scale** (Options > Interface Scale; `ui/maui/interface_scale.h`), a **Vanilla** game mode that
   leaves every Reforged addition out (`ui/data/reforged/mode.lua`), the campaign started from the launcher, the
   score board and economy panel, attack-move, reclaim labels, area reclaim, hotbuild and more.

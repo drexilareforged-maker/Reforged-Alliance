@@ -127,6 +127,14 @@ class PathGrid {
   // that reads the grids calls ApplyTerrainChanges first.)
   void TerrainChanged(int vx0, int vz0, int vx1, int vz1);
   void ApplyTerrainChanges() const;
+  // [r17-perf] Round 17 fix 1 (archive/ai-plans/round-17-perf.md): the number of the 4-connected component, among the
+  // cells whose terrain caps are not 0, that (x, z) is in; -1 for a cell with caps 0 or off the map. Every step
+  // Navigation's searches take goes to such a cell (a cell that can be stood on has caps; a diagonal step needs both
+  // side cells), so no search reaches a goal in another component than its start's and the start's four neighbours'.
+  // Structures do not count (they only take cells away). Made at the first call; made again after
+  // ApplyTerrainChanges turned a cell's caps to or from 0.
+  int32_t Component(int x, int z) const;
+  inline static uint64_t componentBuilds = 0, componentDrops = 0;  // [r17-perf] (all grids: made, dropped by a change)
   const NamedFootprint& footprint() const { return fp_; }  // the footprint it was made from
   int sizeX = 1, sizeZ = 1;
   bool ignoreStructures = false;  // the footprint's IgnoreStructures flag (Flags & 1)
@@ -143,6 +151,8 @@ class PathGrid {
   mutable std::vector<Rect> pending_;  // origins whose caps are to be taken again (TerrainChanged)
   mutable bool pendingAny_ = false;
   mutable std::vector<uint8_t> cells_;
+  mutable std::vector<int32_t> comp_;  // [r17-perf] Component's numbers (valid while compValid_)
+  mutable bool compValid_ = false;
   std::vector<uint16_t> blocked_;       // land grid
   std::vector<uint16_t> blockedWater_;  // water grid
 };
@@ -194,6 +204,14 @@ class Navigation {
   // Waypoints from `from` to `to` (world positions; the footprint's centre). The last waypoint is
   // `to`, or the nearest reachable cell to it. Returns false when no path exists at all.
   bool FindPath(const NamedFootprint& fp, const Vec3& from, const Vec3& to, std::vector<Vec3>* out);
+  // [r17-perf] Round 17 fix 1: Unit:CanPathTo's answer (sim/commands.cpp CanPath: FindPath, then "the path ends in the
+  // goal's cell") without the path. False at once for a goal cell off the map or one the footprint cannot stand on
+  // (FindPath moves such a goal to a cell that can be stood on, so its path never ends in the goal's cell) and for a
+  // goal in another PathGrid::Component; else FindPath's line of sight, then its A* (the same expansions in the same
+  // order, the same cap) on buffers kept between calls, true when it reaches the goal. reachExits counts the answers:
+  // the start's cell, a goal off the map or not standable, another component, line of sight, reached, not reached.
+  bool CanReach(const NamedFootprint& fp, const Vec3& from, const Vec3& to);
+  uint64_t reachExits[6] = {};
   // Structures: their footprints block movement (and building) until they are gone. fpCaps: the footprint's
   // OccupancyCaps, which pick the occupancy grids (OccLayersOf); none: nothing is held.
   // The original's COGrid keeps one BIT per cell and layer (BitArray2D at ogrid+0x38 land / +0x48 water): occupying
@@ -239,6 +257,8 @@ class Navigation {
   std::map<std::string, std::unique_ptr<PathGrid>> grids_;
   WorkerPool* pool_ = nullptr;
   std::unique_ptr<GridScratch> scratch_;  // the grids' terrain changes (one thread)
+  struct ReachScratch;                    // [r17-perf] CanReach's search buffers (navigation.cpp; one thread)
+  std::unique_ptr<ReachScratch> reach_;
   std::map<std::string, std::pair<uint64_t, uint64_t>> cellCounts_;  // MOHO64_DEBUG_GRIDCHECK: CellCaps (grid, none)
   std::vector<OccupiedRect> structures_;
   std::vector<uint8_t> occ_;       // land grid: the occupancy bit of each map cell

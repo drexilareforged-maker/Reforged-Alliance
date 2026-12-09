@@ -28,10 +28,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "core/log.h"
+#include "core/profile.h"  // [r17-perf] (prof::NowMs: the Battle A/B)
 #include "script/fastlib.h"
 #include "script/script_handle.h"
 #include "script/script_state.h"
@@ -357,7 +361,7 @@ void Fire(const std::vector<BUnit>& shooters, const std::vector<BUnit>& targets,
   }
 }
 
-void RunBattle(std::vector<BUnit>* a, std::vector<BUnit>* b, int advancing, int kite, float gap, float seconds) {
+void RunBattleOld(std::vector<BUnit>* a, std::vector<BUnit>* b, int advancing, int kite, float gap, float seconds) {
   const float dt = 0.5f;
   std::vector<float> dmgA, dmgB;
   for (float t = 0; t < seconds; t = t + dt) {
@@ -395,6 +399,187 @@ void RunBattle(std::vector<BUnit>* a, std::vector<BUnit>* b, int advancing, int 
     }
     if (!hit && closing == 0 && opening == 0) break;  // (nothing can reach and nothing moves: a standoff)
   }
+}
+
+// [r17-perf] Round 17 fix 2 (archive/ai-plans/round-17-perf.md): RunBattleOld's steps with the same floats in the same
+// order, without its per-step work: each side keeps the units not yet dead (hp <= 0 never comes back: a dead unit takes
+// no damage) in index order, so every loop over "all units, the dead skipped" reads the same units in the same order;
+// Fire's list of targets by health is kept from step to step and put in order again by insertion (the order
+// std::stable_sort gives a list in index order is the one by health, then index: one order, whichever way it is made);
+// nothing is allocated after the first step. A side whose reach is short of the gap fires nothing (every shooter that
+// fires has its range at the gap or beyond, so the reach does; a range that is not a number is waited for: such a unit
+// fires at any gap), so the other side's damage is 0 and its health stays: no Fire. A side whose health did not change
+// keeps its Info (it reads only health, damage, range and speed).
+struct BSide {
+  std::vector<BUnit>* u = nullptr;
+  std::vector<int> live;   // the units with !(hp <= 0), by index
+  std::vector<int> order;  // those with hp > 0, by health then index (Fire's stable sort)
+  std::vector<float> dmg;  // the damage taken this step, by index (0 for every unit not in order)
+};
+
+SideInfo InfoOf(const BSide& s, bool* alive, bool* oddRange) {
+  SideInfo f;
+  bool first = true;
+  *alive = false;
+  *oddRange = false;
+  for (int i : s.live) {
+    const BUnit& u = (*s.u)[static_cast<size_t>(i)];
+    *alive = *alive || u.hp > 0;
+    if (u.hp <= 0) continue;
+    if (u.dps > 0 && u.range != u.range) *oddRange = true;
+    if (u.dps > 0) {
+      f.reach = std::max(f.reach, u.range);
+      f.shortest = first ? u.range : std::min(f.shortest, u.range);
+      first = false;
+      f.armed = true;
+    }
+    if (u.speed > 0) {
+      f.slowest = f.moves ? std::min(f.slowest, u.speed) : u.speed;
+      f.moves = true;
+    }
+  }
+  return f;
+}
+
+void FireFast(const BSide& sh, BSide* tg, float gap, float dt) {
+  const std::vector<BUnit>& shooters = *sh.u;
+  const std::vector<BUnit>& targets = *tg->u;
+  std::vector<float>& dmg = tg->dmg;
+  for (int i : tg->live) dmg[static_cast<size_t>(i)] = 0.0f;
+  std::vector<int>& order = tg->order;
+  order.erase(std::remove_if(order.begin(), order.end(), [&](int i) { return !(targets[static_cast<size_t>(i)].hp > 0); }),
+              order.end());
+  for (size_t k = 1; k < order.size(); ++k) {  // (by health, then index)
+    const int v = order[k];
+    const float hv = targets[static_cast<size_t>(v)].hp;
+    size_t j = k;
+    while (j > 0) {
+      const int w = order[j - 1];
+      const float hw = targets[static_cast<size_t>(w)].hp;
+      if (hv < hw || (hv == hw && v < w)) {
+        order[j] = w;
+        --j;
+      } else {
+        break;
+      }
+    }
+    order[j] = v;
+  }
+  if (order.empty()) return;
+  float spread = 0;
+  size_t at = 0;
+  for (int si : sh.live) {
+    const BUnit& u = shooters[static_cast<size_t>(si)];
+    if (u.hp <= 0 || u.dps <= 0 || u.range < gap) continue;
+    const float shot = u.dps * u.acc * dt;
+    spread = spread + shot * (1.0f - kFocus);
+    float left = shot * kFocus;
+    while (left > 0 && at < order.size()) {
+      const size_t t = static_cast<size_t>(order[at]);
+      const float need = targets[t].hp - dmg[t];
+      if (left < need) {
+        dmg[t] += left;
+        left = 0;
+      } else {
+        dmg[t] += need;
+        left -= need;
+        ++at;
+      }
+    }
+  }
+  int standing = 0;
+  for (int t : order)
+    if (targets[static_cast<size_t>(t)].hp - dmg[static_cast<size_t>(t)] > 0) ++standing;
+  if (standing > 0) {
+    const float each = spread / static_cast<float>(standing);
+    for (int t : order)
+      if (targets[static_cast<size_t>(t)].hp - dmg[static_cast<size_t>(t)] > 0) dmg[static_cast<size_t>(t)] += each;
+  }
+}
+
+void RunBattleFast(std::vector<BUnit>* a, std::vector<BUnit>* b, int advancing, int kite, float gap, float seconds) {
+  const float dt = 0.5f;
+  BSide A, B;
+  for (BSide* sd : {&A, &B}) {
+    sd->u = sd == &A ? a : b;
+    sd->dmg.assign(sd->u->size(), 0.0f);
+    for (int i = 0; i < static_cast<int>(sd->u->size()); ++i) {
+      const float hp = (*sd->u)[static_cast<size_t>(i)].hp;
+      if (!(hp <= 0)) sd->live.push_back(i);
+      if (hp > 0) sd->order.push_back(i);
+    }
+  }
+  SideInfo ia, ib;
+  bool aliveA = false, aliveB = false, oddA = false, oddB = false, changedA = true, changedB = true;
+  for (float t = 0; t < seconds; t = t + dt) {
+    if (changedA) ia = InfoOf(A, &aliveA, &oddA);
+    if (changedB) ib = InfoOf(B, &aliveB, &oddB);
+    changedA = changedB = false;
+    if (!ia.armed && !ib.armed) break;
+    if (!aliveA || !aliveB) break;
+    float closing = 0, opening = 0;
+    const bool aKites = (kite & 1) && ia.moves && ia.reach > ib.reach && ia.slowest >= ib.slowest;
+    const bool bKites = (kite & 2) && ib.moves && ib.reach > ia.reach && ib.slowest >= ia.slowest;
+    if ((advancing & 1) && ia.moves && ia.armed && gap > ia.shortest && !aKites) closing += ia.slowest * dt;
+    if ((advancing & 1) && ia.moves && ia.armed && aKites && gap > ia.reach) closing += ia.slowest * dt;
+    if ((advancing & 2) && ib.moves && ib.armed && gap > ib.shortest && !bKites) closing += ib.slowest * dt;
+    if ((advancing & 2) && ib.moves && ib.armed && bKites && gap > ib.reach) closing += ib.slowest * dt;
+    if (aKites && gap < ia.reach) opening += ia.slowest * dt;
+    if (bKites && gap < ib.reach) opening += ib.slowest * dt;
+    const float before = gap;
+    gap = std::max(0.0f, gap - closing + opening);
+    if (aKites && opening > 0 && gap > ia.reach && before <= ia.reach) gap = ia.reach;
+    if (bKites && opening > 0 && gap > ib.reach && before <= ib.reach) gap = ib.reach;
+    const bool fireA = ia.armed && (oddA || !(ia.reach < gap)), fireB = ib.armed && (oddB || !(ib.reach < gap));
+    if (fireA) FireFast(A, &B, gap, dt);
+    if (fireB) FireFast(B, &A, gap, dt);
+    bool hit = false;
+    for (BSide* sd : {&A, &B}) {
+      if (!(sd == &A ? fireB : fireA)) continue;  // (no damage taken: health as it was)
+      bool& changed = sd == &A ? changedA : changedB;
+      for (int i : sd->live) {
+        const float d = sd->dmg[static_cast<size_t>(i)];
+        if (d > 0) hit = true;
+        if (!(d == 0.0f)) changed = true;
+        (*sd->u)[static_cast<size_t>(i)].hp -= d;
+      }
+      if (changed)
+        sd->live.erase(std::remove_if(sd->live.begin(), sd->live.end(),
+                                      [&](int i) { return (*sd->u)[static_cast<size_t>(i)].hp <= 0; }),
+                       sd->live.end());
+    }
+    if (!hit && closing == 0 && opening == 0) break;  // (nothing can reach and nothing moves: a standoff)
+  }
+}
+
+// MOHO64_R17_BATTLE=old: RunBattleOld; =ab: both, on copies, every unit's health compared bit for bit (the
+// differences logged, the counts every 20,000 calls); else RunBattleFast.
+void RunBattle(std::vector<BUnit>* a, std::vector<BUnit>* b, int advancing, int kite, float gap, float seconds) {
+  static const int mode = [] {
+    const char* v = std::getenv("MOHO64_R17_BATTLE");
+    return !v ? 0 : std::strcmp(v, "old") == 0 ? 1 : std::strcmp(v, "ab") == 0 ? 2 : 0;
+  }();
+  if (mode == 0) return RunBattleFast(a, b, advancing, kite, gap, seconds);
+  if (mode == 1) return RunBattleOld(a, b, advancing, kite, gap, seconds);
+  static uint64_t calls = 0, differ = 0;
+  static double oldMs = 0, newMs = 0;
+  std::vector<BUnit> a2 = *a, b2 = *b;
+  const double t0 = prof::NowMs();
+  RunBattleOld(a, b, advancing, kite, gap, seconds);
+  const double t1 = prof::NowMs();
+  RunBattleFast(&a2, &b2, advancing, kite, gap, seconds);
+  newMs += prof::NowMs() - t1;
+  oldMs += t1 - t0;
+  ++calls;
+  bool same = a2.size() == a->size() && b2.size() == b->size();
+  for (size_t i = 0; same && i < a->size(); ++i) same = std::memcmp(&(*a)[i].hp, &a2[i].hp, sizeof(float)) == 0;
+  for (size_t i = 0; same && i < b->size(); ++i) same = std::memcmp(&(*b)[i].hp, &b2[i].hp, sizeof(float)) == 0;
+  if (!same && ++differ <= 50)
+    Logf(LogLevel::Warning, "r17 battle ab DIFFER call %llu: %zu v %zu units, advancing %d kite %d gap %.3f seconds %.1f",
+         static_cast<unsigned long long>(calls), a->size(), b->size(), advancing, kite, gap, seconds);
+  if (!same || calls % 20000 == 0)
+    Logf(LogLevel::Info, "r17 battle ab: calls %llu differ %llu; old %.1f ms new %.1f ms",
+         static_cast<unsigned long long>(calls), static_cast<unsigned long long>(differ), oldMs, newMs);
 }
 
 void Losses(const std::vector<BUnit>& s, float* lost, float* left) {

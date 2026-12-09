@@ -8,6 +8,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <algorithm>
+#include <cstdlib>  // [minimap] (std::getenv)
 #include <mmsystem.h>
 
 #include "user/keymap.h"
@@ -16,6 +17,22 @@ namespace moho::ui {
 namespace {
 
 Window* g_mainWindow = nullptr;  // (the program's own window, for the tests' moho64ui_WindowProbe / Poke)
+
+// [minimap] (tests only, 2026-12-09) MOHO64UI_HIDDEN_WINDOW=1: the window is made, its swap chain and every frame as a
+// player's, but it is never shown (nor made a full screen, maximized or brought in front), as the world picture's own
+// invisible window of a run without --window: a live window's drawing tested on a PC someone is using. Never in the
+// release build (REFORGED_RELEASE): a player's window always shows.
+bool HiddenForTests() {
+#ifdef REFORGED_RELEASE
+  return false;
+#else
+  static const bool on = [] {
+    const char* v = std::getenv("MOHO64UI_HIDDEN_WINDOW");
+    return v && *v && *v != '0';
+  }();
+  return on;
+#endif
+}
 
 UiEvent MouseEvent(WPARAM wp, LPARAM lp) {
   UiEvent e;
@@ -452,7 +469,7 @@ int Window::RefreshRate() {
 }
 
 void Window::SetMode(bool full, int width, int height, const Screen* on) {
-  if (!hwnd_) return;
+  if (!hwnd_ || HiddenForTests()) return;  // [minimap] (a hidden test window stays as it was made)
   HWND hwnd = static_cast<HWND>(hwnd_);
   MONITORINFO screen{};
   screen.cbSize = sizeof screen;
@@ -574,7 +591,7 @@ bool Window::Create(int width, int height, const char* title, Callbacks cb, bool
 }
 
 void Window::Show() {
-  if (!hwnd_) return;
+  if (!hwnd_ || HiddenForTests()) return;  // [minimap] (never shown)
   // (a framed window that was maximized when it was last open opens so: RememberPlace)
   const bool maximized = !fullScreen && !noActivate && windowed_.maximized;
   ShowWindow(static_cast<HWND>(hwnd_), noActivate ? SW_SHOWNOACTIVATE : maximized ? SW_SHOWMAXIMIZED : SW_SHOW);
@@ -711,9 +728,9 @@ int l_WindowPoke(lua_State* L) {
   } else if (what == "move") {
     SetWindowPos(hwnd, nullptr, a, b, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
   } else if (what == "maximize") {
-    ShowWindow(hwnd, SW_MAXIMIZE);
+    if (!HiddenForTests()) ShowWindow(hwnd, SW_MAXIMIZE);  // [minimap]
   } else if (what == "restore") {
-    ShowWindow(hwnd, SW_RESTORE);
+    if (!HiddenForTests()) ShowWindow(hwnd, SW_RESTORE);  // [minimap]
   } else if (what == "altenter") {
     SendMessageW(hwnd, WM_SYSKEYDOWN, VK_RETURN, static_cast<LPARAM>(1) << 29);
     SendMessageW(hwnd, WM_SYSKEYUP, VK_RETURN, static_cast<LPARAM>(0xE0000000u));

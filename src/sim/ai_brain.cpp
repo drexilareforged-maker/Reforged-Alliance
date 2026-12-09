@@ -799,6 +799,38 @@ bool NoRushOf(const Sim& sim, int army, int* ticks, float* radius, float* offX, 
   return true;
 }
 
+// [norush] (ai_brain.h) The timer as GetNoRushTicks counts it at this moment (a stream order between beats and a
+// script's order inside a beat alike: the same number the interface shows); the centre as the original adds it,
+// start + offset in floats (0x6f67ba / 0x6f67c4).
+bool NoRushCircleOf(const Sim& sim, const Army* army, NoRushCircle* out) {
+  if (!army) return false;
+  const std::vector<BrainState>& states = States(sim);
+  const int i = army->index - 1;
+  if (i < 0 || static_cast<size_t>(i) >= states.size()) return false;
+  const BrainState& st = states[static_cast<size_t>(i)];
+  if (st.noRushStart <= 0) return false;  // (Off: never a timer; the common case, one read)
+  if (static_cast<long long>(st.noRushStart) - static_cast<long long>(sim.tick()) <= 0) return false;
+  out->x = army->startX + st.noRushOffX;
+  out->z = army->startZ + st.noRushOffZ;
+  out->radius = st.noRushRadius;
+  return true;
+}
+
+// [norush] dx and dz as the original subtracts them (centre - place), dz^2 + dx^2, sqrt (0x40eaf0: fsqrt of the float),
+// then "ja": outside only when the distance is greater (a NaN compares unordered: inside). (The unit's test stores
+// the root as a float first, 0x6f67eb; the factory's and GetBlipsInRange's compare the x87 root itself; the two can
+// part only for a distance within a float's last bit of the radius: taken as the float here.)
+bool OutsideNoRush(const NoRushCircle& c, float x, float z) {
+  const float dx = c.x - x, dz = c.z - z;
+  const float d = std::sqrt(dz * dz + dx * dx);
+  return d > c.radius;
+}
+
+bool NoRushRefuses(const Sim& sim, const Army* army, float x, float z) {
+  NoRushCircle c;
+  return NoRushCircleOf(sim, army, &c) && OutsideNoRush(c, x, z);
+}
+
 void RegisterBrainBindings(lua_State* L) {
   SetMethod(L, "CAiBrain", "IsOpponentAIRunning", l_IsOpponentAIRunning);
   SetMethod(L, "CAiBrain", "SetCurrentPlan", l_SetCurrentPlan);

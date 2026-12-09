@@ -62,6 +62,7 @@ The game, `build-ui/moho64ui.exe`:
 | ui-47 (2026-12-08) | 09dc0047... (the release engine: ui-46's + the two fixes below) | three reports from a player (Robogear) before the next update. The selection box: a unit is in it when its middle OR the place it stands at (where its icon and health bar are drawn) shows inside; before, only the middle of its model's box counted, so a box over a commander's lower part passed him by (render/world.cpp World::UnitsIn [boxsel]; ui/tests/box_select.lua: the lower part, the middle, beside him; it failed before the fix). The UEF gauss shells (the Striker, the Pillar, the UEF ships: TDFGauss01's two trails): the hairline trail gauss_cannon_polytrail_01 (0.016 wide, 0.45 s) is no longer drawn as a hot tracer, whose least width of a pixel and heat made it a bright yellow line some 11 map units long behind every shell (a column of tanks joined them into one beam); it is drawn as its file says, never under half a pixel wide and dimmed by what it lacks in width, a smooth faint streak; the short wide _02 stays the shell's glowing tracer (render/ribbons.cpp ReadKind/Lay [tracerhair]; seen in windowed captures, ui/tests/shells_picture.lua). Our own panels on the original game's scripts, which lack FAF's helpers they were made with: the replay timeline failed to load in every replay ("Error importing /lua/ui/controls/ninepatch.lua"), the report's question, the photo mode, the command palette and the radial ping failed as they opened. Now: our own nine-patch (ui/data/lua/ninepatch.lua: NinePatch, PanelFrame, DialogFrame), stock-layer hooks adding LayoutHelpers.ScaleNumber/InvScaleNumber and Tooltip.AddControlTooltipManual (ui/data/stock/hook/lua/maui/layouthelpers.lua, ui/game/tooltip.lua), our own input dialog for the report, the original's small button for Take Photo, the key action names from keydescriptions, the ping's own army from GetArmiesTable, FAF's escape stack used only where it exists (ui/tests/panels_stock.lua: 17 checks, no script warnings). Snapshot work/ai-ladder/snap-rel47 = snap-rel45 + those interface files; AI as ui-45/46 |
 | ui-48 (2026-12-08) | 09dc0047... (the release engine, as ui-47) | the Reforged AI out for now (the user: "our reforged ai is broken and causing the game to crash after sometime ... remove the reforged AI for now. We will bring it back once fixed"): the build's ui/data holds reforged/out.lua, so data/fixes-stock's aibrain.lua plays the game's own AI for every Reforged key (Novice easy, Apprentice and Intermediate medium, Advanced and Extreme adaptive), from any launcher, rehost or resume, and lets no AI take over a player who leaves (the game's own rule: the army is defeated; with Share on Defeat its units go to a teammate); the game's lobby lists only its own AIs (aitypes.lua hook). The development source has no out.lua. The Fatboy model credited to its maker, mochegonni (data/art/CREDITS.txt). Checked: an AI-against-AI game keyed Reforged Intermediate against Advanced played to a win at 18:25 by the game's own AIs, no Reforged AI started; online_test -LeaveAt 150 (the leaver's army defeated at tick 155, the host plays to 850, 11 ok each); -Rejoin equal over 1,122 beats (the rejoined player has no army, as expected). |
 | ui-49 (2026-12-09) | 6534cc84... (the release engine: ui-48's + game fix 34, built from a frozen copy of the source) | game fix 34 (below): the crash of the user's game of 2026-12-08 08:34, which could close a long game with any opponents. A debris shell's launcher that is no unit is now kept until its last shell is deleted. The scripts are ui-48's (the Reforged AI still out). Checked: every beat's fingerprint equal to ui-48's engine to tick 12,000 in both orders (8 classic AIs, Seton's Clutch); with the dead-object trap, ui-48's engine faults at tick 1557 and ui-49's plays 3 maps to 30:00; without it, ui-48's engine crashed in 1 of 3 games at the user's own address and ui-49's played 7 of 7 to 30:00; the game keyed Reforged played by the classic AIs; online_test -LeaveAt 150 and -Rejoin as ui-48's; app_test 108 ok. |
+| ui-50 (2026-12-09) | d6319768... (the release engine, built from a frozen copy of the source, `work/r17/src-ui50`) | ui-49 + game fix 35 (No Rush holds: orders, factory rallies, patrols and weapons outside the circle are refused until the timer ends), round-17 ports 1–3 (smoother games with AI players: CanPathTo without the search where its answer is known, the battle predictor without allocations, the sound bookkeeping by halving), game fix 36 (opening the minimap no longer crashes the game), and the hotkey presets (Options → Interface → Hotkey Preset or Key Bindings (F1): Original, Reforged (Alt) as before and the default, Reforged (single key: E extractor, R power, F land factory and so on, Shift queues five), any action or build family on any key; `ui/data/reforged/hotkeys.lua`, hooks of keymapper, keyactions, keydescriptions, options, construction and the key bindings dialog). The scripts are ui-48's plus the presets' eight files (the Reforged AI still out). Checked: every beat's fingerprint equal to ui-49's engine with No Rush off (12,002 of 12,002 lines in both orders); with the dead-object trap 3 maps to 30:00 and without it 2 more games, no crash; the No Rush test 12/12 and 20/21 in both modes (the known coarse wreck check); the reported 4v4 lobby 6,000 ticks with 0 beats over 100 ms; reforged_hotkeys 112 ok (17 in Vanilla), reforged_qol 41 ok, reforged_features 36 ok and 1 known miss of the released layout (also on ui-49; 37 ok without `reforged/out.lua`); minimap_open 12 ok twice in a live window; the game keyed Reforged played by the classic AIs; online_test -Direct and -Rejoin as ui-49's; app_test 108 ok. |
 | ui-36 (2026-12-01) | a3008249... | the QoL list's in-game parts, ours (game fix 27): score board, economy panel with one-click extractor upgrades, stall warning, Notify, map painting, hotkey labels, commander upgrades on one bar, range rings of any unit under the mouse, strategic icon size, chat mute and cooldown and commands; decapitation, the overflow switch, the reconnect window; UI mods and muted players from the launcher; the server's notice in a running game; the Reforged AI as ui-35's (v3) |
 | ui-35 (2026-12-01) | 5c40dfb2... | live replays, a replay played as its file grows (game fix 25); the score panel's clock says the real game speed beside the one asked for (game fix 26); the Reforged AI as ui-34's (v3: the new core waits for its tuning) |
 | ui-34 (2026-12-01) | f757d8cc... (the program as ui-30's) | the commander's build menu there at the start without a click; engineering drones for every faction as a lobby option, ours; the game speed adjustable from the launcher's lobby (game fix 24) |
@@ -1027,3 +1028,148 @@ The crash of the user's game of 2026-12-08 08:34 (ui-43, Seton's Clutch, 7 Inter
     - Original order: 6 games, 2 a map (1 with the trap).
     - Held script entities at once: 9 to 74 a game.
   - **Without the trap**, the unfixed exe (`3F9C27E3`) crashed in 3 of 6 games on SCMP_009 (seeds 51 to 56, minutes 7, 7 and 20), at the user's own offset and address (`+0x2acad3`, reading `0xffffffff3e800008`). The fixed exe played the same 6 seeds to 30:00.
+
+### Round 17 port 1: CanPathTo without the search where its answer is known (2026-12-09, in build ui-50, the release engine `d6319768`; also in the dev build `build-ui` `EB537575`)
+
+Round 17's measurements (`archive/ai-plans/round-17-perf.md`): `Unit:CanPathTo` was the largest part of the AI's time. It was 95% of the Advanced army's step and every beat over 250 ms of 8 x Advanced on Seton's Clutch. Each call ran `Navigation::FindPath` (a whole-map A* on a 9 MB buffer filled anew), then asked whether the path ended in the goal's cell (`sim/commands.cpp` CanPath).
+
+- **What it does now** (`src/sim/navigation.cpp` `Navigation::CanReach`, `PathGrid::Component`; `src/sim/commands.cpp` CanPath; every edit marked `[r17-perf]`): the same answer, without the search where the answer is known.
+  - **A goal cell off the map, or one the unit cannot stand on:** false at once. FindPath moved such a goal to the nearest cell that can be stood on, so its path never ended in the goal's cell.
+  - **A goal in another component than the start's cell and its four neighbours:** false at once.
+    - The components are the 4-connected groups of the grid's cells that have terrain caps.
+    - They are made at the first call, and made again after `ApplyTerrainChanges` turns a cell's caps to or from 0 (a building flattening the ground).
+    - Structures do not count: they only take cells away, and every step of a search goes through cells that have caps.
+  - **Otherwise:** FindPath's own line-of-sight test, then its A* node for node (the same open-list order and the same expansion cap). The A* runs on buffers kept between calls, stamped per search, and answers true when it reaches the goal.
+- **Switches:**
+  - `MOHO64_R17_CANPATH=old` keeps the old way.
+  - `=ab` runs both and gives the old answer. Every difference is counted and logged (the first 50 in full). Every 2,000 calls it logs both times, how the new way answered, and how often the components were made and dropped.
+- **Checked** (headless, BelowNormal in one gamelock slot, this PC; the ab runs with build-perf `1A1368B9` and `0911EBCD`):
+  - **Differences:** none, in every game.
+
+    | Game | Calls | Old | New |
+    |---|---|---|---|
+    | 8 x Advanced, Seton's Clutch, seed 777, to 40:00 | 274,000 | 788.6 s | 116.3 s |
+    | 8 x Intermediate, the same, to 40:00 | 104,000 | 382.5 s | 1.4 s |
+    | SCMP_020 (water, separate land), six of mixed levels, to 17:27 | 1,102,000 | 3,285.5 s | 2.2 s |
+    | SCMP_011 (40 km water), eight of mixed levels, to 16:14 (stopped there: the old way took 8 ms a call) | 518,000 | 3,748.7 s | 2.5 s |
+    | X1MP_004 (a reef, two starts on islands of their own), four, to 20:00 | 214,000 | 341.4 s | 1.3 s |
+    | SCMP_010 (islands), five of every level, to 20:00 | 24,000 | 31.9 s | 6.2 s |
+
+  - **Components after terrain changes:** made again 105 times in the Intermediate game, 66 on SCMP_010 and 13 on X1MP_004.
+  - **Fingerprints, parallel order:** 8 x Advanced, 40:00, every beat's fingerprint. The unported build (`build-crash`, `C95BCB3A`, fix 34) against the ported one: 24,001 of 24,001 beats equal, and all 4,838 AI lines.
+  - **Fingerprints, original order:** 8 x Advanced to 15:00 in the original order: 9,001 of 9,001 beats equal, and 1,640 of 1,640 AI lines.
+
+### Round 17 port 2: the battle predictor without allocations (2026-12-09, in build ui-50, the release engine `d6319768`; also in the dev build `build-ui` `EB537575`)
+
+- **What changed** (`src/sim/reforged_ai.cpp` `RunBattleFast`, `FireFast`, `InfoOf`): command.lua's Predict calls `ReforgedFast.Battle` about 660,000 times in a 40-minute 8 x Advanced game.
+  - Nothing is allocated or rescanned at each step.
+  - A side keeps its live units and its fire order as lists, changed as units die. The fire order is by health, then index, which is what the old stable sort gave.
+  - A side whose reach is short of the gap does not fire. A guard covers an odd range.
+  - A side's summary is worked out again only when its health has changed.
+  - The floats are the same operations in the same order.
+- **Switches:**
+  - `MOHO64_R17_BATTLE=old` keeps the old way.
+  - `=ab` runs both on copies and compares every unit's health bit for bit. It logs the counts every 20,000 calls.
+- **Checked:**
+  - **Differences:** none, in every game. Old against new time:
+    - 8 x Advanced to 40:00: 660,000 calls; 617.3 s against 12.2 s, 50 times less.
+    - SCMP_020: 80,000 calls; 26.7 s against 0.3 s.
+    - X1MP_004: 60,000 calls.
+    - SCMP_010: 80,000 calls.
+  - **Fingerprints:** the same games as port 1, both orders: every beat equal.
+
+### Round 17 port 3: the sound bookkeeping by halving (2026-12-09, in build ui-50, the release engine `d6319768`; also in the dev build `build-ui` `EB537575`; the host only)
+
+- **What was slow:** in a run without a window no mixer runs, so no voice ever ends. Every cue then swept every handle and asked `Mixer::Alive` of each of its voices, which scanned all voices under a lock. The time grew with the square of the cues played.
+- **What changed** (`ui/sound/mixer.cpp` `FindVoice`, `AnyAlive`; `ui/sound/sound_system.cpp` PlayCue):
+  - The mixer's voices are kept in id order, so `Start`, `Place`, `PlaceOf`, `Alive` and `Ready` find a voice by halving.
+  - `AnyAlive` takes one lock for a whole handle.
+  - Nothing of the simulation is touched.
+- **Checked:**
+  - **The 2,000-unit scene of 2026-12-08** (a scratch copy of `ui/tests/reddit_pictures.lua`, headless, 45 s of game, about 18,500 cues):
+    - 957 s real became 33 s;
+    - long frames went from 285 to 2;
+    - the longest frame went from 11,287 ms to 149 ms.
+  - **The sound tests:** `sound`, `sound_device`, `sound_banks` and `sound_loops` give the same verdicts on the unported and the ported build (29, 12, 17 and 10 ok). On both builds `sound_loops` fails "the four structures' hums run": a fault already there, not this change's.
+  - **Not checked yet:** the sweep in a game in a window (`MOHO64UI_LONG_FRAMES`), which needs the user's desktop.
+
+### Game fix 35: No Rush keeps the armies home (2026-12-09, in build ui-50, the release engine `d6319768`; also in the source; the release patch `work/report-timevans/norush.patch`)
+
+A player's report of 2026-12-08: an online 4v4 on Seton's Clutch with No Rush 20 against classic cheating AIs (ui-43), "peace time isn't working".
+
+- **What was wrong:** only the view knew the rule: the circle (`range_rings.cpp`), the countdown and the end message (the stock `score.lua`). No order, weapon or patrol asked the army's timer.
+  - So orders went anywhere during the No Rush time, and the classic AIs attacked.
+  - The reported lobby, played headless on ui-48's release engine (`09DC0047`) without the mod: the AIs killed two idle human commanders at about 6:40 and 9:40 of the 20 minutes.
+- **What the original does:** read in the Steam build's `SupremeCommander.exe` (2011-08-29); the notes are in `src/sim/ai_brain.h`.
+  - Four places read the army's timer (+0x1cc) and its circle: the start plus the map's offsets, and the radius `norushradius`, 100 by default.
+  - Outside means sqrt(dz² + dx²) > radius.
+  - **ProcessUnitCommand:** a unit refuses an order whose target (an entity's place, else the point) lies outside. This covers every path: players, scripts, platoons, the auto-attack.
+  - **UNIT_IssueFactoryCommand:** a factory's rally order outside is not given.
+  - **EvaluatePatrolReclaimAttack:** a patrol passes over candidates outside.
+  - **Unit::GetBlipsInRange:** weapons leave out enemies standing outside.
+  - Nothing stops or moves a unit standing outside.
+- **The fix** (every edit marked `[norush]`):
+  - `src/sim/ai_brain.h` / `.cpp`: `NoRushCircleOf`, `OutsideNoRush` and `NoRushRefuses`, the timer counted as `GetNoRushTicks` counts it.
+  - `src/sim/commands.cpp`: `RefusesTargetOutside`, `IssueFactoryFromStream` and `PatrolReclaimTarget`.
+  - `src/sim/build.cpp`: `IssueFactoryCommand` and `l_IssueMoveOffFactory`.
+  - `src/sim/combat.cpp`: `BlipsInRange`.
+  - `src/sim/transport.cpp`: the scripts' transport, unload, ferry and teleport orders.
+  - With the option Off, or after the timer, it is one read and changes nothing. No script changes.
+- **Checked** (this PC; builds `65C6B37C`, the dev source before the fix, and `E46E8597`, with it; ui-48's release scripts):
+  - **A test game:** Seton's Clutch with NoRushOption 5, the player's orders by the mouse on the world view, the AI's by the scripts' `IssueMove` and co., in both modes (Reforged and Vanilla). Every expected verdict held with the fix:
+    - **Refused:** the player's move, attack-ground and attack orders outside; the scripts' moves outside for an AI unit, an AI commander and a player's tank; the scripts' attack and attack-move outside.
+    - **Still taken:** the same orders inside, and the move inside of a unit standing outside.
+    - **Factories:** the engineers built after a rally order outside, the player's or the scripts', stayed by their factories.
+    - **Weapons:** our tank inside had no target in 10 of 10 samples, the enemy structure 12 away being outside. It had one in 10 of 10 after 5:00.
+    - **Patrol:** the engineer left the wreck outside until 5:00 and reclaimed it after.
+    - **After 5:00:** everything taken as normal.
+    - One check of the fixed game reads "failed": "the wreck inside gone". The 50-mass wreck was reclaimed, but an 8-mass rock lies in the same 2-unit square. The check is too coarse.
+    - On ui-48's engine all 12 "refused", "no target" and "wreck still there" checks of the timer failed, in both modes. That makes 15 failed checks in all in Reforged and 13 in Vanilla, with the coarse wreck check and, in Reforged, the outside structure destroyed before 5:00.
+  - **The AIs:**
+    - 7 classic AIs plus an idle human, NoRushOption 5: on the unfixed build they had up to 8–27 mobile units and 5–12 structures outside during the timer.
+    - With the fix: 0 structures, and mobile units only in one army (up to 4, idle interceptors and a bomber after their roll-off, at most 5.4 beyond the rim, no order).
+    - The reported lobby with No Rush 20: all four human commanders alive at 9:54.
+  - **Option Off, the same game:** every beat's fingerprint equal, unfixed against fixed, SCMP_009 seed 31, 7 classic AIs and an idle human.
+    - Parallel order, Reforged, 12,000 ticks: 12,002 of 12,002 lines.
+    - Parallel order, Vanilla, 12,000 ticks: 12,002 of 12,002.
+    - Original order, Reforged, 6,000 ticks: 6,002 of 6,002.
+    - The army log lines too: 1,110, 1,110 and 551 of the same.
+  - **Option on, the same game twice** (fixed build, NoRushOption 5, 6,000 ticks): 6,002 of 6,002 fingerprint lines each in parallel Reforged, parallel Vanilla and original Reforged. Against the unfixed build the game parts at beat 570.
+- **For a release tree:** `norush.patch` (unified diff, `patch -p1` from a source root) applies to `work/r17/src-fix34` as it is.
+  - Five of the six files are identical there.
+  - `commands.cpp` differs only by round-17 port 1 (`[r17-perf]`).
+- **Not built:** the interface's waypoint-drag test (`0x8b0ee0`, the note in `ui/user/user_units.cpp`). The original's interface does not send a dragged waypoint outside the circle; its simulation, like ours, accepts the message. It is an interface-only follow-up.
+
+### Game fix 36: the minimap's ground no longer drawn inside the window's open frame (2026-12-09, in build ui-50, the release engine `d6319768`; also in the source; the patch `work/minimap/minimap.patch`)
+
+A player's report, "opening the mini map causes the game to crash", came with no log. It is reproduced here: an access
+violation in the NVIDIA driver (`nvwgf2umx.dll+0x43ed0c`, reading `0x28`), the same unexplained crash as in the
+2026-12-06 interface-scale runs.
+
+- **When:** every game played in a window, the first time the minimap's ground is drawn after the game's opening:
+  the first opening, or the game's start with the minimap on. While it is open the ground is drawn again when the
+  minimap or the window is resized, when the interface scale changes, every quarter hour of the day-night clock, and
+  when the weather or the playable area changes. The crash leaves the minimap setting unsaved, so the next game
+  starts with it off again.
+- **What was wrong:** the custom names and control groups ask for the life bars' anchors every frame. That is every
+  game, because the original's `gamemain.lua` names the commander after its player. The request
+  (`WorldPicture::LifeBarAnchors` / `PrepareWorld`) begins the window's frame, and the interface draws the minimap
+  before `DrawToWindow` ends that frame. Inside it `SetPhotoWindow` refused, and `DrawMinimap`'s fallback resized the
+  window's swap chain and began a second frame. Headless runs draw no frames until the last, so no test met it.
+  Inherited from upstream `7fd310d`; every build up to ui-49 has it.
+- **The fix** (`render/world_picture.cpp`, `WorldPicture::DrawMinimap`, 11 lines marked `[minimap]`): a frame begun by
+  `LifeBarAnchors` is ended unseen before the ground is drawn, as `TakePhoto`, `FocusAt` and `SwapMap` already do.
+  The ground is then drawn between frames, and the next `DrawToWindow` prepares its own frame. Cost, only in the few
+  frames that draw the ground anew: the world prepared twice, one empty frame to the card, one frame of temporal
+  history slightly off.
+- **Test switch** (`ui/app/window.cpp`, `[minimap]`): `MOHO64UI_HIDDEN_WINDOW=1` makes the live window with its swap
+  chain and frames but never shows it; compiled out under `REFORGED_RELEASE`. Caution: `Window::HoldPointer` still
+  moves the real cursor; a hidden test that holds the pointer across frames could move the user's.
+- **Checked** on an RTX 3080 in the hidden live window with snap-rel48's scripts (builds: unfixed `985A8815`, fixed
+  `96ACB18C`): the new `ui/tests/minimap_open.lua` crashed before the fix (ticks 80 and 69) and passes 12 ok, 0 failed
+  after it, also with the minimap on at the start, at scales 1.5 and 2.5, at 1280x720 and 3840x2160, in Vanilla, with
+  the dead-object trap, headless and in a replay. `game.lua` crashed at its minimap step before and finishes after
+  (211 ok, 6 failed: the 5 known and SetFocusArmy, which the test's cheats allow). Nothing the simulation reads
+  changed.
+- **Not covered:** a visible or full-screen window, graphics cards other than this one, online sessions, the second
+  screen's minimap.

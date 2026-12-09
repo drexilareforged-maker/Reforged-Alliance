@@ -2445,6 +2445,17 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
     c.pitch = 3.14159265f / 2;
     c.fovY = 0.05f;
     c.distance = (z1 - z0) * 0.5f / std::tan(c.fovY * 0.5f);
+    // [minimap] (2026-12-09, a player's "opening the mini map causes the game to crash") not inside a frame LifeBarAnchors
+    // began: in a window it begins the window's frame for the custom names and the control groups' numbers (every game:
+    // the original's gamemain OnFirstUpdate names the commander after its player), and the interface draws the minimap
+    // after that, before DrawToWindow ends the frame. There SetPhotoWindow refused (between frames only) and the fallback
+    // below resized the window's swap chain under the open frame and began a second frame inside it (the NVIDIA driver's
+    // access violation in nvwgf2umx.dll, reading 0x28). Ended unseen first, as TakePhoto, FocusAt and SwapMap end it; the
+    // next DrawToWindow prepares its own (the world twice in the frames the ground is drawn anew: few).
+    if (m.prepared) {
+      m.device->EndFrame(nullptr, false);
+      m.prepared = false;
+    }
     // [spikes] drawn into the device's picture of its own at the minimap's size (SetPhotoWindow), not into the window
     // resized to it: the window was resized twice for every redraw (to the minimap's size and back for the next frame),
     // each time waiting for the card and making the swap chain's buffers anew. Where the device cannot, as before.
