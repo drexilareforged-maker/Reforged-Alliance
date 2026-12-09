@@ -60,6 +60,12 @@ class Entity : public ScriptObject {
   // Its place in Sim::owned_ (0xffffffff: not recorded): the purge deletes an entity that is no unit there, by
   // its kind's level (Sim::FreeDeadLevel, Sim::ProcessDestroyQueue). Nothing in the simulation reads it.
   uint32_t ownedSlot = 0xffffffffu;
+  // How many shells not yet deleted name it as their launcher, when it is no unit (Entity:CreateProjectile on a
+  // script entity, a prop, ...: the script entity of a unit's death explosion throws the debris,
+  // defaultexplosions.lua). While any does, the purge does not delete it (heldForShells): the deletion of its last
+  // such shell does (Sim::ProcessDestroyQueue). A unit is never deleted during the game and is not counted.
+  uint32_t shellsNamingIt = 0;
+  bool heldForShells = false;
   enum class Kind { Entity, Unit, Prop, Projectile, Shield, Blip, Beam };
   Kind kind = Kind::Entity;
   uint32_t id = 0;      // the game's entity id (GetEntityId; reused after a 99-beat quarantine)

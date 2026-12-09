@@ -2221,20 +2221,40 @@ void Sim::ProcessDestroyQueue() {
   // handle and id tables, the grid and the intel sources; what attaches to an entity or targets one holds its
   // handle. A blip leaves the recon lists first (IntelBlipFreed). Units stay: shells, blips and manipulators point
   // at them.
+  // ... except one that a shell still names as its launcher (2026-12-08, the crash of ui-43, archive/ai-plans/
+  // round-17-crash.md): a shell made by Entity:CreateProjectile on an entity that is no unit names that entity, and the
+  // script entity of every unit's death explosion throws its debris so and is destroyed at once (defaultexplosions.lua
+  // _CreateScalableUnitExplosion). Deleted at its purge, it left the debris pointing at a freed block, which the
+  // picture's copy of the beat read (render/sim_frames.cpp [byunit], sim_view.cpp ProjectileViews): an access
+  // violation once the block held another object. Now it is kept (heldForShells) until its last such shell is deleted,
+  // so every reader sees what it saw with nothing deleted (MOHO64_KEEP_DEAD=1), the game the same line for line.
   const bool freeProps = FreeDeadLevel() >= 2, freeOthers = FreeDeadLevel() >= 3;
   if (FreeDead() && !done.empty()) AnimatorsDropPurged(*this);  // (an animator on a purged entity lets go)
-  if (FreeDead())
+  if (FreeDead()) {
+    auto release = [&](Entity* e) {
+      const Entity::Kind kind = e->kind;
+      IntelBlipFreed(*this, e);
+      owned_[e->ownedSlot].reset();
+      ++(kind == Entity::Kind::Projectile ? shellsFreed : kind == Entity::Kind::Prop ? propsFreed : entitiesFreed);
+    };
     for (Entity* e : done) {
       const Entity::Kind kind = e->kind;
       if (kind == Entity::Kind::Unit) continue;
       if (kind == Entity::Kind::Prop ? !freeProps : kind != Entity::Kind::Projectile && !freeOthers) continue;
       const uint32_t slot = e->ownedSlot;
       if (slot < owned_.size() && owned_[slot].get() == e) {
-        IntelBlipFreed(*this, e);
-        owned_[slot].reset();
-        ++(kind == Entity::Kind::Projectile ? shellsFreed : kind == Entity::Kind::Prop ? propsFreed : entitiesFreed);
+        // (a shell lets go of a launcher that is no unit; one held for its shells goes with the last of them)
+        Entity* by = kind == Entity::Kind::Projectile ? static_cast<Projectile*>(e)->launcher : nullptr;
+        if (by && by->kind != Entity::Kind::Unit && by->shellsNamingIt > 0 && --by->shellsNamingIt == 0 && by->heldForShells)
+          release(by);
+        if (e->shellsNamingIt > 0) {
+          e->heldForShells = true;
+          continue;
+        }
+        release(e);
       }
     }
+  }
   if (FreeDead()) {
     // The task sweep every N drains (MOHO64_SWEEP_EVERY=N, default 10; 1: every beat, as before 2026-11-18). Its frees
     // have no effect on the game: a swept task is reached by no holder and has no Lua object, and deleting it calls
