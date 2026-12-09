@@ -2079,6 +2079,7 @@ bool GameSession::LaunchNetworkResume(lua_State* L, int config, net::LobbyCore* 
   resumeData_ = std::move(data);
   PrepareSession(session, uids);
   resume_ = std::make_unique<CommandStream>(resumeData_, offset);
+  gameHost_ = !lobby || lobby->IsHost();  // [supcom-fork] (gameHost)
   net_ = std::move(net);
   last_ = std::make_unique<SessionDescription>(session);
   lastUids_ = uids;
@@ -2252,6 +2253,7 @@ bool GameSession::LaunchRejoin(lua_State* L, int config, std::string* why) {
   resumeData_ = std::move(data);
   PrepareSession(session, uids);
   resume_ = std::make_unique<CommandStream>(resumeData_, h.streamOffset);
+  gameHost_ = false;  // [supcom-fork] (gameHost: a player rejoining never hosts)
   net_ = std::move(net);
   rejoin_ = std::move(r);
   last_ = std::make_unique<SessionDescription>(session);
@@ -2500,6 +2502,7 @@ bool GameSession::LaunchWith(lua_State* L, int config, net::LobbyCore* lobby, st
   playData_.clear();
   play_.reset();
   PrepareSession(session, uids);
+  gameHost_ = !lobby || lobby->IsHost();  // [supcom-fork] (gameHost)
   net_ = std::move(net);
   last_ = std::make_unique<SessionDescription>(session);
   lastUids_ = uids;

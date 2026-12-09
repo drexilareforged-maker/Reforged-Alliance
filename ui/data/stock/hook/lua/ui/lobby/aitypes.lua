@@ -12,6 +12,9 @@ do
         { key = 'reforged', name = "AI: Reforged Intermediate" },
         { key = 'reforged_advanced', name = "AI: Reforged Advanced" },
     }
+    -- (2026-12-08, the user: "remove the reforged AI for now. We will bring it back once fixed": a build with
+    -- reforged/out.lua lists only the game's own AIs; data/fixes-stock's aibrain.lua plays them for any Reforged key)
+    if DiskGetFileInfo('/moho64ui/reforged/out.lua') then ours = {} end
     local list = {}
     for i = 1, table.getn(ours) do table.insert(list, ours[i]) end
     local game = aitypes or {}

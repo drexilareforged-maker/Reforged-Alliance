@@ -669,7 +669,9 @@ void SimFrames::Beat(const moho::Sim& sim) {
     u.workProgress = v.workProgress;
     u.paused = v.paused;
     u.toggleCaps = v.toggleCaps, u.scriptBits = v.scriptBits;  // [pausemark]
-    u.intelOn = static_cast<uint8_t>((v.intel[5] >> 31) | ((v.intel[6] >> 31) << 1) | ((v.intel[7] >> 31) << 2));  // [stealthlook]
+    // [stealthlook] (2026-12-08: from the unit's own stealth, UnitView::stealthOn; the words' top bits were set on every
+    // unit by the original game's scripts, so every unit of the player's side wore the veil)
+    u.intelOn = v.stealthOn;
     u.stealthField = (v.intel[5] >> 31) ? static_cast<float>(v.intel[5] & 0x7fffffffu) : 0.0f;
     u.hasShield = v.hasShield;
     u.shieldRatio = v.shieldRatio;

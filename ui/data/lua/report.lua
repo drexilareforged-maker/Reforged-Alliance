@@ -6,7 +6,9 @@
 -- nothing), and the report's zip is written onto the Desktop: this run's log with the last things done, the game's
 -- record up to this moment (so the game can be played again to it), the settings, the machine. Nothing is sent
 -- anywhere; a box says where the file is.
--- Made of the game's own controls: FAF's input dialog (uiutil.CreateInputDialog) and its QuickDialog.
+-- Made of the game's own controls: FAF's input dialog (uiutil.CreateInputDialog) and its QuickDialog; on the original
+-- game's scripts, which have no input dialog, one of ours (InputDialog below: the in-game panels' frame, a line, Ok and
+-- Cancel; 2026-12-08, before which the question failed there).
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 -- How things stand, for the tests: open (the question is up); last (the zip written last, or false); why (why none
@@ -72,13 +74,99 @@ function Write(note, asked)
     return file
 end
 
+-- One line asked for, as FAF's CreateInputDialog does it (what Ask uses of it): `parent`, the question, and
+-- `onDone(self, text)` when Enter or Ok gives the line. The answer has inputBox (the line's Edit), OnEscapePressed (what
+-- Escape, Cancel or a click beside it call: the dialog goes, nothing given) and OnClosed (called as it goes, given or
+-- not).
+local function InputDialog(parent, question, onDone)
+    local LayoutHelpers = import("/lua/maui/layouthelpers.lua")
+    local Group = import("/lua/maui/group.lua").Group
+    local Bitmap = import("/lua/maui/bitmap.lua").Bitmap
+    local Edit = import("/lua/maui/edit.lua").Edit
+    local S = LayoutHelpers.ScaleNumber or function(n) return n end
+    -- (a clear cover over the screen: a click beside the dialog cancels it)
+    local cover = Bitmap(parent)
+    cover:SetSolidColor('66000000')
+    LayoutHelpers.FillParent(cover, parent)
+    cover.Depth:Set(parent:GetTopmostDepth() + 10)  -- (once: the cover is among what is topmost after)
+    local dialog = Group(cover)
+    LayoutHelpers.SetDimensions(dialog, S(460), S(104))  -- (the question, the line, the buttons: fixed, it is centred)
+    LayoutHelpers.AtCenterIn(dialog, parent)  -- (not the cover: a plain colour's own Width is its texture's, a pixel)
+    dialog.Depth:Set(function() return cover.Depth() + 2 end)
+    import("/moho64ui/lua/ninepatch.lua").PanelFrame(dialog, 12)
+    -- (a click on the dialog is not a click beside it: a clear face over it takes it)
+    local face = Bitmap(dialog)
+    face:SetSolidColor('00000000')
+    face.Left:Set(function() return dialog.Left() - S(22) end)
+    face.Right:Set(function() return dialog.Right() + S(22) end)
+    face.Top:Set(function() return dialog.Top() - S(22) end)
+    face.Bottom:Set(function() return dialog.Bottom() + S(22) end)
+    face.Depth:Set(function() return dialog.Depth() end)
+    face.HandleEvent = function(self, event) return true end
+    local title = UIUtil.CreateText(dialog, question, 16, UIUtil.titleFont)
+    LayoutHelpers.AtLeftTopIn(title, dialog, 0, 0)
+    local field = Bitmap(dialog)
+    field:SetSolidColor('FF18242C')
+    field:DisableHitTest()
+    field.Left:Set(dialog.Left)
+    field.Right:Set(dialog.Right)
+    field.Top:Set(function() return title.Bottom() + S(8) end)
+    field.Height:Set(S(24))
+    local edit = Edit(dialog)
+    edit.Left:Set(function() return field.Left() + S(4) end)
+    edit.Right:Set(function() return field.Right() - S(4) end)
+    edit.Top:Set(function() return field.Top() + S(3) end)
+    edit.Height:Set(S(18))
+    edit.Depth:Set(function() return field.Depth() + 1 end)
+    UIUtil.SetupEditStd(edit, UIUtil.fontColor, 'FF18242C', UIUtil.highlightColor, '880085EF', UIUtil.bodyFont, 14, 300)
+    dialog.inputBox = edit
+    local closed = false
+    local function close()
+        if closed then return end
+        closed = true
+        if dialog.OnClosed then dialog:OnClosed() end
+        cover:Destroy()
+    end
+    local function give()
+        local text = edit:GetText() or ""
+        close()
+        onDone(dialog, text)
+    end
+    dialog.OnEscapePressed = function() close() end
+    edit.OnEnterPressed = function(self, text)
+        give()
+        return true
+    end
+    edit.OnEscPressed = function(self, text)
+        dialog.OnEscapePressed()
+        return true
+    end
+    local ok = UIUtil.CreateButtonStd(dialog, '/scx_menu/small-btn/small', "<LOC _Ok>Ok", 14, 2)
+    local cancel = UIUtil.CreateButtonStd(dialog, '/scx_menu/small-btn/small', "<LOC _Cancel>Cancel", 14, 2)
+    ok.Top:Set(function() return field.Bottom() + S(8) end)
+    cancel.Top:Set(ok.Top)
+    ok.Right:Set(function() return dialog.Left() + dialog.Width() / 2 - S(6) end)
+    cancel.Left:Set(function() return dialog.Left() + dialog.Width() / 2 + S(6) end)
+    ok.OnClick = function(self) give() end
+    cancel.OnClick = function(self) dialog.OnEscapePressed() end
+    cover.HandleEvent = function(self, event)
+        if event.Type == 'ButtonPress' then dialog.OnEscapePressed() end
+        return true
+    end
+    -- (the box for the tests: destroyed with the cover)
+    dialog.cover = cover
+    edit:AcquireFocus()
+    return dialog
+end
+
 -- The question: one line for what happened. Enter or Ok writes the report; Escape, Cancel or a click beside it
 -- writes none. A second call while it is up does nothing.
 function Ask()
     if State.open and Controls.ask and not IsDestroyed(Controls.ask) then return Controls.ask end
     State.open = true
     local asked = rawget(_G, 'SessionIsActive') and SessionIsActive() and GetGameTimeSeconds() or nil
-    local dialog = UIUtil.CreateInputDialog(GetFrame(0), "Report a Problem: what happened?", function(self, text)
+    local make = rawget(UIUtil, 'CreateInputDialog') or InputDialog
+    local dialog = make(GetFrame(0), "Report a Problem: what happened?", function(self, text)
         State.open = false
         Write(text, asked)
     end)
@@ -97,7 +185,8 @@ function Ask()
     end
     dialog.OnClosed = function(self)
         State.open = false
-        if not escaped then import("/lua/ui/dialogs/eschandler.lua").PopEscapeHandler() end
+        local Esc = import("/lua/ui/dialogs/eschandler.lua")
+        if not escaped and rawget(Esc, 'PopEscapeHandler') then Esc.PopEscapeHandler() end  -- (FAF's stack only)
     end
     -- (Escape while the line has the keyboard goes to the line, not to the escape handlers: it cancels here)
     if dialog.inputBox then

@@ -149,6 +149,14 @@ local function Add(entries, entry, text, alt)
     table.insert(entries, entry)
 end
 
+-- A key action's name as the key binding screen shows it: FAF's key mapper names it (GetActionName); the original
+-- game's has no such call, and its screen shows the action's description (keydescriptions.lua), or its id.
+local function ActionName(KeyMapper, id)
+    if rawget(KeyMapper, 'GetActionName') then return KeyMapper.GetActionName(id) end
+    local description = import("/lua/keymap/keydescriptions.lua").keyDescriptions[id]
+    return description and LOC(description) or id
+end
+
 -- Everything searched, as it stands now (the key map and the options may have changed since the last time).
 local function Gather()
     local entries = {}
@@ -159,7 +167,7 @@ local function Gather()
         local keyOf = KeyMapper.GetKeyLookup()
         for id, action in KeyMapper.GetKeyActions() do
             if id ~= 'remaster_palette' and type(action) == 'table' and type(action.action) == 'string' then
-                local name = KeyMapper.GetActionName(id)
+                local name = ActionName(KeyMapper, id)
                 local category = action.category and categories[action.category] and LOC(categories[action.category]) or nil
                 Add(entries, { kind = 'action', id = 'action:' .. id, name = name, action = action.action,
                     key = keyOf[id], keyText = KeyName(keyOf[id]), category = category }, name, { id })
@@ -466,9 +474,8 @@ local function Make()
     LayoutHelpers.FillParent(face, panel)
     face.HandleEvent = function(self, event) return true end
     -- the game's dialogs' background (FAF's Popup, the photo mode's panel: the lobby's dialog nine-patch)
-    local background = UIUtil.CreateNinePatchStd(panel, '/scx_menu/lan-game-lobby/dialog/background/')
-    LayoutHelpers.FillParentFixedBorder(background, panel, 64)
-    LayoutHelpers.DepthUnderParent(background, panel)
+    -- (on the original game's scripts, which have no such nine-patch: the in-game panels' frame, ninepatch.lua)
+    local background = import("/moho64ui/lua/ninepatch.lua").DialogFrame(panel, 4)
 
     local title = UIUtil.CreateText(panel, "Command Palette", 18, UIUtil.titleFont)
     LayoutHelpers.AtLeftTopIn(title, panel, pad, pad - 4)

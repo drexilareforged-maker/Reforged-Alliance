@@ -230,6 +230,16 @@ const Ribbons::Kind* Ribbons::ReadKind(const std::string& path, const std::strin
     kind->halfWidth = Number(v["Size"], 0.1f);
     kind->life = std::max(0.05f, Number(v["TrailLength"], 1) * kTick);
     kind->repeatRate = Number(v["TextureRepeatRate"], 1);
+    // [tracerhair] (2026-12-08, a player's report: "the UEF rounds for Tier 1 tanks look bugged", long yellow lines from
+    // the Strikers to their target and past it) A hairline is not a tracer: the gauss cannon's shell (TDFGauss01: the
+    // Striker, the Pillar, the UEF ships) carries two white adding trails, gauss_cannon_polytrail_02 (0.25 wide, 0.04 s:
+    // the glowing shot one sees, a tracer still) and _01 (0.016 wide, 0.45 s: a faint streak behind it). The tracer look's
+    // least width of a pixel and its heat made the streak a bright line some 11 map units long behind every shell, and
+    // a row of tanks firing joined theirs into one beam. Under 0.03 the trail is drawn as its file says: its own width
+    // and colours, faint; where that is under half a pixel it is drawn half a pixel wide and as much the fainter (Lay),
+    // a smooth thin line, not dashes. (Of the original's eight trails the rule draws hot, only that one is so thin; the
+    // next, default_polytrail_01/06, is 0.05.)
+    if (kind->hot && kind->halfWidth < 0.03f) kind->hot = false, kind->hair = true;
   } else {
     kind->texture = textures_->Get(EffectFile(*vfs_, v["TextureName"].StringOr(std::string()), remastered), textures_->White());
     kind->blend = BlendKind(static_cast<int>(Number(v["Blendmode"], 3)));
@@ -540,6 +550,10 @@ void Ribbons::Lay(const View& view) {
           const float pixel = 2 * std::tan(view.fovY * 0.5f) / static_cast<float>(std::max(view.height, 1)) * Length(p - view.eye) * pixelScale;
           return std::max(k.halfWidth * (1 + std::clamp(age, 0.0f, 1.0f)), 0.75f * pixel);
         }
+        if (k.hair) {  // [tracerhair] never under half a pixel: what it lacks in width it lacks in how much shows (thin)
+          const float pixel = 2 * std::tan(view.fovY * 0.5f) / static_cast<float>(std::max(view.height, 1)) * Length(p - view.eye) * pixelScale;
+          return std::max(k.halfWidth, 0.5f * pixel);
+        }
         if (!Hot(k)) return k.halfWidth;
         const float pixel = 2 * std::tan(view.fovY * 0.5f) / static_cast<float>(std::max(view.height, 1)) * Length(p - view.eye) * pixelScale;  // (photofix)
         // (and a head: over the first twentieth of its length it swells to a bright bead at the shell)
@@ -548,6 +562,10 @@ void Ribbons::Lay(const View& view) {
       };
       // ([contrailvapour] what the band is wider than the vapour is, it shows the less: the same vapour over more pixels)
       auto thin = [&](float drawn, float age) {
+        if (k.hair) {  // [tracerhair] (its alpha weighs the light it adds: the same light as at its own width)
+          const float share = std::clamp(k.halfWidth / std::max(drawn, 1e-6f), 0.0f, 1.0f);
+          return static_cast<uint32_t>(share * 255.0f + 0.5f) << 24 | 0x00ffffffu;
+        }
         if (!Vapour(k)) return 0xffffffffu;
         const float share = std::clamp(k.halfWidth * (1 + std::clamp(age, 0.0f, 1.0f)) / std::max(drawn, 1e-6f), 0.0f, 1.0f);
         return static_cast<uint32_t>(share * 255.0f + 0.5f) << 24 | 0x00ffffffu;

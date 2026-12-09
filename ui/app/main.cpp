@@ -1294,6 +1294,7 @@ int main(int argc, char** argv) {
   // so the disconnect dialog, EjectSessionClient, chat, game speed, the waiting and desync dialogs).
   auto linkNetwork = [&session](ui::UserState::Config& gameCfg) {
     gameCfg.multiplayer = session.networkGame();
+    gameCfg.host = session.gameHost();  // [supcom-fork] (moho64ui_IsGameHost)
     gameCfg.net = session.netLink();
   };
   // An Aheadable game's first beats before its screen (GameSession::RunAhead, aheadInLoad): in a window only.

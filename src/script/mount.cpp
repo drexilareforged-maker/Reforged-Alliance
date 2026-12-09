@@ -85,6 +85,22 @@ bool MountFromInitFile(const std::string& initFile, const std::map<std::string, 
   }
   if (!init.DoString(*src, "@" + hostfs::DisplayPath(initFile))) return false;
 
+  // [reforged-art] (2026-12-08) Reforged's own art, made for the project (the Fatboy's community-made model first: its
+  // meshes, skeleton, build animation and textures under the original's names, data/art/units/uel0401): mounted at /
+  // before the init file's folders, so its files are the ones found (the first mount wins) and the rest are the game's.
+  // Here, so every program that mounts the game (the game, the simulation's tools, the replay timeline's scan) mounts it
+  // the same way: the simulation poses the new model's bones, so every player and every replay must read the same files.
+  // Beside the program (a build: <build>/../data/art) or in its source tree; none there, nothing mounted.
+  {
+    std::string programDir = hostfs::ProgramFolder();
+    if (programDir.empty()) programDir = ".";
+    for (const std::string& art : {programDir + "/../data/art", programDir + "/data/art"}) {
+      if (!hostfs::IsDirectory(art)) continue;
+      if (!skipped(art)) vfs.Mount(art, "/");
+      break;
+    }
+  }
+
   lua_getglobal(L, "path");
   if (!lua_istable(L, -1)) {
     Logf(LogLevel::Error, "init file did not define `path'");

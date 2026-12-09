@@ -1,11 +1,11 @@
 -- [supcom-fork] Reforged (ours, 2026-12-01; the user: "add a count for the real game speed and not just what you adjust
 -- the game speed to. So if I set it to twenty as an example, it should be likely less than that and I need it to
 -- reflect that"). This file is a hook: the program reads it after the game's /lua/ui/game/score.lua, which stays as it
--- is. The score panel's clock says the speed asked for, as the original does ("12:34 (+20)"), and now the speed the
--- game really keeps: "12:34 (+20, real +13)". The real one is measured, game time against the PC's clock over the last
--- three seconds, on the game's own scale (each +10 ten times as fast: the engine's rate is 10^(speed/10)). A game whose
--- speed isn't adjustable says its real speed only when it falls behind ("12:34 (real -3)"). Paused: the original's
--- line alone.
+-- is. The score panel's clock says the speed asked for, as the original does ("12:34 (+20)"); the speed the game
+-- really keeps is on our score board's game speed line under the panel ("Game speed +20  Real +13", since 2026-12-08:
+-- in the clock's line it ran under the unit count). The real one is measured, game time against the PC's clock over the last three
+-- seconds, on the game's own scale (each +10 ten times as fast: the engine's rate is 10^(speed/10)). Paused: none.
+-- Below that: the armies' lines in a steady order, a watcher's clicks on them, and a watcher's unit count (2026-12-08).
 ReforgedRealSpeed = { samples = {}, real = nil }
 
 local function ReforgedMeasure()
@@ -25,32 +25,164 @@ local function ReforgedMeasure()
     return ReforgedRealSpeed.real
 end
 
--- The clock's line written again with the real speed (after the original's own: its No Rush count down is left alone)
+-- The real speed measured, for our score board's game speed line (/moho64ui/reforged/hud.lua: "Real +13"). Until
+-- 2026-12-08 it was written into the clock's own line ("12:34 (+20, real +13)"), which then ran under the unit count
+-- at the panel's right (the user: "the unit count is now covering up part of the UI on the top right"): the clock is
+-- the original's line again. `ReforgedRealSpeed.shown`: the number shown (nil: paused, or not measured yet).
 function ReforgedClock()
     if not (controls and controls.time) then return end
     local real = ReforgedMeasure()
-    local options = (SessionGetScenarioInfo() or {}).Options or {}
-    if options.ReforgedMode == 'vanilla' then return end  -- (a Vanilla game: the game's own clock)
-    local noRush = options.NoRushOption and options.NoRushOption ~= 'Off' and tonumber(options.NoRushOption)
-    if noRush and noRush * 60 > GetGameTimeSeconds() then return end
-    if real == nil then return end
-    local shown = math.floor(real + 0.5)
-    local text
-    if options.GameSpeed == 'adjustable' then
-        text = string.format("%s (%+d, real %+d)", GetGameTime(), GetGameSpeed(), shown)
-    elseif shown < 0 then
-        text = string.format("%s (real %+d)", GetGameTime(), shown)
+    ReforgedRealSpeed.shown = real and math.floor(real + 0.5)
+end
+
+-- ---- the armies' lines (2026-12-08) --------------------------------------------------------------------------------
+-- The user: "The AIs in the menu keep changing colors like a Christmas tree" (the original sorts its lines by score at
+-- every beat: eight AIs of one name, their scores a point apart, change places every second, so only their colours
+-- seem to change), and "when I spectate, I can no longer select the different teams like we had it before" (FAF's
+-- list did it; the original's lines answer a click only in a replay). So here:
+-- - the lines keep one order: by team (each army with its allies; the teams in the order of their first army), then
+--   by army number; the Observer line last. Our score board below the panel keeps the same order (ReforgedArmyOrder);
+-- - a player who watches (an observer from the start, or one who watches on after their defeat) has the replay's
+--   lines in a game too: a click on an army's line shows the game as that army sees it, the Observer line (it appears
+--   once they watch) the whole map again; the Observer line's game speed slider only for the game's host when the
+--   game's speed is adjustable;
+-- - the unit count at the panel's top right: while watching the whole map, every army's units together (the original
+--   shows the focus army's alone, so a watcher saw none); an army looked through: that army's, as in the original.
+
+-- The order key of each army: { team = the first army of its team, army = its number }. 0 is the Observer line.
+function ReforgedArmyOrder()
+    local armies = GetArmiesTable().armiesTable or {}
+    local n = table.getn(armies)
+    local team = {}
+    for i = 1, n do
+        team[i] = i
+        for j = 1, i - 1 do
+            if IsAlly(i, j) and IsAlly(j, i) then team[i] = team[j]; break end
+        end
     end
-    if text then
-        ReforgedRealSpeed.text = text
-        controls.time:SetText(text)
+    return function(a, b)  -- (army numbers: true when a comes first)
+        if a == b then return false end
+        if a == 0 or b == 0 then return b == 0 end
+        local ta, tb = team[a] or a, team[b] or b
+        if ta ~= tb then return ta < tb end
+        return a < b
     end
+end
+
+-- Whether this player hosts the game (the engine's moho64ui_IsGameHost, game build ui-45 on; before it: a local game's
+-- one player).
+function ReforgedIsHost()
+    local asked = rawget(_G, 'moho64ui_IsGameHost')
+    if asked then return asked() end
+    return not SessionIsMultiplayer()
+end
+
+ReforgedWatch = { on = false }
+-- Whether the player watches: a replay, or a game in which they have no army (or no longer one) to look through.
+function ReforgedWatching()
+    if SessionIsReplay() then return true end
+    if not ReforgedWatch.on and GetFocusArmy() == -1 and GameTick() > 0 then ReforgedWatch.on = true end
+    return ReforgedWatch.on
+end
+
+-- Which of the Observer line's parts may show. Each refuses a Show otherwise: the panel's own Show shows every child
+-- again (the engine's SetHidden runs OnHide first and stops when it returns true), and before 2026-12-08 that put the
+-- hidden Observer line and slider over a player's own line.
+local ReforgedWanted = { line = true, slider = true }
+local function ReforgedGuard(c, key)
+    if not c or c.ReforgedGuarded then return end
+    c.ReforgedGuarded = true
+    local before = c.OnHide
+    c.OnHide = function(self, hidden)
+        if not hidden and not ReforgedWanted[key] then return true end
+        if before then return before(self, hidden) end
+    end
+end
+
+local function ReforgedSpeedSlider(show)
+    if not observerLine or not observerLine.speedSlider then return end
+    ReforgedWanted.slider = show
+    for _, c in { observerLine.speedSlider, observerLine.speedText } do
+        ReforgedGuard(c, 'slider')
+        if show then c:Show() else c:Hide() end
+    end
+    observerLine.Height:Set(show and 40 or 14)
+end
+
+-- The Observer line in the list while the player watches, out of it while they play.
+local function ReforgedObserverLineShown(show)
+    if SessionIsReplay() or not observerLine or not controls.armyLines then return end
+    ReforgedGuard(observerLine, 'line')
+    local at = nil
+    for i, line in controls.armyLines do if line == observerLine then at = i end end
+    if show and not at then
+        ReforgedWanted.line = true
+        table.insert(controls.armyLines, observerLine)
+        observerLine:Show()
+        local options = sessionInfo and sessionInfo.Options or {}
+        ReforgedSpeedSlider(ReforgedIsHost() and options.GameSpeed == 'adjustable')
+    elseif not show and at then
+        table.remove(controls.armyLines, at)
+        -- (out of the list it is laid out by nothing: a place of its own, or its sides are each other's)
+        LayoutHelpers.AtLeftTopIn(observerLine, controls.armyGroup)
+        ReforgedWanted.line = false
+        observerLine:Hide()
+        ReforgedSpeedSlider(false)
+    end
+end
+
+local ReforgedSetupPlayerLines = SetupPlayerLines
+function SetupPlayerLines()
+    if SessionIsReplay() then return ReforgedSetupPlayerLines() end
+    -- (the original's lines as it makes them for a replay: each one a button, and the Observer line)
+    local replay = SessionIsReplay
+    SessionIsReplay = function() return true end
+    local ok, why = pcall(ReforgedSetupPlayerLines)
+    SessionIsReplay = replay
+    if not ok then error(why, 0) end
+    for _, line in controls.armyLines or {} do
+        local click = line.HandleEvent
+        line.HandleEvent = function(self, event)
+            if not ReforgedWatching() then return false end
+            if click then click(self, event) end
+            return event.Type == 'ButtonPress'
+        end
+    end
+    ReforgedObserverLineShown(false)
+end
+
+local ReforgedVanilla = nil
+local function ReforgedSteadyLines()
+    if not controls.armyLines then return end
+    ReforgedObserverLineShown(ReforgedWatching())
+    -- (a Vanilla game keeps the original's order, by score: /moho64ui/reforged/mode.lua. The watcher's clicks, unit
+    -- count and the host's pause are the launcher's Spectate, in both kinds of game)
+    if ReforgedVanilla == nil then ReforgedVanilla = import('/moho64ui/reforged/mode.lua').Vanilla() end
+    if not ReforgedVanilla then
+        local before = ReforgedArmyOrder()
+        table.sort(controls.armyLines, function(x, y) return before(x.armyID, y.armyID) end)
+    end
+    import(UIUtil.GetLayoutFilename('score')).LayoutArmyLines()
+end
+
+local function ReforgedUnitCount()
+    if not controls.units or GetFocusArmy() ~= -1 or type(currentScores) ~= 'table' then return end
+    local armies = GetArmiesTable().armiesTable or {}
+    local total = 0
+    for index, s in currentScores do
+        local a = armies[index]
+        local units = s.general and s.general.currentunits and s.general.currentunits.count
+        if a and not a.civilian and units then total = total + units end
+    end
+    controls.units:SetText(string.format("%d", total))
 end
 
 local ReforgedGameOnBeat = _OnBeat
 function _OnBeat()
     ReforgedGameOnBeat()
     ReforgedClock()
+    ReforgedSteadyLines()
+    ReforgedUnitCount()
 end
 
 local ReforgedGameSpeedChanged = NoteGameSpeedChanged

@@ -86,6 +86,9 @@ class GameSession {
   bool CanContinue(lua_State* L, const std::string& file, std::string* why);
   bool Resuming() const;  // (a continued save still catching up; [supcom-fork] or a rejoining game)
   bool networkGame() const { return net_ != nullptr; }
+  // [supcom-fork] (2026-12-08) Whether this program hosts the game: a local game always; a network game when it is the
+  // lobby's host at the launch (net::LobbyCore::IsHost); a player rejoining a game under way never. moho64ui_IsGameHost.
+  bool gameHost() const { return net_ == nullptr || gameHost_; }
   // A network game's side for the game's interface state (user/user_state.h NetGameLink: GetSessionClients,
   // EjectSessionClient, chat, game speed, the waiting and desync dialogs); nullptr in a local game or a replay.
   NetGameLink* netLink() const;
@@ -627,6 +630,7 @@ class GameSession {
   bool firstBeatToFinish_ = false;  // the first beat ran on the worker (StartFirstBeat)
   bool holdBeats_ = false;          // (HoldBeats)
   bool aheadable_ = false;          // (Aheadable)
+  bool gameHost_ = true;            // [supcom-fork] (gameHost: a network game's, set where net_ is)
   uint32_t aheadTo_ = 0;            // (RunAhead: the tick the beats run to behind the loading screen; 0 when none)
   uint32_t aheadRanTo_ = 0;         // (AheadRanTo)
   uint32_t beatFrom_ = 0;      // the tick the running beat started from

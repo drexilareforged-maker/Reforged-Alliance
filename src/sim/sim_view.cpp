@@ -149,6 +149,11 @@ void UnitViews(const Sim& sim, std::vector<UnitView>* out, WorkerPool* pool) {
     v.hasShield = std::binary_search(shielded.begin(), shielded.end(), EntityRef(u));
     v.shieldRatio = u->shieldRatio;
     for (int i = 0; i < 8; ++i) v.intel[i] = u->intelAttr[i];
+    {  // [supcom-fork] (sim_view.h stealthOn)
+      const EntityIntel* ei = u->intel.get();
+      v.stealthOn = !ei ? 0 : static_cast<uint8_t>((ei->has[12] && ei->on[12] ? 1 : 0) | (ei->has[13] && ei->on[13] ? 2 : 0) |
+                                                   (ei->has[11] && ei->on[11] ? 4 : 0));
+    }
     v.id = u->id;
     if (u->blueprint) v.blueprint = u->blueprint->id;
     else v.blueprint.clear();

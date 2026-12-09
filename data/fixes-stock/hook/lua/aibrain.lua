@@ -19,11 +19,19 @@ do
     -- own AI of about its strength; the launcher offers only the game's own AIs there)
     local VanillaAI = { reforged_novice = 'easy', reforged_apprentice = 'medium', reforged = 'medium', reforged_intermediate = 'medium',
         reforged_advanced = 'adaptive', reforged_extreme = 'adaptive' }
+    -- (2026-12-08, the user: "our reforged ai is broken and causing the game to crash after sometime ... remove the
+    -- reforged AI for now. We will bring it back once fixed": a build whose interface files hold reforged/out.lua never
+    -- starts the Reforged AI. Every Reforged key plays the game's own AI of about its strength, as in a Vanilla game, from
+    -- any launcher, rehost or resume; and no AI takes over a player who leaves (2. below: the game's own rule, so with
+    -- Share on Defeat their units go to a teammate). The development source has no out.lua, so its tools still play it.
+    -- Read once, when this file loads: every player's game of one build alike.)
+    local AIOut = DiskGetFileInfo('/moho64ui/reforged/out.lua') and true or false
+    if AIOut then LOG("SupCom 64: the Reforged AI is out of this build (reforged/out.lua): the game's own AIs play its keys") end
     local GameOnCreateAI = AIBrain.OnCreateAI
     AIBrain.OnCreateAI = function(self, planName)
         local setup = ScenarioInfo.ArmySetup[self.Name]
         local key = setup and setup.AIPersonality
-        if (ScenarioInfo.Options or {}).ReforgedMode == 'vanilla' and type(key) == 'string' and string.sub(key, 1, 8) == 'reforged' then
+        if (AIOut or (ScenarioInfo.Options or {}).ReforgedMode == 'vanilla') and type(key) == 'string' and string.sub(key, 1, 8) == 'reforged' then
             setup.AIPersonality = VanillaAI[key] or 'medium'
             return GameOnCreateAI(self, planName)
         end
@@ -53,7 +61,7 @@ do
     local GameAbandoned = AIBrain.AbandonedByPlayer
     AIBrain.AbandonedByPlayer = function(self)
         local options = ScenarioInfo.Options or {}
-        if options.SC64AITakeover ~= 'on' or options.ReforgedMode == 'vanilla' or IsGameOver() or self.BrainType ~= 'Human' or self:IsDefeated() then
+        if AIOut or options.SC64AITakeover ~= 'on' or options.ReforgedMode == 'vanilla' or IsGameOver() or self.BrainType ~= 'Human' or self:IsDefeated() then
             return GameAbandoned(self)
         end
         local index, name = self:GetArmyIndex(), tostring(self.Nickname)

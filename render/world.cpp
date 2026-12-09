@@ -7282,13 +7282,22 @@ uint32_t World::UnitAt(float x, float y) const {
   return best;
 }
 
+// [boxsel] (2026-12-08, a player's report: "in this position the commander won't get selected - you have to expand
+// the box even further, and this applies to any unit") A unit is in the box when its middle OR the place it stands at
+// (its position: where its strategic icon and its health bar are drawn) shows inside it. Before, only the middle of
+// its model's box counted: a box over a unit's lower part, its icon and its bar in it, passed a tall unit (a
+// commander) by. INFERRED: the original's DragRelease (0x863870) is not read; the place it stands at is what the
+// view from above (UnitsInScreenRect without a picture) and the icons go by.
 void World::UnitsIn(float x0, float y0, float x1, float y1, std::vector<uint32_t>* out) const {
   out->clear();
   if (x0 > x1) std::swap(x0, x1);
   if (y0 > y1) std::swap(y0, y1);
-  for (const Pickable& p : pickables_) {
+  const auto inside = [&](Vec3 at) {
     float x, y;
-    if (Project(p.centre, &x, &y) && x >= x0 && x <= x1 && y >= y0 && y <= y1) out->push_back(p.id);
+    return Project(at, &x, &y) && x >= x0 && x <= x1 && y >= y0 && y <= y1;
+  };
+  for (const Pickable& p : pickables_) {
+    if (inside(p.centre) || inside(p.at)) out->push_back(p.id);
   }
 }
 

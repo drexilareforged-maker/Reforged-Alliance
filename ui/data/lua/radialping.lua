@@ -58,8 +58,15 @@ local function HeldKey()
     return nil
 end
 
+-- The player's own army (from 1): FAF's ping script keeps it (OriginalFocusArmy: an observer who changes the army watched
+-- still pings as himself); the original game's has none: its pings go by the army the session gives the player now, as
+-- its own DoPing does (GetArmiesTable().focusArmy).
+function OwnArmy(Ping)
+    return rawget(Ping, 'OriginalFocusArmy') or GetArmiesTable().focusArmy
+end
+
 local function Close()
-    if opened and opened.escape then import("/lua/ui/dialogs/eschandler.lua").PopEscapeHandler() end
+    if opened and opened.escape then import("/lua/ui/dialogs/eschandler.lua").PopEscapeHandler() end  -- (FAF's stack only)
     if Controls.cover and not IsDestroyed(Controls.cover) then Controls.cover:Destroy() end
     Controls = {}
     opened = false
@@ -94,7 +101,7 @@ local function Send()
         return Close()
     end
     local Ping = import("/lua/ui/game/ping.lua")
-    local data = { Owner = Ping.OriginalFocusArmy - 1, Type = ping.look, Location = opened.place }
+    local data = { Owner = OwnArmy(Ping) - 1, Type = ping.look, Location = opened.place }
     data = table.merged(data, Ping.PingTypes[ping.look])
     data.Intent = ping.intent
     data.Target = opened.target
@@ -119,7 +126,7 @@ function Open(keyCode)
         return
     end
     local Ping = import("/lua/ui/game/ping.lua")
-    if not IsAlly(focusArmy, Ping.OriginalFocusArmy) then
+    if not IsAlly(focusArmy, OwnArmy(Ping)) then
         State.why = 'opponent'
         return
     end
@@ -212,12 +219,16 @@ function Open(keyCode)
         end
         return true
     end
-    -- (Escape: nothing is sent; FAF's escape handlers' stack, so a dialog's own handler comes back after)
-    import("/lua/ui/dialogs/eschandler.lua").PushEscapeHandler(function()
-        State.why = 'cancelled'
-        Close()
-    end)
-    opened.escape = true
+    -- (Escape: nothing is sent; FAF's escape handlers' stack, so a dialog's own handler comes back after. The original
+    -- game's scripts have no such stack: there the ring goes when the key or the button is let go, as always.)
+    local Esc = import("/lua/ui/dialogs/eschandler.lua")
+    if rawget(Esc, 'PushEscapeHandler') then
+        Esc.PushEscapeHandler(function()
+            State.why = 'cancelled'
+            Close()
+        end)
+        opened.escape = true
+    end
     -- (the key let go: the lit ping goes)
     cover:SetNeedsFrameUpdate(true)
     cover.OnFrame = function(self, delta)

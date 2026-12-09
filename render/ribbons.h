@@ -82,7 +82,8 @@ class Ribbons {
   // Tracers (modern look): a shell's trail that the game's files give as a plain white line (a trail
   // that adds its light and whose colour ramp is one of the "ramp_white" ones: tank shells, gauss
   // rounds) is drawn hot instead: white at the shell, through yellow and orange to a dull red where
-  // it ends, wider at the shell and never thinner than a pixel. false: as the files say.
+  // it ends, wider at the shell and never thinner than a pixel. false: as the files say. A hairline (Size under 0.03:
+  // the gauss shell's long faint streak) is never one ([tracerhair], ribbons.cpp ReadKind).
   bool tracers = true;
   // [tracerkinds] The tracer look is a shell's: hot metal. The files give the same plain white adding line for the
   // Seraphim's and the Aeon's energy shots (aero bolter, tau cannon, shrieker, chronotron, quarnon, sonic gun, disruptor,
@@ -114,6 +115,7 @@ class Ribbons {
     float life = 1;                // trails: how long a place stays, seconds
     std::string rampPath;          // trails: the colour ramp's file
     bool hot = false;              // trails: a plain white one that adds its light (see `tracers`)
+    bool hair = false;             // [tracerhair] trails: such a one under 0.03 wide, never a tracer (ribbons.cpp ReadKind)
     bool vapour = false;           // [contrailvapour] trails: a contrail by its file's name (see `contrailVapour`)
     bool energy = false;           // [tracerkinds] trails: an energy shot's or a torpedo's by its file's name (see `tracersEnergy`)
   };

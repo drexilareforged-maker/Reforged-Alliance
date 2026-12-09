@@ -1,0 +1,8 @@
+The Fatboy model in this folder (units/uel0401: the UEF's experimental Fatboy, its meshes, textures and animation)
+is by mochegonni, a member of the Reforged community. It is used in Reforged, and published with Reforged's source,
+with mochegonni's permission and with credit to them (2026-12-08).
+
+It is mochegonni's work: the licence of the source it sits beside does not cover it. Ask mochegonni before using it
+anywhere else.
+
+Thank you, mochegonni!

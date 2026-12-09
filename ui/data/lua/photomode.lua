@@ -104,9 +104,8 @@ local function MakePanel()
     panel.Depth:Set(root:GetTopmostDepth() + 10)
     LayoutHelpers.AtRightTopIn(panel, root, 60, 90)
     -- the game's dialogs' background (FAF's Popup: the lobby's dialog nine-patch round the content)
-    local background = UIUtil.CreateNinePatchStd(panel, '/scx_menu/lan-game-lobby/dialog/background/')
-    LayoutHelpers.FillParentFixedBorder(background, panel, 64)
-    LayoutHelpers.DepthUnderParent(background, panel)
+    -- (on the original game's scripts, which have no such nine-patch: the in-game panels' frame, ninepatch.lua)
+    local background = import("/moho64ui/lua/ninepatch.lua").DialogFrame(panel, 14)
 
     local title = UIUtil.CreateText(panel, "Photo Mode", 20, UIUtil.titleFont)
     LayoutHelpers.AtLeftTopIn(title, panel, 0, 0)
@@ -191,7 +190,9 @@ local function MakePanel()
     top = top + rowHeight + 6
 
     -- Take Photo, its progress while it is made, and a line about the last one
-    c.take = UIUtil.CreateButtonWithDropshadow(panel, '/BUTTON/medium/', "Take Photo")
+    -- (FAF's button; on the original game's scripts its dialogs' small button, as its QuickDialog makes it)
+    c.take = rawget(UIUtil, 'CreateButtonWithDropshadow') and UIUtil.CreateButtonWithDropshadow(panel, '/BUTTON/medium/', "Take Photo")
+        or UIUtil.CreateButtonStd(panel, '/scx_menu/small-btn/small', "Take Photo", 14, 2)
     LayoutHelpers.AtLeftTopIn(c.take, panel, 0, top)
     c.take.OnClick = function(self)
         local ok, why = moho64ui_PhotoModeTake()

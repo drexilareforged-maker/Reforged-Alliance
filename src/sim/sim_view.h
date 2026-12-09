@@ -129,6 +129,11 @@ struct UnitView {
   // progress while it comes up, 0 when it is down or switched off. So hasShield with 0 is a shield that is down.
   bool hasShield = false;
   float shieldRatio = 0;
+  // [supcom-fork] (2026-12-08, the stealth veil on every unit) its own stealth as it stands: bit 1 radar stealth, 2 sonar
+  // stealth, 4 cloak, each where its blueprint has it (Intel.RadarStealth / SonarStealth / Cloak: EntityIntel::has) and
+  // the scripts have it on (EntityIntel::on). Not intel[5..7]'s top bits: EnableIntel sets those for any unit, as the
+  // original does, and the original game's Unit.lua SetupIntel enables every kind on every unit (EnableUnitIntel(nil)).
+  uint8_t stealthOn = 0;
   // The texture scroll of its mesh (a tank's treads; AirUnit's ping-pong): the original's two offsets as the
   // simulation left them this beat (entity+0x100 / +0x104 -> scroll) and before this beat's step (+0xf8 / +0xfc
   // -> scrollPrev). Unwrapped (they grow without bound while a tank drives; the texture wraps them). The

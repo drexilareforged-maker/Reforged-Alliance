@@ -36,7 +36,7 @@ local Group = import("/lua/maui/group.lua").Group
 local Bitmap = import("/lua/maui/bitmap.lua").Bitmap
 local Button = import("/lua/maui/button.lua").Button
 local Dragger = import("/lua/maui/dragger.lua").Dragger
-local NinePatch = import("/lua/ui/controls/ninepatch.lua").NinePatch
+local NinePatch = import("/moho64ui/lua/ninepatch.lua").NinePatch  -- (ours: the original's scripts have none)
 local Tooltip = import("/lua/ui/game/tooltip.lua")
 local Edit = import("/lua/maui/edit.lua").Edit
 

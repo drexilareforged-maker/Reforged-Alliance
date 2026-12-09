@@ -55,6 +55,8 @@ ForkThread(function()
     -- 2. the score board: the player and the ally, not the enemy
     local names = {}
     for _, row in hud.State.board do table.insert(names, row.name) end
+    -- (in the score panel's steady order since 2026-12-08: by team, then army number)
+    check("the board's rows in army order", table.concat(names, ','), 'Commander,Ally')
     table.sort(names)
     check("the score board's rows: own and allied armies only", table.concat(names, ','), 'Ally,Commander')
     local mine

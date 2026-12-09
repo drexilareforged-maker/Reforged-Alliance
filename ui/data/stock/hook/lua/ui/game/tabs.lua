@@ -33,3 +33,19 @@ do
     function RemasterMenus() return menus end
     function RemasterMenuAction(name) return actions[name] end
 end
+
+-- [supcom-fork] The pause button for a watcher who hosts the game (2026-12-08; the user: "when you're selected as a
+-- spectator, if you're the host, you should be able to pause the game"). The original's pause tab is off for every
+-- observer (disableForObserver); the simulation itself takes a pause from any command source that has pauses left, an
+-- observer's too. Here it stays on for the host: a local game's one player (the launcher's Spectate) or a network
+-- game's host (the engine's moho64ui_IsGameHost, game build ui-45 on). Other watchers keep it off, as in the original.
+do
+    local asked = rawget(_G, 'moho64ui_IsGameHost')
+    local host = asked and asked() or (not asked and not SessionIsMultiplayer())
+    if host then
+        for _, tab in tabs do
+            if tab.pause then tab.disableForObserver = nil end
+        end
+    end
+    function ReforgedPauseForWatcher() return host end  -- (for the tests)
+end

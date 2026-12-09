@@ -177,6 +177,9 @@ class UserState {
     // chat, game speed, the dialogs; and whether the game is a network one (SessionIsMultiplayer).
     NetGameLink* net = nullptr;
     bool multiplayer = false;
+    // [supcom-fork] (2026-12-08) A network game: whether this program is its host (the lobby's; GameSession::gameHost).
+    // moho64ui_IsGameHost. Unused in a local game (its one player hosts).
+    bool host = true;
     // The command source the player's orders are written for (the focus army's first source).
     int commandSource = 0;
     // The army that source belongs to, 0-based (-1: none, a replay's viewer): SetFocusArmy's checks.

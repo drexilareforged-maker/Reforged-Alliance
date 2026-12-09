@@ -188,8 +188,8 @@ end
 -- [supcom-fork] Spectating (SupCom 64, the user, 2026-11-29: "a spectate option so I can watch them all fight while
 -- being able to see everything", and "select a player in game so I can only see what they see"): a game the player
 -- watches from its start (the launcher's skirmish with no slot of his, or FAF's lobby's Go Observer) shows the whole
--- map; FAF's score list then gives each army's view (a click on its name: the console's SetFocusArmy) and the whole
--- map again (its Observer line). Said once as the game comes up, as players may not know the score list does it.
+-- map; the score list then gives each army's view (a click on its name: the console's SetFocusArmy) and the whole
+-- map again (its Observer line): FAF's list did it, on the original's scripts our hook of score.lua (2026-12-08). Said once as the game comes up, as players may not know the score list does it.
 -- Not in a replay (its own army list says so).
 SC64Spectating = { told = false }
 function SC64SpectatorNote()
@@ -198,10 +198,15 @@ function SC64SpectatorNote()
     if SessionIsGameOver() then return end
     SC64Spectating.told = true
     LOG("SupCom 64: the player watches the game as an observer")
-    local announced = pcall(function()
+    -- (the announcement grows out of the score panel and goes back into it: the original's needs a control there; with
+    -- none, as FAF's allowed, it failed at every frame of its opening, 2026-12-08. The lines answer clicks: our hook of
+    -- score.lua)
+    local panel = import("/lua/ui/game/score.lua").controls
+    local goal = panel and panel.bgTop
+    local announced = goal and pcall(function()
         import("/lua/ui/game/announcement.lua").CreateAnnouncement(
             "You are spectating: you see the whole map",
-            nil,
+            goal,
             "Click a player's name in the score list to see only what they see. Click Observer to see everything again.")
     end)
     if not announced then print("You are spectating. Click a player's name in the score list to see only what they see.") end

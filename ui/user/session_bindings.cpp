@@ -525,6 +525,15 @@ int l_SessionIsMultiplayer(lua_State* L) {
   return 1;
 }
 
+// [supcom-fork] moho64ui_IsGameHost() (ours, 2026-12-08; the user: "when you're selected as a spectator, if you're the
+// host, you should be able to pause the game"): whether this player hosts the game: a local game's one player always;
+// in a network game the lobby's host (UserState::Config::host). The original has no such question.
+int l_IsGameHost(lua_State* L) {
+  const UserState::Config& c = UserState::From(L)->config();
+  lua_pushboolean(L, !c.multiplayer || c.host);
+  return 1;
+}
+
 // GetSessionClients(): the one local player. (Field names as the scripts read them.) A network game: its clients
 // in the session's client order (CWldUiInterface 0x88d540: for each client of the client manager, name, uid,
 // connected = not ejected by this program (slot 1, 0x53c960), ping and quiet (slots 2 / 3), local, its command
@@ -1231,6 +1240,7 @@ void RegisterSessionBindings(lua_State* L) {
   for (const char* name : {"WorldIsLoading", "SessionIsBeingRecorded"}) SetGlobal(L, name, l_False);
   SetGlobal(L, "SessionIsObservingAllowed", l_SessionIsObservingAllowed);
   SetGlobal(L, "SessionIsMultiplayer", l_SessionIsMultiplayer);
+  SetGlobal(L, "moho64ui_IsGameHost", l_IsGameHost);  // [supcom-fork]
   SetGlobal(L, "IsObserver", l_IsObserver);
   SetGlobal(L, "TeamColorMode", l_TeamColorMode);
   SetGlobal(L, "SetFocusArmy", l_SetFocusArmy);

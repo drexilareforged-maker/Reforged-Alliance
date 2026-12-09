@@ -6,6 +6,8 @@
 --   allies'; every army for an observer and in a replay): mass and energy income a second, units, army value (the mass
 --   of what it built less what it lost) and the mass of what it killed. Enemies keep only their score, in the game's
 --   own panel above. From the game's own score data (Sync.Score, every second).
+--   The rows in the score panel's order (by team, then army number). Above them the game speed line: the speed asked
+--   for and the real one (shown with the board turned off too).
 -- - Economy panel: under the economy bar, the focus army's mass extractors by tier (how many of each are upgrading),
 --   and buttons that upgrade every idle tech 1 or tech 2 extractor at once. The counts are the simulation's (our hook
 --   of /lua/simInit.lua, Sync.ReforgedEconomy, every 2 seconds).
@@ -278,24 +280,60 @@ local function BoardRow(parent)
     return r
 end
 
+-- How far right the board may reach: 6 px left of the original's commander and idle-unit icons when they start above
+-- the board's bottom, else no limit. (The icons come and go with the units, so each is asked with care)
+function IconsLeft(bottom)
+    local av = import('/lua/ui/game/avatars.lua').controls
+    local left, top
+    local function take(c)
+        if not c then return end
+        local ok, l, t = pcall(function() if not c:IsHidden() then return c.Left(), c.Top() end end)
+        if ok and l then
+            left = math.min(left or l, l)
+            top = math.min(top or t, t)
+        end
+    end
+    if av and av.avatarGroup and not av.avatarGroup:IsHidden() then
+        for _, a in av.avatars or {} do take(a) end
+        take(av.idleEngineers or nil)
+        take(av.idleFactories or nil)
+    end
+    if left and top < bottom then return left - 6 end
+    return 100000
+end
+
+local SpeedLine, SpeedWidth = 18, 170  -- (the game speed line's height, and the board's width with it alone)
+local BoardWidth = 16 + NameWidth + 8
+for _, c in Columns do BoardWidth = BoardWidth + c[2] end
+
 local function CreateScoreBoard()
     local score = import('/lua/ui/game/score.lua').controls
     if not (score and score.bg and score.bgBottom) then return end
-    local width = 16 + NameWidth
-    for _, c in Columns do width = width + c[2] end
-    width = width + 8
     local g = Group(score.bg)
-    g.Width:Set(width)
+    g.Width:Set(BoardWidth)
     g.Height:Set(14)
     LayoutHelpers.Below(g, score.bgBottom, 2)
-    g.Right:Set(score.bgBottom.Right)
-    g.Left:Set(function() return g.Right() - width end)
+    -- (the right edge stays left of the original's commander and idle-unit icons, at the screen's right edge from about
+    -- y 150, whenever the board reaches down to them: in a 4v4 it covered the commander's icon, 2026-12-08. Refresh
+    -- sets the limit)
+    g.limit = import('/lua/lazyvar.lua').Create(100000)
+    g.Right:Set(function() return math.min(score.bgBottom.Right(), g.limit()) end)
+    g.Left:Set(function() return g.Right() - g.Width() end)
     g.back = Bitmap(g)
     g.back:SetSolidColor('b0081014')
     LayoutHelpers.FillParent(g.back, g)
     g.back:DisableHitTest()
+    -- the game speed line (2026-12-08, the user: "chosen and real speed are different", and ui-45's first staging showed
+    -- only the real one, small, in the header): the speed asked for and the real one, on a line of their own at the
+    -- top, the real one green when it keeps up, yellow a little behind, orange far behind. Before ui-45 the clock said
+    -- "(+10, real +6)" and ran under the unit count. The line shows with the board turned off too.
+    g.speed = UIUtil.CreateText(g, '', 12, UIUtil.bodyFont)
+    LayoutHelpers.AtLeftTopIn(g.speed, g, 6, 2)
+    g.speed:SetColor('ffe8eef2')
+    g.speedReal = UIUtil.CreateText(g, '', 12, UIUtil.bodyFont)
+    LayoutHelpers.RightOf(g.speedReal, g.speed, 12)
     g.head = BoardRow(g)
-    LayoutHelpers.AtLeftTopIn(g.head, g, 0, 2)
+    LayoutHelpers.AtLeftTopIn(g.head, g, 0, SpeedLine)
     g.head.color:Hide()
     for i, c in Columns do
         g.head.cells[i]:SetText(c[1])
@@ -306,21 +344,33 @@ local function CreateScoreBoard()
     g.rows = {}
     g:DisableHitTest(true)
     g.Refresh = function(self)
-        local scores = import('/lua/ui/game/score.lua').currentScores
-        if not OptionOn('reforged_score_board') or type(scores) ~= 'table' then
-            self:Hide()
-            return
+        local scorePanel = import('/lua/ui/game/score.lua')
+        local scores = scorePanel.currentScores
+        -- the game speed line: the speed asked for, and the real one (the score panel's measure)
+        local real = scorePanel.ReforgedRealSpeed and scorePanel.ReforgedRealSpeed.shown
+        local asked = GetGameSpeed() or 0
+        if SessionIsPaused and SessionIsPaused() then
+            self.speed:SetText('Game paused')
+            self.speedReal:SetText('')
+        else
+            self.speed:SetText(string.format('Game speed %+d', asked))
+            self.speedReal:SetText(real and string.format('Real %+d', real) or '')
+            if real then self.speedReal:SetColor(real >= asked and 'ff7fe07f' or real >= asked - 3 and 'ffffd75e' or 'ffff9d3c') end
         end
-        local armies = GetArmiesTable().armiesTable
+        State.speed = self.speed:GetText() .. (real and self.speedReal:GetText() ~= '' and (', ' .. self.speedReal:GetText()) or '')
         local list = {}
-        for index, a in armies do
-            if not a.civilian and a.showScore ~= false and scores[index] and Shown(index) then
-                table.insert(list, { index = index, army = a, s = scores[index] })
+        if OptionOn('reforged_score_board') and type(scores) == 'table' then
+            for index, a in GetArmiesTable().armiesTable do
+                if not a.civilian and a.showScore ~= false and scores[index] and Shown(index) then
+                    table.insert(list, { index = index, army = a, s = scores[index] })
+                end
             end
         end
+        -- (the score panel's own steady order, by team then army number, since 2026-12-08: by score the rows changed
+        -- places every second, "like a Christmas tree")
+        local before = scorePanel.ReforgedArmyOrder and scorePanel.ReforgedArmyOrder()
         table.sort(list, function(x, y)
-            local ax, ay = (x.s.general or {}).score or 0, (y.s.general or {}).score or 0
-            if ax ~= ay then return ax > ay end
+            if before then return before(x.index, y.index) end
             return x.index < y.index
         end)
         State.board = {}
@@ -330,7 +380,7 @@ local function CreateScoreBoard()
                 r = BoardRow(self)
                 self.rows[i] = r
             end
-            LayoutHelpers.AtLeftTopIn(r, self, 0, 2 + 14 * i)
+            LayoutHelpers.AtLeftTopIn(r, self, 0, SpeedLine + 14 * i)
             r:Show()
             local s, gen, res = e.s, e.s.general or {}, e.s.resources or {}
             local built = gen.built and gen.built.mass or 0
@@ -353,9 +403,17 @@ local function CreateScoreBoard()
             end
             table.insert(State.board, { name = e.army.nickname, values = values })
         end
-        for i = table.getn(list) + 1, table.getn(self.rows) do self.rows[i]:Hide() end
-        self.Height:Set(4 + 14 * (table.getn(list) + 1))
-        if table.getn(list) == 0 then self:Hide() else self:Show() end
+        local n = table.getn(list)
+        -- (no rows, as with the board turned off: the speed line alone, narrower)
+        self.Width:Set(n > 0 and BoardWidth or SpeedWidth)
+        self.Height:Set(n > 0 and (SpeedLine + 2 + 14 * (n + 1)) or (SpeedLine + 2))
+        self:Show()
+        -- (after the Show, which shows every child again: the rows not used now hidden. Before 2026-12-08 they were
+        -- hidden first and so came back: a watcher looking through one army still saw every army's row)
+        if n == 0 then self.head:Hide() end
+        for i = n + 1, table.getn(self.rows) do self.rows[i]:Hide() end
+        local limit = IconsLeft(self.Top() + self.Height())
+        if self.limit() ~= limit then self.limit:Set(limit) end
     end
     g:Hide()
     controls.board = g
