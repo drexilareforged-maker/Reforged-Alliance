@@ -72,7 +72,7 @@ b655b26bf0df158e763f516aefc82faae81bdaa9213585a406bfa2be77515e01         837  th
 16ae058f3bfe2fd27a9bed99162dac998b376bc88ada36838c17d5330a5d52aa         890  src/sim/bp_defaults_extra.inc
 4f0d4e2a859b64bcb15036a3383f0e7b24804c99ee56e2546b551e22e36c5abf         891  ui/data/stock/hook/lua/ui/game/commandmode.lua
 75e05f731089bc5aa06659bcb970ef80852b4b4dfe00ee287d4cf28eaaf47adc         919  render/framegen_check.h
-91e9443dc3d72c3e8c6a4b9eec7b3bc4598416496b5d90888ecd8e01ba32abfa         930  EXCLUDED.md
+5cc1de9b73fd94fc58b8d276c0f1f3d8af084b180665d70b47b21b85819d3499         930  EXCLUDED.md
 d57f21406c04bd6df2fa2f49739f4c7b112fac09fe82ae42851c3bac44c018cb         931  tools/compare_rules_log.py
 3d8e924edf7c60262a2375cb606a5360af3b17eb0c65fd5787fa1bc3a98e0f5a         945  third_party/tracy/client/TracyCallstack.h
 c17da9876afa7a998f4e1e53ba053d65a9014d795346f95f6e29f9bc5e0c62bf         950  third_party/lua/ltm.h
@@ -403,7 +403,7 @@ ed027c107a27d169836b95aba2fde41ea017b5e6e57bc7a08309908839dc35bf        3938  re
 c539eafebbd24b9111b3d0a8e3c33462b081ca433d64c42dbd4ba1b1bf4dd6fd        3985  ui/tests/build_flags.py
 f7efb9210968729c9101b601426fecdc6eca7cc138f02da8e0c65d850096c6e0        3999  src/script/script_handle.cpp
 d77fc8b7964541ead4f949dd0aaf14f7074cb6c1353eaa4d28544bfbfb22e6d0        4013  render/third_party/fsr3/ffx_frameinterpolation_compute_game_vector_field_inpainting_pyramid_pass.hlsl
-1936bab55df8195f5e35e9fd4def90f70248d3a028a9d1537481c723ebc0415f        4016  README.md
+fda15da0868c840210ee32aed98b22f26df6a03e0d60a4586b3ba7cf012a5192        4016  README.md
 9d7ccb4bb61bc0975411cf4f6f086145de1b8b740fe4ff27a3be309ead459f27        4027  data/fixes-stock/hook/lua/sim/Unit.lua
 dd4f25cae53209d45d73f8e6a2b9c219e8fc7434d97f20eba9af1a8b850030fd        4044  third_party/mimalloc/include/mimalloc-new-delete.h
 8e55241c61503c4c589e029e14b46ad7c157f8c2ee170d9b3003e2309772bcac        4062  render/third_party/fsr3/ffx_frameinterpolation_compute_inpainting_pyramid.h
@@ -1129,10 +1129,10 @@ f63c68c16c05fcd196050529d1a0e7657960e4136b9987d90a6ac3e58a964b0f       40937  th
 1e0248160d5a93c3902999665db7d65bd72cf6ccf49f2297cd57671c0d247e54       41162  src/sim/ai_threat.cpp
 65613f2393c3f946d5c0cb2a77e090f19450a2eeb4af1efdaa54ad72a5d4f558       41793  docs/ui-benchmarks.md
 890fd6bb04e92d10a27a3eb489728e45936bf179704093ee4c4d92cedb80be54       41925  tools/oraclestats.py
-197267ccc9ef438c183632c1fe8bbd2e475ee207154e7fb80be3f81181334802       42017  ui/sound/sound_system.cpp
 5342aadcc796af4f3f4e0b7cf248516c992897158f6975f7091a6cd9ba5b5bf8       42088  ui/data/reforged/eco/safety.lua
 4d3b02d58b215f7d0d3fcdc4cabfa8f2cd03a8efdde12f770c2142b1ccc81033       42614  render/third_party/fsr3/ffx_spd.h
 707e676ac4ac416be7c89973315b4e7b5f2c945e29e0123d7ab7d9112daee27b       42833  third_party/tracy/client/TracyProfiler.hpp
+ebac6b07f3ba6ef632853fc5f4d7e099ca6d31441b0dc7f8108253a8b0c33c8f       42869  ui/sound/sound_system.cpp
 4b3b0577518f334dee2c851f74f3fb4e940ba04e5d16deb18d00c2adacd8e7f7       43279  third_party/tracy/common/tracy_lz4.hpp
 bb53315022db4931d0f62fd81256c7afbccb09ce071fb4943b0159c4f7980631       43469  ui/data/reforged/eco/script.lua
 38252584687e2860cabf5c40044e164a8e4cc61b7dd0edae8ee7d6b98dd5ed85       43776  src/ai/map_analysis.cpp
@@ -1276,7 +1276,7 @@ e0d5fca5b28872c2bb67daed0d4c3ad38d349a5a790b85193f02b917f941ce35      205971  ui
 6d7e45abc1edb82e5cec46a277d3779b2f2d0971a2a8eaa4dae848df2dfa5f01      242814  src/sim/sim.cpp
 7eb9ac991dce85f387aaa41e750900c0daecb805fefdb9f248caa3b613f1c6e1      242840  render/fsr1_source.cpp
 9ecec6ccb1397160eb7791680a0bde87433c12e358c6c4cd7549cd112e3528dc      247327  render/gfx_d3d12.cpp
-1910e5c1b2589e38216817e6f00033979dd585ad9c19ceb172c483e517fe6e37      248449  CHANGES-Reforged.md
+e726954e4701b67a1e6c948b55fb31525c861802ba31b0972647197a5f63aafd      250996  CHANGES-Reforged.md
 ae6de1e9da3d81c70863e75ce05fc5a1a53a80b2d90529c26834295066ea14a3      253827  docs/render-lighting.md
 90558427cda71fcaacde66bef1912f37a2888390d6b4534542900302bfecdbcd      255276  ui/maui/worldview.cpp
 7d58054b9216a4ada1c54f2997bc9f82fb2e1b50b33e3b030f033890ed6726fc      258285  docs/engine-answers.md

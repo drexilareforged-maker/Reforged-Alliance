@@ -81,12 +81,23 @@ SoundSystem::~SoundSystem() {
   }
 }
 
-// A bank's file: among the game's sounds, or among the voices of the language.
+// A bank's file: among the game's sounds, or among the voices of the language, or else (ours, 2026-12-09) among
+// a mod's own sounds, /mods/<mod>/sounds/<file>: the original's sound engine reads "/sounds" only, so a mod's banks
+// (Total Mayhem's TM_*.xsb/.xwb) were never found and their cues stayed silent. Looked for at a bank's first cue
+// (GetBank/GetWaveBank keep what was found, or that nothing was); where two mods hold a bank of that name, the
+// first in sorted order. The interface's sound only: nothing of the game's simulation reads it.
 std::string SoundSystem::Find(const std::string& file) const {
   std::string path = "/sounds/" + file;
   if (vfs_->Exists(path)) return path;
   std::string voice = "/sounds/voice/" + language_ + "/" + file;
-  return vfs_->Exists(voice) ? voice : path;
+  if (vfs_->Exists(voice)) return voice;
+  const std::string tail = "/sounds/" + Lower(file);
+  for (const std::string& found : vfs_->FindFiles("/mods", file)) {
+    const size_t slash = found.find('/', 6);  // (after "/mods/": the end of the mod's folder name)
+    if (slash != std::string::npos && found.size() == slash + tail.size() && found.compare(slash, tail.size(), tail) == 0)
+      return found;
+  }
+  return path;
 }
 
 // The voices' banks of the language, taken anew (the original makes their engine anew at every call,
