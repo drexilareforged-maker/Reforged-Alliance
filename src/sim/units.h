@@ -488,6 +488,20 @@ class Unit : public Entity {
   int snapNavStatus = 0;      // LandNavStatus
   bool snapNavGoodPath = false;  // LandNavHasGoodPath
   bool snapAirSteering = false;  // an aircraft's AirMotion::steering
+  // [flowfield] phase 3b part 2: the navigator's flow kind (LandFlowKind: 0 no move, 1 a classic move, 2 a flow move
+  // under way, 3 a flow move ended), for the pass-through rule of the navigator's unit tests
+  uint8_t snapFlowKind = 0;
+  // [flowfield] step S0d, the data batch (archive/flowfield/design/DESIGN.md 5.6): snapshot bytes of the later steps.
+  // snapGoalKind (0: the navigator is inactive, else 1 + its goal kind) and snapOrderSerial (its goal's order serial; 0
+  // for a child goal or an inactive navigator) are filled in the navigators' and the beat-start passes (LandNavSnapTag)
+  // and read by nothing (S20 reads them). The rest are declared only: snapWhy and snapIdle (filled from S0e), the
+  // follower's snapFieldFollow and snapFieldDirX/Z (S24), snapArrivedSerial (S20).
+  uint8_t snapWhy = 0;
+  bool snapIdle = false;
+  bool snapFieldFollow = false;
+  float snapFieldDirX = 0, snapFieldDirZ = 0;
+  uint32_t snapOrderSerial = 0, snapArrivedSerial = 0;
+  uint8_t snapGoalKind = 0;
 };
 
 // The unit whose turn of parallel order's phase A runs on this thread (set by the entity pass's driver around each

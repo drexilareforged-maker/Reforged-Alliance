@@ -658,7 +658,7 @@ void SnapUnit(const Sim& csim, Unit* u) {
          bits(c[3].y));
 }
 
-void MotionSetGoal(Sim& sim, Unit* u, const std::vector<Vec3>& path, bool passThrough, uint32_t driveTick) {
+void MotionSetGoal(Sim& sim, Unit* u, const std::vector<Vec3>& path, bool passThrough, uint32_t driveTick, GoalTag tag) {
   UnitMotion& m = u->motion;
   if (!m.bp || path.empty()) return;
   if (m.bp->motionType == kMotionAir) {
@@ -668,7 +668,7 @@ void MotionSetGoal(Sim& sim, Unit* u, const std::vector<Vec3>& path, bool passTh
     return;
   }
   // land, hover and naval units: the navigator plans and steers (sim/landnav.cpp)
-  LandNavSetGoal(sim, u, path.back(), passThrough);
+  LandNavSetGoal(sim, u, path.back(), passThrough, tag);  // [flowfield] (step S0d: the goal tag)
 }
 
 // CAiSteeringImpl::Stop 0x5d35e0: the spline and the collision record go; the unit coasts.

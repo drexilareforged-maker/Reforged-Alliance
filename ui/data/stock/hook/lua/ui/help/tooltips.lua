@@ -44,3 +44,27 @@ do
         }
     end
 end
+-- [flowfield rel51] (2026-12-09) the single-player lobby's Pathfinding option (lua/ui/lobby/lobbyOptions.lua
+-- ReforgedPathingOption, offered by lua/ui/lobby/lobby.lua in the main menu's Skirmish only): the option and its values
+Tooltips['Lobby_Reforged_Pathing'] = {
+    title = 'Pathfinding',
+    description = 'How units find their way across the map. Classic: the original game\'s path searches. Flow Fields (experimental): group moves share flow fields, so big armies start moving at once. Single-player games only.',
+}
+Tooltips['lob_ReforgedPathing_classic'] = {
+    title = 'Classic',
+    description = 'The original game\'s path searches, one unit at a time.',
+}
+Tooltips['lob_ReforgedPathing_flowfield'] = {
+    title = 'Flow Fields (experimental)',
+    description = 'Group moves share flow fields: big armies start moving at once. An experimental test of Reforged\'s new pathing, in single-player games only.',
+}
+-- [flowfield rel51, phase 2] (2026-12-09) the tooltips of the lobby options that now have a pref (lua/ui/lobby/lobbyOptions.lua:
+-- the Game Options dialog shows the pref's tooltip; without an entry it showed the pref's own name and "No Description")
+Tooltips['Lobby_Remaster_Day_Start'] = { title = 'Time of Day', description = 'The hour the game starts at.' }
+Tooltips['Lobby_Remaster_Day_Length'] = { title = 'Length of Day', description = 'How long a whole day and night take in game time.' }
+Tooltips['Lobby_Remaster_Weather'] = { title = 'Weather', description = 'The weather of the game. With the map\'s own light there is none.' }
+Tooltips['Lobby_Remaster_Map_Edge'] = { title = 'Map Edge', description = 'What lies round the map, where no unit can go.' }
+Tooltips['Lobby_Remaster_Sim_Order'] = { title = 'Simulation Order', description = 'How the game works out each moment. Both give the same game on every player\'s machine.' }
+Tooltips['Lobby_Reforged_Share'] = { title = 'Share on Defeat', description = 'What becomes of a defeated player\'s units.' }
+Tooltips['Lobby_Reforged_Drones'] = { title = 'Engineering Drones', description = 'Which commanders may have the UEF commander\'s helper drones.' }
+Tooltips['Lobby_Remaster_Watch_After_Defeat'] = { title = 'Watch after Defeat', description = 'What your view does when your army is defeated and the game goes on.' }

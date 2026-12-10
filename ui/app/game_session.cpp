@@ -1219,6 +1219,24 @@ void StampOrdersAfterDefeat(lua_State* L) {
   lua_pushstring(L, "on");
   lua_rawset(L, -3);
 }
+// [flowfield] A launch's options (the table on the stack's top): a flow-field game (ReforgedPathing = "flowfield") gets
+// this engine's flow-field version beside it, ReforgedPathingVersion = moho::Sim::kFlowVersion, as the order's version
+// is stamped, so its record says which flow rules made it (archive/flowfield/design/DESIGN.md 5.3; src/sim/replay.h
+// ScenarioPathing; Sim::Start refuses a flow game of another version). A classic game's options are not changed. Every
+// client of a network game stamps its own engine's version: it guards records, not a live game between builds.
+void StampFlowVersion(lua_State* L) {
+  if (!lua_istable(L, -1)) return;
+  lua_getfield(L, -1, "ReforgedPathing");
+  const bool flow = lua_isstring(L, -1) && std::string(lua_tostring(L, -1)) == "flowfield";
+  lua_pop(L, 1);
+  lua_getfield(L, -1, "ReforgedPathingVersion");
+  const bool given = !lua_isnil(L, -1);
+  lua_pop(L, 1);
+  if (!flow || given) return;
+  lua_pushstring(L, "ReforgedPathingVersion");
+  lua_pushnumber(L, moho::Sim::kFlowVersion);
+  lua_rawset(L, -3);
+}
 }  // namespace
 
 // The timeline's host side for one replay: its length, the moments' scan on its own thread (the engine's
@@ -2406,6 +2424,7 @@ bool GameSession::LaunchWith(lua_State* L, int config, net::LobbyCore* lobby, st
       lua_rawset(L, -3);
     }
     StampOrdersAfterDefeat(L);
+    StampFlowVersion(L);  // [flowfield]
   }
   lua_pop(L, 1);
   if (!SessionFromGameConfig(L, config, params, &session, why)) return false;
@@ -2566,6 +2585,7 @@ bool GameSession::LaunchSinglePlayer(lua_State* L, int info, std::string* why) {
       }
     }
     StampOrdersAfterDefeat(L);
+    StampFlowVersion(L);  // [flowfield]
     lua_pop(L, 1);
   }
   lua_pop(L, 1);
@@ -3278,7 +3298,8 @@ void GameSession::BeginLoad() {
 #endif
     sim->keepRules = true;  // (the rules state for the interface's copy: LoadInterfaceRules, ui REQUESTS 46)
     if (!sim->Start(*loadSession_)) {
-      loadWhy_ = "the simulation did not start";
+      // ([flowfield] step S0c: the sim's own reason when it gave one, e.g. a flow replay of another test build)
+      loadWhy_ = sim->startRefusal.empty() ? "the simulation did not start" : sim->startRefusal;
       return;
     }
     loadRulesSeconds_ = secs(t0, t1);

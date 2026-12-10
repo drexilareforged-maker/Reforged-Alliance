@@ -138,6 +138,50 @@ template <> struct ScriptTypeOf<AiBrain> { static constexpr uint32_t bit = kType
 // parallel order, our own (new games: the same result at any thread count). Sim::order, decided by Start.
 enum class SimOrder { kOriginal, kParallel };
 
+// [flowfield] The flow-field work's test switches (archive/flowfield/design/DESIGN.md 5.3, step S0b): every MOHO64_FLOW_*
+// variable the engine reads, read once by Sim::Start(SessionDescription) (FlowSwitchesFromEnvironment) into Sim::flow,
+// printed once to the log ("moho64: flow switches: ...") and as "flowstats switch <name> <value>" lines in the
+// statistics' file. For tests only: a replay does not record them, so the launcher never sets one. The defaults here
+// are the game's (the values with no variable set). A function that has no sim at hand keeps its own read of the same
+// variable (landnav.cpp FlowStatsOn, FlowPassOn); its value is here too, for the print.
+struct FlowSwitches {
+  // statistics and checks (they change no game)
+  int stats = 0;          // MOHO64_FLOW_STATS: 0 off, 1 "1" (stderr only), 2 a file to write too (landnav.cpp)
+  long dump = -1;         // MOHO64_FLOW_DUMP=<beat>: at that beat the flow navigators far from their goals are logged
+  bool check = false;     // MOHO64_FLOW_CHECK=1: CanPathTo's island answers checked against the classic search
+  // the flow rules
+  int minGroup = 8;       // MOHO64_FLOW_MIN_GROUP: the units an order needs for flow paths (at least 1)
+  bool pass = false;      // MOHO64_FLOW_PASS=1: the pass-through rule (off since build 4e)
+  bool patience = true;   // MOHO64_FLOW_PATIENCE=0 turns the patience off
+  bool spread = true;     // MOHO64_FLOW_SPREAD=0 turns the arrival spread off
+  // the policies (DESIGN.md 5.2, 5.3)
+  bool original = false;    // MOHO64_FLOW_ORIGINAL=1: a flow game in the original order keeps flow fields (a test)
+  bool anyVersion = false;  // MOHO64_FLOW_ANYVERSION=1: a flow game of another flow version plays, with a warning
+  // the proofs (step S0c, DESIGN.md 2.8, 5.4, 5.5)
+  int noCache = 0;          // MOHO64_FLOW_NOCACHE=1: the flow tables' computed contents dropped before each FlowWork
+                            // (FlowTables::DropCaches; the cache gate GC: a game must not change); =2: also before each
+                            // flow request, so no request reads a field an earlier one of the same beat expanded part of
+  int perturb = 0;          // MOHO64_FLOW_PERTURB=<k>: the first flow request served at beat 100 or later waits k
+                            // beats more (CHANGES THE GAME on purpose: the noise floor's neutral perturbation only)
+  std::string beats;        // MOHO64_FLOW_BEATS=<file>: one line per beat (landnav.h LandNavBeat; written by the sim's
+                            // phase timer, sim.cpp), to <file> + the sim's recordSuffix. Printed as on/off, never the path
+};
+// [flowfield rel51] (the merge onto the live build ui-51, 2026-12-09; requested: the flow-field option for players, Skirmish
+// only) The RELEASE build (ui/build_ui.py --define REFORGED_RELEASE, the players' engine) reads none of the flow-field
+// work's test switches: FlowSwitchesFromEnvironment gives FlowSwitches' defaults, no MOHO64_PATHING override is read (a
+// game's pathfinding comes from its options alone, Options.ReforgedPathing), and the statistics (MOHO64_FLOW_STATS),
+// the beat file (MOHO64_FLOW_BEATS) and the fingerprint's navigators' part and stride (MOHO64_FINGERPRINT_NAV,
+// MOHO64_FINGERPRINT_EVERY) are off. FLOW_TEST_GETENV is a macro, so a release exe holds none of these names. Every other
+// build (dev, test) reads each one as before.
+#ifdef REFORGED_RELEASE
+#define FLOW_TEST_GETENV(name) (static_cast<const char*>(nullptr))
+#else
+#define FLOW_TEST_GETENV(name) (std::getenv(name))
+#endif
+FlowSwitches FlowSwitchesFromEnvironment();
+// "<name> <value>" for each switch, `sep` between them (the log line: ", "; flowstats.txt: "\nflowstats switch ")
+std::string FlowSwitchText(const FlowSwitches& f, const char* sep);
+
 class Sim {
  public:
   Sim(Vfs* vfs, std::vector<std::string> hookDirs, std::vector<std::string> modUids);
@@ -771,6 +815,19 @@ class Sim {
   SimOrder order = SimOrder::kOriginal;
   int orderVersion = 0;
   static constexpr int kSimOrderVersion = 2;
+  // [flowfield] The flow-field pathfinding's version (archive/flowfield/design/DESIGN.md 5.3), decided by
+  // Start(SessionDescription) beside `pathing`: flowVersion, the version a flow game was made with
+  // (Options.ReforgedPathingVersion, which the host stamps only into a flow game's options; a flow game without the
+  // field is version 1, every game of the builds before step S0b; MOHO64_PATHING=flowfield: this engine's); 0 for a game
+  // that plays classic. kFlowVersion is this engine's: raised once per staged test build whose flow games play
+  // differently. A flow game of another version does not start (MOHO64_FLOW_ANYVERSION=1 plays it, with a warning). It
+  // guards records (replays, saves, rejoins): in a live game every client stamps its own engine's version.
+  //   2: step S0b (FlowSpreadGoals' square roots; a flow game in the original order plays classic pathfinding).
+  static constexpr int kFlowVersion = 2;
+  int flowVersion = 0;
+  // [flowfield] Why Start refused the game, in a few plain words for the player (step S0c; empty: no refusal said). The
+  // hosts show it in place of "the simulation did not start" (ui/app/game_session.cpp: "The game could not start: <it>.").
+  std::string startRefusal;
   bool ParallelOrder() const { return order == SimOrder::kParallel; }
   // The FAF game version whose rules the session plays by (replay.h kGameVersion3839 / 3840; engine-ref/specs/
   // faf3840.md), decided by Start(SessionDescription) from the header's version line: a replay plays by its own
@@ -809,6 +866,12 @@ class Sim {
   // Off: the original's, no orders for it at all.
   bool ordersAfterDefeat = false;
   bool DefeatedArmyTakesOrders() const { return ordersAfterDefeat && cheats; }
+  // [flowfield] Reforged's lobby option Pathfinding (replay.h ScenarioPathing; MOHO64_PATHING=flowfield|classic for a
+  // test): 0 the original's path searches (Classic, the default; every game and replay without the option), 1 flow
+  // fields for group moves (sim/flowfield.h, archive/flowfield/PLAN.md). Flow fields need the parallel order: a flow
+  // game in the original order plays 0 (Start; MOHO64_FLOW_ORIGINAL=1 keeps 1, a test).
+  int pathing = 0;
+  FlowSwitches flow;  // [flowfield] the MOHO64_FLOW_* test switches, read once by Start(SessionDescription)
   // Sim::CheatsEnabled 0x747180: every cheat test of the sim goes through it (the stream's CreateUnit, CreateProp,
   // WarpEntity, ExecuteLuaInSim, a DestroySelf order, a debug command that is not safe; OkayToMessWith when the
   // source does not command the army; the scripts' CheatsEnabled() and OkayToMessWithArmy). With cheats off it

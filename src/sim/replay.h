@@ -57,6 +57,19 @@ int ScenarioSimOrder(const std::string& scenario, int* version);
 // else (every recording of the original, every FAF replay): the original's refusal (Sim::OkayToMessWith 0x747320).
 bool ScenarioOrdersAfterDefeat(const std::string& scenario);
 
+// [flowfield] Options.ReforgedPathing = "flowfield" in the scenario info of the header (Reforged's lobby option
+// Pathfinding; archive/flowfield/PLAN.md): 1. Anything else, or none (every game before it, every replay of the
+// original or FAF): 0, the original's path searches. `version` (when given): a flow game's Options.ReforgedPathingVersion
+// (archive/flowfield/design/DESIGN.md 5.3; Sim::flowVersion), 1 when a flow game has none (every game before step
+// S0b), 0 for a classic game.
+int ScenarioPathing(const std::string& scenario, int* version = nullptr);
+
+// [flowfield rel51] (the merge onto ui-51, 2026-12-09; "Skirmish only") The number of human players in a session's
+// recorded setup: the armies whose player options hold a true Human (as Sim::CreateArmies reads army->human, by Lua's
+// truth). Observers are no army and are not counted; AIs and civilians have Human false. -1 when an army's options
+// cannot be read. Sim::Start plays a flow-field game with more than one human player (or -1) with classic pathfinding.
+int ScenarioHumanArmies(const ReplayHeader& header);
+
 // The FAF game version a session plays by (engine-ref/specs/faf3840.md): the number at the end of the header's
 // version line, "Supreme Commander v1.50.3839" -> 3839 (VCR_CreateReplay 0x876190 writes the exe's own, 0x87612c;
 // FAF 3840's exe is the same build with 0xf00 there). This engine knows the rules of two: 3839 (everything was read

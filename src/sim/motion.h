@@ -23,6 +23,7 @@
 
 #include "sim/blueprints.h"
 #include "sim/entity.h"
+#include "sim/landnav.h"  // [flowfield] (step S0d: GoalTag, MotionSetGoal's tag)
 
 namespace moho {
 
@@ -219,6 +220,15 @@ struct UnitMotion {
   // CalcMoveCommon's hard rule: a step from a cell the footprint fits into one it does not is
   // undone and the unit is pushed back a little; while pushed it coasts.
   bool pushed = false, wasMoving = false;
+  // [flowfield] step S0d, the data batch (archive/flowfield/design/DESIGN.md 3.3, 3.4; S19 to S26). Default-initialised;
+  // nothing reads them yet. In the navigators' fingerprint part (LandNavHash), for every unit with a navigator. The beats
+  // a push has lasted (S19); a follower's speed cap and until when (S25); the yield's state, tries, beat and home (S21).
+  int pushBeats = 0;
+  float followCap = 0;
+  uint32_t followUntil = 0;
+  uint8_t yieldState = 0, yieldTries = 0;
+  uint32_t yieldTick = 0;
+  Vec3 yieldHome;
 };
 
 // The passability grid of a motion blueprint's footprint, and of its AltFootprint (cached).
@@ -264,7 +274,9 @@ void MotionCreated(Sim& sim, Unit* u);
 void SetNewTargetLayer(Sim& sim, Unit* u, int layer);
 // Start moving toward `goal` along `path` (waypoints after the start; last = goal).
 // It starts driving at `driveTick` (until then it coasts).
-void MotionSetGoal(Sim& sim, Unit* u, const std::vector<Vec3>& path, bool passThrough, uint32_t driveTick);
+// [flowfield] tag: step S0d's goal tag (landnav.h), handed to the land navigator; a child goal unless given.
+void MotionSetGoal(Sim& sim, Unit* u, const std::vector<Vec3>& path, bool passThrough, uint32_t driveTick,
+                   GoalTag tag = {});
 // Abort the move: the unit coasts to a stop.
 void MotionStop(Unit* u);
 // CUnitMotion::Stop 0x6b8460 without a point, as CAiSteeringImpl::Stop 0x5d35e0 calls it (0x5d3675): the motion's

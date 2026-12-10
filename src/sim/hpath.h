@@ -83,6 +83,8 @@ struct PathTraveler {
   int prepBox[4] = {0, 0, 0, 0};
   // HPathTables::SearchesAhead: the round (beat) and the item its search was played ahead as
   uint32_t aheadRound = 0xffffffffu, aheadItem = 0;
+  // [flowfield] its place in the sim's flow queue (sim/landnav.cpp; -1: not in it)
+  int flowAt = -1;
 };
 
 // MOHO64_PAR_PATH: set on a worker while it plays a search ahead; a step that would write shared state (Ready of a

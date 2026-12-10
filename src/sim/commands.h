@@ -68,6 +68,11 @@ struct UnitCommand : std::enable_shared_from_this<UnitCommand> {
   int luaRef = -2;        // LUA_NOREF: the table handed to Lua (IsCommandDone)
   int scriptRef = -2;     // IssueScript: the command data table (TaskName, ...)
   std::set<Unit*> units;  // units that still have it queued
+  // [flowfield] step S0d, the goal tag (archive/flowfield/design/DESIGN.md 4.1): in a flow game, the most holders the
+  // order had at a tagging site (LandNavTagOrder), and its serial (from 1, given once; 0: never tagged). Not the
+  // script handle `serial` below, which every command gets. Recorded only (read from S4).
+  size_t flowPeak = 0;
+  uint32_t flowSerial = 0;
   uint32_t beaconRef = 0; // Ferry: the beacon created for it (CUnitCommand+0x158); dies with the command
   bool factoryIssued = false;  // cmd+0x142: a factory (rally) command or MoveOffFactory
   bool fromStream = false;     // issued by the command stream: id = its stream id (source << 24 | n)

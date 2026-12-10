@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cctype>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -454,7 +455,9 @@ void RetargetMoveTasks(Sim& sim, UnitCommand& c) {
     // the original's goal waypoint at 827 still has 1; NextIsMove, which leaves Guard out, gave 0 until the per-beat
     // refresh put it back.)
     const bool through = u->motion.nav ? u->motion.nav->speedThroughGoal : NextIsMove(u) && MoveLike(c.type);
-    MotionSetGoal(sim, u, std::vector<Vec3>{goal}, through, sim.tick());
+    // [flowfield] step S0d, the goal tag (DESIGN.md 4.1): RunPathSearch's rule, the reservation the task holds
+    const GoalTag tag = LandNavTagOrder(sim, c, u->moveTaskReserved ? kGoalReserved : c.form ? kGoalFormCell : kGoalOrder);
+    MotionSetGoal(sim, u, std::vector<Vec3>{goal}, through, sim.tick(), tag);
     if (u->moveTaskReserved) {
       const int r[4] = {cx, cz, cx + fp.sizeX, cz + fp.sizeZ};
       GroundReserveRect(sim, u, r);
@@ -475,6 +478,7 @@ void RunPathSearch(Sim& sim, Unit* u, bool /*continuing*/) {
   // the second unit out of a factory does not head for the cell the first one stands on: it gets the nearest free
   // spot of the ring two footprints out.
   bool airFirst = false;
+  bool reservedHere = false;  // [flowfield] (step S0d: the goal tag's kGoalReserved)
   Vec3 rawGoal = goal;
   if (c.type == CommandType::Move && c.factoryIssued && u->commands.size() == 1 && u->motion.bp &&
       !u->unitStates.Has(US("TransportLoading")) && !u->unitStates.Has(US("Teleporting")) && !u->unitStates.Has(US("Guarding"))) {
@@ -495,6 +499,7 @@ void RunPathSearch(Sim& sim, Unit* u, bool /*continuing*/) {
       const int r[4] = {x0, z0, x0 + fp.sizeX, z0 + fp.sizeZ};
       GroundReserveRect(sim, u, r);
       u->moveTaskReserved = true;
+      reservedHere = true;  // [flowfield]
     }
   }
   std::vector<Vec3> path;
@@ -508,7 +513,10 @@ void RunPathSearch(Sim& sim, Unit* u, bool /*continuing*/) {
   // air units steer in this beat's motion; land units' navigators plan from the next beat on
   uint32_t drive = sim.tick();
   bool through = NextIsMove(u) && MoveLike(c.type);
-  MotionSetGoal(sim, u, path, through, drive);
+  // [flowfield] step S0d, the goal tag (DESIGN.md 4.1): a spot reserved in this call, else a formation's cell, else the
+  // order's own goal
+  const GoalTag tag = LandNavTagOrder(sim, c, reservedHere ? kGoalReserved : c.form ? kGoalFormCell : kGoalOrder);
+  MotionSetGoal(sim, u, path, through, drive, tag);
   if (airFirst) AirSetFirstGoal(sim, u, rawGoal);
   u->headState = kRunning;
 }
@@ -755,7 +763,12 @@ void PatrolSetGoal(Sim& sim, Unit* u, const PatrolData& p) {
   if (u->commands.empty()) return;
   std::vector<Vec3> path{p.goal};  // (task+0x5c, 0x61c3aa)
   u->motion.arrived = u->motion.failed = false;
-  MotionSetGoal(sim, u, path, NextIsMove(u), sim.tick());
+  // [flowfield] step S0d, the goal tag (DESIGN.md 4.1): the head command's formation cell, else its own goal; and the
+  // count of leg goals given again after the last one of this order ended in its rect (patrol_regoal_arrived)
+  UnitCommand& head = *u->commands.front();
+  const GoalTag tag = LandNavTagOrder(sim, head, head.form ? kGoalFormCell : kGoalOrder);
+  LandNavCountRegoal(sim, u, p.goal, head);
+  MotionSetGoal(sim, u, path, NextIsMove(u), sim.tick(), tag);
   // (no "Moving": that is the move task's state; a patrolling unit on its way only has "Patrolling", as seen in
   // the original's unit records)
   AirSpeedThroughEvent(sim, u);  // the patrol's TaskTick
@@ -964,8 +977,10 @@ void RetargetPatrolTasks(Sim& sim, UnitCommand& c) {
     p.goal = TargetPos(sim, c, u);  // (OnEvent 0x61c3e0 stores it, +0x5c)
     if (p.goalIssued) {
       const Vec3 goal = p.goal;
-      if (u->motion.bp->motionType == kMotionAir) MotionSetGoal(sim, u, std::vector<Vec3>{goal}, u->motion.passThrough, sim.tick());
-      else if (u->motion.nav) LandNavSetGoal(sim, u, goal, u->motion.nav->speedThroughGoal);
+      // [flowfield] step S0d, the goal tag (DESIGN.md 4.1): as PatrolSetGoal's
+      const GoalTag tag = LandNavTagOrder(sim, c, c.form ? kGoalFormCell : kGoalOrder);
+      if (u->motion.bp->motionType == kMotionAir) MotionSetGoal(sim, u, std::vector<Vec3>{goal}, u->motion.passThrough, sim.tick(), tag);
+      else if (u->motion.nav) LandNavSetGoal(sim, u, goal, u->motion.nav->speedThroughGoal, tag);
     }
     PatrolSearchBox(sim, u, p);
     BuildTask* ch = p.child;
@@ -3204,19 +3219,40 @@ bool CanPath(Sim& sim, Unit* u, const Vec3& to) {
   if (!u->motion.bp || !u->motion.bp->mobile()) return false;
   if (u->motion.bp->motionType == kMotionAir) return true;
   const NamedFootprint& f = UnitFootprint(u);  // (Unit:CanPathTo 0x6cba42: Entity::GetFootprint)
+  // [flowfield rel51] (the merge onto ui-51, 2026-12-09) the classic answer is live's ([r17-perf] round 17 fix 1:
+  // Navigation::CanReach; MOHO64_R17_CANPATH=old / ab as live's), timed for the flow statistics (LandNavCountCanPath)
+  // as ours' FindPath answer was
   static const int mode = R17Mode("MOHO64_R17_CANPATH");  // [r17-perf]
-  if (mode == 0) return sim.navigation().CanReach(f, u->position, to);
-  const double t0 = mode == 2 ? prof::NowMs() : 0;
-  std::vector<Vec3> path;
-  bool ok = sim.navigation().FindPath(f, u->position, to, &path) && !path.empty();
-  if (ok) {  // reachable only if the path ends in the goal's cell
-    int gx, gz, ex, ez;
-    GoalCell(f, to.x, to.z, &gx, &gz);
-    GoalCell(f, path.back().x, path.back().z, &ex, &ez);
-    ok = gx == ex && gz == ez;
+  auto classic = [&]() {
+    const auto t0 = std::chrono::steady_clock::now();
+    bool ok;
+    if (mode == 0) {
+      ok = sim.navigation().CanReach(f, u->position, to);
+    } else {
+      const double p0 = mode == 2 ? prof::NowMs() : 0;
+      std::vector<Vec3> path;
+      ok = sim.navigation().FindPath(f, u->position, to, &path) && !path.empty();
+      if (ok) {  // reachable only if the path ends in the goal's cell
+        int gx, gz, ex, ez;
+        GoalCell(f, to.x, to.z, &gx, &gz);
+        GoalCell(f, path.back().x, path.back().z, &ex, &ez);
+        ok = gx == ex && gz == ez;
+      }
+      if (mode == 2) R17CanPathAB(sim, u, to, ok, prof::NowMs() - p0);
+    }
+    LandNavCountCanPath(sim, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+    return ok;
+  };
+  // [flowfield] a flow-field game answers from the flow tables' islands where it can (LandFlowCanPath);
+  // MOHO64_FLOW_CHECK=1 asks the classic search too and counts the answers that differ (a test switch)
+  if (sim.pathing == 1) {
+    const int r = LandFlowCanPath(sim, f, u->position, to);
+    if (r >= 0) {
+      if (sim.flow.check) LandNavCheckCanPath(sim, r == 1, classic(), u->position, to);  // (Sim::flow since step S0b)
+      return r == 1;
+    }
   }
-  if (mode == 2) R17CanPathAB(sim, u, to, ok, prof::NowMs() - t0);
-  return ok;
+  return classic();
 }
 
 // [r17-perf] MOHO64_R17_CANPATH=ab: CanReach asked too; the calls, the differences (each logged, the first 50) and

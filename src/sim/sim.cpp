@@ -147,6 +147,7 @@ void BeatStartSnapshot(Sim& sim, const std::vector<Unit*>& order) {
         u->snapBodyQ[3] = q.z;
         u->snapBodyL = u->motion.air->body.L;
       }
+      LandNavSnapTag(u);  // [flowfield] step S0d: snapGoalKind, snapOrderSerial (read by nothing yet)
       if (!u->parentId && !u->guarders.empty() && !u->guardForm) f |= kGuard;
       flags[i] = f;
     }
@@ -1698,17 +1699,56 @@ namespace {
 constexpr size_t kParMotionMin = 1024, kParAimMin = 1024, kParNavMin = 48;
 }  // namespace
 
+// [flowfield] the MOHO64_FLOW_* switches (sim.h FlowSwitches): each read as the code that used it read it before step
+// S0b, with the same default
+// [flowfield rel51] A release build (REFORGED_RELEASE) reads none of them: every switch keeps its default (sim.h,
+// FLOW_TEST_GETENV)
+FlowSwitches FlowSwitchesFromEnvironment() {
+  FlowSwitches f;
+#ifndef REFORGED_RELEASE
+  auto on = [](const char* name) { const char* e = getenv(name); return e && *e && *e != '0'; };
+  if (const char* e = getenv("MOHO64_FLOW_STATS")) f.stats = std::strcmp(e, "1") != 0 ? 2 : 1;
+  if (const char* e = getenv("MOHO64_FLOW_DUMP")) f.dump = std::atol(e);
+  f.check = on("MOHO64_FLOW_CHECK");
+  if (const char* e = getenv("MOHO64_FLOW_MIN_GROUP")) f.minGroup = std::max(1, std::atoi(e));
+  { const char* e = getenv("MOHO64_FLOW_PASS"); f.pass = e && *e == '1'; }
+  { const char* e = getenv("MOHO64_FLOW_PATIENCE"); f.patience = !(e && *e == '0'); }
+  { const char* e = getenv("MOHO64_FLOW_SPREAD"); f.spread = !(e && *e == '0'); }
+  f.original = on("MOHO64_FLOW_ORIGINAL");
+  f.anyVersion = on("MOHO64_FLOW_ANYVERSION");
+  if (on("MOHO64_FLOW_NOCACHE")) f.noCache = std::max(1, std::atoi(getenv("MOHO64_FLOW_NOCACHE")));  // (step S0c)
+  if (const char* e = getenv("MOHO64_FLOW_PERTURB")) f.perturb = std::max(0, std::atoi(e));
+  if (const char* e = getenv("MOHO64_FLOW_BEATS")) f.beats = e;
+#endif
+  return f;
+}
+
+std::string FlowSwitchText(const FlowSwitches& f, const char* sep) {
+  // (values only, never a file's path: G9 compares these lines across a thread pair, whose files differ)
+  char b[512];
+  std::snprintf(b, sizeof b,
+                "min_group %d%spass %d%spatience %d%sspread %d%soriginal %d%sany_version %d%scheck %d%sdump %ld%s"
+                "stats %s%snocache %d%sperturb %d%sbeats %s",
+                f.minGroup, sep, f.pass ? 1 : 0, sep, f.patience ? 1 : 0, sep, f.spread ? 1 : 0, sep,
+                f.original ? 1 : 0, sep, f.anyVersion ? 1 : 0, sep, f.check ? 1 : 0, sep, f.dump, sep,
+                f.stats == 0 ? "off" : f.stats == 1 ? "stderr" : "file", sep, f.noCache, sep, f.perturb, sep,
+                f.beats.empty() ? "off" : "on");
+  return b;
+}
+
 bool Sim::Start(const SessionDescription& session) {
   SimFpScope fp;
   focusArmy = session.focusArmy;
   isReplay = session.replay;
   fixes = FixesFor(session);
+  startRefusal.clear();  // [flowfield] (step S0c: each refusal below says why in a few words, for the player)
   // A game with the fixes on and no fix files is a broken install, not a game to play unfixed (Chris, 2026-11-09):
   // it does not start, and says why. MOHO64_FIXES=0 plays without them on purpose.
   if (fixes && FixesHookFolder(vfs_).empty()) {
     Logf(LogLevel::Error, "moho64: the engine's script fixes are on, but their folder (data/fixes/hook, or data/fixes-stock/hook for the original game's scripts) is not beside the "
                           "program or one folder up (MOHO64_FIXES_DIR names it). The install is incomplete: the game "
                           "does not start. (MOHO64_FIXES=0 plays without the fixes.)");
+    startRefusal = "the install is incomplete (the engine's script fixes are missing)";
     return false;
   }
   // The beat's order (docs/parallel-mode.md 5)
@@ -1723,11 +1763,13 @@ bool Sim::Start(const SessionDescription& session) {
     if (want && !fixes) {
       Logf(LogLevel::Error, "moho64: parallel order needs the engine's script fixes, and this session has them off: not started "
                             "(docs/parallel-mode.md 5)");
+      startRefusal = "the multi-core simulation needs the engine's script fixes, which are off";
       return false;
     }
     if (want && version > kSimOrderVersion) {
       Logf(LogLevel::Error, "moho64: this game was made with parallel order version %d; this engine plays version %d: not "
                             "started (a newer engine is needed)", version, kSimOrderVersion);
+      startRefusal = "this game was made by a newer version of the game, which is needed to play it";
       return false;
     }
     if (want && version < kSimOrderVersion)
@@ -1739,6 +1781,70 @@ bool Sim::Start(const SessionDescription& session) {
     ordersAfterDefeat = ScenarioOrdersAfterDefeat(session.header.scenario);
     if (const char* o = getenv("MOHO64_ORDERS_AFTER_DEFEAT"); o && *o) ordersAfterDefeat = *o != '0';
     if (ordersAfterDefeat) Logf(LogLevel::Info, "moho64: a defeated army's units take orders while cheats are on (the game option)");
+    // [flowfield] the lobby's Pathfinding option (archive/flowfield/PLAN.md), its version and the original order's rule
+    // (archive/flowfield/design/DESIGN.md 5.2, 5.3; step S0b): decided from the game's options alone (and the test
+    // switches), so every client and every playback of its record decides alike
+    flow = FlowSwitchesFromEnvironment();
+    int flowMade = 0;
+    pathing = ScenarioPathing(session.header.scenario, &flowMade);
+#ifndef REFORGED_RELEASE  // [flowfield rel51] (a release build takes the pathfinding from the game's options alone)
+    if (const char* o = getenv("MOHO64_PATHING"); o && *o) {
+      pathing = !std::strcmp(o, "flowfield") ? 1 : 0;
+      flowMade = kFlowVersion;  // (a test's override: this engine's version)
+    }
+#endif
+    flowVersion = pathing ? flowMade : 0;
+    if (pathing) Logf(LogLevel::Info, "moho64: flow switches: %s", FlowSwitchText(flow, ", ").c_str());
+    if (pathing && flowVersion != kFlowVersion) {
+      if (!flow.anyVersion) {
+        Logf(LogLevel::Error, "moho64: flow-field pathfinding: this game was made with version %d; this engine plays "
+                              "version %d: not started (%s)", flowVersion, kFlowVersion,
+             flowVersion > kFlowVersion ? "a newer engine is needed" : "the earlier test build that made it is needed");
+        startRefusal = flowVersion > kFlowVersion
+                           ? "this game was recorded by a newer flow-field test build, which is needed to play it"
+                           : "this game was recorded by an earlier flow-field test build, and this build cannot play it";
+        return false;
+      }
+#ifndef REFORGED_RELEASE  // [flowfield rel51] (never reached in a release build: flow.anyVersion is always false there)
+      Logf(LogLevel::Warning, "moho64: flow-field pathfinding: this game was made with version %d; this engine plays "
+                              "version %d: MOHO64_FLOW_ANYVERSION plays it anyway, and it plays differently from how it "
+                              "was played", flowVersion, kFlowVersion);
+#endif
+    }
+    // Flow fields need the parallel order (DESIGN.md 5.2): on more than one thread the original order plays navigator
+    // turns ahead on copies and keeps one only if the questions it recorded come out the same (LandNavAheadRun), and
+    // the flow code asks questions that record does not hold. So such a game plays classic pathfinding, as every
+    // client and replay of it decides alike. MOHO64_FLOW_ORIGINAL=1 keeps flow fields (a test: then no navigator turn
+    // of the game is played ahead).
+    if (pathing && !want && !flow.original) {
+      Logf(LogLevel::Warning, "moho64: pathfinding: flow fields need the parallel (multi-core) simulation; this game "
+                              "plays classic pathfinding");
+      pathing = 0;
+      flowVersion = 0;
+    }
+    // [flowfield rel51] Skirmish only (requested: "Skirmish only"; updates/step-04 Decision 20:25): flow fields
+    // have no two-PC proof yet, and a desync would end an online game for everyone. So a game whose recorded setup has
+    // more than one human player plays classic pathfinding, whatever its options or a changed lobby script ask. Decided
+    // from the record alone (the armies' player options, Human; observers are no army), so every client of a live game
+    // and every playback of its record decide alike; like the one-core rule above it leaves the game no flow version.
+    // After the version check, as that rule: the record of such a game still carries the version its host stamped.
+    if (pathing) {
+      const int humans = ScenarioHumanArmies(session.header);
+      if (humans < 0 || humans > 1) {
+        Logf(LogLevel::Warning, "moho64: pathfinding: flow fields are offered in single-player games only, and this "
+                                "game's setup has %s; this game plays classic pathfinding",
+             humans < 0 ? "player options that cannot be read" : (std::to_string(humans) + " human players").c_str());
+        pathing = 0;
+        flowVersion = 0;
+      }
+    }
+    const char* aheadNote = "";  // [flowfield rel51] (a release build has no MOHO64_FLOW_ORIGINAL: never another note)
+#ifndef REFORGED_RELEASE
+    if (!want) aheadNote = "; in the original order (MOHO64_FLOW_ORIGINAL): no navigator turn is played ahead";
+#endif
+    if (pathing)
+      Logf(LogLevel::Info, "moho64: pathfinding: flow fields for group moves (the game option; made with flow-field "
+                           "version %d, played by this engine's version %d)%s", flowVersion, kFlowVersion, aheadNote);
     Logf(LogLevel::Info, "moho64: the beat's order: %s", want ? "parallel (docs/parallel-mode.md)" : "the original's");
   }
   // (what is deleted during the game: Sim::FreeDeadLevel)
@@ -2861,6 +2967,36 @@ struct PhaseTimer {
   std::chrono::steady_clock::time_point t, tickStart;
   bool on = getenv("MOHO64_PROFILE") != nullptr;
   std::shared_ptr<ParallelStats> parallel;  // the sim's worker pool's parallel view (core/workers.h)
+  // [flowfield] MOHO64_FLOW_BEATS=<file> (step S0c; archive/flowfield/design/design-measure.md 2.3 "the beat file"): one
+  // line per beat, written before EndTick clears the beat's times. The times are this timer's and need MOHO64_PROFILE
+  // (0 without it); the counts are the navigators' (landnav.h LandNavBeat) and are there either way. The file is the
+  // switch's + the sim's recordSuffix (the replay timeline's scan writes <file>.scan). Measuring only.
+  FILE* beatFile = nullptr;
+  bool beatFileTried = false;
+  void WriteBeat(const Sim& sim, uint32_t tick) {
+    if (sim.flow.beats.empty()) return;
+    if (!beatFileTried) {
+      beatFileTried = true;
+      const std::string path = sim.flow.beats + sim.recordSuffix;
+      beatFile = std::fopen(path.c_str(), "w");
+      if (!beatFile) {
+        // ([flowfield rel51] the switch's name not in a release build, which never sets flow.beats)
+        Logf(LogLevel::Warning, "moho64: the beat file: cannot write %s", path.c_str());
+        return;
+      }
+      std::fputs("tick,beat_ms,nav_ms,steer_ms,entity_ms,flow_ms,flow_work,flow_paths,units,nav_active,flow_active,stood\n",
+                 beatFile);
+    }
+    if (!beatFile) return;
+    LandNavBeat b;
+    if (!LandNavBeatValues(sim, &b) || b.tick != tick) b = LandNavBeat{};  // (no navigators' stage this beat: zeros)
+    const double ms = on ? std::chrono::duration<double, std::milli>(t - tickStart).count() : 0.0;
+    std::fprintf(beatFile, "%u,%.3f,%.3f,%.3f,%.3f,%.3f,%llu,%llu,%llu,%llu,%llu,%llu\n", tick, ms, beatMs[kNavigators],
+                 beatMs[kSteering], beatMs[kEntityPass], b.flowMs, static_cast<unsigned long long>(b.flowWork),
+                 static_cast<unsigned long long>(b.flowPaths), static_cast<unsigned long long>(b.units),
+                 static_cast<unsigned long long>(b.navActive), static_cast<unsigned long long>(b.flowActive),
+                 static_cast<unsigned long long>(b.stood));
+  }
   void Start() {
     if (!on) return;
     if (tickMs.empty()) prof::ResetLuaTotals();  // (before the first tick: the start-up's Lua, not counted)
@@ -2917,6 +3053,7 @@ struct PhaseTimer {
     Logf(LogLevel::Info, "moho64 profile tick %u lua (ms/tick):%s", tick, sl.c_str());
   }
   ~PhaseTimer() {
+    if (beatFile) std::fclose(beatFile), beatFile = nullptr;  // [flowfield]
     if (!on || tickMs.empty()) return;
     std::vector<float> v = tickMs;
     std::sort(v.begin(), v.end());
@@ -4444,6 +4581,7 @@ void Sim::Tick() {
       }
     }
   }
+  phases.WriteBeat(*this, tick_);  // [flowfield] MOHO64_FLOW_BEATS (step S0c)
   phases.EndTick(tick_);
   if (orderLatency) orderLatency->Beat(*this);  // (MOHO64_PROFILE only: made by ProfileTrackOrder)
   phases.Report(tick_);

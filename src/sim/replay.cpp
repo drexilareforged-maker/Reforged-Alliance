@@ -137,6 +137,50 @@ int ScenarioSimOrder(const std::string& scenario, int* version) {
   return order;
 }
 
+int ScenarioHumanArmies(const ReplayHeader& header) {
+  lua_State* L = lua_open();
+  if (!L) return -1;
+  int humans = 0;
+  for (const ReplayHeader::Army& a : header.armies) {
+    const int top = lua_gettop(L);
+    if (!PushSerializedLua(L, a.options) || !lua_istable(L, -1)) {
+      humans = -1;
+      break;
+    }
+    lua_pushstring(L, "Human");
+    lua_rawget(L, -2);
+    if (lua_toboolean(L, -1)) ++humans;
+    lua_settop(L, top);
+  }
+  lua_close(L);
+  return humans;
+}
+
+int ScenarioPathing(const std::string& scenario, int* version) {
+  if (version) *version = 0;
+  lua_State* L = lua_open();
+  if (!L) return 0;
+  int on = 0;
+  if (PushSerializedLua(L, scenario) && lua_istable(L, -1)) {
+    lua_pushstring(L, "Options");
+    lua_rawget(L, -2);
+    if (lua_istable(L, -1)) {
+      lua_pushstring(L, "ReforgedPathing");
+      lua_rawget(L, -2);
+      on = lua_type(L, -1) == LUA_TSTRING && !std::strcmp(lua_tostring(L, -1), "flowfield") ? 1 : 0;
+      lua_pop(L, 1);
+      if (on && version) {  // [flowfield] the flow version (DESIGN.md 5.3): none = 1, the builds before step S0b
+        *version = 1;
+        lua_pushstring(L, "ReforgedPathingVersion");
+        lua_rawget(L, -2);
+        if (lua_type(L, -1) == LUA_TNUMBER) *version = static_cast<int>(lua_tonumber(L, -1));
+      }
+    }
+  }
+  lua_close(L);
+  return on;
+}
+
 bool ScenarioOrdersAfterDefeat(const std::string& scenario) {
   lua_State* L = lua_open();
   if (!L) return false;

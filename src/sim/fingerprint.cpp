@@ -14,6 +14,7 @@
 #include "script/lua.hpp"
 #include "sim/ai_platoon.h"
 #include "sim/commands.h"
+#include "sim/landnav.h"  // [flowfield] LandNavHash (step S0c)
 #include "sim/sim.h"
 #include "sim/units.h"
 
@@ -291,8 +292,18 @@ std::unique_ptr<Fingerprint> Fingerprint::FromEnvironment(const std::string& suf
       p = *e ? e + 1 : e;
     }
   }
+  // [flowfield] step S0c (fingerprint.h)
+  // ([flowfield rel51] neither in a release build: its fingerprint is ui-51's, every line, without the navigators' part)
+  if (const char* v = FLOW_TEST_GETENV("MOHO64_FINGERPRINT_NAV"); v && *v && *v != '0') f->nav_ = true;
+  if (const char* v = FLOW_TEST_GETENV("MOHO64_FINGERPRINT_EVERY"); v && *v) f->every_ = static_cast<uint32_t>(std::max(1L, std::atol(v)));
+#ifndef REFORGED_RELEASE
+  Logf(LogLevel::Info, "moho64: fingerprint to %s%s%s%s%s", path, f->peerPath_.empty() ? "" : ", checked against ",
+       f->peerPath_.c_str(), f->nav_ ? "; with the navigators' part (MOHO64_FINGERPRINT_NAV)" : "",
+       f->every_ > 1 ? ("; one line every " + std::to_string(f->every_) + " ticks (MOHO64_FINGERPRINT_EVERY)").c_str() : "");
+#else
   Logf(LogLevel::Info, "moho64: fingerprint to %s%s%s", path, f->peerPath_.empty() ? "" : ", checked against ",
        f->peerPath_.c_str());
+#endif
   return f;
 }
 
@@ -315,8 +326,9 @@ const std::vector<const Prop*>& Fingerprint::PropsById(const Sim& sim) const {
 
 namespace {
 
-// The line of one beat (Fingerprint::Line), the props given in id order.
-std::string StateLineWith(const Sim& sim, uint32_t beat, const std::vector<const Prop*>& propsById) {
+// The line of one beat (Fingerprint::Line), the props given in id order; nav: the navigators' part too
+// (MOHO64_FINGERPRINT_NAV, a Fingerprint's file only).
+std::string StateLineWith(const Sim& sim, uint32_t beat, const std::vector<const Prop*>& propsById, bool nav = false) {
   std::vector<std::pair<std::string, uint64_t>> parts;
   {
     Hash h;
@@ -389,6 +401,7 @@ std::string StateLineWith(const Sim& sim, uint32_t beat, const std::vector<const
     for (const Entity* e : others) HashEntity(h, e);
     parts.emplace_back("ents", h.h);
   }
+  if (nav) parts.emplace_back("nav", LandNavHash(sim));  // [flowfield] step S0c (landnav.h)
   Hash total;
   for (const auto& [name, v] : parts) total.U64(v);
   std::string line = std::to_string(beat) + " " + std::to_string(sim.tick()) + " " + Hex(total.h);
@@ -398,7 +411,7 @@ std::string StateLineWith(const Sim& sim, uint32_t beat, const std::vector<const
 
 }  // namespace
 
-std::string Fingerprint::Line(const Sim& sim, uint32_t beat) const { return StateLineWith(sim, beat, PropsById(sim)); }
+std::string Fingerprint::Line(const Sim& sim, uint32_t beat) const { return StateLineWith(sim, beat, PropsById(sim), nav_); }
 
 std::string Fingerprint::StateLine(const Sim& sim, uint32_t beat) { return StateLineWith(sim, beat, ById(sim.props)); }
 
@@ -406,6 +419,10 @@ bool Fingerprint::Beat(const Sim& sim, uint32_t beat) {
   if (!headerDone_) {
     headerDone_ = true;
     std::fprintf(out_, "# moho64 fingerprint 1 seed %u armies %zu\n", sim.sessionSeed(), sim.armies().size());
+  }
+  if (every_ > 1 && sim.tick() % every_ != 0) {  // [flowfield] MOHO64_FINGERPRINT_EVERY: no line this beat
+    if (detailBeats_.count(beat)) WriteDetail(sim, beat, path_ + ".detail." + std::to_string(beat), "asked for");
+    return true;
   }
   const auto t0 = std::chrono::steady_clock::now();
   const std::string line = Line(sim, beat);

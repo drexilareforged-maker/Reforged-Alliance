@@ -463,3 +463,46 @@ do
         end
     end
 end
+-- [flowfield rel51] (the merge onto the live build ui-51, 2026-12-09; requested: "Skirmish only") The Pathfinding option
+-- (lobbyOptions.lua's ReforgedPathingOption, "Classic" by default or "Flow Fields (experimental)") is in the lobby's game
+-- options only while this lobby is hosted as a single-player game: the main menu's Skirmish, HostGame(..., true). Any
+-- other lobby (LAN, a launcher's online lobby, a joined one) has it taken out of globalOpts before the host sets the
+-- options' defaults, so it is neither shown, nor set, nor launched there. The engine also plays any game whose setup has
+-- more than one human player with classic pathfinding (src/sim/sim.cpp), whatever a lobby sends. globalOpts is one
+-- table for the session, shared by this lobby and its options dialog (lua/ui/dialogs/mapselect.lua), so the option is
+-- put in or taken out each time a lobby is hosted or joined.
+-- The option has a pref (Lobby_Reforged_Pathing): the options dialog writes every changed option's choice into the
+-- profile under its pref, and stops with "table index is nil" (lua/user/prefs.lua) on an option that has none, before
+-- the option is set. The lobby reads that choice back as the next lobby's default, so each new single-player lobby
+-- clears it here first: every Skirmish starts at Classic.
+do
+    function ReforgedOfferPathing(on)
+        local options = import('/lua/ui/lobby/lobbyOptions.lua')
+        local list, option = rawget(options, 'globalOpts'), rawget(options, 'ReforgedPathingOption')
+        if type(list) ~= 'table' then return end
+        for i = table.getn(list), 1, -1 do
+            if type(list[i]) == 'table' and list[i].key == 'ReforgedPathing' then table.remove(list, i) end
+        end
+        if on and type(option) == 'table' then
+            table.insert(list, option)
+            if option.pref then
+                local Prefs = import('/lua/user/prefs.lua')
+                if Prefs.GetFromCurrentProfile(option.pref) ~= nil then Prefs.SetToCurrentProfile(option.pref, nil) end
+            end
+        end
+    end
+    local function Offer(on)
+        local ok, why = pcall(ReforgedOfferPathing, on)
+        if not ok then WARN("Reforged: the lobby's Pathfinding option: " .. tostring(why)) end
+    end
+    local ReforgedGameHostGame = HostGame
+    function HostGame(desiredGameName, scenarioFileName, inSinglePlayer, friendsOnly)
+        Offer(inSinglePlayer and true or false)
+        return ReforgedGameHostGame(desiredGameName, scenarioFileName, inSinglePlayer, friendsOnly)
+    end
+    local ReforgedGameJoinGame = JoinGame
+    function JoinGame(address, asObserver, playerName, uid)
+        Offer(false)
+        return ReforgedGameJoinGame(address, asObserver, playerName, uid)
+    end
+end

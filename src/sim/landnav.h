@@ -16,15 +16,40 @@
 //   and follows it unchecked until it reaches a cell where it fits.
 #pragma once
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "sim/entity.h"
+#include "sim/flowfield.h"  // [flowfield] (step S0d: FlowHandle)
 #include "sim/hpath.h"
 
 namespace moho {
 
 class Sim;
 class Unit;
+struct UnitCommand;
+
+// [flowfield] step S0d, the goal tag (archive/flowfield/design/DESIGN.md 4.1): who gave the navigator its goal. A defaulted
+// last parameter of MotionSetGoal, LandNavSetGoal and LandNavSetGoalRect; a caller that passes nothing sets a child goal.
+// Four sites in commands.cpp pass a tag (the move task's goal, a dragged waypoint, the patrol / attack-move legs and their
+// retarget), all serial (the command stage or a Lua thread). Recorded only: nothing reads it but the statistics until
+// the steps that use it (S4, S5, S20).
+enum : uint8_t { kGoalChild = 0, kGoalOrder = 1, kGoalFormCell = 2, kGoalReserved = 3 };
+struct GoalTag {
+  uint8_t kind = kGoalChild;
+  UnitCommand* order = nullptr;
+};
+// [flowfield] step S0d: a tagging site's tag. In a flow game it also sets the order's flowPeak (the most holders it has
+// had at a tagging site) and, once, its flowSerial (a number of this game's own, from 1: ids come from a pool and are
+// used again). Serial only (the tripwire says so otherwise).
+GoalTag LandNavTagOrder(Sim& sim, UnitCommand& c, uint8_t kind);
+// [flowfield] step S0d, statistics only (patrol_regoal_arrived): a patrol / attack-move leg goal about to be given to u
+// again, while u's navigator is idle and its last goal of this order (its flowSerial) ended in its goal rect, asked at
+// the same cell. Reads only.
+void LandNavCountRegoal(Sim& sim, Unit* u, const Vec3& goal, const UnitCommand& c);
+// [flowfield] step S0d: the snapshot's goal bytes of a unit (5.6): snapGoalKind (0 inactive, else 1 + the goal kind) and
+// snapOrderSerial (the goal's order serial; 0 for a child goal or an inactive navigator). Reads the unit's own navigator.
+void LandNavSnapTag(Unit* u);
 
 // MOHO64_PAR_NAV (sim/landnav.cpp): a unit test of a navigator's turn played ahead: kind 0 UnitInLine (a = ax, az,
 // bx, bz), 1 PathUnitBlocked (a = x, z), its flags and its answer
@@ -69,18 +94,136 @@ struct LandNav {
   uint32_t cachedLeader = 0;
   Vec3 lastFollow;  // +0x84: while +0x92 is set and this is not zero, it is the target position (GetTargetPos 0x5ad8b0)
   uint32_t lastFail = 0;
+  // [flowfield] statistics (MOHO64_FLOW_STATS): the beat the goal was given, and whether its first path is still due
+  uint32_t goalTick = 0;
+  bool firstDue = false;
+  // [flowfield] phase 3a, arrival spread: the goal the order gave (before FlowSpreadGoals moved this unit's own goal to
+  // its spot beside it), which SetGoal's "the same goal again" test compares with while `spread` is set
+  bool spread = false;
+  int spreadFrom[4] = {0, 0, 0, 0};
+  // [flowfield] phase 3b, patience: the goal's first path came from the flow fields (and reached the goal), and how
+  // many times a move that ended far from it was taken up again (FlowPatience)
+  bool flowMove = false, flowReached = false;
+  int patience = 0;
+  // [flowfield] build 4d: the goal belongs to a group order of a flow game (FlowGroupOrder at a first path's request),
+  // whichever search served its paths: patience covers it too (a classic first path, a replan after retries)
+  bool flowGroup = false;
+  // [flowfield] statistics only (step S0c; never read by the game, not in the navigators' fingerprint part): the unit's
+  // position at the last beat's count (LandNavStageEnd), for nav_stand_beats / flow_stand_beats
+  Vec3 statPos;
+  // [flowfield] step S0d, the data batch (DESIGN.md 4.1, 3.6, 3.7, 3.2; 5.6). Default-initialised; nothing of the game
+  // reads them yet. They are in the navigators' fingerprint part (LandNavHash). The goal tag as SetGoal stored it: the
+  // kind (kGoalChild ...), whether its order is a group order of a flow game (its flowPeak >= FlowMinGroup), the order's
+  // serial (0: none), the rect as asked (before the free-spot search); the order serial of the last goal that ended in
+  // its goal rect (not a stuck end; read from S5); the follower's hand-out mark (S24)
+  uint8_t goalKind = kGoalChild;
+  bool orderGroup = false;
+  uint32_t orderSerial = 0;
+  int asked[4] = {0, 0, 0, 0};
+  uint32_t arrivedSerial = 0;
+  bool ffOut = false;
+  // (3.7) the stuck policy's hold: beats left, holds this goal, beats stood with the goal
+  int hold = 0, holds = 0;
+  uint32_t stoodBeats = 0;
+  // (3.2, S24 to S28) the follower: its field, the field's change stamp, the last ensured tile (map, stamp), its stored
+  // direction and hand direction, its cell and the last valid one, the watchdog's and the slow test's marks, the hand's
+  // beat, its mode, wobble and hug counts, the near-enough radius
+  FlowHandle fh;
+  uint32_t fchange = 0;
+  std::pair<int, uint32_t> ensured{-1, 0};
+  float fdirX = 0, fdirZ = 0, handX = 0, handZ = 0;
+  PathCell fcell{-1, -1}, fvalid{-1, -1};
+  Vec3 watchPos;
+  uint32_t watchTick = 0;
+  Vec3 slowPos;
+  uint32_t slowTick = 0, handTick = 0;
+  uint8_t fmode = 0;
+  int wobble = 0, hug = 0, arriveR = 0;
+  // [flowfield] step S0d, STATISTICS ONLY (never read by the game; NOT in the fingerprint part): the odometer since the
+  // goal (cells, added in LandNavStageEnd's count loop), where the goal was given, the beat a continuation was asked and
+  // its cause (0 wait, 1 layer, 2 poke, 3 no advance), the beat and the reason of the last end (1 ok in the goal rect,
+  // 2 ok short of it, 3 stuck, 4 failed, 5 taken up again by patience), the beat a reclaim walk ended (the 30-beat watch),
+  // and whether the first path was read off the flow fields (FlowWork; OnPath's stretch); the odometer's last position
+  // and the beat a replan after the retries (mode 1) was asked
+  double odo = 0;
+  Vec3 statFrom, odoPos;
+  uint32_t statMode1Tick = 0;
+  uint32_t contTick = 0;
+  uint8_t contCause = 0;
+  uint32_t statEndTick = 0;
+  uint8_t statLastWhy = 0;
+  uint32_t statReclaimTick = 0;
+  bool statFlowPath = false;
+  // (form_left_behind) a Form member's order goal (its UnitCommand's pos), the square of the reach round it the march
+  // scene uses (8 + 2.2 sqrt(holders), tests/scene.lua; 0: not a Form member's goal), and whether it has stood within it
+  Vec3 statOrderPos;
+  float statReach2 = 0;
+  bool statArrived = false;
   // (unit+0x124, the AltFootprint flag of UpdateWaterFavorAltFootprintMode 0x5adc70, is the unit's own:
   // Unit::altFootprintNav)
 };
 
-// Start a move to world position `goal` (land units). speedThrough: drive through the goal.
-void LandNavSetGoal(Sim& sim, Unit* u, const Vec3& goal, bool speedThrough);
+// [flowfield] Counters from code outside landnav.cpp (step S0c; archive/flowfield/design/design-measure.md 2.3): each
+// kind is printed as "flowstats <name> <count>" (landnav.cpp kFlowNoteNames). Atomics added with relaxed order, so a
+// count is the same at any thread count whenever the game is. Nothing unless MOHO64_FLOW_STATS; FlowNoteAdd never makes
+// the navigators' state (a note before it exists is not counted). The steps after S0c add their kinds here.
+enum class FlowNote : uint8_t {
+  kMovesStarted,  // moves_started: goals given a first path request (RequestPath), both pathings
+  // [flowfield] step S0d (DESIGN.md S0d, 5.6; design-measure.md 2.3). All counts, both pathings unless said.
+  kGoalKindChild, kGoalKindOrder, kGoalKindFormCell, kGoalKindReserved,  // goal_kind_*: goals SetGoal took, by tag
+  kSpreadChild, kSpreadOrder, kSpreadFormCell, kSpreadReserved,  // spread_*: spots given, by the goal's kind (kGoal* order)
+  kSpreadRegive,      // spread_regive: spots given to a unit its order's spread had given one before
+  kSpreadNoSlot,      // spread_noslot: travellers of a spread order left without a spot (more units than spots)
+  kSpotsMade,         // spots_made: spots an order's spread made
+  kSpotNotClear,      // spot_notclear: spots given with no clear line (Reach) from the order's centre
+  kPatrolRegoalArrived,  // patrol_regoal_arrived: leg goals given again to a unit whose last goal of that order ended in its rect
+  kFormEndN, kFormEndOffsetSum,  // form_end_n, form_end_offset_sum: formation-cell goals ended; milli-cells from the asked rect
+  kRallyEndOnReserved, kRallyEndOffReserved,  // rally_end_*: reserved goals ended in / out of their rect
+  kChildTaskMoves, kMovesOutOfRange,  // child goals of a work task ended; of those, out of the task's range (approximate)
+  kReclaimWalks, kReclaimStarted,     // reclaim walks ended; of those, the reclaim started within 30 beats
+  kEligLostPeak,      // elig_lost_peak: first requests too small for flow fields while their order's flowPeak was not
+  kContCauseWait, kContCauseLayer, kContCausePoke, kContCauseNoAdvance,  // cont_cause_*: continuations asked, by cause
+  kMode1Flow, kMode1Classic,  // mode1_*: replans after the retries (mode 1), by flowMove
+  kDeliveriesFlow, kDeliveriesClassic,  // deliveries_*: paths delivered (OnPath), read off the flow fields or searched
+  kRegoalUnderwayNear10, kRegoalUnderway10To30, kRegoalUnderwayFar,  // a new goal while following / continuing
+  kPathEdgeCellsFlow, kPathInteriorFlow, kPathEdgeCellsClassic, kPathInteriorClassic,  // first paths' interior waypoints
+  kSubPathBlocked,    // sub_path_blocked: flow paths of a Water-layer traveller with a cell its grid without Sub refuses
+  kFavorWaterFlow,    // favor_water_flow: flow paths of FAVORSWATER units
+  kDirtyStructureAdd, kDirtyStructureRemove, kDirtyProp, kDirtyPropNoCaps, kDirtyTerrain, kDirtyNoop,  // dirty_*
+  kCount
+};
+void FlowNoteAdd(Sim& sim, FlowNote what, uint64_t n = 1);
+
+// [flowfield] One beat's navigator and flow counts (step S0c), set by LandNavStageEnd when MOHO64_FLOW_STATS or
+// MOHO64_FLOW_BEATS is on; the beat file's (sim.cpp PhaseTimer::WriteBeat).
+struct LandNavBeat {
+  uint32_t tick = 0;
+  double flowMs = 0;       // FlowWork's wall time (MOHO64_PROFILE or MOHO64_FLOW_STATS; else 0)
+  uint64_t flowWork = 0;   // FlowWork's work: goal-field nodes settled + 256 a tile made + path cells read (no clock)
+  uint64_t flowPaths = 0;  // flow requests FlowWork answered (with a path, or sent to the classic queue)
+  uint64_t units = 0;      // units in the armies' stage order
+  uint64_t navActive = 0, flowActive = 0, stood = 0;  // navigators active; of those on a flow move; active and unmoved
+};
+// The last LandNavStageEnd's values (false: no navigators' state, or neither switch on).
+bool LandNavBeatValues(const Sim& sim, LandNavBeat* out);
+
+// [flowfield] The navigators' fingerprint part (MOHO64_FINGERPRINT_NAV=1, sim/fingerprint.cpp; step S0c; DESIGN.md 5.4):
+// every land navigator in unit-id order (its state, goal, cells, path, counters, flags, the flow fields of the
+// navigator and of its path request), the flow queue's units in order, the arrival spreads sorted by content, and per
+// flow map its change stamps and its goal fields' identities (FlowTables::StateHash). Only sim records: never what the
+// flow tables' caches hold (fields' contents, tiles), so the cache gate (MOHO64_FLOW_NOCACHE) compares it too; never
+// the statistics' own fields. Reads only; on the sim's thread after the beat; never makes the navigators' state.
+uint64_t LandNavHash(const Sim& sim);
+
+// Start a move to world position `goal` (land units). speedThrough: drive through the goal. ([flowfield] tag: step
+// S0d's goal tag, a child goal unless given)
+void LandNavSetGoal(Sim& sim, Unit* u, const Vec3& goal, bool speedThrough, GoalTag tag = {});
 // FindFreeSpot 0x62b200: the nearest place to *pos where the unit's footprint fits (false: none found).
 bool LandFreeSpot(Sim& sim, const Unit* u, Vec3* pos);
 // The path tables' background cluster build (beat start, before the armies).
 void LandNavBackground(Sim& sim);
 // The goal as a rect of cells [x0, x1) x [z0, z1) (a 1x1 goal moves to a free spot nearby).
-void LandNavSetGoalRect(Sim& sim, Unit* u, int x0, int z0, int x1, int z1, bool speedThrough);
+void LandNavSetGoalRect(Sim& sim, Unit* u, int x0, int z0, int x1, int z1, bool speedThrough, GoalTag tag = {});
 // The unit's move is aborted: the navigator forgets its goal (no event).
 void LandNavStop(Sim& sim, Unit* u);
 void LandNavGone(Sim& sim, Unit* u);  // KillCleanup deleted the navigator: its waiting search leaves the queue
@@ -123,5 +266,12 @@ bool LandNavFollowingSlot(const Unit* u);
 // Drops the sim's path tables (Sim::~Sim: they point into this sim's navigation grids) and prints its profile
 // (MOHO64_PROFILE).
 void LandNavForget(Sim& sim);
+// [flowfield] CanPathTo in a flow-field game (Options.ReforgedPathing): 1 / 0 from the flow tables' islands, -1 when
+// the classic search is to answer (a classic game, a start that is not standable, a goal off the grid).
+int LandFlowCanPath(Sim& sim, const NamedFootprint& f, const Vec3& from, const Vec3& to);
+// [flowfield] a classic CanPathTo search and its seconds (MOHO64_FLOW_STATS)
+void LandNavCountCanPath(Sim& sim, double seconds);
+// [flowfield] MOHO64_FLOW_CHECK: an island answer against the classic one (counted; the first few differences logged)
+void LandNavCheckCanPath(Sim& sim, bool island, bool classic, const Vec3& from, const Vec3& to);
 
 }  // namespace moho

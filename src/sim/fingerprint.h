@@ -44,6 +44,13 @@
 // peer that has ended (# end) is not waited for. MOHO64_FINGERPRINT_DETAIL=<beat>[,<beat>...] writes the same
 // listing at the beats named, to <file>.detail.<beat> (one copy alone, e.g. a divergence that repeats from run to
 // run).
+// [flowfield] Two more (step S0c; archive/flowfield/design/design-measure.md 2.2), read with MOHO64_FINGERPRINT and
+// for this file only (never in StateLine, so a network game's digest is the same whatever a client sets):
+//   MOHO64_FINGERPRINT_NAV=1     a part nav=<hash> after ents, in the total: the land navigators, the flow queue, the
+//                                arrival spreads and the flow tables' sim records (sim/landnav.h LandNavHash), which
+//                                the other parts do not cover. Two runs compared with it must both have it.
+//   MOHO64_FINGERPRINT_EVERY=<n> a line only for the beats whose game tick is a multiple of n (n > 1; the detail beats
+//                                are written all the same): one hash a game minute with 600 costs nothing noticed.
 #pragma once
 #include <cstdint>
 #include <cstdio>
@@ -90,6 +97,8 @@ class Fingerprint {
   bool peerGone_ = false;
   double waitSeconds_ = 600;
   std::set<uint32_t> detailBeats_;
+  bool nav_ = false;     // [flowfield] MOHO64_FINGERPRINT_NAV
+  uint32_t every_ = 1;   // [flowfield] MOHO64_FINGERPRINT_EVERY
   uint32_t beats_ = 0;
   double hashSeconds_ = 0;
   mutable std::vector<uint32_t> propHandles_;  // (PropsById: the props list's handles when it last sorted)

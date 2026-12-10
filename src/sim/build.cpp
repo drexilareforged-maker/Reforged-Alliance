@@ -303,9 +303,12 @@ void ExecuteOccupyGround(Sim& sim, Unit* u) {
       const int x1 = static_cast<int>(std::floor(p.x + c + a + 0.5f));
       const int z0 = static_cast<int>(std::floor(p.z + b - d + 0.5f));
       const int z1 = static_cast<int>(std::floor(p.z + d + b + 0.5f));
-      if (sim.navigation().WouldChangeCells(x0, z0, x1, z1, fp.caps)) LandNavBeforeOccupancy(sim, x0, z0, x1, z1);
+      const bool changes = sim.navigation().WouldChangeCells(x0, z0, x1, z1, fp.caps);  // [flowfield] (kept for dirty_noop)
+      if (changes) LandNavBeforeOccupancy(sim, x0, z0, x1, z1);
       sim.navigation().AddStructure(EntityRef(u), x0, z0, x1, z1, fp.caps, k > 0);
       LandNavDirty(sim, x0, z0, x1, z1);
+      FlowNoteAdd(sim, FlowNote::kDirtyStructureAdd);  // [flowfield] step S0d (statistics only)
+      if (!changes) FlowNoteAdd(sim, FlowNote::kDirtyNoop);
     }
     return;
   }
@@ -315,10 +318,12 @@ void ExecuteOccupyGround(Sim& sim, Unit* u) {
   // so it is left to then (speed only; the dirtying below, the original's accounting, is kept). Seen: a whole army
   // handed over under ShareUntilDeath (Chris's game 2, 19665): its 189 structures are made again on the cells the
   // old ones still hold, and making the stale data was 35 of the beat's 500 ms.
-  if (sim.navigation().WouldChangeCells(ox, oz, ox + fp.sizeX, oz + fp.sizeZ, fp.caps))
-    LandNavBeforeOccupancy(sim, ox, oz, ox + fp.sizeX, oz + fp.sizeZ);
+  const bool changes = sim.navigation().WouldChangeCells(ox, oz, ox + fp.sizeX, oz + fp.sizeZ, fp.caps);  // [flowfield]
+  if (changes) LandNavBeforeOccupancy(sim, ox, oz, ox + fp.sizeX, oz + fp.sizeZ);
   sim.navigation().AddStructure(EntityRef(u), ox, oz, ox + fp.sizeX, oz + fp.sizeZ, fp.caps);
   LandNavDirty(sim, ox, oz, ox + fp.sizeX, oz + fp.sizeZ);
+  FlowNoteAdd(sim, FlowNote::kDirtyStructureAdd);  // [flowfield] step S0d (statistics only): a structure's add, and
+  if (!changes) FlowNoteAdd(sim, FlowNote::kDirtyNoop);  // one where no cell's bit changed (WouldChangeCells said so)
 }
 void OccupyStructure(Sim& sim, Unit* u) {
   if (!u->bpData || !u->bpData->structure || !u->blueprint) return;
@@ -344,6 +349,7 @@ void ReleaseStructure(Sim& sim, Unit* u) {
     const int r[4] = {ox, oz, ox + fp.sizeX, oz + fp.sizeZ};
     LandNavBeforeOccupancy(sim, r[0], r[1], r[2], r[3]);
     LandNavDirty(sim, r[0], r[1], r[2], r[3]);
+    FlowNoteAdd(sim, FlowNote::kDirtyStructureRemove);  // [flowfield] step S0d (statistics only)
     sim.navigation().RemoveStructure(EntityRef(u), r);
     return;
   }
@@ -351,6 +357,7 @@ void ReleaseStructure(Sim& sim, Unit* u) {
     if (r.entity == EntityRef(u)) {
       LandNavBeforeOccupancy(sim, r.x0, r.z0, r.x1, r.z1);
       LandNavDirty(sim, r.x0, r.z0, r.x1, r.z1);
+      FlowNoteAdd(sim, FlowNote::kDirtyStructureRemove);  // [flowfield] step S0d (statistics only)
       break;
     }
   sim.navigation().RemoveStructure(EntityRef(u));
@@ -383,6 +390,10 @@ void PropOccupancy(Sim& sim, Prop* p, const Vec3& pos, bool occupy) {
     // (264,252), (264,251), (265,250) as goals; ours still held them and sent it beside the rock.)
   }
   LandNavDirty(sim, x0, z0, x0 + sx, z0 + sz);
+  // [flowfield] step S0d (statistics only): a prop's dirty call, and one whose prop holds no layer bit (OccupancyCaps &
+  // 15 is 0: no cell can change, the clusters are dirtied all the same)
+  FlowNoteAdd(sim, FlowNote::kDirtyProp);
+  if (!(p->occCaps & 15)) FlowNoteAdd(sim, FlowNote::kDirtyPropNoCaps);
 }
 
 // ---- build helper (CBuildTaskHelper) -----------------------------------------------------------
