@@ -7,7 +7,7 @@ repositories of their own. Download Reforged from [reforgedalliance.com](https:/
 Releases. You need your own copy of Forged Alliance
 (Steam; GOG should work too): no game files are included, and the game's are read from your install.
 
-This source matches game build **ui-55**, the one the Reforged launcher installs.
+This source matches game build **ui-56**, the one the Reforged launcher installs.
 
 ## Built on FA Remastered
 
@@ -39,6 +39,12 @@ What changed from FA Remastered is listed build by build in [CHANGES-Reforged.md
 `REFORGED_RELEASE` is the build players get: without it the program also carries what serves FAF's scripts and the
 test helpers. FA Remastered's README has the other programs, the tests and the run options.
 
+The program loads its shader compiler from beside it, `build-ui/dxcompiler.dll`. Game builds since ui-56 carry one
+built by the Reforged project from Microsoft's open-source
+[DirectX Shader Compiler](https://github.com/microsoft/DirectXShaderCompiler), tag v1.9.2609 (commit 01b62ad4),
+unmodified, with its documented CMake and Ninja build (Release, x64, `HLSL_OFFICIAL_BUILD`, SPIR-V on, the static
+runtime). It makes the same shaders, byte for byte, as Microsoft's release of that version.
+
 ## How Reforged is made
 
 Reforged is designed, directed and tested by its project lead. Much of its code was written with an AI coding
@@ -51,5 +57,8 @@ Many comments record why a change was made, with the date.
 The code is under the MIT licence (see [LICENSE](LICENSE)): FA Remastered's, and Reforged's additions under the same
 terms. The libraries in `third_party` and `ui/third_party` keep their own licences, in their folders. The Fatboy
 model in `data/art` is mochegonni's work, used and published with their permission and not covered by the MIT
-licence (see [data/art/CREDITS.txt](data/art/CREDITS.txt)). Supreme Commander and Forged Alliance are trademarks of
+licence (see [data/art/CREDITS.txt](data/art/CREDITS.txt)). The shader compiler in the game builds
+(`build-ui/dxcompiler.dll`) is under the University of Illinois/NCSA Open Source License, with SPIRV-Tools (Apache
+2.0), SPIRV-Headers, DirectX-Headers (MIT) and the HLSL headers (Apache 2.0 with LLVM Exceptions) compiled in; their
+notices are in each game build's `licenses` folder. Supreme Commander and Forged Alliance are trademarks of
 their owners; this project is not affiliated with or endorsed by them, nor by FAF.
