@@ -74,6 +74,9 @@ function ReforgedKeyLines()
     if not vanilla then
         table.insert(order, 'reforged_hotbuild')
         table.insert(order, 'reforged_hotunit')
+        -- ([hotbuild layout] the Hotbuild preset's families next)
+        table.insert(order, 'reforged_hotbuild_layout')
+        table.insert(order, 'reforged_hotunit_layout')
     end
     for _, c in cats.keyCategoryOrder or {} do
         if c ~= 'none' then table.insert(order, c) end

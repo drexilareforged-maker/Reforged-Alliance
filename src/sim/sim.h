@@ -866,6 +866,13 @@ class Sim {
   // Off: the original's, no orders for it at all.
   bool ordersAfterDefeat = false;
   bool DefeatedArmyTakesOrders() const { return ordersAfterDefeat && cheats; }
+  // [cheats] Ours, 2026-12-10: the original's cheat switches of the simulation's console, as its exe names and
+  // describes them (built here at a player's request: the game's own cheat tools in a game with cheats on). NoDamage
+  // "Disables all damage to units when set." (DoDamagePoint), ai_InstaBuild "Units build instantly."
+  // (UpdateWorkProgress), ai_FreeBuild "Unit build costs are 0" (UnitEconomyTick: what a unit consumes is granted in
+  // full and taken from nobody). Off in every game; only a debug command, which needs cheats, turns one on
+  // (ExecuteDebugCommand), so a game without cheats never reads them true.
+  bool noDamage = false, instaBuild = false, freeBuild = false;
   // [flowfield] Reforged's lobby option Pathfinding (replay.h ScenarioPathing; MOHO64_PATHING=flowfield|classic for a
   // test): 0 the original's path searches (Classic, the default; every game and replay without the option), 1 flow
   // fields for group moves (sim/flowfield.h, archive/flowfield/PLAN.md). Flow fields need the parallel order: a flow

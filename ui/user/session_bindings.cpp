@@ -792,6 +792,31 @@ void RequestFocusArmyChecked(lua_State* L, int wanted) {
   sim->RequestFocusArmy(wanted);
 }
 
+// [takeover] moho64ui_CommandedArmies() (ours, 2026-12-10): the armies (from 1, rising) this player's command source
+// may command now: their own, and one they took over for a teammate who left (our fixes' aibrain.lua, the option
+// SC64AITakeover 'teammate'), as the beat's copy of the armies' sources has them (the simulation's own before the
+// first beat). None in a replay and for an observer. Our /moho64ui/reforged/hud.lua shows a button for each when
+// there is more than one, and the score panel lets a click on one switch to it (SetFocusArmy allows each:
+// RequestFocusArmyChecked above).
+static int l_CommandedArmies(lua_State* L) {
+  UserState* user = UserState::From(L);
+  lua_newtable(L);
+  Sim* sim = user->config().liveSim;
+  if (!sim || (user->economyCopied ? user->isReplayCopy : sim->isReplay)) return 1;
+  std::vector<std::vector<int>> asked;
+  if (!user->economyCopied)
+    for (const auto& a : sim->armies()) asked.push_back(a->sources);
+  const std::vector<std::vector<int>>& sources = user->economyCopied ? user->armySourcesCopy : asked;
+  const int source = user->config().commandSource;
+  int n = 0;
+  for (size_t i = 0; i < sources.size(); ++i) {
+    if (source < 0 || std::find(sources[i].begin(), sources[i].end(), source) == sources[i].end()) continue;
+    lua_pushnumber(L, static_cast<lua_Number>(i + 1));
+    lua_rawseti(L, -2, ++n);
+  }
+  return 1;
+}
+
 // The chat messages sent since the last frame reach the game's script (see above).
 void DeliverChat(lua_State* L) {
   const int top = lua_gettop(L);
@@ -1241,6 +1266,7 @@ void RegisterSessionBindings(lua_State* L) {
   SetGlobal(L, "SessionIsObservingAllowed", l_SessionIsObservingAllowed);
   SetGlobal(L, "SessionIsMultiplayer", l_SessionIsMultiplayer);
   SetGlobal(L, "moho64ui_IsGameHost", l_IsGameHost);  // [supcom-fork]
+  SetGlobal(L, "moho64ui_CommandedArmies", l_CommandedArmies);  // [takeover]
   SetGlobal(L, "IsObserver", l_IsObserver);
   SetGlobal(L, "TeamColorMode", l_TeamColorMode);
   SetGlobal(L, "SetFocusArmy", l_SetFocusArmy);

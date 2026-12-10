@@ -535,7 +535,10 @@ void UnitEconomyTick(Sim& sim, Unit* u) {
   u->resourceConsumed = 0;
   float prodMult = 1.0f;
   if (!u->bpData->naturalProducer && u->request) prodMult = u->request->LimitingRate();
-  if (!u->dead && u->consumptionActive && u->request) {
+  if (sim.freeBuild && u->request) prodMult = 1.0f;  // [cheats] the console's ai_FreeBuild (sim.h)
+  if (!u->dead && u->consumptionActive && u->request && sim.freeBuild) {
+    u->resourceConsumed = 1.0f;  // [cheats] all it asks for, taken from nobody
+  } else if (!u->dead && u->consumptionActive && u->request) {
     float rate = u->request->LimitingRate();
     u->resourceConsumed = rate;
     float want[2] = {u->request->requested[0] * rate, u->request->requested[1] * rate}, took[2];

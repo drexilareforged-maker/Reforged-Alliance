@@ -1018,6 +1018,13 @@ bool FogOfWarOn(const Sim& sim) {
   return false;
 }
 
+bool ToggleArmyFog(Sim& sim, int army0) {
+  std::vector<ArmyIntel>& dbs = IS(sim).armies;
+  if (army0 < 0 || static_cast<size_t>(army0) >= dbs.size()) return false;
+  dbs[static_cast<size_t>(army0)].fog = !dbs[static_cast<size_t>(army0)].fog;
+  return !dbs[static_cast<size_t>(army0)].fog || !dbs[static_cast<size_t>(army0)].g[0];
+}
+
 uint32_t ReconOfEntity(const Sim& sim, int a, const Entity* e) {
   const auto& armies = sim.armies();
   if (!e || a < 0 || static_cast<size_t>(a) >= armies.size() || a >= 16) return 0;

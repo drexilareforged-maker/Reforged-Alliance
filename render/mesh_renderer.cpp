@@ -68,10 +68,10 @@ constexpr size_t kMaxInstances = 640;  // per draw call (the size of the shader'
 //     running up it, and nothing between its lines.
 //   Cybran: put together plate by plate, in no order; a new plate glows red for a moment, and
 //     where a plate is missing there is a red lattice.
-//   Aeon: it rises out of the ground, a little smaller at first, as liquid metal that sets into
-//     its own surface over the last quarter (the original: sunk by its height until 80 %, here by
-//     four fifths of it so that its top shows from the start; three
-//     quarters of its size at first).
+//   Aeon: it rises out of its pool, a little smaller at first, as liquid metal that sets into
+//     its own surface over the last quarter (three quarters of its size at first, as the
+//     original's; the rising is the game script's slider on its root bone, drawn as a pose, not
+//     here: [rep1210]).
 //   Seraphim: it grows from a quarter of its size, dark and glowing, and takes its surface over
 //     the second half (the original: from a quarter of its size).
 // In all of them the team colour comes in over the last tenth, as in the original. What has no
@@ -240,9 +240,11 @@ VOut VS(VIn i, uint instance : SV_InstanceID) {
   o.shape = float3(p.x, p.y - kind3.z, p.z) * kind3.w;
   [branch] if (n.color.a < 0.999 && kind.z < 0.5) {  // a unit under construction
     int whose = int(kind2.x + 0.5);
-    if (whose == 1) {  // Aeon: out of the ground, a little smaller at first
+    if (whose == 1) {  // Aeon: a little smaller at first (the original's AeonBuildVS: max(fraction, 0.75))
+      // ([rep1210] no sinking of its own here: the game's script sinks it by its height with the slider on its root bone
+      // and raises it at 0.05 world units a second, a pose the bones above already carry; sunk here too it was sunk
+      // twice and stayed hidden in its pool until four fifths built - "aeon building have no animation", 2026-12-10)
       p.xyz *= max(0.75, n.color.a);
-      p.y -= 0.8 * (1 - min(1, 1.25 * n.color.a)) / kind3.w;  // (its top shows from the start)
     } else if (whose == 3) {  // Seraphim: it grows
       p.xyz *= 0.25 + 0.75 * n.color.a;
     }
@@ -849,6 +851,10 @@ float4 Shade(VOut i, bool front) {
       albedo.rgb *= 1 - 0.6 * treadDown;  // (down in a groove, less light reaches: its walls and floor darker)
     }
   } else {
+    // [rep1210] the Aeon's pool of liquid metal flows: its textures slide as the original's AeonBuildPuddlePS slides
+    // them (0.002 and 0.0042 of the texture a tick of its age; here by the picture's clock, a tick taken as a tenth of
+    // a second: INFERRED from its wind's and its other slides' speeds); it stood still before
+    if (kind4.x > 1.5) i.uv += float2(-0.02, 0.042).xyxy * time;
     albedo = albedoMap.Sample(samplerAniso, i.uv.xy);
     nxy = normalsMap.Sample(samplerAniso, i.uv.zw).ga * 2 - 1;
     spec = specularMap.Sample(samplerAniso, i.uv.xy);

@@ -66,6 +66,8 @@ The game, `build-ui/moho64ui.exe`:
 | ui-51 (2026-12-09) | 4fff6661... (the release engine, built from a frozen copy of the source, `work/r17/src-ui51`) | ui-50 + game fixes 37 (shot trails start at the muzzle and keep their own width), 38 (the birds and the grass at a tank's scale, Options rows Birds and Grass), 39 (each commander upgrade tab lists its own slot's upgrades again; scripts), 40 (the idle engineers button), 41 (a wreck, a rock or a tree reclaimed by pointing at what is drawn), 42 (the reclaim labels no longer slow the game) and 43 (the Fatboy's model a player's choice, the original's by default), the main menu's Skirmish opening its lobby again (two stock hooks), and the Reforged AI back as round 17 step 2a left it (`work/ai-ladder/snap-r17a5`'s AI files and its three stock hooks: the `sim/Unit.lua` guard, `effectutilities.lua` and `ai/aiattackutilities.lua`; fix 42's `reclaimlabels.lua`; `reforged/out.lua` gone, so its four levels and the AI takeover are back). The scripts are `work/ai-ladder/snap-rel51`. Checked: every beat's fingerprint equal to ui-50's engine with ui-50's scripts (12,002 of 12,002 lines in both orders, the lua= field left out); the Fatboy battle the same game under Original and Community (1,807 of 1,807 lines headless, 1,808 of 1,808 shared lines in a hidden window); fatboy_choice 24, 24 and 12 ok, 0 failed, on the staged build too (its "display models" line under Community only); upgrade_slots 225 ok in 5 runs; idle_engineers 47, 40 and 45 ok; the trails: Strikers 0 odd rows of 783, the UEF sweep 0 of 15,873, Seraphim T1 artillery 2-4 odd of about 1,750 in a game with the allied Reforged AI playing (one shell's path at tick 108; 0 of 1,626 and 0 of 1,899 on the same engine with the AI out, its sharpest turn 18 and 8 degrees, as fix 37 measured); birds_grass 19, 4 and 4 ok; reclaim_hover 46 ok and reclaim_labels 38 ok at 100% and 200%, and with the labels on, 5,967 frames checked against a full redraw, 0 unlike; minimap_open 12 ok twice; box select 5 ok twice; lobby_import 7 ok (the Reforged levels first in the AI list, then the classic AIs) and lobby_open 2 ok; options_tabs 64 ok and 1 known miss (Video's rows, also on ui-50); on the release exe: No Rush 0 failed in both modes, the reported 4v4 lobby 6,000 ticks with 0 beats over 100 ms (the longest 88.7 ms), reforged_hotkeys 112 ok (17 in Vanilla), reforged_qol 43 ok, reforged_features 37 ok; eight Reforged AIs of every level to 12,000 ticks in both orders on the ordinary build and once on the staged release exe (the same game beat by beat as the ordinary build's): 0 crashes, 0 errors of the Reforged AI or our fixes, 1 known error of the game's own scripts in the same game (defaultunits.lua(1621), a build animation on a unit already destroyed; rare, not mended yet); the AI matrix, 20 games over every level, 1v1 and 4 or 8 armies, on SCMP_007, SCMP_009 and the water map SCMP_020: 0 crashes, 0 script errors of any kind (its behaviour gate, round 17's bar for the AI's play, not met at several levels); with the dead-object trap 3 maps to 30:00 and without it 2 more games: no crash, 0 script errors; online_test on the staged release exe with sc64-online of launcher 0.17.0 and server 0.7.1: host and join 11 ok each and equal over 447 beats; a player who leaves at tick 155 taken over by the Reforged AI (6 units after a minute); the rejoin 11 ok in all three games, equal over 154 and 1,122 beats, the army handed back; app_test 327 ok (launcher 0.17.0) and the playable 0.16.5 launcher 108 ok against server 0.7.1. |
 | ui-52 (2026-12-09) | c848a78a... (the release engine, built from a frozen copy of the source, `work/flowfield/rel51/src` = ui-51's `work/r17/src-ui51` with the flow-field work merged in) | ui-51 + the flow-field testing option (Skirmish → Performance → Pathfinding: Classic, the default, or Flow Fields (experimental): a group move of 8 or more units shares one flow field; flow-field version 2; in Skirmish only, and the engine plays classic pathing in any game with more than one human army and in a one-core (original beat order) game, each with a log line; the flow test switches compiled out of the release engine) and the main menu's Skirmish lobby's Game Options mended (the Reforged and Remastered options had no `pref`, so the stock dialog stopped with "table index is nil" in prefs.lua, and Length of Day's plain-text values stopped the dialog itself in mapselect.lua; scripts only, the stock hooks `lobbyOptions.lua` and `tooltips.lua`). The scripts are `work/flowfield/rel51/scripts` (`snap-rel51` + the three lobby files). Checked: a classic game is every beat the same as on ui-51 (4 classic AIs, SCMP_009, seed 52, 6,000 ticks: 6,002 of 6,002 fingerprint lines equal on the live ui-51, the staged ui-52 and the merged build with the scripts before the lobby fix; the merge's own proofs: march 12,048, formcross 12,043, a player's replay 24,324 and a ui-51 AI replay 9,833 ticks equal to ui-51's dev build); flow fields the same game at 16 threads and at 1; the lobby test on the live ui-51 43 ok and 10 failed (eight options' OK and the dialog), on ui-52 84 ok and 0 failed (the dialog made 20 of 20 times, all 20 options changed and kept); lobby_pathing 16 ok (single player) and 6 ok (multiplayer, no option), lobby_import 7 ok, lobby_open 2 ok; the launcher 0.17.1 driven as a player would on the staged build: 43 ok, 0 failed (the option in Skirmish with Classic preselected; a Flow Fields battle plays flow fields, Classic plays classic, one core plays classic with its line, Vanilla offers and sends nothing; an online lobby shows none and its setup and session carry none); No Rush 0 failed in both modes; the reported 4v4 lobby 6,000 ticks with 0 beats over 100 ms (the longest 91.2 ms); reforged_hotkeys 112 ok (17 in Vanilla), reforged_qol 43 ok, reforged_features 37 ok; fatboy_choice 24, 24 and 12 ok; eight Reforged AIs of every level to 12,000 ticks on the staged release exe: 0 crashes, 0 AI warnings, the one known error of the game's own scripts (defaultunits.lua(1621)), and the same game every beat as on the live ui-51, its error too (12,002 of 12,002 fingerprint lines); app_test 327 ok, 0 failed (launcher 0.17.1). |
 | ui-53 (2026-12-10) | 40980a7f... (the release engine, built from a frozen copy of the source, `work/r17/rel53/src` = ui-52's `work/flowfield/rel51/src` + game fix 44) | ui-52 + game fix 44 (below): a mod's own sound banks are found in its own `sounds` folder, so Total Mayhem (Reforged edition)'s weapons and explosions are heard. The interface's sound only; the scripts are ui-52's. **Checked:** the same game as ui-52 beat for beat (an 8-AI sandbox game with the world drawn, 12,000 beats, and 4 AIs on SCMP_009, 6,000 beats: every beat's state equal, the Lua heap figures aside as always; the second file byte for byte); the release checks as ui-52's (hotkeys 112 ok, in Vanilla 17, QoL 43, features 37, the Fatboy choice 24/24/12, No Rush in both modes 0 failed, the reported 4v4 lobby 0 beats over 100 ms, longest 88.9 ms); the Total Mayhem edition's load test (205 of its units made, 762 weapons, 0 script errors) in both modes: 0 "no such sound bank" warnings (22 on ui-52's engine), 526 cues played (458). |
+| ui-54 (2026-12-10) | 3db56b8b... (the release engine, built from a frozen copy of the source, `work/r17/rel54/src` = ui-53's `work/r17/rel53/src` + the engine, icons and lobby patches of `work/rep1210`) | ui-53 + fixes from players' reports (below): game fixes 45 (Aeon buildings rise out of their pool while they are built), 46 (SACUs assist a factory or a building, alone or in a group), 47 (a slide manipulator knows when it is destroyed), 48 (strategic icons grow with the screen, up to 300%, drawn sharp), 49 (the Stop key stops), 50 (Cheats in Skirmish, Off by default), 51 (an online game never has cheats; and server 0.7.2), 52 (the LAN screen opens when a maps folder holds a map the game can't read, and says why when it can't) and 53 (the LAN lobby's version check runs); a fourth hotkey preset, Hotbuild; and When a player leaves: A teammate takes over. **Checked:** the same game as ui-53 beat for beat (an 8-AI sandbox game with the world drawn, 12,000 beats, and 4 AIs on SCMP_009, 6,000 beats: every beat's state equal, the Lua heap figures aside as always); the release checks as ui-53's (hotkeys 112 ok in a game without cheats, in Vanilla 17, QoL 43, features 37, the Fatboy choice 24/24/12, No Rush in both modes 0 failed, the reported 4v4 lobby 0 beats over 100 ms, longest 70.7 ms); each fix's own tests on this build (cheats on 22, off 13 refused; a teammate takes over online 28/11/11, equal over 1,122 beats; online cheats refused 19/19/13; SACUs 8/8 in a mixed group; icon sizes at 1080p, 1440p and 4K; the hotbuild layout 112; LAN: equal versions play together with equal fingerprints, a different version is refused, 8 failure paths each give a box or open); two launchers 0.18.1 on a desktop of their own, 352 checks, 0 failed; an online game with a rejoin, 11/11/11. |
+| ui-55 (2026-12-10) | 3db56b8b... (the program as ui-54's) | ui-54's changes (players' reports of 2026-12-10), released with launcher 0.18.2. **Checked:** the same game as ui-54 beat for beat (4 AIs on SCMP_009, 6,000 beats: the fingerprint file byte for byte equal, 6,002 of 6,002 lines); the hotbuild layout 112 ok and the hotkeys 112 ok in a game without cheats (two runners), 0 failed; two launchers 0.18.2 on a desktop of their own, 352 checks, 0 failed. |
 | ui-36 (2026-12-01) | a3008249... | the QoL list's in-game parts, ours (game fix 27): score board, economy panel with one-click extractor upgrades, stall warning, Notify, map painting, hotkey labels, commander upgrades on one bar, range rings of any unit under the mouse, strategic icon size, chat mute and cooldown and commands; decapitation, the overflow switch, the reconnect window; UI mods and muted players from the launcher; the server's notice in a running game; the Reforged AI as ui-35's (v3) |
 | ui-35 (2026-12-01) | 5c40dfb2... | live replays, a replay played as its file grows (game fix 25); the score panel's clock says the real game speed beside the one asked for (game fix 26); the Reforged AI as ui-34's (v3: the new core waits for its tuning) |
 | ui-34 (2026-12-01) | f757d8cc... (the program as ui-30's) | the commander's build menu there at the start without a click; engineering drones for every faction as a lobby option, ours; the game speed adjustable from the launcher's lobby (game fix 24) |
@@ -1965,3 +1967,208 @@ them: the cues stayed silent and the game logged "no such sound bank" once for e
   - the release checks as for ui-52;
   - the Total Mayhem edition's load test, in Reforged and in Vanilla mode: 205 of its units made, 762 weapons, 0
     script errors, **0 "no such sound bank" warnings** (22 on ui-52's engine), 526 cues played (458 before).
+
+### Game fix 45: Aeon buildings rise out of their pool while they are built (2026-12-10, in build ui-54, the release engine `3db56b8b`; drawing only; the patch `work/rep1210/engine/aeon-build.patch`, part of `work/rep1210/engine/engine.patch`)
+
+A player's picture showed Aeon buildings with no build animation. The original game's own script already sinks an Aeon
+building by its height and raises it out of its pool (a slider on the root bone, `CreateAeonBuildBaseThread` and
+`CreateAeonFactoryBuildingEffects`), and that pose reaches the renderer through the bones. Our mesh shader sank the
+building a second time, and so did the build site's box, so it stayed hidden in the pool until 70 to 85% built. The pool
+itself stood still, where the original's slides its texture.
+
+- **The fix** (`render/mesh_renderer.cpp`, `render/build_effects.cpp`): the second sinking is gone from the shader and
+  the site box; the original's three-quarter scale at the start is kept. The pool's textures slide (x -0.02, y +0.042 a
+  second; the original slides them by ticks, and a tick taken as a tenth of a second is an inference). The other
+  factions and the modern look are unchanged.
+- **Drawing only:** nothing of the simulation reads it.
+- **Checked:** pictures of each faction's tech 1 land factory, a tank, and for the Aeon an extractor and a power generator,
+  at 3, 15, 30, 50, 70, 85 and 97% built, in a window never shown, before and after (82 each): before, nothing of the Aeon
+  factory showed until about 70%; after, it rises through a moving pool from 3%. The other factions' pictures unchanged. On
+  the integrated ui-54 (its development exe, the same tree): the Aeon factory and extractor at 3, 50 and 85% as after.
+
+### Game fix 46: SACUs assist a factory or a building (2026-12-10, in build ui-54, the release engine `3db56b8b`; the simulation; the patch `work/rep1210/engine/sacu-assist.patch`, part of `work/rep1210/engine/engine.patch`)
+
+A player reported that support commanders selected together don't assist. In fact no SACU assisted a factory or a
+finished building on ui-53, alone or in a group. The four SACUs (UEL0301, UAL0301, URL0301, XSL0301) are rebuilders in
+their blueprints. On a right click on a structure the interface gives a rebuilder, as the original game does, a Guard of
+the structure's place with no unit, and the simulation's assist search (`SelectAssistOrCaptureCandidateUnit`) skipped
+every candidate for a rebuilder. Engineer and commander targets and sites under construction took other paths and
+worked. Not the flow-field code: guard and repair walks are per unit.
+
+- **The fix** (`src/sim/build.cpp`, new `StandsOn`): for a rebuilder, the assist search takes the structure standing on
+  the guarded place and treats it as any guard target: it assists that structure's building or repair, or its current
+  work. Rebuilding a lost structure is still not carried out (as on ui-53). `ui/user/user_units.cpp`: a comment only.
+- **Games that change:** a SACU holding a Guard of a structure now assists or repairs it. The Reforged AI never uses SACUs
+  as builders; a classic AI that has SACUs guard structures plays differently from ui-53 from that moment.
+- **Checked** (`work/rep1210/engine/tests/sacu_assist.lua`: a real right click, one SACU alone and a mixed group of 8 of
+  all four factions, probes every 2 s): factory alone 0/1 -> 1/1, group 0/8 -> 8/8, in all 8 mixes (classic or flow-field
+  pathfinding, multi-core or classic simulation, Reforged or Vanilla); assisting a building engineer or a site
+  unchanged. 12 SACUs on a factory: the factory made 10 units in 40 s against 3. A commander target: the same as before,
+  832 probe lines. On the integrated ui-54 (the release exe): a group of 4 UEF SACUs 4/4 and one alone 1/1, a mixed group
+  of 8 8/8 and one alone 1/1, each in two mixes (multi-core, Reforged, classic pathing; one core, Vanilla, flow fields).
+
+### Game fix 47: a slide manipulator knows when it is destroyed (2026-12-10, in build ui-54, the release engine `3db56b8b`; the simulation; the patch `work/rep1210/engine/slider-beendestroyed.patch`, part of `work/rep1210/engine/engine.patch`)
+
+`CSlideManipulator:BeenDestroyed()` was the chain's stub and always answered false. It now answers true after
+`Destroy()` and once its unit is gone (`src/sim/combat.cpp`). The only stock callers are the Seraphim factory's build
+effect (`effectutilities.lua` lines 664 and 670), which no longer calls `SetSpeed` or `Destroy` on a slider that has
+died. Checked by a probe: before Destroy false, after true; 82 ticks after its unit was killed, true.
+
+### Game fix 48: strategic icons grow with the screen, up to 300%, drawn sharp (2026-12-10, in build ui-54, the release engine `3db56b8b`; the patch `work/rep1210/icons/engine.patch` + the Options row in `work/rep1210/icons/scripts.patch`)
+
+A player reported strategic icons too small, worse on big screens. The size was the larger of the Options value and a
+whole-number screen factor (`max(1, option, floor(h/1080 + 0.25))`), so on a 4K screen 100% to 200% all drew the same,
+a 1440-line screen drew icons at 1080p's pixel count, and the row stopped at 200%. At 125% and 175% some icon pixels were
+doubled and others not, so icons flickered while the view panned.
+
+- **The fix** (`render/icons.cpp`, `render/icons.h`, `render/world.cpp`, `ui/app/game_session.cpp`): the size is
+  screen x option, the option 100% to 400%, the screen part smooth (`max(1, h/1080, floor(h/1080 + 0.25))`: 1440 lines
+  1.33, 4K 2, never smaller than ui-53 at 100%). Health bars use `max(screen, min(option, 2))`. A sharp scaling filter:
+  whole sizes sample as before; fractional sizes keep each icon pixel flat and blend only the seams, the army colour
+  first. Icons and bars snap to whole pixels. The click area grows with the icon.
+- **Options:** Interface, Strategic Icon Size gains 250% and 300%, with a new tip (`options.lua`).
+- **Drawing only:** a classic 4-AI game is the same as ui-53's beat for beat.
+- **Checked** (`ui/tests/icon_sizes.lua`, a window never shown, the reference icon measured in the pictures): 1080p 100%
+  13x16 (as before), 300% 39x48; 1440 lines 100% 13x16 -> 17x21, 150% 19x24 -> 26x32; 4K 100% 26x32 (as before), 150%
+  26x32 -> 39x48, 200% 26x32 -> 52x64, 300% 78x96. On the integrated ui-54 (its development exe): 5 of 5 at 1080p, 1440p
+  and 4K (100% draws 1, 1.33 and 2 icon pixels a pixel).
+
+### Game fix 49: the Stop key stops (2026-12-10, in build ui-54; scripts only, `ui/data/stock/hook/lua/keymap/keyactions.lua`; part of `work/rep1210/icons/scripts.patch`)
+
+The game's own Stop key runs the console command `IssueCommand Stop`, which our engine does not have ("console command
+not built"), so S in the Original preset and Alt+S in Reforged (Alt) stopped nothing on ui-53. `stop` and `shift_stop`
+now run `UI_Lua IssueCommand("Stop")`, in every preset and in Vanilla's map too.
+
+### A fourth hotkey preset: Hotbuild (2026-12-10, in build ui-54; scripts only; `work/rep1210/icons/scripts.patch`)
+
+A player asked for the classic hotbuild keyboard. Built from the published layout only: the layout's own keyboard
+picture (the Internet Archive's copy of 2015-10-23) and published player documentation, never another project's code.
+Named after the layout, without the other client's name, because the release scrub refuses that name.
+
+- **Keys** (`ui/data/reforged/hotkeys.lua` preset `hotbuild`, the families in `ui/data/reforged/hotbuild.lua`): with
+  engineers W factories, E intel, R shields, T missile defence, Y experimentals, S extractors, D fabricators, F power,
+  G saved templates (new), H engineering station, X point defence, C anti-air, V torpedo defence, B artillery, N missile
+  launchers, M upgrade. At a factory the rows are the tech levels: W to U tech 1, S to L tech 2, X to M tech 3; all 156
+  mobile units of the twelve tech 3 factories and the gateway are on a key. Esc Stop, Tab Pause, Q Patrol, A Reclaim,
+  Z Repeat build. A letter builds when the selection can build its family, else gives the letter's own order; Alt and
+  the letter always gives the order; the same key again within 2 s is the next member; Shift keeps placing.
+- Every family is in Key Bindings under two new headings and can be moved. Esc stops units only when nothing else wants
+  Esc (`uimain.lua` keeps track of the dialog's handler).
+- **Checked:** `ui/tests/reforged_hotkeys_layout.lua` 112 passed, 0 failed; the four presets' `ui/tests/reforged_hotkeys.lua`
+  112 passed, 0 failed. On the integrated ui-54 the same, the second in the key map of a game without cheats: in a game
+  with cheats on, the game's debug keys take Alt-T, N, D, B, V, A, Q and W over the Reforged (Alt) preset (game fix 50).
+
+### Game fix 50: Cheats in Skirmish (2026-12-10, in build ui-54, the release engine `3db56b8b`; the patches `work/rep1210/lobby/patches/engine.patch` and `scripts.patch`)
+
+A player asked for the game's cheat menu in Skirmish, to place experimentals for a video. On ui-53 the launcher had no
+such option; with `CheatsEnabled` set by hand the debug keys were never mapped in a game the launcher starts (the
+original maps them in its own lobby), the create-unit dialog spawned nothing (the console command `CreateUnit` was not
+built), and nine of the game's sim cheats answered "Unknown sim command".
+
+- **The game:** `ui/data/reforged/hotkeys.lua` `GameStart()`, called from `gamemain.lua`'s first update, lays the
+  game's debug key map over the preset when the game has cheats on and is not a replay (and takes it away otherwise).
+  The console command `CreateUnit <blueprint> [<army> [<x> <y>]]` (`ui/user/user_units.cpp`, `ui/user/keymap.cpp`,
+  `ui/maui/worldview.cpp`, `ui/user/user_state.h`) places a unit where the mouse is. The sim cheats NoDamage,
+  ai_InstaBuild, ai_FreeBuild, SallyShears, KillAll, DestroyAll, DamageUnit, ZeroExtraStorage and SimLua are built
+  (`src/sim/sim.cpp`, `sim.h`, `damage.cpp`, `build.cpp`, `economy.cpp`, `intel.cpp`) under their original names, as
+  commands in the game's stream (so replays keep them), carried out only in a game with cheats on; otherwise the
+  game says "<player> is trying to cheat!".
+- **The launcher** (0.18.1): a Game option Cheats in Skirmish, Off by default, for game builds from ui-54, in Reforged
+  and Vanilla; its help names Alt+F2 and the keys. The Ready line says "cheats on". The game's own LAN lobby keeps its
+  own Cheating option; its tooltip has the same help (`tooltips.lua`).
+- **The keys:** in a game with cheats on, the debug keys take Alt-T, N, D, B, V, A, Q and W over the Reforged (Alt)
+  preset's hotbuild keys, as the original game's own lobby maps them; every other game keeps the preset's.
+- **Not built:** AI_RunOpponentAI (Alt+A), unit copy and paste, Purge, the renderer's debug keys. No console window:
+  the commands are typed in the command palette (Ctrl+Shift+P).
+- **Checked:** cheats on 22 of 22 (the debug keys, Alt+F2 at the mouse, a Galactic Colossus placed by a double click,
+  another army's unit, Ctrl+Alt+B storage, Alt+T teleport, Alt+N damage and NoDamage, ai_FreeBuild, ai_InstaBuild,
+  Ctrl+Alt+Z, Alt+Delete, DestroyAll, the single-key preset too); cheats off 13 of 13 (no debug keys, every cheat refused
+  with "trying to cheat!").
+
+### Game fix 51: an online game never has cheats (2026-12-10, in build ui-54, the release engine `3db56b8b`; `work/rep1210/lobby/patches/engine.patch`; and server 0.7.2, `work/rep1210/lobby/patches/server.patch`)
+
+A setup call made by hand with `CheatsEnabled` "true" passed the server 0.7.1 and would have turned the cheats on for
+every player of an online game (on ui-53 only BlingBling worked; ui-54 builds the rest).
+
+- **The game** (`ui/app/game_session.cpp` `RefuseOnlineCheats`, `ui/net/gpgnet.cpp` `GpgNetLaunched`): in any game
+  started with the launcher's link (`--gpgnet`: every online host, join, queue, rejoin and resume; never a Skirmish
+  `--session` or the LAN lobby) the session's cheats byte is cleared and its `CheatsEnabled` is played as "false", with
+  one log line. A setup without cheats is untouched byte for byte. `hotkeys.lua` drops the debug keys in any game
+  without cheats.
+- **The server** 0.7.2 (`server/src/setup.rs`): an online lobby's setup with `CheatsEnabled` other than "false" is
+  refused ("Cheats are for Skirmish games only."). The launcher never sends it from an online lobby.
+- **Checked** through a local server without the guard and `CheatsEnabled` true forced: host 19 of 19, join 19 of 19 (8
+  cheat checks each refused), rejoin 13 of 13; host = join 254 beats, host = rejoin 1,222; Skirmish cheats on still
+  22 of 22. The server's unit test refuses the setup.
+
+### When a player leaves: A teammate takes over (2026-12-10, in build ui-54; the patches `work/rep1210/lobby/patches/engine.patch` and `scripts.patch`)
+
+A third value of the lobby option `SC64AITakeover` (Reforged only): `teammate`. The AI stays the default.
+
+- **The sim** (`data/fixes-stock/hook/lua/aibrain.lua`): when a player leaves, the allied human army with the lowest
+  number that is not defeated or leaving and still holds its own player's command source gets the leaver's army as well
+  (`SetCommandSource`); the army stays a human one. With no such teammate an AI takes over, as with "An AI takes over"
+  (with the AI out, or in Vanilla, the game's own rule). A player who rejoins gets the army back (the teammate's source
+  is taken off). A teammate who is defeated hands the armies they hold on, to the next teammate or the AI, before Share
+  on defeat. New read-only `ReforgedArmySources` (`src/sim/sim.cpp`).
+- **The interface:** `moho64ui_CommandedArmies()` (`ui/user/session_bindings.cpp`); notices and a "Your armies:" bar
+  for two or more armies (`ui/data/reforged/hud.lua`), a click on an army's line in the score panel switches to it
+  (`score.lua`), the view returns home when the army is handed back; `UserSync.lua` routes the notice.
+- **The launcher** 0.18.1: the value "A teammate takes over" for game builds from ui-54, Reforged only; the help says how
+  to switch armies.
+- **Checked** on the real server and relay, two games on this PC: teams 28 of 28 (host), 11 of 11 (join), 11 of 11
+  (rejoin): Bob left at tick 155, Alice took army 3 and ordered both armies, Bob rejoined at 405 and the view returned;
+  host = join over 154 beats, host = rejoined over 1,122. No teammate (a free for all): the Reforged AI takes over, equal
+  fingerprints. The default "An AI takes over" as ui-53. A holder defeated: 10 of 10 (the army goes on to the next
+  teammate or the AI).
+
+### Game fix 52: the LAN screen opens, and says why when it can't (2026-12-10, in build ui-54; scripts only; `work/rep1210/lan/scripts.patch`)
+
+A player reported that LAN games didn't work: pressing LAN left only the main menu's animated background. The cause was
+one
+map the game can't read in either maps folder. The original's map listing stops at the first error it meets, and the
+game list is built while the main menu hides, so the LAN screen never came. The same happened from the launcher's LAN
+Host and from the game's own LAN button.
+
+- **The fix** (scripts only, no engine change):
+  - `stock/hook/lua/ui/maputil.lua` (new): `LoadScenario` and `IsScenarioPlayable` leave a map that can't be read out of
+    the list, with one warning in the log naming it.
+  - `stock/hook/lua/ui/lobby/gameselect.lua` (new): a stand-in for `InternalStartSteamDiscoveryService`, missing in our
+    engine (it errored every time on ui-53); a profile without a name no longer stops the screen; the screen is built
+    under `xpcall`: on a failure the half-built panel is removed, the menu comes back, and a box gives the reason.
+  - `stock/hook/lua/ui/menus/main.lua`: the LAN button loads the LAN screen before the menu hides; the launcher's LAN
+    start waits for the profile manager on a first run (ui-53 stopped at the main menu with "nonexistent global
+    variable ButtonLAN"); the menu's Matchmaking button, which did nothing, shows a box that says where to play online.
+  - `lua/lanscreen.lua` (new): the box "The LAN screen could not open: ...", shared by the others.
+  - `stock/hook/lua/ui/lobby/lobbycomm.lua`: a port already in use gives a box ("Press Abort Connect, then host again
+    with Auto Port ticked"); ui-53 sat on "Connecting..." without a word.
+- **The launcher** 0.18.1: the LAN tab has a help card, "If a LAN game doesn't work" (a map that can't be read, the
+  firewall, a VPN or a second network adapter, a port in use, Report a Problem).
+- **Interface only:** nothing of the simulation reads it.
+- **Checked** (two scratch copies of the game on this PC, headless, each with its own profile and Documents), the failure paths
+  on ui-54: the LAN screen made to fail while it is built (5 checks), failing late (5), the map list failing (5), the port in use
+  (3: the box), a profile with no name (4: hosting), a new player with no profile (4: the Profile Manager first, then
+  the LAN screen), the game's own LAN button with three unreadable maps in the maps folder (3: the screen opens),
+  Matchmaking (5: its box, the menu still there): 0 failed, the same counts as on the builder's copy; each was broken or
+  silent on ui-53.
+
+### Game fix 53: the LAN lobby's version check runs (2026-12-10, in build ui-54; scripts only; `work/rep1210/lan/scripts.patch`, `stock/hook/lua/ui/lobby/lobby.lua`)
+
+Our lobby version check compares each player's copy of the game (the program, the game's code, our own scripts, and the
+map and mods) with the host's, and the host's Launch refuses while one differs. It was written for another lobby and
+never ran on the original game's lobby, which every LAN game has had since ui-29: it looked for a table of message types
+the original doesn't have and left itself out with a warning, and at Launch it called a method the original's plain
+tables don't have, an error after which the launch went on. So two different versions could start a LAN game together
+and only fall out of step once it ran.
+
+- **The fix** (`stock/hook/lua/ui/lobby/lobby.lua`): the check's two messages are taken by a wrapper of the lobby's
+  `DataReceived`; the check sits in the lobby's own `TryLaunch`, so the Launch button, its click after a cancelled
+  count-down and the observers question all pass through it; a player who comes during the count-down cancels it, so
+  the check sees him before any launch; a joiner refuses a launch from a host that sent no version (an older copy
+  hosting) or another one: it leaves the lobby and says why in a box, whose OK goes back to the main menu; a joiner
+  whose host differs is told as soon as it knows.
+- **Interface only:** a game that launches plays as before.
+- **Checked** (two scratch copies on this PC over 127.0.0.1, headless, at the PC's clock): equal versions launch and
+  play to tick 600 (12 and 11 checks), the two games' fingerprints identical over 632 lines; a joiner whose scripts
+  differ by one line is refused, the host's chat and the joiner's box say why (9 and 7); a ui-53 host is refused by a
+  ui-54 joiner (5 and 9); 0 failed each.

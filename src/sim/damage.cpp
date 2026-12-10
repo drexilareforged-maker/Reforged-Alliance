@@ -176,6 +176,7 @@ void RecordHit(Sim& sim, const DamageSpec& d, const Entity* target, float damage
 // DoDamagePoint 0x737140
 void DoDamagePoint(Sim& sim, lua_State* L, const DamageSpec& d, Entity* target, float amount, Vec3 vector) {
   if (amount == 0 || !target) return;
+  if (sim.noDamage && target->kind == Entity::Kind::Unit) return;  // [cheats] the console's NoDamage (sim.h)
   if (!d.self) {
     Entity* I = d.instigator;
     bool check = true;

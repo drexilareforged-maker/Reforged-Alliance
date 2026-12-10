@@ -23,11 +23,13 @@ do
     function OnSync()
         OnSyncBeforeHud()
         if import('/moho64ui/reforged/mode.lua').Vanilla() then return end
-        if Sync.ReforgedNotify or Sync.ReforgedEconomy then
+        if Sync.ReforgedNotify or Sync.ReforgedEconomy or Sync.ReforgedTakeover then
             local ok, why = pcall(function()
                 local hud = import('/moho64ui/reforged/hud.lua')
                 if Sync.ReforgedNotify then hud.Notify(Sync.ReforgedNotify) end
                 if Sync.ReforgedEconomy then hud.Economy(Sync.ReforgedEconomy) end
+                -- ([takeover] 2026-12-10: who took over a player who left, our fixes' aibrain.lua)
+                if Sync.ReforgedTakeover then hud.Takeover(Sync.ReforgedTakeover) end
             end)
             if not ok then WARN("Reforged in-game information: " .. tostring(why)) end
         end

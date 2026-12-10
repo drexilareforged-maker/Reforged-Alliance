@@ -20,6 +20,7 @@ struct Link {
   std::unique_ptr<TcpSocket> sock;
   std::string in, out;
   bool connected = false;
+  bool launched = false;  // [cheats] (GpgNetLaunched)
 };
 
 Link& L() {
@@ -135,6 +136,7 @@ bool GpgNetDecode(std::string* buffer, GpgNetMessage* out, bool* bad) {
 bool GpgNetConnect(const std::string& hostPort, int timeoutMs, std::string* why) {
   Link& l = L();
   std::lock_guard<std::mutex> hold(l.lock);
+  l.launched = true;  // [cheats] (an online game's, whether the link is made or not: GpgNetLaunched)
   if (!NetStartup()) return *why = "the system's sockets could not be started", false;
   Address to;
   if (!Address::Parse(hostPort, 0, &to) || to.port == 0) return *why = "not an address: " + hostPort, false;
@@ -159,6 +161,12 @@ bool GpgNetConnected() {
   Link& l = L();
   std::lock_guard<std::mutex> hold(l.lock);
   return l.connected;
+}
+
+bool GpgNetLaunched() {
+  Link& l = L();
+  std::lock_guard<std::mutex> hold(l.lock);
+  return l.launched;
 }
 
 void GpgNetSendMessage(const GpgNetMessage& m) {

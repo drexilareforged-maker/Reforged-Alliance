@@ -302,6 +302,56 @@ function SC64GpgNetRun()
     end
 end
 
+-- [lan] (2026-12-10, game ui-54; a player's report: hosting a LAN game from the launcher showed the main menu for a
+-- second, then only the menu's background) The LAN screen's button, the menu's own (Multiplayer > LAN) and the
+-- launcher's start (--open lan, --join) alike. The original's ButtonLAN hides the menu first and loads the LAN screen
+-- (/lua/ui/lobby/gameselect.lua) after, in MenuHide's callback: a screen whose scripts did not load (one unreadable
+-- map in the player's maps folder was enough, before our maputil.lua hook) left the player before the background
+-- alone. Here the LAN screen's scripts are loaded first, while the menu is still up: when they do not load, the menu
+-- stays and a box says why (/moho64ui/lua/lanscreen.lua). The game's CreateUI defines ButtonLAN each time it makes
+-- the menu, so it is guarded each time (SC64GuardLAN, from our CreateUI below).
+-- SC64Lan: start (the launcher's start, once asked; false when none or done), guarded (the guard of the menu now).
+SC64Lan = { asked = false, start = false, guarded = false }
+local SC64MenuEnv = getfenv(1)
+
+function SC64GuardLAN()
+    local real = rawget(SC64MenuEnv, 'ButtonLAN')
+    if type(real) ~= 'function' or real == SC64Lan.guarded then return end
+    local function guarded()
+        -- (the reason import gives is "Error importing ..."; the script's own error is the first warning it writes
+        -- before, our own lines aside, as a map left out by the maputil.lua hook)
+        local said
+        local warn = WARN
+        rawset(_G, 'WARN', function(...)
+            local first = tostring(arg[1] or "")
+            if not said and string.sub(first, 1, 11) ~= "SupCom 64: " then said = first end
+            return warn(unpack(arg))
+        end)
+        local ok, why = pcall(import, '/lua/ui/lobby/gameselect.lua')
+        rawset(_G, 'WARN', warn)
+        if not ok then
+            import('/moho64ui/lua/lanscreen.lua').Failed(said or why)
+            return
+        end
+        return real()
+    end
+    SC64Lan.guarded = guarded
+    rawset(SC64MenuEnv, 'ButtonLAN', guarded)
+end
+
+-- [lan] The menu's Matchmaking (the original's matchmaking through Steam) did nothing here but write an error: this
+-- game has no Steam sign-in (IsSignedInToSteam is missing). It says where online games are instead. The game's CreateUI
+-- defines ButtonMatchmaking each time it makes the menu, so it is set each time (from our CreateUI below).
+function SC64Matchmaking()
+    LOG("SupCom 64: the menu's Matchmaking: not in this game, said so")
+    import('/moho64ui/lua/lanscreen.lua').Box(GetFrame(0), "Matchmaking isn't available in this game.\n\n" ..
+        "Play online from the launcher's Multiplayer page, or on your own network with Multiplayer LAN.")
+end
+function SC64GuardMatchmaking()
+    if rawget(_G, 'IsSignedInToSteam') or type(rawget(SC64MenuEnv, 'ButtonMatchmaking')) ~= 'function' then return end
+    rawset(SC64MenuEnv, 'ButtonMatchmaking', SC64Matchmaking)
+end
+
 -- The menu's own screen group is a local of the game's CreateUI: it is caught as CreateUI makes it, so the box is
 -- the menu's child and goes with it.
 local RemasterMenuCreateUI = CreateUI
@@ -323,10 +373,27 @@ function CreateUI(...)
     -- (only as the menu's own child, so that it goes with the menu)
     local linked, whyNoLink = pcall(RemasterShowReportLink, group)
     if not linked then WARN("FA Remastered: the menu's Report a Problem line: " .. tostring(whyNoLink)) end
+    -- [lan] the LAN screen's button guarded (above)
+    local guarded, whyNotGuarded = pcall(SC64GuardLAN)
+    if not guarded then WARN("SupCom 64: the LAN screen's button: " .. tostring(whyNotGuarded)) end
+    local matchmaking, whyNotMatchmaking = pcall(SC64GuardMatchmaking)
+    if not matchmaking then WARN("SupCom 64: the menu's Matchmaking: " .. tostring(whyNotMatchmaking)) end
     -- [supcom-fork] the launcher's start, asked once: --open lan opens the LAN/IP Connect screen; --join address:port
     -- the same screen with them filled in (its own last_dc_ipaddress / last_dc_port, as it keeps them after a Connect)
-    local start = rawget(_G, 'moho64ui_MenuStart') and moho64ui_MenuStart()
+    -- [lan] kept until a menu is made: a player without a profile gets the original's Profile Manager from CreateUI
+    -- and no menu (no ButtonLAN; the start was lost with an error, 2026-12-10), and the menu once the profile is made
+    -- (the Profile Manager calls CreateUI again)
+    if not SC64Lan.asked then
+        SC64Lan.asked = true
+        SC64Lan.start = rawget(_G, 'moho64ui_MenuStart') and moho64ui_MenuStart() or false
+    end
+    local start = SC64Lan.start
+    if start and not rawget(SC64MenuEnv, 'ButtonLAN') then
+        LOG("SupCom 64: the launcher's start waits for the main menu (no profile yet: the Profile Manager first)")
+        start = false
+    end
     if start then
+        SC64Lan.start = false
         ForkThread(function()
             WaitSeconds(0.2)  -- (the menu shown first, so that ButtonLAN's MenuHide has something to hide)
             if start.join then
@@ -337,7 +404,7 @@ function CreateUI(...)
                     Prefs.SetToCurrentProfile('last_dc_port', string.sub(start.join, at + 1))
                 end
             end
-            local opened, whyNot = pcall(ButtonLAN)
+            local opened, whyNot = pcall(function() return ButtonLAN() end)
             LOG("SupCom 64: the launcher's start: " .. (start.join and ("join " .. start.join) or tostring(start.screen))
                 .. (opened and ", the LAN screen opened" or (", failed: " .. tostring(whyNot))))
         end)

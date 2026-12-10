@@ -30,6 +30,7 @@
 #include "draw/draw.h"
 #include "maui/font.h"
 #include "net/beat_exchange_net.h"
+#include "net/gpgnet.h"  // [cheats] (GpgNetLaunched: RefuseOnlineCheats)
 #include "net/lobby_core.h"
 #include "script/script_state.h"
 #include "sim/blueprints.h"
@@ -1206,6 +1207,52 @@ uint32_t ReplayBeats(const std::string& data, size_t at) {
 // launch's options it is in the record, so a replay plays as the game went. Stamped only where the options say
 // CheatsEnabled "true" and nothing set it already: cheats on is the player's choice of a sandbox, so it has no row of
 // its own in the lobby; a game without cheats is the original's in this.
+// [cheats] A game of the Reforged online server never plays with cheats, whatever its setup says (ours, 2026-12-10).
+// Such a game is one started with the launcher's link, --gpgnet (net::GpgNetLaunched): the launcher adds it to every
+// online start (host, join, the 1v1 queue, a rejoin, a saved online game resumed), and only through it does the game
+// hear of the server's lobby, its relay and its peers; a skirmish (--session) and the game's own LAN lobby have none.
+// Here the session's cheats byte is cleared and its scenario's Options.CheatsEnabled, when set to anything but "false",
+// is made "false", before the simulation starts (Sim::Start: its cheats and its ScenarioInfo), before the interface
+// reads the scenario (SessionGetScenarioInfo: CheatsOn, the debug keys of hotkeys.lua GameStart) and before the record
+// is written (OpenRecords): the game, its replay and a rejoin's catch-up all play it as a game without cheats. Every
+// honest player's game does this on its own, so a host's setup cannot give anyone cheats, and a player whose own game
+// took them anyway would only part from the others (a desync). A game whose setup has no cheats is not changed at
+// all, byte for byte. A replay is never changed (it plays as it was recorded). True when cheats were refused.
+bool RefuseOnlineCheats(SessionDescription* session) {
+  ReplayHeader& h = session->header;
+  std::string was, scenario;
+  bool rewrite = false;
+  lua_State* S = lua_open();
+  const int top = lua_gettop(S);
+  if (PushSerializedLua(S, h.scenario) && lua_istable(S, -1)) {
+    lua_pushstring(S, "Options");
+    lua_rawget(S, top + 1);
+    if (lua_istable(S, -1)) {
+      lua_pushstring(S, "CheatsEnabled");
+      lua_rawget(S, -2);
+      if (!lua_isnil(S, -1) && !(lua_type(S, -1) == LUA_TSTRING && std::strcmp(lua_tostring(S, -1), "false") == 0)) {
+        rewrite = true;
+        was = lua_type(S, -1) == LUA_TSTRING ? lua_tostring(S, -1) : lua_typename(S, lua_type(S, -1));
+      }
+      lua_pop(S, 1);
+      if (rewrite) {
+        lua_pushstring(S, "CheatsEnabled");
+        lua_pushstring(S, "false");
+        lua_rawset(S, -3);
+        SerializeLua(S, top + 1, &scenario);  // (appends)
+      }
+    }
+  }
+  lua_close(S);
+  const bool byte = h.cheats;
+  if (!rewrite && !byte) return false;
+  if (rewrite) h.scenario = std::move(scenario);
+  h.cheats = false;
+  Logf(LogLevel::Info, "moho64ui: cheats refused: an online game (started with the launcher's link, --gpgnet) never has "
+       "cheats; its setup's CheatsEnabled \"%s\"%s is played as \"false\"", rewrite ? was.c_str() : "false",
+       byte ? " and cheats byte 1" : "");
+  return true;
+}
 void StampOrdersAfterDefeat(lua_State* L) {
   if (!lua_istable(L, -1)) return;
   lua_getfield(L, -1, "CheatsEnabled");
@@ -3202,7 +3249,9 @@ void GameSession::MountModRemasters(const std::vector<std::string>& uids) {
 #endif
 }
 
-void GameSession::PrepareSession(const SessionDescription& session, const std::vector<std::string>& uids) {
+void GameSession::PrepareSession(SessionDescription& session, const std::vector<std::string>& uids) {
+  // [cheats] an online game's cheats refused first, in the caller's own description too (its last_ for a restart)
+  if (!session.replay && net::GpgNetLaunched()) RefuseOnlineCheats(&session);
   // (the main menu's flight ends first: one simulation at a time, and the file system's mounts change below; its world
   // stays shown, hidden under the loading screen, until the game's map is swapped in)
   if (menuFlight) {
@@ -5119,6 +5168,8 @@ void GameSession::PushDeviceState(lua_State* L) {
     num("shadowSize", w->shadowSize);
     num("meshDetail", w->meshes.detail);
     num("iconScale", w->icons.playerScale);
+    num("iconPixel", w->icons.Pixel());  // [iconsize] (tests) the last frame's screen pixels per symbol pixel, and its symbols
+    num("iconsDrawn", w->icons.drawn);
     num("bloomIntensity", w->bloomIntensity);
     num("sharpen", w->post.sharpen);
     num("hazeMist", w->hazeMist);

@@ -173,7 +173,7 @@ ForkThread(function()
     KB.CreateUI()
     WaitSeconds(0.5)
     local st = KB.ReforgedKeyState()
-    check("Key Bindings opens with the three presets", st.presetButtons and table.getn(st.presetButtons), 3)
+    check("Key Bindings opens with the four presets", st.presetButtons and table.getn(st.presetButtons), 4)
     local lines = KB.ReforgedKeyLines()
     check("its list starts with the buildings' families", lines[1] and lines[1].type == 'header' and lines[1].text, 'Hotbuild: buildings (engineers and commanders)')
     local headers = {}

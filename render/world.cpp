@@ -7249,10 +7249,11 @@ void World::UnitsAt(float x, float y, float tolerance, std::vector<uint32_t>* ou
       }
       hit = seen == 8 && x >= x0 - tolerance && x <= x1 + tolerance && y >= y0 - tolerance && y <= y1 + tolerance;
     }
-    // far off, a unit is its strategic icon: its middle within about ten pixels (and the tolerance)
+    // far off, a unit is its strategic icon: its middle within about ten pixels (and the tolerance) ([iconsize] ten of
+    // the symbols' pixels: bigger icons, the Options' Strategic Icon Size or a big screen, are hit as far out)
     float mx, my;
     if (!hit && Project(p.centre, &mx, &my)) {
-      const float reach = 10 + tolerance;
+      const float reach = 10 * icons.Pixel() + tolerance;
       hit = (mx - x) * (mx - x) + (my - y) * (my - y) <= reach * reach;
       if (!shown) sx = mx, sy = my;
     }
@@ -7284,7 +7285,7 @@ uint32_t World::UnitAt(float x, float y) const {
     const Vec3 to = p.centre - ray.origin;
     const float along = Dot(to, ray.direction);
     if (along <= 0) continue;
-    const float radius = std::max(p.radius * 0.8f, along * worldPerPixel * 10);
+    const float radius = std::max(p.radius * 0.8f, along * worldPerPixel * 10 * icons.Pixel());  // ([iconsize] as UnitsAt's)
     const Vec3 off = to - ray.direction * along;
     if (Dot(off, off) > radius * radius) continue;
     // the nearest to the camera, measured where the ray enters the unit's sphere

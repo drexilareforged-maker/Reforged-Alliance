@@ -1477,7 +1477,7 @@ do
     if reforgedHotkeys then table.insert(items, {
         title = "Hotkey Preset",
         key = 'reforged_hotkeys',
-        tip = "Which keys build. Original: the game's own keys, no hotbuild. Reforged (Alt): Alt and a letter builds (Alt-E an extractor). Reforged (single key): the letter alone builds while the selection can build something of its family (E an extractor, at a factory E an engineer), and gives its order otherwise; Alt and the letter always gives the order (Alt-E Reclaim). Key Bindings (F1) shows every key and lets you put any of them on any key. Reforged games only: a Vanilla game keeps the game's own keys.",
+        tip = "Which keys build. Original: the game's own keys, no hotbuild. Reforged (Alt): Alt and a letter builds (Alt-E an extractor). Reforged (single key): the letter alone builds while the selection can build something of its family (E an extractor, at a factory E an engineer), and gives its order otherwise; Alt and the letter always gives the order (Alt-E Reclaim). Hotbuild: the classic hotbuild keyboard (W factory, S extractor, F power, M upgrade...; at a factory the rows are tech 1, 2 and 3), Q Patrol, A Reclaim, Z Repeat build, Tab Pause, Esc Stop. Key Bindings (F1) shows every key and lets you put any of them on any key. Reforged games only: a Vanilla game keeps the game's own keys.",
         type = 'toggle',
         default = 'alt',
         set = function(key, value, startup)
@@ -1489,6 +1489,8 @@ do
                 { text = "Original", key = 'original' },
                 { text = "Reforged (Alt)", key = 'alt' },
                 { text = "Reforged (single key)", key = 'single' },
+                -- ([hotbuild layout] 2026-12-10: the classic hotbuild keyboard, /moho64ui/reforged/hotkeys.lua)
+                { text = "Hotbuild", key = 'hotbuild' },
             },
         },
     }) end
@@ -1540,10 +1542,13 @@ do
             },
         },
     })
+    -- ([iconsize] 2026-12-10, a player's report on the live ui-53: the icons too small, worst on large monitors. The
+    -- engine now draws them this many times the screen's own size (1440 lines 1.33, 2160 lines 2), so
+    -- every step makes them bigger on every screen; until then the larger of the two, and 150% did nothing on 4K.)
     table.insert(items, {
         title = "Strategic Icon Size",
         key = 'reforged_icon_scale',
-        tip = "The size of the units' strategic icons when zoomed out.",
+        tip = "The size of the units' strategic icons when zoomed out, on top of the size for your screen: 1440p and 4K screens already show them bigger. 100% is the original game's size on a 1080p screen.",
         type = 'toggle',
         default = 1,
         set = function(key, value, startup) ConExecute("ui_StrategicIconScale " .. tostring(value)) end,
@@ -1554,6 +1559,8 @@ do
                 { text = "150%", key = 1.5 },
                 { text = "175%", key = 1.75 },
                 { text = "200%", key = 2 },
+                { text = "250%", key = 2.5 },
+                { text = "300%", key = 3 },
             },
         },
     })

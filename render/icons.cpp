@@ -36,10 +36,35 @@ VOut VS(VIn i) {
   o.color = i.color;
   return o;
 }
-float4 PS(VOut i) : SV_Target {
-  float4 c = symbols.SampleLevel(samplerPointClamp, i.uv, 0);
+float4 Tinted(float4 c, float3 army) {
   float3 d = c.rgb - 0.5;
-  if (dot(d, d) < 0.25) c.rgb = i.color.rgb;
+  if (dot(d, d) < 0.25) c.rgb = army;
+  return c;
+}
+float4 PS(VOut i) : SV_Target {
+  // [iconsize] (2026-12-10) How many screen pixels a symbol pixel takes here, each way (the quads lie on whole pixels).
+  // A whole number (100% on 1080 or 2160 lines, 200%, ...), or a bar (one texel: no change across it): the symbol's
+  // pixel under the screen pixel's middle, as before, bit for bit. Otherwise sharp scaling: each symbol pixel a flat
+  // square, the screen pixel on the seam between two of them a blend of both by how much of it each covers (their
+  // colours tinted first, by their alpha), so no symbol pixel is a screen pixel wider than its neighbour.
+  float2 t = i.uv * ATLAS_SIZE;
+  float2 span = fwidth(t);
+  float2 k = 1.0 / max(span, 1e-6);
+  float4 c;
+  if (any(span <= 1e-6) || all(abs(k - round(k)) < 0.01)) {
+    c = Tinted(symbols.SampleLevel(samplerPointClamp, i.uv, 0), i.color.rgb);
+  } else {
+    float2 seam = floor(t + 0.5);
+    float2 s = seam + clamp((t - seam) * k, -0.5, 0.5) - 0.5;  // (texel middles at whole numbers)
+    float2 a = floor(s);
+    float2 f = s - a;
+    int2 n = int2(a);
+    float4 c00 = Tinted(symbols.Load(int3(n, 0)), i.color.rgb), c10 = Tinted(symbols.Load(int3(n + int2(1, 0), 0)), i.color.rgb);
+    float4 c01 = Tinted(symbols.Load(int3(n + int2(0, 1), 0)), i.color.rgb), c11 = Tinted(symbols.Load(int3(n + int2(1, 1), 0)), i.color.rgb);
+    float4 sum = float4(c00.rgb * c00.a, c00.a) * (1 - f.x) * (1 - f.y) + float4(c10.rgb * c10.a, c10.a) * f.x * (1 - f.y) +
+                 float4(c01.rgb * c01.a, c01.a) * (1 - f.x) * f.y + float4(c11.rgb * c11.a, c11.a) * f.x * f.y;
+    c = float4(sum.a > 0 ? sum.rgb / sum.a : float3(0, 0, 0), sum.a);
+  }
   c.a *= i.color.a;
   if (c.a <= 0) discard;
   return c;
@@ -51,7 +76,8 @@ const char kIconFolder[] = "/textures/ui/common/game/strategicicons/";
 }  // namespace
 
 bool StrategicIcons::Init(std::string* error) {
-  std::string source = std::string(kViewShaderBlock) + kShader;
+  // ([iconsize] the shared texture's size, for the shader's sharp scaling)
+  std::string source = std::string(kViewShaderBlock) + "static const float ATLAS_SIZE = " + std::to_string(kAtlasSize) + ".0;\n" + kShader;
   gfx::PipelineDesc pd;
   pd.name = "strategic icons";
   pd.vertexSource = pd.pixelSource = source;
@@ -235,7 +261,16 @@ void StrategicIcons::Begin(const View& view) {
   marks_.clear();
   under_.clear();
   bars_.clear();
-  pixel_ = scale > 0 ? scale : std::max({1.0f, playerScale, std::floor(static_cast<float>(view.height) / 1080.0f + 0.25f)});
+  // [iconsize] the screen's size times the player's (before 2026-12-10 the larger of the two: icons.h playerScale); the
+  // bars by the screen's, as thick as before up to a player's 200%
+  const float screen = ScreenScale(view.height), player = std::clamp(playerScale, 1.0f, 4.0f);
+  pixel_ = scale > 0 ? scale : screen * player;
+  barPixel_ = scale > 0 ? scale : std::max(screen, std::min(player, 2.0f));
+}
+
+float StrategicIcons::ScreenScale(int height) {
+  const float lines = static_cast<float>(height) / 1080.0f;
+  return std::max({1.0f, lines, std::floor(lines + 0.25f)});
 }
 
 void StrategicIcons::Blit(const Kind* kind, Vec3 color, bool selected, int cx, int cy, uint32_t* pixels, int width, int height, bool blip, bool known) const {
@@ -309,7 +344,7 @@ bool StrategicIcons::AnchorOf(const std::vector<Bar>& bars, size_t from, float p
   return any;
 }
 
-bool StrategicIcons::BarsAnchor(size_t from, float* x, float* y) const { return AnchorOf(bars_, from, pixel_, x, y); }
+bool StrategicIcons::BarsAnchor(size_t from, float* x, float* y) const { return AnchorOf(bars_, from, barPixel_, x, y); }
 
 // [supcom-fork] (AddMark's body as it was)
 bool StrategicIcons::MakeMark(Listed* out, int icon, Vec3 position, float lift) const {
@@ -460,9 +495,11 @@ void StrategicIcons::Draw() {
     const Listed& l = n < first ? under_[n] : n < last ? listed_[order_[n - first]] : marks_[n - last];
     const Rect& r = rects_[static_cast<size_t>(l.icon)];
     const float big = n < last ? 1.0f : 2.0f;  // (a mark at twice its picture's size: it must be seen)
-    // on whole pixels, so every pixel of the symbol covers the same number of the screen's
-    const float x0 = std::floor(l.x - static_cast<float>(r.width) * pixel_ * big * 0.5f + 0.5f), y0 = std::floor(l.y - static_cast<float>(r.height) * pixel_ * big * 0.5f + 0.5f);
-    const float x1 = x0 + static_cast<float>(r.width) * pixel_ * big, y1 = y0 + static_cast<float>(r.height) * pixel_ * big;
+    // on whole pixels, so every pixel of the symbol covers the same number of the screen's ([iconsize] and a whole
+    // number of them across at any scale: the symbol looks the same wherever it is, and does not shimmer as it moves)
+    const float wide = std::max(1.0f, std::round(static_cast<float>(r.width) * pixel_ * big)), high = std::max(1.0f, std::round(static_cast<float>(r.height) * pixel_ * big));
+    const float x0 = std::floor(l.x - wide * 0.5f + 0.5f), y0 = std::floor(l.y - high * 0.5f + 0.5f);
+    const float x1 = x0 + wide, y1 = y0 + high;
     const float u0 = static_cast<float>(r.x) * texel, v0 = static_cast<float>(r.y) * texel;
     const float u1 = static_cast<float>(r.x + r.width) * texel, v1 = static_cast<float>(r.y + r.height) * texel;
     const Vertex a{x0, y0, u0, v0, l.color}, b{x1, y0, u1, v0, l.color}, c{x1, y1, u1, v1, l.color}, d{x0, y1, u0, v1, l.color};
@@ -475,14 +512,14 @@ void StrategicIcons::Draw() {
     for (const Vertex& v : {a, b, c, a, c, d}) vertices_.push_back(v);
   };
   for (const Bar& bar : bars_) {
-    const float half = std::floor(bar.width * 0.5f), x0 = std::floor(bar.x) - half, y0 = std::floor(bar.y), high = std::max(bar.thick, 2.0f) * pixel_;
+    const float half = std::floor(bar.width * 0.5f), x0 = std::floor(bar.x) - half, y0 = std::floor(bar.y), high = std::max(bar.thick, 2.0f) * barPixel_;
     rect(x0, y0, x0 + 2 * half, y0 + high, 0xff000000u);
     // 0xAABBGGRR: green, yellow at middling health, red when low; a unit's work in orange, its shield in pale blue
     const uint32_t color = bar.kind == 1 ? 0xff0098ffu : bar.kind == 2 ? 0xffffc040u : bar.fraction > 0.5f ? 0xff20ff20u : bar.fraction > 0.25f ? 0xff10e8ffu : 0xff2020ffu;
     // ([workbar] a unit's work filled as far as it has come, from empty: Chris's big test of 2026-11-01, a mex's upgrade
     // "starts with too much orange it should be empty then fill" - the least filling of two pixels, a tenth of a small
     // building's bar on his 4K screen, showed at once. Life and shield keep it: a unit near death still shows its red.)
-    const float filled = bar.kind == 1 ? std::floor(2 * half * bar.fraction + 0.5f) : std::max(2 * pixel_, 2 * half * bar.fraction);
+    const float filled = bar.kind == 1 ? std::floor(2 * half * bar.fraction + 0.5f) : std::max(2 * barPixel_, 2 * half * bar.fraction);
     if (bar.fraction > 0 && filled > 0) rect(x0, y0, x0 + filled, y0 + high, color);
   }
   device_->SetPipeline(pipeline_);

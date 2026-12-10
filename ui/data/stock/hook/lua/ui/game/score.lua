@@ -77,6 +77,13 @@ function ReforgedIsHost()
     return not SessionIsMultiplayer()
 end
 
+-- [takeover] (2026-12-10) Whether the player commands this army and at least one other (a teammate's who left, taken
+-- over with the option "When a player leaves": "A teammate takes over"): its line then switches to it when clicked.
+function ReforgedCommandsTwo(army)
+    local ok, yes = pcall(function() return import('/moho64ui/reforged/hud.lua').CommandsOthers(army) end)
+    return ok and yes or false
+end
+
 ReforgedWatch = { on = false }
 -- Whether the player watches: a replay, or a game in which they have no army (or no longer one) to look through.
 function ReforgedWatching()
@@ -143,7 +150,9 @@ function SetupPlayerLines()
     for _, line in controls.armyLines or {} do
         local click = line.HandleEvent
         line.HandleEvent = function(self, event)
-            if not ReforgedWatching() then return false end
+            -- ([takeover] 2026-12-10: also a player who commands this army beside their own, having taken it over
+            -- for a teammate who left: /moho64ui/reforged/hud.lua CommandsOthers. The click switches to it)
+            if not ReforgedWatching() and not ReforgedCommandsTwo(self.armyID) then return false end
             if click then click(self, event) end
             return event.Type == 'ButtonPress'
         end

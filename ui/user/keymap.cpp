@@ -1951,6 +1951,8 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     if (key == "TELEPORTSELECTEDUNITS") return TeleportSelectedUnits(L);
     if (key == "KILLSELECTEDUNITS") return SelectionOrdersItself(L, false);
     if (key == "DESTROYSELECTEDUNITS") return SelectionOrdersItself(L, true);
+    // [cheats] The original's create-unit dialog's own command (ours, 2026-12-10; user_units.cpp CreateUnitCommand)
+    if (key == "CREATEUNIT") return CreateUnitCommand(L, ConsoleWords(text));
   }
   // SetFocusArmy <zero based army index or -1> (FA exe: the ConCommand 0xf5b0d0, "Pass in army index or -1", registered
   // at 0xbe43f0; its Execute 0x834e50, READ 2026-10-27): with anything but one word after the name its usage, the name

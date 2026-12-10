@@ -68,3 +68,13 @@ Tooltips['Lobby_Remaster_Sim_Order'] = { title = 'Simulation Order', description
 Tooltips['Lobby_Reforged_Share'] = { title = 'Share on Defeat', description = 'What becomes of a defeated player\'s units.' }
 Tooltips['Lobby_Reforged_Drones'] = { title = 'Engineering Drones', description = 'Which commanders may have the UEF commander\'s helper drones.' }
 Tooltips['Lobby_Remaster_Watch_After_Defeat'] = { title = 'Watch after Defeat', description = 'What your view does when your army is defeated and the game goes on.' }
+-- [cheats] (2026-12-10) the game's own lobby option Cheating (lua/ui/lobby/lobbyOptions.lua, the LAN lobby): how to reach
+-- the cheat tools, which the game's own text never said (the launcher's Skirmish option Cheats says the same)
+Tooltips['Lobby_Gen_CheatsEnabled'] = {
+    title = 'Cheating',
+    description = "Turns on the game's own cheat tools, for everyone in the game. Alt+F2 opens the create-unit menu: tick units and press Create, or double-click one, and they appear where the mouse was. Alt+T teleports the selection to the mouse, Ctrl+Alt+B gives 10,000 mass and energy, Alt+Delete removes the selection, Alt+N stops all damage to units, Ctrl+Alt+Z reveals the map. More typed in the command palette (Ctrl+Shift+P): ai_InstaBuild, ai_FreeBuild, KillAll, SimLua. With the Reforged (Alt) key preset, the debug keys replace its Alt+T, N, D, B, V, A, Q and W orders in this game.",
+}
+Tooltips['lob_CheatsEnabled_true'] = {
+    title = 'On',
+    description = "Cheats on: Alt+F2 opens the create-unit menu.",
+}

@@ -1,0 +1,51 @@
+-- [lan] (ours, 2026-12-10, game ui-54; a player's report: hosting a LAN game showed the main menu for a second, then
+-- only the menu's background). This file is a hook: the program reads it after the original game's
+-- /lua/ui/maputil.lua, which stays as it is.
+-- The original's map list (EnumerateSkirmishScenarios) runs every *_scenario.lua under /maps, the player's own maps
+-- folder (Documents\My Games\Gas Powered Games\Supreme Commander Forged Alliance\maps) among them, and stops at the
+-- first map it cannot read: a scenario file that does not parse or calls what the game lacks (LoadScenario's
+-- doscript), one with no ScenarioInfo (nil to IsScenarioPlayable), one without standard teams, or one without a name
+-- (the list's sort). The LAN screen (/lua/ui/lobby/gameselect.lua) and the lobby's map dialog
+-- (/lua/ui/dialogs/mapselect.lua) make that list when they are loaded, so one such map in the player's folder left
+-- the LAN screen unmade ("Error importing '/lua/ui/lobby/gameselect.lua'") and the player before the background alone.
+-- Here a map that cannot be read is left out of the list, with a line in the log naming it and why; every other
+-- map is read and listed exactly as before. A map the lobby names (LoadScenario of the game's own ScenarioFile)
+-- that cannot be read is nil, as one that is not there.
+-- What was left out, for the tests and the LAN screen: SC64MapsLeftOut = { [file] = why }, SC64MapsLeftOutCount.
+SC64MapsLeftOut = {}
+SC64MapsLeftOutCount = 0
+
+local function SC64LeaveOut(file, why)
+    file = tostring(file or '?')
+    if not SC64MapsLeftOut[file] then
+        SC64MapsLeftOutCount = SC64MapsLeftOutCount + 1
+        WARN("SupCom 64: the map " .. file .. " is left out of the map lists: " .. tostring(why))
+    end
+    SC64MapsLeftOut[file] = tostring(why)
+end
+
+local SC64GameLoadScenario = LoadScenario
+function LoadScenario(scenName)
+    local ok, scenario = pcall(SC64GameLoadScenario, scenName)
+    if not ok then
+        SC64LeaveOut(scenName, "its scenario file cannot be read (" .. tostring(scenario) .. ")")
+        return nil
+    end
+    return scenario
+end
+
+local SC64GameIsScenarioPlayable = IsScenarioPlayable
+function IsScenarioPlayable(scenario)
+    if type(scenario) ~= 'table' then return false end  -- (LoadScenario's nil: not there, no ScenarioInfo, or left out)
+    local ok, playable = pcall(SC64GameIsScenarioPlayable, scenario)
+    if not ok then
+        SC64LeaveOut(scenario.file, "it has no standard teams (Configurations.standard.teams)")
+        return false
+    end
+    -- (the list is sorted by name: a map without one stopped the sort)
+    if playable and scenario.type == "skirmish" and type(scenario.name) ~= 'string' then
+        SC64LeaveOut(scenario.file, "it has no name")
+        return false
+    end
+    return playable
+end

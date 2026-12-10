@@ -939,7 +939,7 @@ class GameSession {
   double loadThreadDone_ = -1, loadStateSeconds_ = 0;
   double loadHandedAt_ = -1, loadMapReadyAt_ = -1, loadNextNote_ = 10;
   void NoteLoadProgress();  // (ServeLoad's, each frame: when each part was seen through; a line every 10 s)
-  void PrepareSession(const SessionDescription& session, const std::vector<std::string>& uids);
+  void PrepareSession(SessionDescription& session, const std::vector<std::string>& uids);  // [cheats] (RefuseOnlineCheats)
   // (aheadInLoad: the loading thread's beats; their hand-over and what they leave for this thread: game_session.cpp)
   struct LoadAhead;
   std::unique_ptr<LoadAhead> loadAhead_;

@@ -594,6 +594,7 @@ bool UpdateWorkProgress(Sim& sim, lua_State* L, Unit* builder, BuildTask& t) {
       target->fuelRatio = add > 1.0f ? 1.0f : add;
     }
   }
+  if (sim.instaBuild) delta = 1.0f;  // [cheats] the console's ai_InstaBuild (sim.h): the target whole at once
   const bool wasAlive = Alive(target);
   Materialize(sim, L, target, delta);
   if (wasAlive && !Alive(target)) return true;
@@ -2304,6 +2305,15 @@ void SkirtRect(const Unit* B, float excl[4]) {
   }
 }
 
+// [rep1210] (AssistCandidate's REBUILDER guards) the place p lies on the cells u's footprint covers (SkirtRect's corner,
+// without the skirt; edges included)
+bool StandsOn(const Unit* u, const Vec3& p) {
+  const NamedFootprint& f = Fp(u);
+  const float x0 = static_cast<float>(static_cast<int>(std::nearbyint(u->position.x - f.sizeX * 0.5f)));
+  const float z0 = static_cast<float>(static_cast<int>(std::nearbyint(u->position.z - f.sizeZ * 0.5f)));
+  return !(x0 > p.x || p.x > x0 + f.sizeX || z0 > p.z || p.z > z0 + f.sizeZ);
+}
+
 bool PrepareMoveFor(Sim& sim, Unit* u, Vec3* p, const float excl[4], int spacing) {
   // (one function, 0x62b780: a flyer is tested against the exclusion rect and takes the spacing as a ground unit does;
   // seen in MP1 1937: an interceptor guarding a transport is sent outside the transport's skirt, 4 cells off)
@@ -2676,7 +2686,16 @@ Unit* AssistCandidate(Sim& sim, Unit* U, GuardData& g) {
     if (!sim.IsWithin(u->position.x, u->position.z, 1.0f, Sim::UseWholeMap(U->army))) continue;
     if (Moved(u) || u->layer == "Air") continue;
     Unit* cand = nullptr;
-    if (rebuilder) continue;  // (rebuilders: guard-command positions, not carried out)
+    // [rep1210] (2026-12-10, a player's report: support commanders selected together never assisted a factory) A
+    // REBUILDER (every support commander: UEL0301, UAL0301, URL0301, XSL0301 carry the category) told to guard a
+    // structure gets a Guard of the structure's PLACE (the interface's REBUILDER split, ui/user/user_units.cpp
+    // IssueOrder; a script's IssueGuard of a structure ends the same way, Refresh above keeping no guarded unit for a
+    // REBUILDER), so it has no G and lands here, where until now it took nothing ("guard-command positions, not carried
+    // out"): it stood beside the factory, alone or in a group. Now the structure that stands on the guarded place (its
+    // footprint holds the place) is taken as any guard takes what it guards: itself when it is being built or damaged,
+    // else its work (a factory's unit, an upgrade, ...). Nothing else is taken (the rebuild of a lost structure is
+    // still not carried out). A guard that is no REBUILDER never comes here with rebuilder set: its games are as before.
+    if (rebuilder && (Mobile(u) || !StandsOn(u, g.pos))) continue;
     if (u->army != U->army && !combat::IsAlly(u->army, U->army)) continue;
     if (u->beingBuilt || u->health < u->maxHealth) cand = u;
     if (!cand) {

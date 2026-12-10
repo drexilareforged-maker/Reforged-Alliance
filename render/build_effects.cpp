@@ -526,11 +526,11 @@ void BuildEffects::TakeSites(const Frame& frame, ModelCache* models) {
     s.turn = Quat{u.orientation[0], u.orientation[1], u.orientation[2], u.orientation[3]};
     s.faction = FactionNumber(UnitFaction(id));
     // (as the mesh shader draws it while it is built: the Seraphim's grows from a quarter of its size, the Aeon's from
-    // three quarters and rises out of the ground)
+    // three quarters; [rep1210] the Aeon's rising out of its pool is the script's slider, a pose the shader no longer
+    // adds to, so the box is not sunk here either)
     const float f = std::clamp(u.fractionComplete, 0.0f, 1.0f);
     const float grown = s.faction == 3 ? 0.25f + 0.75f * f : s.faction == 1 ? std::max(0.75f, f) : 1.0f;
-    const float sunk = s.faction == 1 ? 0.8f * (1 - std::min(1.0f, 1.25f * f)) * (model->boundsMax.y - model->boundsMin.y) : 0.0f;
-    const Vec3 middle = (model->boundsMin + model->boundsMax) * (0.5f * grown) - Vec3{0, sunk, 0};
+    const Vec3 middle = (model->boundsMin + model->boundsMax) * (0.5f * grown);
     s.centre = Vec3{u.position[0], u.position[1], u.position[2]} + Rotate(s.turn, middle * model->scale);
     s.half = (model->boundsMax - model->boundsMin) * (0.5f * model->scale * grown);
     s.fraction = u.fractionComplete;

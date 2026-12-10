@@ -4184,6 +4184,16 @@ bool MouseWorldPlace(lua_State* L, float out[3]) {
   return true;
 }
 
+// [cheats] (ours, 2026-12-10) The same for a point of the screen given: the console's CreateUnit, whose x and y are
+// where the original's create-unit dialog was opened (/lua/ui/dialogs/createunit.lua). The view is the one the mouse's
+// place is asked of (the dialog itself is no world view, so the view under it heard the last event).
+bool ScreenWorldPlace(lua_State* L, float sx, float sy, float out[3]) {
+  WorldView* v = CursorView(L);
+  if (!v) return false;
+  v->CursorPlace(L, sx, sy, out);
+  return true;
+}
+
 bool MainPathPreviewView(lua_State* L, PathPreviewView* out) {
   WorldView* v = MainView(UserState::From(L)->ui().GetFrame(0));
   if (!v) return false;

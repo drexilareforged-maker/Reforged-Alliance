@@ -154,6 +154,8 @@ function GetKeyActions(includeDebugKeys)
         if ok and hotbuild and hotbuild.Families then
             for _, f in hotbuild.Families do actions[f.action] = nil end
         end
+        -- ([hotbuild layout] and that preset's two orders of our own)
+        actions['reforged_stop_or_escape'], actions['reforged_repeat_build'] = nil, nil
     end
     return actions
 end

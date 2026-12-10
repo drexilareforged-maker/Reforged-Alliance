@@ -114,14 +114,26 @@ class StrategicIcons {
   // Draws the list into the current pass, which must be the window's.
   void Draw();
 
-  // How many screen pixels one pixel of a symbol covers. 0: chosen from the picture's height
-  // (1 up to 1440 lines, 2 for 2160), so symbols stay readable on a dense screen.
+  // How many screen pixels one pixel of a symbol covers. 0: chosen from the picture's height (ScreenScale) times the
+  // player's playerScale.
   float scale = 0;
-  // The player's options (the game's "Scale strategic icons", ui_StrategicIconScale 1 / 1.5 / 2, and
-  // "Always Show Strategic Icons", ui_AlwaysRenderStrategicIcons): symbols at least this large, where
-  // `scale` is 0 (the larger of this and the one chosen from the height); and the symbols at every
-  // distance, close up over the models too (no coming in by the blueprint's IconFadeInZoom).
+  // The player's options (the game's "Scale strategic icons", ui_StrategicIconScale, and "Always Show Strategic
+  // Icons", ui_AlwaysRenderStrategicIcons): where `scale` is 0, the symbols are drawn this many times the screen's size
+  // (ScreenScale) ([iconsize] 2026-12-10: a player's report on the live ui-53, the icons too small, worst on large
+  // monitors: until then the larger of the two, so 150% did nothing on a 4K screen; now every step makes
+  // them bigger on every screen; Options 100% to 300%); and the symbols at every distance, close up over the models too
+  // (no coming in by the blueprint's IconFadeInZoom).
   float playerScale = 1;
+  // [iconsize] The screen's own size for the symbols at that picture height: h / 1080 (1440 lines 1.33, 2160 lines 2,
+  // 2880 lines 2.67), and never below what it was before (1 up to 1889 lines, then floor(h / 1080 + 0.25)). Symbols
+  // drawn at a size that is not a whole number of pixels per symbol pixel are scaled sharply (each symbol pixel a flat
+  // square, only the screen pixel on its edge blended: the shader), every symbol on whole screen pixels, so none
+  // shimmers as the camera moves.
+  static float ScreenScale(int height);
+  // [iconsize] The life, work and shield bars' scale this frame: the screen's (ScreenScale), but as thick as before the
+  // player's size went past 200% (the larger of the screen's and the player's up to 2): a 300% icon size does not make
+  // them three times as thick.
+  float BarPixel() const { return barPixel_; }
   bool always = false;
   // A symbol comes in over this share of its zoom, ending at the zoom (0.1: from 90% of it). [iconzoom] 0: at once, as
   // the original (RenderStrategicIcons compares the zoom with IconFadeInZoom and draws the symbol whole or not at all);
@@ -174,7 +186,7 @@ class StrategicIcons {
   void AddTo(Apart* to, const Kind* kind, Vec3 position, Vec3 color, bool selected = false, bool blip = false, bool known = false) const;
   void AddBarTo(Apart* to, Vec3 position, float fraction, float widthPixels, int kind = 0, float drop = 0, float thick = 4) const;
   void AddMarkTo(Apart* to, int icon, Vec3 position, float lift) const;
-  bool BarsAnchorIn(const Apart& in, size_t from, float* x, float* y) const { return AnchorOf(in.bars, from, pixel_, x, y); }
+  bool BarsAnchorIn(const Apart& in, size_t from, float* x, float* y) const { return AnchorOf(in.bars, from, barPixel_, x, y); }
   void Take(const Apart& from, size_t listed0, size_t listed1, size_t bars0, size_t bars1, size_t marks0, size_t marks1);
   size_t ListedCount() const { return listed_.size(); }
   size_t MarkCount() const { return marks_.size(); }
@@ -215,6 +227,7 @@ class StrategicIcons {
 
   View view_;
   float pixel_ = 1;  // this frame's scale
+  float barPixel_ = 1;  // [iconsize] this frame's scale of the bars (BarPixel)
   std::vector<Listed> listed_, marks_, under_;
   std::vector<uint32_t> order_;
   std::vector<Vertex> vertices_;

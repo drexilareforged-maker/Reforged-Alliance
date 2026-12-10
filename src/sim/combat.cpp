@@ -6122,6 +6122,17 @@ int l_slide_Destroy(lua_State* L) {
   if (o) o->UnbindLua();
   return 0;
 }
+// [rep1210] CSlideManipulator:BeenDestroyed (the one manipulator method of that name in the original's list,
+// binding_names.inc): true once the slider is destroyed (its Destroy, its unit's end: EndUnitManipulators unbinds it)
+// or for anything that is no live object. Until 2026-12-10 the effects' chain stub answered false for ever
+// (effects.cpp l_ChainStub), so the game's own guard before slider:SetSpeed (effectutilities.lua 664, the Seraphim
+// factory's build effect) never held (round-17-2a's effectutilities 665 error). Only the game's effect scripts ask it.
+int l_slide_BeenDestroyed(lua_State* L) {
+  ScriptObject* o = GetObject(L, 1);
+  auto* m = dynamic_cast<SlideManipulator*>(o);
+  lua_pushboolean(L, o == nullptr || (m && !m->alive));
+  return 1;
+}
 // CreateSlaver(unit, dest_bone, src_bone) 0x646330
 int l_CreateSlaver(lua_State* L) {
   Unit* u = ToObject<Unit>(L, 1);
@@ -6333,6 +6344,7 @@ void RegisterCombatBindings(lua_State* L) {
   SetMethod(L, "CSlideManipulator", "Enable", l_slide_Enable);
   SetMethod(L, "CSlideManipulator", "Disable", l_slide_Disable);
   SetMethod(L, "CSlideManipulator", "Destroy", l_slide_Destroy);
+  SetMethod(L, "CSlideManipulator", "BeenDestroyed", l_slide_BeenDestroyed);  // [rep1210]
   SetGlobal(L, "CreateSlaver", l_CreateSlaver);
   SetMethod(L, "CSlaveManipulator", "SetMaxRate", l_slaver_SetMaxRate);
   SetMethod(L, "CSlaveManipulator", "SetPrecedence", l_slaver_SetPrecedence);

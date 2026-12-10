@@ -36,12 +36,18 @@ end
 do
     local ok, hotbuild = pcall(import, '/moho64ui/reforged/hotbuild.lua')
     for _, f in (ok and hotbuild and hotbuild.Families) or {} do
+        -- ([hotbuild layout] the layout's families: the next of the family, not the next tier)
+        local again = f.group and 'press again for the next' or 'press again for the next tier'
         if f.kind == 'unit' then
-            keyDescriptions[f.action] = 'Factory: ' .. f.name .. ' (press again for the next tier; with Shift: 5)'
+            keyDescriptions[f.action] = 'Factory: ' .. f.name .. ' (' .. again .. '; with Shift: 5)'
         elseif f.kind == 'upgrade' then
             keyDescriptions[f.action] = f.name
+        elseif f.kind == 'template' then
+            keyDescriptions[f.action] = f.name
         else
-            keyDescriptions[f.action] = 'Build: ' .. f.name .. ' (press again for the next tier)'
+            keyDescriptions[f.action] = 'Build: ' .. f.name .. ' (' .. again .. ')'
         end
     end
 end
+keyDescriptions['reforged_stop_or_escape'] = 'Stop the selected units (nothing selected: what Escape always does)'
+keyDescriptions['reforged_repeat_build'] = 'Repeat build of the selected factories, on or off'

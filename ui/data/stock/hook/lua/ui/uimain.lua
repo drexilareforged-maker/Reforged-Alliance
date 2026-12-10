@@ -59,3 +59,18 @@ do
         return StartFrontEndUIBeforeCampaign()
     end
 end
+
+-- [hotbuild layout] (2026-12-10) Whether a dialog has given Escape a handler of its own (SetEscapeHandler): the
+-- Hotbuild preset's Esc stops the selected units, but not while a dialog waits for Escape
+-- (/moho64ui/reforged/hotkeys.lua StopOrEscape). The game's SetEscapeHandler does as before.
+do
+    local SetEscapeHandlerBeforeReforged = SetEscapeHandler
+    local reforgedEscapeHandler = false
+    function SetEscapeHandler(handler)
+        reforgedEscapeHandler = handler and true or false
+        return SetEscapeHandlerBeforeReforged(handler)
+    end
+    function ReforgedEscapeHandlerSet()
+        return reforgedEscapeHandler
+    end
+end

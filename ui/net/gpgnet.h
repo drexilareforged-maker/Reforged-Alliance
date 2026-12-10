@@ -30,6 +30,10 @@ struct GpgNetMessage {
 // The link made (blocking, `timeoutMs` at most), to "host:port". False with the reason.
 bool GpgNetConnect(const std::string& hostPort, int timeoutMs, std::string* why);
 bool GpgNetConnected();
+// [cheats] Whether this game was started with the launcher's link (--gpgnet), linked now or not (ours, 2026-12-10): a
+// game of the Reforged online server, which never plays with cheats (game_session.cpp RefuseOnlineCheats). Set once
+// GpgNetConnect is called and never cleared, so that a link closed before the battle starts changes nothing.
+bool GpgNetLaunched();
 // Sent as soon as the stream takes it (what it cannot take now goes with the next send or poll).
 void GpgNetSendMessage(const GpgNetMessage& m);
 // The next message received, if any (reads what has come, without waiting).

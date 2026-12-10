@@ -1815,8 +1815,10 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
   // unit under the cursor has a blueprint and is in STRUCTURE (0x82018e), the selection is split by the category
   // REBUILDER (SplitSelectionByRebuilderCategory 0x81e9e0): the others get the Guard of the unit, the REBUILDERs a
   // Guard of its place (target type 2, no entity, the unit's position +0x84), both carrying the structure's blueprint
-  // (the issue data's +0x50) and both sent, the second also with no units in it (no stock unit is a REBUILDER: the
-  // lab's replays of the original hold 544 such pairs, the second without units). FAF's OnGuardIssued goes by that
+  // (the issue data's +0x50) and both sent, the second also with no units in it (the lab's replays of the original hold
+  // 544 such pairs, the second without units). [rep1210] The stock REBUILDERs are the four support commanders (UEL0301,
+  // UAL0301, URL0301, XSL0301): theirs is the Guard of the place, which the simulation's guard task takes as the
+  // structure standing there (src/sim/build.cpp AssistCandidate). FAF's OnGuardIssued goes by that
   // blueprint (ValidateAssist for a factory, AssistToCap for a structure). Any other Guard of a unit carries no
   // blueprint (0x82036c).
   const UserUnit* structure = nullptr;
@@ -2747,6 +2749,29 @@ void SelectionOrdersItself(lua_State* L, bool destroy) {
   if (!UserState::From(L)->gameInterface) return ConsoleNoSession(L);
   if (!UserState::From(L)->HasSim()) return;
   IssuePlain(L, Store(L).selection, destroy ? "DestroySelf" : "KillSelf", 0, true, std::string(), 1);
+}
+
+// [cheats] The console's CreateUnit <blueprint> [<zero-based army> [<screen x> <screen y>]] (ours, 2026-12-10, after
+// the original's command of that name, which this host had not built: a player asked for the game's own create-unit
+// dialog, Alt-F2, which sends it from its Create button and a double click on a unit, with the army it shows and the
+// point of the screen where it was opened). The blueprint goes to the simulation as the stream's CreateUnit (7) at
+// the place of the world under that point (no point: under the mouse; no army: the focus army), facing north; the
+// simulation makes it only with cheats on (its CheatsEnabled, which otherwise logs the try), as for the original.
+void CreateUnitCommand(lua_State* L, const std::vector<std::string>& words) {
+  if (!UserState::From(L)->gameInterface) return ConsoleNoSession(L);
+  if (!UserState::From(L)->HasSim()) return;
+  if (words.size() < 2) return ConsolePrint(L, "syntax: CreateUnit <blueprint> [<zero based army> [<screen x> <screen y>]]");
+  std::string bp = words[1];
+  for (char& c : bp) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  const int army = words.size() >= 3 ? static_cast<int>(std::atol(words[2].c_str())) : FocusArmyNow(L);
+  if (army < 0) return ConsolePrint(L, "No focus army.");
+  float place[3] = {0, 0, 0};
+  const bool placed = words.size() >= 5
+                          ? ScreenWorldPlace(L, static_cast<float>(std::atof(words[3].c_str())),
+                                             static_cast<float>(std::atof(words[4].c_str())), place)
+                          : MouseWorldPlace(L, place);
+  if (!placed) return;
+  Writer(L).CreateUnit(army, bp, place[0], place[2], 0.0f);
 }
 
 namespace {

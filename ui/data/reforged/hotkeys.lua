@@ -18,6 +18,15 @@
 --   alt       Reforged (Alt), the keys of 2026-12-02 and the default: Alt and a letter, each only where that key is free;
 --   single    Reforged (single key): plain letters; each order a builder may want whose key a family takes is also on
 --             Alt and that letter, where the order always wins (Alt-E Reclaim, Alt-R Repair...).
+--   hotbuild  Hotbuild (2026-12-10, a long-time player asked for the classic hotbuild keyboard): plain letters
+--             as that layout's published keyboard picture has them, its families in hotbuild.lua (`group = 'layout'`):
+--             with builders W factories, E intel, R shields, T missile defense, Y experimentals, S extractors, D mass
+--             fabricators, F power, G templates, H engineering stations, X point defense, C anti-air, V torpedo
+--             defense, B artillery, N missile launchers, M the upgrade; at a factory the keyboard's rows are the tech
+--             levels (W..U tech 1, S..L tech 2, X..M tech 3). Its own orders (`orders`): Q Patrol, A Reclaim, Z
+--             repeat build, Tab Pause, Esc Stop (StopOrEscape below); comma and period select the commander and the
+--             engineers as the game's own keys always did. The letters' own orders as in Reforged (single key).
+--             (The picture's "~ Special" key is not read: unbound here.)
 -- The player's own keys: every family and every action can be put on any key (Bind, Unbind, Reset; the dialog is our
 -- hook of /lua/ui/dialogs/keybindings.lua). Each preset keeps the player's changes apart: switching presets and back
 -- finds them again. The game's own UserKeyMap holds the active preset's orders, as the game's key mapper reads it.
@@ -26,7 +35,7 @@
 local Prefs = import('/lua/user/prefs.lua')
 local HB = import('/moho64ui/reforged/hotbuild.lua')
 
-PresetOrder = { 'original', 'alt', 'single' }
+PresetOrder = { 'original', 'alt', 'single', 'hotbuild' }
 
 -- Normalized key names: "Ctrl-Shift-Alt-E" (the modifiers in that order; the game's files write them so)
 function Normalize(key)
@@ -87,6 +96,32 @@ Presets = {
             J = 'reforged_hotunit_scout', F = 'reforged_hotunit_transport',
         },
         alternates = true,  -- (the orders whose keys the families take, also on Alt and the letter)
+    },
+    hotbuild = {
+        name = 'Hotbuild',
+        tip = "The classic hotbuild keyboard. With engineers: W factory, E radar, R shield, T missile defense, Y experimental, S extractor, D fabricator, F power, G template, H engineering station, X point defense, C anti-air, V torpedo, B artillery, N missile launcher, M upgrade. At a factory the rows are the tech levels: W to U tech 1, S to L tech 2, X to M tech 3. Q Patrol, A Reclaim, Z Repeat build, Tab Pause, Esc Stop. Alt and a letter gives the letter's order.",
+        build = {
+            W = 'reforged_hb_factory', E = 'reforged_hb_intel', R = 'reforged_hb_shield', T = 'reforged_hb_antimissile',
+            Y = 'reforged_hotbuild_experimental', S = 'reforged_hb_extractor', D = 'reforged_hb_fabricator',
+            F = 'reforged_hb_power', G = 'reforged_hb_template', H = 'reforged_hb_station', X = 'reforged_hb_defense',
+            C = 'reforged_hb_antiair', V = 'reforged_hb_torpedo', B = 'reforged_hb_artillery', N = 'reforged_hb_missile',
+            M = 'reforged_hotbuild_upgrade',
+        },
+        unit = {
+            W = 'reforged_hu_t1_engineer', E = 'reforged_hu_t1_scout', R = 'reforged_hu_t1_assault', T = 'reforged_hu_t1_tank',
+            Y = 'reforged_hu_t1_antiair', U = 'reforged_hu_t1_artillery',
+            S = 'reforged_hu_t2_engineer', D = 'reforged_hu_t2_bot', F = 'reforged_hu_t2_tank', G = 'reforged_hu_t2_amphibious',
+            H = 'reforged_hu_t2_antiair', J = 'reforged_hu_t2_missile', K = 'reforged_hu_t2_shield', L = 'reforged_hu_t2_field',
+            X = 'reforged_hu_t3_engineer', C = 'reforged_hu_t3_sniper', V = 'reforged_hu_t3_heavy', B = 'reforged_hu_t3_artillery',
+            N = 'reforged_hu_t3_special', M = 'reforged_hu_t3_transport',
+        },
+        -- (its own order keys, in place of the game's there: Q was Zoom In, A Attack, Z Pause, Tab the next camera
+        -- spot, Esc Escape alone)
+        orders = {
+            Esc = 'reforged_stop_or_escape', Tab = 'pause_unit', Q = 'patrol', ['Shift-Q'] = 'shift_patrol',
+            A = 'reclaim', ['Shift-A'] = 'shift_reclaim', Z = 'reforged_repeat_build',
+        },
+        alternates = true,
     },
 }
 for _, f in HB.Families do
@@ -205,6 +240,8 @@ function DefaultOrders(name, includeDebugKeys)
     local KM = import('/lua/keymap/keymapper.lua')
     local map = KM.RemasterAddOwnKeys(KM.RemasterGameDefaultKeyMap(includeDebugKeys))
     local def = Presets[name] or Presets.alt
+    -- [hotbuild layout] the preset's own order keys, in place of what the game had there
+    for key, action in def.orders or {} do map[key] = action end
     local taken = {}
     for key in map do taken[Normalize(key)] = true end
     local base = {}
@@ -287,14 +324,13 @@ function MergedMap(includeDebugKeys)
     local function Builds(action)
         local f = HB.Family(action)
         if not f or not active then return false end
-        if f.kind == 'upgrade' then return HB.Choices(f, sel)[1] ~= nil end
+        if f.kind == 'upgrade' or f.kind == 'template' then return HB.CanBuild(f, sel) end
         if not can then
             can = {}
             local ok, buildable = pcall(function() local _, _, b = GetUnitCommandData(sel); return b end)
             for _, id in (ok and buildable and EntityCategoryGetUnitList(buildable)) or {} do table.insert(can, id) end
         end
-        for _, id in can do if HB.Holds(f, id) then return true end end
-        return false
+        return HB.CanBuild(f, sel, can)
     end
     local keys = {}
     for key in L.build do keys[key] = true end
@@ -348,6 +384,27 @@ function ApplyToEngine()
         IN_AddKeyMapTable(t)
     end)
     if not ok then WARN("Reforged hotkeys: the key map: " .. tostring(why)) end
+end
+
+-- [cheats] (2026-12-10) At a game's start: the game's debug keys (Alt-F2 its create-unit dialog, Alt-T teleport,
+-- Ctrl-Alt-B resources...) exactly when the game has cheats on. The game's own lobby maps them at its launch
+-- (lua/ui/lobby/lobby.lua: GetKeyMappings(CheatsEnabled == 'true')); a game the launcher starts has no lobby, so its
+-- keys stayed the program's start's, without them (a player: "I just wanted to spawn some experimental units for
+-- footage, but I can't"). Not in a replay. A game without cheats always has its map made again without them: a lobby
+-- may have mapped them from its own options, which the game refused (an online game never has cheats: the engine's
+-- RefuseOnlineCheats, game_session.cpp), and a Vanilla game's map is the game's own, not made through EngineTable.
+function GameStart()
+    local want = false
+    pcall(function()
+        local info = SessionGetScenarioInfo()
+        want = (not SessionIsReplay()) and info and info.Options and info.Options.CheatsEnabled == 'true' or false
+    end)
+    want = want and true or false
+    if want ~= engineDebug or not want then
+        engineDebug = want
+        cache = {}
+        ApplyToEngine()
+    end
 end
 
 -- After any change: the cache, the engine's map, and the build icons' labels at once
@@ -607,19 +664,87 @@ function Short(key)
 end
 
 -- The key a build icon shows: the shortest key of the first family holding the blueprint (buildings, then units)
+-- ([hotbuild layout] a family that never upgrades does not label an upgrade of the selection; such an upgrade's icon
+-- shows the upgrade family's key, when no other family's key starts it)
 function LabelFor(id)
     if not id or not HB.Active() then return nil end
     local L = Current()
+    local upgrade = nil
+    local function IsUpgrade()
+        if upgrade == nil then
+            upgrade = false
+            pcall(function() upgrade = HB.IsUpgrade(id, GetSelectedUnits()) and true or false end)
+        end
+        return upgrade
+    end
+    local function Better(key, best)
+        return not best or string.len(key) < string.len(best) or (string.len(key) == string.len(best) and key < best)
+    end
     for _, layer in { L.build, L.unit } do
         local best
         for key, action in layer do
             local f = HB.Family(action)
-            if f and f.kind ~= 'upgrade' and HB.Holds(f, id)
-                and (not best or string.len(key) < string.len(best) or (string.len(key) == string.len(best) and key < best)) then
+            if f and f.kind ~= 'upgrade' and f.kind ~= 'template' and HB.Holds(f, id) and not (f.noUpgrade and IsUpgrade())
+                and Better(key, best) then
                 best = key
             end
         end
         if best then return Short(best) end
     end
+    if IsUpgrade() then
+        local best
+        for key, action in L.build do
+            local f = HB.Family(action)
+            if f and f.kind == 'upgrade' and Better(key, best) then best = key end
+        end
+        if best then return Short(best) end
+    end
     return nil
+end
+
+-- [hotbuild layout] Esc in the Hotbuild preset: Stop for the selected units (the units keep their selection);
+-- what Escape always did otherwise: a dialog's own Escape (one that gave uimain a handler), the end of a placing or
+-- of an order's cursor, nothing selected, an observer, a replay.
+function StopOrEscape()
+    local placing, handler = false, false
+    pcall(function()
+        local m = import('/lua/ui/game/commandmode.lua').GetCommandMode()
+        placing = m ~= nil and m[1] ~= false and m[1] ~= nil
+    end)
+    pcall(function() handler = import('/lua/ui/uimain.lua').ReforgedEscapeHandlerSet() end)
+    local sel = GetSelectedUnits()
+    if not placing and not handler and sel and sel[1] and HB.Active() then
+        Last = { key = 'Esc', did = 'order', action = 'stop' }
+        IssueCommand("Stop")
+        return
+    end
+    Last = { key = 'Esc', did = 'order', action = 'escape' }
+    import('/lua/ui/uimain.lua').EscapeHandler()
+end
+
+-- [hotbuild layout] Z in the Hotbuild preset: the selected factories' repeat build ("loop"), on for all of
+-- them when any is off, off otherwise, as the build panel's repeat box sets it (and that box shows it at once)
+RepeatState = nil  -- (for the tests: what the last press set)
+function ToggleRepeat()
+    local factories = {}
+    for _, u in GetSelectedUnits() or {} do
+        if u and not u:IsDead() and u:IsInCategory('FACTORY') then table.insert(factories, u) end
+    end
+    if not factories[1] then
+        Last = { key = 'Z', did = 'refused', action = 'reforged_repeat_build' }
+        return
+    end
+    local on = false
+    for _, u in factories do
+        if not u:IsRepeatQueue() then on = true end
+    end
+    for _, u in factories do u:ProcessInfo('SetRepeatQueue', on and 'true' or 'false') end
+    RepeatState = on
+    Last = { key = 'Z', did = 'order', action = 'reforged_repeat_build' }
+    pcall(function()
+        local C = import('/lua/ui/game/construction.lua')
+        if C.controls and C.controls.constructionTab and C.controls.constructionTab:IsChecked() and C.controls.extraBtn1 then
+            C.controls.extraBtn1:SetCheck(on, true)
+        end
+    end)
 end

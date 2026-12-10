@@ -11,6 +11,15 @@
 --    every player's game at the same beat and the engine calls the army's AbandonedByPlayer; the game's own rule then
 --    defeats the army. With the lobby option SC64AITakeover = 'on' a human army goes on under the Reforged AI
 --    instead, from the army as it stands.
+--    (2026-12-10, a player: a teammate takes over a player who leaves) With SC64AITakeover = 'teammate' the army goes
+--    to a teammate still in the game first: their command source is added to the army's (the engine's
+--    SetCommandSource), so they command it beside their own, and it stays a human army. The teammate: the allied human
+--    army with the lowest number whose player is still in the game (their own source still commands it: the engine's
+--    ReforgedArmySources) and is not the player whose leaving brought this here. With none (a free-for-all, or the
+--    whole team gone) the AI takes over as with 'on' (with the AI out of the build: the game's own rule). When that
+--    teammate leaves in turn, the army is abandoned again and goes the same way. A player who rejoins gets it back
+--    (4. below). Every player's game is told (Sync.ReforgedTakeover: /moho64ui/reforged/hud.lua). Only the simulation's
+--    state decides, so every player's game and every replay do the same at the same beat.
 do
     local ReforgedAI = '/moho64ui/reforged/ai.lua'
 
@@ -58,10 +67,60 @@ do
         return GameOnVictory(self)
     end
 
+    -- (for every player's interface: who took the army over)
+    local function Tell(army, what, by)
+        if not Sync.ReforgedTakeover then Sync.ReforgedTakeover = {} end
+        table.insert(Sync.ReforgedTakeover, { army = army, what = what, by = by })
+    end
+
+    -- 'teammate': a teammate still in the game commands the army from now on. True when one does.
+    local function TeammateTakesOver(self)
+        local me = self:GetArmyIndex()
+        -- (the sources whose leaving brought this here: the army's own, and the teammate's who held it before)
+        local gone = {}
+        local _, own = ReforgedArmySources(me - 1)
+        for _, src in own or {} do gone[src] = true end
+        if self.SC64MateSource then gone[self.SC64MateSource] = true end
+        self.SC64Mate, self.SC64MateSource = nil, nil
+        for k = 1, table.getn(ArmyBrains) do
+            local brain = ArmyBrains[k]
+            local i = brain and brain:GetArmyIndex()
+            if brain and i ~= me and brain.BrainType == 'Human' and not brain:IsDefeated() and not brain.ReforgedTeamOut
+                and not ArmyIsCivilian(i) and IsAlly(me, i) then
+                local now, theirs = ReforgedArmySources(i - 1)
+                local present = {}
+                for _, src in now or {} do present[src] = true end
+                for _, src in theirs or {} do
+                    if present[src] and not gone[src] then
+                        SetCommandSource(me - 1, src, true)
+                        self.SC64TakenOver = GetGameTick()
+                        self.SC64Mate, self.SC64MateSource = i, src
+                        LOG("SupCom 64: " .. tostring(self.Nickname) .. " left at tick " .. GetGameTick() .. ": their teammate "
+                            .. tostring(brain.Nickname) .. " (army " .. i .. ") takes over army " .. me)
+                        Tell(me, 'teammate', i)
+                        return true
+                    end
+                end
+            end
+        end
+        return false
+    end
+
     local GameAbandoned = AIBrain.AbandonedByPlayer
     AIBrain.AbandonedByPlayer = function(self)
         local options = ScenarioInfo.Options or {}
-        if AIOut or options.SC64AITakeover ~= 'on' or options.ReforgedMode == 'vanilla' or IsGameOver() or self.BrainType ~= 'Human' or self:IsDefeated() then
+        local mode = options.SC64AITakeover
+        local teammate = mode == 'teammate'
+        if teammate and options.ReforgedMode ~= 'vanilla' and not IsGameOver() and self.BrainType == 'Human' and not self:IsDefeated() then
+            local ok, taken = pcall(TeammateTakesOver, self)
+            if not ok then WARN("SupCom 64: no teammate could take over army " .. self:GetArmyIndex() .. ": " .. tostring(taken)) end
+            if ok and taken then return end
+            -- (no teammate left: an AI, as with 'on')
+            mode = 'on'
+            self.SC64TakenOver = nil
+            LOG("SupCom 64: " .. tostring(self.Nickname) .. " left at tick " .. GetGameTick() .. ": no teammate is left to take over army " .. self:GetArmyIndex())
+        end
+        if AIOut or mode ~= 'on' or options.ReforgedMode == 'vanilla' or IsGameOver() or self.BrainType ~= 'Human' or self:IsDefeated() then
             return GameAbandoned(self)
         end
         local index, name = self:GetArmyIndex(), tostring(self.Nickname)
@@ -77,6 +136,7 @@ do
             return GameAbandoned(self)
         end
         LOG("SupCom 64: " .. name .. " left at tick " .. GetGameTick() .. ": the Reforged AI takes over army " .. index)
+        if teammate then Tell(index, 'ai') end
         -- (for the log, and the tests: what the AI has after a minute)
         ForkThread(function()
             WaitSeconds(60)
@@ -143,17 +203,32 @@ end
 do
     local function LetGo(self)
         local index = self:GetArmyIndex()
-        if self.ReforgedThread then
-            KillThread(self.ReforgedThread)
-            self.ReforgedThread = nil
+        -- ([takeover] 2026-12-10: a teammate who held it lets go of it: their source off the army; the army was never
+        -- the AI's then)
+        local mate = self.SC64Mate
+        if self.SC64MateSource then
+            SetCommandSource(index - 1, self.SC64MateSource, false)
+            self.SC64Mate, self.SC64MateSource = nil, nil
+            if not Sync.ReforgedTakeover then Sync.ReforgedTakeover = {} end
+            table.insert(Sync.ReforgedTakeover, { army = index, what = 'back', by = mate })
+        else
+            if self.ReforgedThread then
+                KillThread(self.ReforgedThread)
+                self.ReforgedThread = nil
+            end
+            local ai = import('/moho64ui/reforged/ai.lua')
+            local stop = rawget(ai, 'Stop')
+            if stop then pcall(stop, self) end
+            if (ScenarioInfo.Options or {}).SC64AITakeover == 'teammate' then
+                if not Sync.ReforgedTakeover then Sync.ReforgedTakeover = {} end
+                table.insert(Sync.ReforgedTakeover, { army = index, what = 'back' })
+            end
         end
-        local ai = import('/moho64ui/reforged/ai.lua')
-        local stop = rawget(ai, 'Stop')
-        if stop then pcall(stop, self) end
         self.BrainType = 'Human'
         self.SC64Reforged = nil
         self.SC64TakenOver = nil
-        LOG("SupCom 64: army " .. index .. " (" .. tostring(self.Nickname) .. ") is its player's again at tick " .. GetGameTick() .. " (they rejoined)")
+        LOG("SupCom 64: army " .. index .. " (" .. tostring(self.Nickname) .. ") is its player's again at tick " .. GetGameTick()
+            .. " (they rejoined)" .. (mate and ("; their teammate, army " .. mate .. ", lets go of it") or ""))
     end
 
     local AbandonedBeforeRejoin = AIBrain.AbandonedByPlayer
@@ -161,5 +236,33 @@ do
         local result = AbandonedBeforeRejoin(self)
         if self.SC64TakenOver then self.OnReforgedRejoin = LetGo end
         return result
+    end
+end
+
+-- 5. [takeover] (2026-12-10) A teammate who commands the army of a player who left (2. above, 'teammate') is defeated in
+--    turn: before anything of theirs is handed over (3. above), each army they held goes on as if its player had just
+--    left: their source off it, then the army's AbandonedByPlayer, which finds the next teammate still in the game (not
+--    them: their source is the one that went) or else the AI. So no army is left commanded by a defeated player, and
+--    Share on defeat never hands units to an army that nobody commands. Only the simulation's state decides.
+do
+    local OnDefeatBeforeHandOn = AIBrain.OnDefeat
+    AIBrain.OnDefeat = function(self)
+        local me = self:GetArmyIndex()
+        if not IsGameOver() then
+            for k = 1, table.getn(ArmyBrains) do
+                local held = ArmyBrains[k]
+                if held and held ~= self and held.SC64Mate == me and held.SC64MateSource and not held:IsDefeated() then
+                    local index = held:GetArmyIndex()
+                    local ok, why = pcall(function()
+                        SetCommandSource(index - 1, held.SC64MateSource, false)
+                        LOG("SupCom 64: army " .. me .. " (" .. tostring(self.Nickname) .. "), who held army " .. index
+                            .. " for its player, is defeated at tick " .. GetGameTick() .. ": the army goes on")
+                        held:AbandonedByPlayer()
+                    end)
+                    if not ok then WARN("SupCom 64: army " .. index .. " could not go on from army " .. me .. ": " .. tostring(why)) end
+                end
+            end
+        end
+        return OnDefeatBeforeHandOn(self)
     end
 end

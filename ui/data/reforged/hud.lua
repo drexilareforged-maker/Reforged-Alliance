@@ -179,6 +179,138 @@ local function SmallButton(parent, text, onClick)
     return b
 end
 
+-- ---- a teammate takes over (2026-12-10) -----------------------------------------------------------------------------
+-- The lobby option "When a player leaves": "A teammate takes over" (SC64AITakeover 'teammate'; our fixes' aibrain.lua):
+-- the army of a player who left goes to a teammate still in the game, who commands it beside their own. Each player
+-- is told (Sync.ReforgedTakeover); that teammate gets a row of buttons at the top of the screen, one per army they
+-- command, which switches the view and the orders between them (the game's SetFocusArmy, which the engine allows for
+-- an army the player's command source commands); a click on the army's line in the score panel does the same. When
+-- the army goes back to its player (they rejoined) while it is shown, the view goes back to the player's own army.
+-- The engine's moho64ui_CommandedArmies (game ui-54) says which armies the player commands (one out of the game is
+-- left out here).
+
+State.commanded = {}   -- (for the tests: the armies the player commands, as last seen)
+State.takeovers = 0
+local lastCommanded = {}
+
+local function Has(list, x)
+    for _, v in list or {} do if v == x then return true end end
+    return false
+end
+
+-- (a list of numbers as words: the game's Lua 5.0 table.concat takes strings only)
+local function Words(list)
+    local t = {}
+    for i, v in list or {} do t[i] = tostring(v) end
+    return table.concat(t, ',')
+end
+
+-- the armies (from 1) this player commands now, the ones out of the game left out
+function Commanded()
+    local f = rawget(_G, 'moho64ui_CommandedArmies')
+    if not f or SessionIsReplay() then return {} end
+    local armies = (GetArmiesTable() or {}).armiesTable or {}
+    local list = {}
+    for _, army in f() or {} do
+        if not (armies[army] and armies[army].outOfGame) then table.insert(list, army) end
+    end
+    return list
+end
+
+-- whether the player commands this army and another one too
+function CommandsOthers(army)
+    local now = Commanded()
+    return table.getn(now) > 1 and Has(now, army)
+end
+
+-- the view and the orders to one of the armies the player commands (true when it is one)
+function SwitchArmy(army)
+    if not Has(Commanded(), army) then return false end
+    ConExecute('SetFocusArmy ' .. tostring(army - 1))
+    return true
+end
+
+-- Sync.ReforgedTakeover of a beat: a list of { army, by, what = 'teammate' | 'ai' | 'back' }
+function Takeover(list)
+    if type(list) ~= 'table' then return end
+    for _, t in list do
+        if type(t) == 'table' and t.army then
+            State.takeovers = State.takeovers + 1
+            local who = Nickname(t.army)
+            if t.what == 'teammate' and t.by then
+                if t.by == controls.ownArmy then
+                    Notice(who .. " left: you command their army too. Switch between the armies with the buttons at the top of the screen.", 'ff8fe388', 15)
+                else
+                    Notice(who .. " left: " .. Nickname(t.by) .. " takes over their army.", 'ffe8eef2', 10)
+                end
+            elseif t.what == 'ai' then
+                Notice(who .. " left: an AI takes over their army.", 'ffe8eef2', 10)
+            elseif t.what == 'back' then
+                Notice(who .. " is back and commands their army again.", 'ff8fe388', 10)
+            end
+        end
+    end
+end
+
+local function ArmyButton(parent, army, shown)
+    local name = Nickname(army)
+    if army == controls.ownArmy then name = name .. ' (yours)' end
+    local b = SmallButton(parent, name, function() SwitchArmy(army) end)
+    b.Height:Set(20)
+    local base = shown and 'ee3a6a4a' or 'cc1c2a33'
+    b:SetSolidColor(base)
+    local handle = b.HandleEvent
+    b.HandleEvent = function(self, event)
+        local r = handle(self, event)
+        if event.Type == 'MouseExit' then self:SetSolidColor(base) end
+        return r
+    end
+    b.army = army
+    return b
+end
+
+local function RefreshCommanded()
+    local now = Commanded()
+    local focus = GetFocusArmy()
+    -- (the army shown was the player's and is no longer: back to their own, or another of theirs)
+    if focus ~= -1 and Has(lastCommanded, focus) and not Has(now, focus) and now[1] then
+        local back = Has(now, controls.ownArmy) and controls.ownArmy or now[1]
+        ConExecute('SetFocusArmy ' .. tostring(back - 1))
+        focus = back
+    end
+    lastCommanded = now
+    State.commanded = now
+    local key = Words(now) .. '/' .. tostring(focus)
+    if key == controls.commandedKey then return end
+    controls.commandedKey = key
+    if controls.armyBar then
+        controls.armyBar:Destroy()
+        controls.armyBar = nil
+    end
+    if table.getn(now) < 2 then return end
+    local frame = GetFrame(0)
+    local bar = Group(frame)
+    bar.Depth:Set(1000)
+    local label = UIUtil.CreateText(bar, 'Your armies:', 12, UIUtil.bodyFont)
+    label:SetColor('ffd8e6ee')
+    label:SetDropShadow(true)
+    label:DisableHitTest()
+    LayoutHelpers.AtLeftTopIn(label, bar, 0, 3)
+    local x = label.Width() + 8
+    bar.buttons = {}
+    for _, army in now do
+        local b = ArmyButton(bar, army, army == focus)
+        LayoutHelpers.AtLeftTopIn(b, bar, x, 0)
+        x = x + b.Width() + 6
+        table.insert(bar.buttons, b)
+    end
+    bar.Width:Set(x)
+    bar.Height:Set(20)
+    LayoutHelpers.AtHorizontalCenterIn(bar, frame)
+    LayoutHelpers.AtTopIn(bar, frame, 84)
+    controls.armyBar = bar
+end
+
 local function CreateEconomyPanel()
     local econ = import('/lua/ui/game/economy.lua').GUI
     if not (econ and econ.bg) then return end
@@ -486,6 +618,7 @@ function Create()
     LayoutHelpers.AtHorizontalCenterIn(controls.noticeGroup, frame)
     LayoutHelpers.AtTopIn(controls.noticeGroup, frame, 110)
     controls.noticeGroup:DisableHitTest(true)
+    controls.ownArmy = GetFocusArmy()  -- ([takeover] the player's own army, as the game began)
     local ok, why = pcall(CreateEconomyPanel)
     if not ok then WARN("Reforged economy panel: " .. tostring(why)) end
     ok, why = pcall(CreateScoreBoard)
@@ -498,7 +631,10 @@ function Create()
             t = t + 1
             local ok2, why2 = pcall(function()
                 FadeNotices()
-                if math.mod(t, 2) == 0 then PollLauncher() end
+                if math.mod(t, 2) == 0 then
+                    PollLauncher()
+                    RefreshCommanded()
+                end
                 if math.mod(t, 4) == 0 then
                     CheckStalls()
                     if controls.board then controls.board:Refresh() end

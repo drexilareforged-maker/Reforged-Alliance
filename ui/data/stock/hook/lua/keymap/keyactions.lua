@@ -92,12 +92,16 @@ end
 -- (2026-12-09) also the factories' unit families and the upgrade, under categories of their own in Key Bindings; a
 -- key with a family runs /moho64ui/reforged/hotkeys.lua's Key (keymapper's GetKeyMappings), which gives the key's own
 -- order when the selection cannot build the family. The command below is what the family does alone.
+-- [hotbuild layout] (2026-12-10) the classic hotbuild keyboard's families (`group = 'layout'`) under headings of their
+-- own, and its two orders of our own: Esc's Stop (Escape as always when nothing is selected) and Z's repeat build.
 do
     local ok, hotbuild = pcall(import, '/moho64ui/reforged/hotbuild.lua')
     for i, f in (ok and hotbuild and hotbuild.Families) or {} do
+        local category = (f.kind == 'unit') and 'reforged_hotunit' or 'reforged_hotbuild'
+        if f.group then category = category .. '_' .. f.group end
         keyActions[f.action] = {
             action = 'UI_Lua import("/moho64ui/reforged/hotbuild.lua").Press("' .. f.action .. '")',
-            category = (f.kind == 'unit') and 'reforged_hotunit' or 'reforged_hotbuild',
+            category = category,
             order = i,
         }
     end
@@ -105,5 +109,23 @@ do
     if okCats and cats and cats.keyCategories then
         cats.keyCategories['reforged_hotbuild'] = 'Hotbuild: buildings (engineers and commanders)'
         cats.keyCategories['reforged_hotunit'] = 'Hotbuild: units (factories)'
+        cats.keyCategories['reforged_hotbuild_layout'] = 'Hotbuild preset: buildings'
+        cats.keyCategories['reforged_hotunit_layout'] = 'Hotbuild preset: units (factories; the keyboard rows are tech 1, 2, 3)'
     end
 end
+-- [hotbuild layout] (2026-12-10) Stop: the game's own action is the console command `IssueCommand Stop`, which this
+-- program's console does not have (ui/user/keymap.cpp logs "console command not built: IssueCommand"), so the Stop
+-- key (S in the game's keys, Alt-S in ours) stopped nothing; the same order through the script function of that name.
+for _, name in { 'stop', 'shift_stop' } do
+    if keyActions[name] and keyActions[name].action == 'IssueCommand Stop' then
+        keyActions[name].action = 'UI_Lua IssueCommand("Stop")'
+    end
+end
+keyActions['reforged_stop_or_escape'] = {
+    action = 'UI_Lua import("/moho64ui/reforged/hotkeys.lua").StopOrEscape()',
+    category = 'orders',
+}
+keyActions['reforged_repeat_build'] = {
+    action = 'UI_Lua import("/moho64ui/reforged/hotkeys.lua").ToggleRepeat()',
+    category = 'orders',
+}

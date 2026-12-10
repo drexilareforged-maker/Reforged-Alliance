@@ -244,6 +244,9 @@ end
 local RemasterGameOnFirstUpdate = OnFirstUpdate
 function OnFirstUpdate()
     RemasterGameOnFirstUpdate()
+    -- [cheats] the debug keys with cheats on (/moho64ui/reforged/hotkeys.lua GameStart; a Vanilla game's keys too)
+    local okKeys, whyKeys = pcall(function() import('/moho64ui/reforged/hotkeys.lua').GameStart() end)
+    if not okKeys then WARN("Reforged hotkeys: the game's start: " .. tostring(whyKeys)) end
     ForkThread(ReforgedStartSelect)
     ForkThread(RemasterFirstStartCheck)
     ForkThread(SC64SavedGameNote)  -- [supcom-fork]

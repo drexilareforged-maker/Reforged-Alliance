@@ -234,16 +234,29 @@ end
 
 -- [supcom-fork] The version check (SupCom 64, step 5, 2026-11-29): in a lobby with other players, each copy's
 -- identity (moho64ui_GameIdentity: the program, the game's code, our own scripts, ui/user/identity.h) and its copy of
--- the map and mods set up (moho64ui_ContentId) go to the host, who compares them with its own. The host's Launch Game
+-- the map and mods set up (moho64ui_ContentId) go to the host, who compares them with its own. The host's Launch
 -- refuses while a player's differ or haven't come, and says who and what in the chat; each player is told too when
 -- its copy differs from the host's. Without it two copies that would play a different game start anyway and only the
--- desync dialog says so, once the game runs. Two messages of ours, taken by the lobby's own table of message types
--- (its local MessageHandlers): SC64Identity (both ways: the host answers with its own) and SC64Content (to the host,
--- each time the host's map or mods change). An older copy sends neither: it is refused as one without the check.
--- The lobby's locals are read as our AI settings above read theirs (through a function of the lobby that uses them);
--- a FAF update that renames one leaves the check out with a warning, never the lobby.
+-- desync dialog says so, once the game runs. Two messages of ours: SC64Identity (both ways: the host answers with its
+-- own) and SC64Content (to the host, each time the host's map or mods change). An older copy sends neither: it is
+-- refused as one without the check.
+-- [lan] (2026-12-10, game ui-54) On the original game's own lobby, which every LAN game has had since ui-29. The check
+-- was written for FAF's lobby and never ran on the original's: it looked for a table of message types (the original's
+-- DataReceived is one if/elseif) and left itself out with a warning, and at Launch it called FAF's :pairs() on the
+-- lobby's plain tables, an error after which the launch went on. Two copies of different versions could start a LAN
+-- game together. Now, on the original's lobby:
+--   our two messages are taken by a wrapper of the lobby's DataReceived (the original ignores types it doesn't know);
+--   the check sits in the lobby's own TryLaunch (a local of its module, replaced where every function of the module
+--   finds it): the Launch button, its click after a cancelled count-down and the observers question all pass through
+--   it, where a wrapper of the button's OnClick was lost at the first cancel (the original sets OnClick anew);
+--   a player who comes during the launch count-down cancels it, so that the check sees him before any launch;
+--   a joiner refuses a launch from a host that sent no version (an older copy hosting) or another one: it closes its
+--   connection and says why in a box, whose OK goes back to the main menu; a joiner whose host's version differs is
+--   told in a box as soon as it knows.
+-- The lobby's locals are read through functions of the lobby that use them; a lobby where one isn't leaves the check
+-- out with a warning, never the lobby. Player ids are compared as text (the host's id and a sender's come by two ways).
 do
-    SC64VersionCheck = { mine = nil, peers = {}, said = {} }
+    SC64VersionCheck = { mine = nil, peers = {}, sentTo = {}, said = {}, refused = false, launchChecked = false }
     local V = SC64VersionCheck
 
     local function Upvalue(fn, name)
@@ -254,15 +267,41 @@ do
             if n == name then return v end
         end
     end
+    -- (a local of the lobby's module, set for every function of the module: they share it)
+    local function SetUpvalue(fn, name, value)
+        if type(fn) ~= 'function' then return false end
+        for i = 1, 300 do
+            local n = debug.getupvalue(fn, i)
+            if not n then return false end
+            if n == name then
+                debug.setupvalue(fn, i, value)
+                return true
+            end
+        end
+        return false
+    end
     local SC64GameInitLobbyComm = InitLobbyComm
     local function Comm() return Upvalue(SC64GameInitLobbyComm, 'lobbyComm') end
     local function Game() return Upvalue(EveryoneHasEstablishedConnections, 'gameInfo') end
     local function LocalID() return Upvalue(EveryoneHasEstablishedConnections, 'localPlayerID') end
 
+    local function OneLine(text)
+        local line = string.gsub(tostring(text), "\n+", " ")
+        return line
+    end
     local function Say(text)
         LOG("SupCom 64 lobby: " .. text)
         table.insert(V.said, text)
         pcall(AddChatText, text)
+    end
+    -- (over the lobby, its own child, as the original's dialogs are; onOk, as the original's Ejected box has
+    -- ReturnToMenu; /moho64ui/lua/lanscreen.lua's Box: the game's dialog over its dark cover)
+    local function Box(text, onOk)
+        LOG("SupCom 64 lobby (a box): " .. OneLine(text))
+        table.insert(V.said, OneLine(text))
+        local parent = Upvalue(AddChatText, 'GUI') or GetFrame(0)
+        local ok, why = pcall(import('/moho64ui/lua/lanscreen.lua').Box, parent, text, onOk)
+        if not ok then WARN("SupCom 64: the version check's box: " .. tostring(why)) end
     end
 
     local function Mine()
@@ -270,8 +309,8 @@ do
         return V.mine
     end
 
-    -- the parts of two identities that differ, in words ("the program and our scripts"), or nil
-    local kParts = { { 'program', "the program" }, { 'code', "the game code" }, { 'ours', "our scripts" } }
+    -- the parts of two identities that differ, in words ("the game program and Reforged's scripts"), or nil
+    local kParts = { { 'program', "the game program" }, { 'code', "the game's files" }, { 'ours', "Reforged's scripts" } }
     function V.Differs(a, b)
         if not a or not b then return nil end
         local parts = {}
@@ -290,7 +329,7 @@ do
         local folder = string.gsub(scenario, "[^/]*$", "")
         if folder ~= "" and rawget(_G, 'moho64ui_ContentId') then content.map = moho64ui_ContentId(folder) or "none" end
         local all = import('/lua/mods.lua').AllMods()
-        for k, v in (info and info.GameMods) or {} do
+        for k, v in pairs((info and info.GameMods) or {}) do
             local uid = type(v) == 'table' and v.uid or k
             local mod = all[uid]
             content.mods[uid] = mod and mod.location and moho64ui_ContentId(mod.location .. "/") or "none"
@@ -309,6 +348,7 @@ do
             if Mine() and comm == Comm() then
                 local waited = clock() - from
                 if waited >= 10 then LOG(string.format("SupCom 64 lobby: our version check went out after %.0f s, once it was made", waited)) end
+                V.sentTo[tostring(to)] = true
                 comm:SendData(to, { Type = 'SC64Identity', Identity = Mine(), Reply = reply })
             end
         end)
@@ -316,12 +356,12 @@ do
 
     local function SendContent(comm)
         if not comm or comm:IsHost() then return end
-        local hostID = V.hostID  -- (our ConnectionToHostEstablished keeps it: the game's is wrapped below)
+        local hostID = V.hostRaw  -- (our ConnectionToHostEstablished keeps it: the game's is wrapped below)
         local info = Game()
         if not hostID or not info then return end
         local content = V.ContentFor(info)
         local key = content.scenario .. "|" .. tostring(content.map)
-        for uid, id in content.mods do key = key .. "|" .. uid .. "=" .. id end
+        for uid, id in pairs(content.mods) do key = key .. "|" .. uid .. "=" .. id end
         if key == V.sentContent then return end
         V.sentContent = key
         comm:SendData(hostID, { Type = 'SC64Content', Content = content })
@@ -329,44 +369,55 @@ do
 
     local function OnIdentity(data)
         local comm = Comm()
-        local peer = V.peers[data.SenderID] or {}
-        V.peers[data.SenderID] = peer
-        peer.name, peer.identity = data.SenderName, data.Identity
+        local sender = tostring(data.SenderID)
+        local peer = V.peers[sender] or {}
+        V.peers[sender] = peer
+        peer.name, peer.identity, peer.raw = data.SenderName, data.Identity, data.SenderID
         if comm and comm:IsHost() and not data.Reply then SendMine(comm, data.SenderID, true) end
         ForkThread(function()  -- (our own may still be made: waited for while this lobby lasts, game fix 13)
             while not Mine() and comm and comm == Comm() do WaitSeconds(0.25) end
             if not Mine() then return end
+            local name = tostring(data.SenderName)
             local differs = V.Differs(Mine(), data.Identity)
-            if differs then
-                Say(tostring(data.SenderName) .. "'s SupCom 64 differs from yours: " .. differs ..
-                    ". Both players need the same version to play together.")
-            else
-                LOG("SupCom 64 lobby: " .. tostring(data.SenderName) .. "'s SupCom 64 is the same as ours")
+            if not differs then
+                LOG("SupCom 64 lobby: " .. name .. "'s game is the same version as ours")
+                return
+            end
+            Say(name .. " has a different version of the game (" .. differs .. " differ). You can't play together until both have the same version.")
+            if comm and not comm:IsHost() and sender == V.hostID then
+                Box("The host, " .. name .. ", has a different version of the game (" .. differs .. " differ).\n\n" ..
+                    "You can't play together until you both have the same version.")
             end
         end)
     end
 
     local function OnContent(data)
-        local peer = V.peers[data.SenderID] or {}
-        V.peers[data.SenderID] = peer
+        local sender = tostring(data.SenderID)
+        local peer = V.peers[sender] or {}
+        V.peers[sender] = peer
         peer.name, peer.content = data.SenderName, data.Content
     end
 
     -- what stops the host's launch now: a list of sentences, empty when nothing does; and how many other players
-    -- (and observers) it checked
+    -- (and observers) it checked. (The original lobby's lists are plain tables, a slot or an observer by its number.)
     function V.LaunchProblems()
-        local info, me = Game(), LocalID()
+        local info, me = Game(), tostring(LocalID())
         local problems = {}
-        if not info then return problems end
+        if not info then return problems, 0 end
         local others, names = {}, {}
         local function add(p)
-            if p.OwnerID and p.OwnerID ~= me and not names[p.OwnerID] then
-                names[p.OwnerID] = p.PlayerName or tostring(p.OwnerID)
-                table.insert(others, p.OwnerID)
+            local id = p.OwnerID and tostring(p.OwnerID)
+            if id and id ~= me and not names[id] then
+                names[id] = p.PlayerName or id
+                table.insert(others, id)
             end
         end
-        for _, p in info.PlayerOptions:pairs() do if p.Human then add(p) end end
-        for _, p in info.Observers:pairs() do add(p) end  -- (observers play the game too)
+        for _, p in pairs(info.PlayerOptions or {}) do
+            if type(p) == 'table' and p.Human then add(p) end
+        end
+        for _, p in pairs(info.Observers or {}) do  -- (observers play the game too)
+            if type(p) == 'table' then add(p) end
+        end
         if table.getn(others) == 0 then return problems, 0 end
         if not Mine() then
             table.insert(problems, "This PC's version check is still being made: try again in a moment.")
@@ -374,24 +425,25 @@ do
         end
         local mine = V.ContentFor(info)
         local all = import('/lua/mods.lua').AllMods()
-        for _, id in others do
+        for _, id in ipairs(others) do
             local name, peer = names[id], V.peers[id]
             local differs = peer and V.Differs(Mine(), peer.identity)
             if not peer or not peer.identity then
-                table.insert(problems, name .. " hasn't sent a SupCom 64 version check: wait a moment, or they may have an older version.")
+                table.insert(problems, name .. " hasn't sent the game's version yet: wait a moment. If this stays, " .. name .. " has an older version of the game.")
             elseif differs then
-                table.insert(problems, name .. "'s SupCom 64 differs from yours: " .. differs .. ".")
+                table.insert(problems, name .. " has a different version of the game (" .. differs .. " differ): the game can't start until both have the same version.")
             elseif not peer.content or peer.content.scenario ~= mine.scenario then
                 table.insert(problems, name .. " hasn't checked this map yet: try again in a moment.")
             else
                 if peer.content.map ~= mine.map then
                     table.insert(problems, name .. (peer.content.map == "none" and " doesn't have this map." or "'s copy of this map differs from yours."))
                 end
-                for uid, mod in mine.mods do
-                    if (peer.content.mods or {})[uid] ~= mod then
+                local theirs = peer.content.mods or {}
+                for uid, mod in pairs(mine.mods) do
+                    if theirs[uid] ~= mod then
                         local title = all[uid] and all[uid].name or uid
-                        table.insert(problems, name .. ((peer.content.mods or {})[uid] == "none" and " doesn't have the mod " or "'s copy of the mod ") ..
-                            title .. ((peer.content.mods or {})[uid] == "none" and "." or " differs from yours."))
+                        table.insert(problems, name .. (theirs[uid] == "none" and " doesn't have the mod " or "'s copy of the mod ") ..
+                            title .. (theirs[uid] == "none" and "." or " differs from yours."))
                     end
                 end
             end
@@ -399,68 +451,136 @@ do
         return problems, table.getn(others)
     end
 
+    -- a joiner, when its host launches: why it doesn't go along, or nil when it does
+    function V.LaunchRefusal()
+        local host = V.hostID and V.peers[V.hostID]
+        if not host or not host.identity then
+            return "The host started the game, but the host's game sent no version: it is an older version than yours.\n\n" ..
+                "You can't play together until you both have the same version."
+        end
+        local differs = Mine() and V.Differs(Mine(), host.identity)  -- (not made here: the host's check had ours, so it was)
+        if differs then
+            return "The host started the game with a different version (" .. differs .. " differ), so this PC didn't join it.\n\n" ..
+                "You can't play together until you both have the same version."
+        end
+        return nil
+    end
+
+    local function RefuseLaunch(why)
+        V.refused = OneLine(why)
+        LOG("SupCom 64 lobby: the host's launch is refused here: " .. V.refused)
+        -- (as the original's Ejected: the connection closed at once, so that the host's game finds this player gone
+        -- and no "Connection to host timed out" follows; the box over the lobby; its OK back to the main menu)
+        ForkThread(function()
+            local comm = Comm()
+            if comm then
+                local closed, whyNot = pcall(function() comm:Destroy() end)
+                if not closed then WARN("SupCom 64: closing the connection after a refused launch: " .. tostring(whyNot)) end
+                SetUpvalue(SC64GameInitLobbyComm, 'lobbyComm', false)
+            end
+            Box(why, function()
+                local left, whyNot = pcall(ReturnToMenu)
+                if not left then WARN("SupCom 64: leaving the lobby after a refused launch: " .. tostring(whyNot)) end
+            end)
+        end)
+    end
+
     local function Attach()
         local comm = Comm()
-        local handlers = comm and Upvalue(comm.DataReceived, 'MessageHandlers')
-        if not handlers or not Game() or not Upvalue(AddChatText, 'GUI') then
+        if not comm or type(comm.DataReceived) ~= 'function' or not Game() or not Upvalue(AddChatText, 'GUI') then
             WARN("SupCom 64: the lobby's locals aren't where our version check reads them: the check is left out")
             return
         end
-        V.peers, V.sentContent, V.hostID = {}, nil, nil
+        V.peers, V.sentTo, V.sentContent, V.hostID, V.hostRaw, V.refused = {}, {}, nil, nil, nil, false
         Mine()  -- (the first ask starts it, on a thread of its own)
-        handlers.SC64Identity = { Accept = function(data) return type(data.Identity) == 'table' end, Handle = OnIdentity }
-        handlers.SC64Content = { Accept = function(data) return type(data.Content) == 'table' end, Handle = OnContent }
-        -- a joiner: its identity to the host once it is in; its map and mods each time the host's change
+        local received = comm.DataReceived
+        comm.DataReceived = function(self, data)
+            local kind = type(data) == 'table' and data.Type
+            if kind == 'SC64Identity' then
+                if type(data.Identity) == 'table' then OnIdentity(data) end
+                return
+            elseif kind == 'SC64Content' then
+                if type(data.Content) == 'table' then OnContent(data) end
+                return
+            elseif kind == 'Launch' and not self:IsHost() then
+                local ok, why = pcall(V.LaunchRefusal)
+                if not ok then WARN("SupCom 64: the version check at the host's launch failed, the launch goes on: " .. tostring(why))
+                elseif why then return RefuseLaunch(why) end
+            end
+            received(self, data)
+            -- a joiner: its map and mods to the host each time the host's change
+            if kind == 'GameInfo' or kind == 'GameOption' or kind == 'ModsChanged' then
+                local ok, why = pcall(SendContent, Comm())
+                if not ok then WARN("SupCom 64: the version check's map and mods: " .. tostring(why)) end
+            end
+        end
+        -- a joiner: its identity to the host once it is in
         local established = comm.ConnectionToHostEstablished
-        comm.ConnectionToHostEstablished = function(self, myID, myName, theHostID)
-            V.hostID = theHostID
-            established(self, myID, myName, theHostID)
+        comm.ConnectionToHostEstablished = function(self, myID, myName, theHostID, useSteam)
+            V.hostID, V.hostRaw = tostring(theHostID), theHostID
+            established(self, myID, myName, theHostID, useSteam)
             SendMine(self, theHostID, false)
             ForkThread(function() WaitSeconds(0.5) SendContent(Comm()) end)
         end
-        for _, kind in { 'GameInfo', 'GameOptions', 'ModsChanged' } do
-            local entry = handlers[kind]
-            if entry and entry.Handle and not entry.SC64Wrapped then  -- (the table outlives a lobby: wrapped once)
-                entry.SC64Wrapped = true
-                local handle = entry.Handle
-                entry.Handle = function(data)
-                    handle(data)
-                    local ok, why = pcall(SendContent, Comm())
-                    if not ok then WARN("SupCom 64: the version check's map and mods: " .. tostring(why)) end
-                end
-            end
-        end
         local disconnected = comm.PeerDisconnected
         comm.PeerDisconnected = function(self, peerName, peerID)
-            V.peers[peerID] = nil
+            V.peers[tostring(peerID)] = nil
             disconnected(self, peerName, peerID)
         end
     end
 
-    function InitLobbyComm(protocol, localPort, desiredPlayerName, localPlayerUID, natTraversalProvider)
-        SC64GameInitLobbyComm(protocol, localPort, desiredPlayerName, localPlayerUID, natTraversalProvider)
+    function InitLobbyComm(protocol, localPort, desiredPlayerName, localPlayerUID, natTraversalProvider, useSteam)
+        SC64GameInitLobbyComm(protocol, localPort, desiredPlayerName, localPlayerUID, natTraversalProvider, useSteam)
         local ok, why = pcall(Attach)
         if not ok then WARN("SupCom 64: the version check is left out: " .. tostring(why)) end
     end
 
-    -- the host's Launch Game: refused while LaunchProblems has something to say (each said in the chat)
-    local SC64GameCreateUI = CreateUI
-    function CreateUI(maxPlayers)
-        SC64GameCreateUI(maxPlayers)
-        local GUI = Upvalue(AddChatText, 'GUI')
-        local button = GUI and GUI.launchGameButton
-        if not button or button.SC64Checked then return end
-        button.SC64Checked = true
-        local click = button.OnClick
-        button.OnClick = function(self, modifiers)
-            local ok, problems = pcall(V.LaunchProblems)
-            if ok and table.getn(problems) > 0 then
-                for _, p in problems do Say(p) end
-                return
-            end
-            if not ok then WARN("SupCom 64: the version check failed, the launch goes on: " .. tostring(problems)) end
-            click(self, modifiers)
+    -- the host's launch: refused while LaunchProblems has something to say (each said in the chat)
+    local SC64GameTryLaunch = Upvalue(CancelLaunch, 'TryLaunch')
+    local function CheckedTryLaunch(skipNoObserversCheck)
+        local ok, problems = pcall(V.LaunchProblems)
+        if ok and table.getn(problems) > 0 then
+            for _, p in ipairs(problems) do Say(p) end
+            return
         end
+        if not ok then WARN("SupCom 64: the version check failed, the launch goes on: " .. tostring(problems)) end
+        -- (our answer to each player who sent his: sent now if its thread hasn't yet, so that it is there before the
+        -- launch, which each joiner checks)
+        local comm = Comm()
+        for id, peer in pairs(V.peers) do
+            if comm and Mine() and peer.identity and peer.raw ~= nil and not V.sentTo[id] then
+                V.sentTo[id] = true
+                comm:SendData(peer.raw, { Type = 'SC64Identity', Identity = Mine(), Reply = true })
+            end
+        end
+        return SC64GameTryLaunch(skipNoObserversCheck)
+    end
+    if type(SC64GameTryLaunch) == 'function' and SetUpvalue(CancelLaunch, 'TryLaunch', CheckedTryLaunch) then
+        V.launchChecked = true
+    else
+        WARN("SupCom 64: the lobby's TryLaunch isn't where our version check finds it: the host's launch isn't checked")
+    end
+
+    -- a player (or an observer) who comes during the launch count-down cancels it, as the host's Cancel does: the check
+    -- (and the lobby's own Ready) see him before any launch
+    local function NewcomerStopsCountdown(senderID, human)
+        if not human or tostring(senderID) == tostring(LocalID()) then return end
+        if Upvalue(CancelLaunch, 'launchThread') then
+            LOG("SupCom 64 lobby: a player came during the launch count-down: it is cancelled")
+            CancelLaunch()
+        end
+    end
+    local SC64GameHostTryAddPlayer = HostTryAddPlayer
+    function HostTryAddPlayer(senderID, slot, requestedPlayerName, human, aiPersonality, requestedColor, requestedFaction, requestedTeam)
+        local ok, why = pcall(NewcomerStopsCountdown, senderID, human)
+        if not ok then WARN("SupCom 64: a newcomer during the count-down: " .. tostring(why)) end
+        return SC64GameHostTryAddPlayer(senderID, slot, requestedPlayerName, human, aiPersonality, requestedColor, requestedFaction, requestedTeam)
+    end
+    local SC64GameHostTryAddObserver = HostTryAddObserver
+    function HostTryAddObserver(senderID, requestedObserverName)
+        local ok, why = pcall(NewcomerStopsCountdown, senderID, true)
+        if not ok then WARN("SupCom 64: a newcomer during the count-down: " .. tostring(why)) end
+        return SC64GameHostTryAddObserver(senderID, requestedObserverName)
     end
 end
 -- [flowfield rel51] (the merge onto the live build ui-51, 2026-12-09; requested: "Skirmish only") The Pathfinding option
