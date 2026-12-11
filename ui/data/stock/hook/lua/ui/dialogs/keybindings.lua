@@ -13,8 +13,14 @@
 -- The build icons' keys change at once (hotkeys.lua Changed). A Vanilla game shows the game's keys only, nothing to
 -- assign (mode.lua).
 
+-- ([ui-58] 2026-12-11) A search field above the list: typing keeps the actions whose name, keys, action name or
+-- category hold the text (any case; "+" as a space, so "ctrl+k", "Ctrl + K" and "ctrl k" alike), under their
+-- headers. Made from the list's own lines, so an action added to the game's key actions is found with no more work.
+-- The field holds the keyboard while the dialog is open; Esc empties it, or closes the dialog when it is empty; Up
+-- and Down move the selection; the key that opens the dialog (F1) closes it.
+
 local ReforgedKB = {
-    panel = false, capture = false, lines = {}, top = 0, selected = nil, rows = {},
+    panel = false, capture = false, lines = {}, all = {}, filter = '', search = false, top = 0, selected = nil, rows = {},
 }
 
 local function RKHotkeys() return import('/moho64ui/reforged/hotkeys.lua') end
@@ -99,25 +105,105 @@ function ReforgedKeyLines()
                 if x.order ~= y.order then return x.order < y.order end
                 return x.text < y.text
             end)
-            table.insert(lines, { type = 'header', text = LOC(names[c] or c) })
+            local header = LOC(names[c] or c)
+            table.insert(lines, { type = 'header', text = header })
             for _, e in list do
-                table.insert(lines, { type = 'entry', text = e.text, keys = RKKeysText(e.action), action = e.action })
+                table.insert(lines, { type = 'entry', text = e.text, keys = RKKeysText(e.action), action = e.action, category = header })
             end
         end
     end
     return lines
 end
 
+-- ([ui-58]) text made comparable for the search: lower case, "+" a space, runs of spaces one space
+local function RKFold(text)
+    text = string.lower(tostring(text or ''))
+    text = string.gsub(text, '%+', ' ')
+    text = string.gsub(text, '%s+', ' ')
+    return text
+end
+
+-- ([ui-58]) the lines the search keeps: each entry whose name, keys, action name or category holds the text, under
+-- its header (a header with nothing kept goes); all of them for an empty search
+function ReforgedKeyFilterLines(lines, text)
+    local want = RKFold(text)
+    if string.find(want, '^%s*$') then return lines end
+    local function Has(s) return s and string.find(RKFold(s), want, 1, true) ~= nil end
+    local out = {}
+    local header = nil
+    for _, line in lines do
+        if line.type == 'header' then
+            header = line
+        elseif Has(line.text) or Has(line.keys) or Has(line.action) or Has(line.category) then
+            if header then
+                table.insert(out, header)
+                header = nil
+            end
+            table.insert(out, line)
+        end
+    end
+    return out
+end
+
+local function RKCountText()
+    local n = 0
+    for _, line in ReforgedKB.lines do if line.type == 'entry' then n = n + 1 end end
+    if ReforgedKB.filter == '' or string.find(RKFold(ReforgedKB.filter), '^%s*$') then return '' end
+    if n == 0 then return "No action has that name or key." end
+    return n == 1 and "1 action" or (n .. " actions")
+end
+
 local function RKRefresh()
     if not ReforgedKB.panel then return end
-    ReforgedKB.lines = ReforgedKeyLines()
+    ReforgedKB.all = ReforgedKeyLines()
+    ReforgedKB.lines = ReforgedKeyFilterLines(ReforgedKB.all, ReforgedKB.filter)
+    if ReforgedKB.count then ReforgedKB.count:SetText(RKCountText()) end
+    if ReforgedKB.placeholder then
+        if ReforgedKB.filter == '' then ReforgedKB.placeholder:Show() else ReforgedKB.placeholder:Hide() end
+    end
     local hk = RKHotkeys()
     for _, b in ReforgedKB.presetButtons or {} do
         b.lit = (b.preset == hk.Preset())
         b:Paint(false)
     end
     if ReforgedKB.tip then ReforgedKB.tip:SetText(hk.Presets[hk.Preset()].tip or '') end
-    if ReforgedKB.list then ReforgedKB.list:CalcVisible() end
+    local list = ReforgedKB.list
+    if list then
+        -- (a shorter list after a search: its top kept inside it)
+        list.top = math.max(math.min(list.top or 0, table.getn(ReforgedKB.lines) - (list.rowCount or 0)), 0)
+        list:CalcVisible()
+    end
+end
+
+-- ([ui-58], also for the tests) the search's text set: the list keeps what matches, from its top
+function ReforgedKeySearch(text)
+    text = tostring(text or '')
+    ReforgedKB.filter = text
+    local edit = ReforgedKB.search
+    if edit and edit:GetText() ~= text then edit:SetText(text) end
+    if ReforgedKB.list then ReforgedKB.list.top = 0 end
+    RKRefresh()
+    return ReforgedKB.lines
+end
+
+-- ([ui-58]) the selection moved to the next (1) or the previous (-1) action in the list, and shown
+local function RKMoveSelection(step)
+    local lines = ReforgedKB.lines
+    local at = 0
+    for i, line in lines do
+        if line.action and line.action == ReforgedKB.selected then at = i end
+    end
+    local i = at + step
+    if at == 0 and step < 0 then i = table.getn(lines) end
+    while lines[i] and not lines[i].action do i = i + step end
+    if not (lines[i] and lines[i].action) then return end
+    ReforgedKB.selected = lines[i].action
+    local list = ReforgedKB.list
+    if not list then return end
+    local rows = list.rowCount or 1
+    if i <= list.top then list.top = math.max(i - 2, 0)
+    elseif i > list.top + rows then list.top = i - rows end
+    list:CalcVisible()
 end
 
 local function RKSelectedLine()
@@ -144,7 +230,10 @@ local function RKCloseCapture()
         ReforgedKB.capture:Destroy()
         ReforgedKB.capture = false
     end
-    if ReforgedKB.panel then ReforgedKB.panel:AcquireKeyboardFocus(false) end
+    if ReforgedKB.panel then
+        -- (the keyboard back to the search field, or to the panel)
+        if ReforgedKB.search then ReforgedKB.search:AcquireFocus() else ReforgedKB.panel:AcquireKeyboardFocus(false) end
+    end
 end
 
 -- (also for the tests) the key the capture holds, as if pressed: its text and what it would change
@@ -272,11 +361,15 @@ end
 
 function ReforgedKeyClose()
     RKCloseCapture()
-    if ReforgedKB.panel then
-        ReforgedKB.panel:AbandonKeyboardFocus()
-        ReforgedKB.panel:Destroy()
+    local panel, search = ReforgedKB.panel, ReforgedKB.search
+    ReforgedKB.panel, ReforgedKB.search = false, false
+    if search then search:AbandonKeyboardFocus() end
+    if panel then
+        panel:AbandonKeyboardFocus()
+        panel:Destroy()
     end
     ReforgedKB.panel, ReforgedKB.list, ReforgedKB.presetButtons, ReforgedKB.rows, ReforgedKB.tip = false, false, nil, {}, nil
+    ReforgedKB.count, ReforgedKB.placeholder, ReforgedKB.filter = nil, nil, ''
 end
 
 local RKRowHeight = 20
@@ -295,11 +388,13 @@ function CreateUI()
     panel:SetSolidColor('f0141c22')
     panel.Depth:Set(GetFrame(0):GetTopmostDepth() + 1)
     panel.Width:Set(700)
-    panel.Height:Set(560)
+    panel.Height:Set(590)
     LayoutHelpers.AtCenterIn(panel, GetFrame(0))
     ReforgedKB.panel = panel
     ReforgedKB.selected = nil
     ReforgedKB.top = 0
+    ReforgedKB.filter = ''
+    ReforgedKB.search = false
     pcall(function() UIUtil.CreateWorldCover(panel) end)
 
     local title = UIUtil.CreateText(panel, LOC("<LOC key_binding_0000>Key Bindings"), 22)
@@ -339,6 +434,59 @@ function CreateUI()
         LayoutHelpers.AtLeftTopIn(help, panel, 16, nextTop)
         nextTop = nextTop + 22
     end
+
+    -- ([ui-58]) the search
+    local searchLabel = UIUtil.CreateText(panel, "Search:", 14, UIUtil.bodyFont)
+    LayoutHelpers.AtLeftTopIn(searchLabel, panel, 16, nextTop + 4)
+    local field = Bitmap(panel)
+    field:SetSolidColor('ff0a1014')
+    LayoutHelpers.AtLeftTopIn(field, panel, 80, nextTop)
+    field.Width:Set(330)
+    field.Height:Set(24)
+    local edit = import('/lua/maui/edit.lua').Edit(panel)
+    LayoutHelpers.AtLeftIn(edit, field, 6)
+    LayoutHelpers.AtRightIn(edit, field, 6)
+    LayoutHelpers.AtVerticalCenterIn(edit, field)
+    edit.Height:Set(18)
+    UIUtil.SetupEditStd(edit, 'ffffffff', nil, 'ff000000', UIUtil.highlightColor, UIUtil.bodyFont, 14, 20)
+    edit:ShowBackground(false)
+    edit.Depth:Set(function() return field.Depth() + 2 end)
+    ReforgedKB.placeholder = UIUtil.CreateText(panel, "a name or a key: reclaim, alt e, ctrl+k", 13, UIUtil.bodyFont)
+    ReforgedKB.placeholder:SetColor('ff74848c')
+    ReforgedKB.placeholder:DisableHitTest()
+    LayoutHelpers.AtLeftIn(ReforgedKB.placeholder, field, 8)
+    LayoutHelpers.AtVerticalCenterIn(ReforgedKB.placeholder, field)
+    ReforgedKB.placeholder.Depth:Set(function() return field.Depth() + 1 end)
+    local clear = RKButton(panel, "Clear", function() ReforgedKeySearch('') end)
+    LayoutHelpers.AtLeftTopIn(clear, panel, 420, nextTop + 1)
+    ReforgedKB.count = UIUtil.CreateText(panel, '', 12, UIUtil.bodyFont)
+    ReforgedKB.count:SetColor('ffa9b8c0')
+    LayoutHelpers.AtLeftTopIn(ReforgedKB.count, panel, 490, nextTop + 5)
+    edit.OnTextChanged = function(self, newText, oldText)
+        if newText ~= ReforgedKB.filter then ReforgedKeySearch(newText) end
+    end
+    edit.OnEnterPressed = function(self, text) return true end
+    edit.OnEscPressed = function(self, text)
+        if text and text ~= '' then ReforgedKeySearch('') else ReforgedKeyClose() end
+        return true
+    end
+    edit.OnNonTextKeyPressed = function(self, keycode, event)
+        if keycode == UIUtil.VK_UP then RKMoveSelection(-1)
+        elseif keycode == UIUtil.VK_DOWN then RKMoveSelection(1)
+        else
+            -- (the key that opens the dialog closes it: F1 as the game ships it)
+            local key = event and RKKeyOfEvent(event)
+            local L = key and RKHotkeys().Current()
+            if L and L.orders[RKHotkeys().Normalize(key)] == 'toggle_key_bindings' then ReforgedKeyClose() end
+        end
+    end
+    -- (a click elsewhere in the dialog takes the keyboard from the field: it takes it back, so no key pressed here
+    -- reaches the game; the key question holds it while it is up)
+    edit.OnLoseKeyboardFocus = function(self)
+        if ReforgedKB.search == self and ReforgedKB.panel and not ReforgedKB.capture then self:AcquireFocus() end
+    end
+    ReforgedKB.search = edit
+    nextTop = nextTop + 30
 
     -- the list
     local list = Group(panel)
@@ -381,6 +529,7 @@ function CreateUI()
         table.insert(ReforgedKB.rows, row)
     end
     list.top = 0
+    list.rowCount = rowCount
     list.GetScrollValues = function(self, axis)
         local size = table.getn(ReforgedKB.lines)
         return 0, size, self.top, math.min(self.top + rowCount, size)
@@ -448,6 +597,7 @@ function CreateUI()
     end
 
     -- the panel holds the keyboard while it is open (no order goes out by a key pressed here), Esc closes it
+    -- ([ui-58] the search field holds it now; the panel when that field is not there)
     panel.HandleEvent = function(self, event)
         if event.Type == 'KeyDown' then
             if event.KeyCode == UIUtil.VK_ESCAPE then ReforgedKeyClose() end
@@ -456,8 +606,16 @@ function CreateUI()
         return false
     end
     panel.OnDestroy = function(self)
-        if ReforgedKB.panel == self then ReforgedKB.panel = false end
+        RemoveInputCapture(self)
+        if ReforgedKB.panel == self then ReforgedKB.panel, ReforgedKB.search = false, false end
     end
     panel:AcquireKeyboardFocus(false)
     RKRefresh()
+    if ReforgedKB.search then ReforgedKB.search:AcquireFocus() end
+    -- ([ui-58] 2026-12-11, a player's report: opened by the Options' Open button it took no click) the panel holds the
+    -- mouse while it is open, as the game's own Key Bindings dialog does (AddInputCapture): the Options dialog under it
+    -- holds the input (uiutil MakeInputModal), so without a capture of its own every click and wheel turn went past
+    -- this panel to the Options. Given back when the panel goes (OnDestroy); the key question and the Reset question
+    -- are its children or take their own capture on top. Taken last, once the panel is built.
+    AddInputCapture(panel)
 end

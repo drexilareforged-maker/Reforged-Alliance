@@ -1,6 +1,6 @@
 -- [hotbuild layout] (2026-12-10) The hotkey preset Hotbuild (/moho64ui/reforged/hotkeys.lua, its families in
 -- hotbuild.lua with group 'layout'): every key of the classic hotbuild keyboard pressed in a game. The preset chosen in
--- Key Bindings (four buttons in the panel); the engine's map (each letter W..M and its Shift twin to the dispatcher,
+-- Key Bindings (every preset's button in the panel); the engine's map (each letter W..M and its Shift twin to the dispatcher,
 -- Esc, Tab, Q, A, Z, comma, period, the number keys); a tech 3 engineer and the commander on every building key (the
 -- order of each family, the highest tier first where the picture says so, the template key with a saved template);
 -- the UEF tech 3 land, air and naval factories on every unit key (the keyboard's rows tech 1, 2, 3; Shift: 5), the
@@ -118,12 +118,14 @@ ForkThread(function()
     WaitSeconds(0.5)
     local st = KB.ReforgedKeyState()
     local buttons = st.presetButtons or {}
-    check("Key Bindings opens with four presets", table.getn(buttons), 4)
-    check("the fourth is Hotbuild", buttons[4] and buttons[4].preset, 'hotbuild')
-    check("its button's text", buttons[4] and buttons[4].label and buttons[4].label:GetText(), 'Hotbuild')
-    local inside = buttons[4] and st.panel and buttons[4].Right() <= st.panel.Right() - 8
-    LOG("TEST note: the fourth button ends at " .. tostring(buttons[4] and buttons[4].Right()) .. ", the panel at " .. tostring(st.panel and st.panel.Right()))
-    check("all four buttons inside the panel", inside, true)
+    -- ([Q3-keys] 2026-12-11) five presets since the Community preset: Hotbuild the last
+    local n = table.getn(buttons)
+    check("Key Bindings opens with every preset", n, table.getn(HK.PresetOrder))
+    check("the last is Hotbuild", buttons[n] and buttons[n].preset, 'hotbuild')
+    check("its button's text", buttons[n] and buttons[n].label and buttons[n].label:GetText(), 'Hotbuild')
+    local inside = buttons[n] and st.panel and buttons[n].Right() <= st.panel.Right() - 8
+    LOG("TEST note: the last button ends at " .. tostring(buttons[n] and buttons[n].Right()) .. ", the panel at " .. tostring(st.panel and st.panel.Right()))
+    check("all the buttons inside the panel", inside, true)
     check("the preset chosen there", KB.ReforgedKeyPreset('hotbuild'), true)
     check("the preset now", HK.Preset(), 'hotbuild')
     check("and in the Options' value", Prefs.GetOption('reforged_hotkeys'), 'hotbuild')
@@ -282,13 +284,15 @@ ForkThread(function()
                      S = 'eng2', D = 'dea0202', F = 'uea0204', G = 'uea0203', H = 'uea0104',
                      X = 'eng3', C = 'uea0302', V = 'uea0303', B = 'uea0304', N = 'uea0305', M = 'xea0306' },
              "the UEF tech 3 air factory: every key's unit (U, J, K, L none)")
-        rows(navalF, { W = 'eng1', R = 'ues0103', S = 'eng2', D = 'ues0201', F = 'xes0102', G = 'ues0202', H = 'xes0205',
+        rows(navalF, { W = 'eng1', E = 'ues0203', R = 'ues0103', S = 'eng2', D = 'xes0102', F = 'ues0201', G = 'ues0202', H = 'xes0205',
                        X = 'eng3', C = 'ues0304', V = 'ues0302', B = 'xes0307' },
              "the UEF tech 3 naval factory: every key's unit (Y not pressed: its order is the radial ping menu)", { Y = true })
         pick({ navalF })
+        -- ([Q3-keys] the attack submarine on E, with the scouts, as the community's hotbuild preset has it)
         local r1 = queueOf('r')
-        local r2 = queueOf('r')
-        check("R twice at the naval factory: the frigate, then the attack submarine", r1 .. ',' .. r2, 'ues0103,ues0203')
+        WaitSeconds(2.1)
+        local e1 = queueOf('e')
+        check("at the naval factory: R the frigate, E the attack submarine", r1 .. ',' .. e1, 'ues0103,ues0203')
         WaitSeconds(2.1)
         pick({ landF })
         local t5, last = queueOf('t', 'Shift')
@@ -314,7 +318,7 @@ ForkThread(function()
            'uaa0103,xaa0202,daa0206,xaa0305,xaa0306')
     firsts('uab0303', { 't', 'b', 'n', 'c' }, "the Aeon naval factory: T anti-air boat, B carrier, N missile ship, C missile submarine",
            'uas0102,uas0303,xas0306,uas0304')
-    firsts('uab0303', { 'd', 'd' }, "the Aeon naval factory: D the destroyer, again the submarine hunter", 'uas0201,xas0204')
+    firsts('uab0303', { 'd', 'f' }, "the Aeon naval factory: D the submarine hunter, F the destroyer", 'xas0204,uas0201')
     firsts('uab0301', { 'c', 'v', 'n', 'g' }, "the Aeon land factory: C sniper bot, V heavy assault bot, N shield disruptor, G hover tank",
            'xal0305,ual0303,dal0310,xal0203')
     firsts('urb0301', { 't', 'r', 'k', 'c', 'v' }, "the Cybran land factory: T assault bot, R light assault bot, K stealth, C siege bot, V armored bot",
@@ -322,7 +326,7 @@ ForkThread(function()
     firsts('urb0301', { 'j', 'j' }, "the Cybran land factory: J the missile launcher, again the mobile bomb", 'url0111,xrl0302')
     firsts('urb0302', { 'u', 'n', 'd' }, "the Cybran air factory: U light gunship, N heavy gunship, D fighter/bomber", 'xra0105,xra0305,dra0202')
     firsts('urb0303', { 'h', 'b' }, "the Cybran naval factory: H counter-intelligence boat, B carrier", 'xrs0205,urs0303')
-    firsts('xsb0301', { 'e', 't', 'f', 'g', 'n', 'c', 'v' }, "the Seraphim land factory: E combat scout, T tank, F assault bot, G hover tank, N mobile shield, C sniper, V siege tank",
+    firsts('xsb0301', { 'e', 't', 'd', 'g', 'n', 'c', 'v' }, "the Seraphim land factory: E combat scout, T tank, D assault bot, G hover tank, N mobile shield, C sniper, V siege tank",
            'xsl0101,xsl0201,xsl0202,xsl0203,xsl0307,xsl0305,xsl0303')
     firsts('xsb0303', { 'c', 'b' }, "the Seraphim naval factory: C submarine hunter, B carrier", 'xss0304,xss0303')
     firsts('ueb0304', { 'w' }, "the quantum gateway: W a support commander", 'uel0301')

@@ -2,7 +2,7 @@
 -- game's Options menu, after Video (this file is a hook: the program reads it after the game's
 -- /lua/options/options.lua, which stays as it is). Each sends a console command the program
 -- takes (ui/user/keymap.cpp, LookSettings); the game's picture follows at once. They are only
--- seen: nothing in the simulation depends on them. Chris, 2026-10-15: "The new looks will go
+-- seen: nothing in the simulation depends on them. 2026-10-15: "The new looks will go
 -- into options menu for each player"; 2026-11-08, the menu grown big: their own tab, in sections
 -- (docs/ui-options-layout.md; the tab buttons narrowed for five: ui/data/hook/lua/ui/dialogs/options.lua).
 local function Look(command)
@@ -11,7 +11,7 @@ local function Look(command)
     end
 end
 
--- A slider that shows its effect while it is dragged (Chris's pick of 2026-11-09: "the picture follows while you
+-- A slider that shows its effect while it is dragged (the pick of 2026-11-09: "the picture follows while you
 -- drag; Cancel puts the old value back"): the game's dialog calls an option's `update` at every step of a drag and
 -- when the value is set (/lua/ui/dialogs/options.lua, OnScrub and OnValueSet), before OK. The look's console
 -- command goes out there, and the key is marked. When the dialog closes (our hook of it passes RemasterEndPreview
@@ -36,7 +36,7 @@ function RemasterEndPreview()
     RemasterPreviewed = {}
 end
 
--- The Remastered Preset (Chris, 2026-10-17: "yes that works for me so lets add it"): the new looks below set
+-- The Remastered Preset (2026-10-17: "yes that works for me so lets add it"): the new looks below set
 -- together, as the game's own Fidelity Presets set its settings (optionslogic.SetValue while the dialog is
 -- open; each can still be changed after; Custom leaves them as they are). Off is the original game's look
 -- whole. What each level turns on is a first proposal, to be set by the renderer's measured costs (his request
@@ -44,8 +44,8 @@ end
 -- smoothness and screen, not looks: no level touches them. Water Ripples come on with Weather Effects (the
 -- renderer's advice, 2026-10-18); the Cinematic Lens Blur is a replay camera's, in no level.
 -- Hidden Unit Outlines from Low on (readability), Battle Effects and Energy Shields from Medium on (each well under
--- half a millisecond, the renderer's measure). Chris, 2026-10-18: a player starts with every look on at its
--- highest, Ultra ("if they can't handle it they lower it"). The ten looks of Chris's big test (Ocean Glitter on
+-- half a millisecond, the renderer's measure). 2026-10-18: a player starts with every look on at its
+-- highest, Ultra ("if they can't handle it they lower it"). The ten looks of the big test (Ocean Glitter on
 -- down; each about a millisecond or less at 4K, the renderer's measure of 2026-11-04, Sharpen ~0.9 and Unit Glow
 -- ~1.0 the most): High and Ultra as their defaults; Medium without Sharpen; Low without Shore Soak too (~0.6);
 -- Unit Glow 75 on every level (below 100 it adds hullEvenColours + hullShare, ~1 ms but within the noise: kept for
@@ -128,7 +128,7 @@ local function SetRemasterPreset(control, level)
     presetSetting = false
 end
 
--- The first-start graphics check's next step down (ui/data/hook/lua/ui/game/gamemain.lua; Chris, 2026-10-18: "turn
+-- The first-start graphics check's next step down (ui/data/hook/lua/ui/game/gamemain.lua; 2026-10-18: "turn
 -- ray tracing off first, then step the preset down"): given the options as they stand, the changes that lower the
 -- remastered looks by one step and, for a step of the preset, the level it went to; nil when nothing is left to lower.
 -- Ray Tracing goes first (where the card can ray trace: elsewhere it does nothing, and is left as it is); then the
@@ -211,7 +211,7 @@ local looks = {
         },
     },
     {
-        -- the renderer's latency limiter (look 7 of Chris's list of 2026-10-17, render 0ed9975): one frame waiting to
+        -- the renderer's latency limiter (look 7 of the list of 2026-10-17, render 0ed9975): one frame waiting to
         -- be shown, each begun just in time for its refresh. On by default (the renderer's ask), in no preset
         title = "Low Latency",
         key = 'remaster_low_latency',
@@ -246,7 +246,7 @@ local looks = {
         },
     },
     {
-        -- (Chris's rule: every new look is a player's option, the original's way included. The
+        -- (the rule: every new look is a player's option, the original's way included. The
         -- renderer's whole look at once: lighting, sky, water, ground shading, unit shaders, glow,
         -- the build look; effects, tracers, the day, weather, map edge and rich ground stay apart.)
         title = "Look",
@@ -263,7 +263,7 @@ local looks = {
         },
     },
     {
-        -- (Chris, 2026-10-15: a choice, Direct3D 12 by default; from the next map loaded)
+        -- (2026-10-15: a choice, Direct3D 12 by default; from the next map loaded)
         title = "Graphics API",
         key = 'remaster_graphics_api',
         tip = "Draws with Direct3D 12 or Vulkan. Applies from the next map loaded.",
@@ -311,7 +311,7 @@ local looks = {
             },
         },
     },
-    -- The lighting upgrade (the renderer's request 31; Chris, 2026-10-17: all of it in, bundled to keep the
+    -- The lighting upgrade (the renderer's request 31; 2026-10-17: all of it in, bundled to keep the
     -- menu short), each off unless chosen. Costs at 1440p in docs/render-lighting.md, "The options".
     {
         -- light in the air (sun shafts, lamp beams, glowing mist), volumetric clouds, the sky from the
@@ -330,7 +330,7 @@ local looks = {
         },
     },
     {
-        -- the renderer's World::clouds.mix (render b6e66de, its request 56; Chris 2026-11-06, new looks are options)
+        -- the renderer's World::clouds.mix (render b6e66de, its request 56; 2026-11-06, new looks are options)
         title = "Cloud Layout",
         key = 'remaster_cloud_layout',
         tip = "How the 3D clouds lie in the sky. Mixed: at random places and of mixed sizes, as real weather. Varied: clouds of more sizes in a fairer sky, wide masses and few small ones with clear sky between. Even: in even rows of one size, as before. Only with Atmosphere on.",
@@ -341,13 +341,13 @@ local looks = {
             states = {
                 { text = "Even", key = 0 },
                 { text = "Mixed", key = 1 },
-                -- (the renderer's request 75, Chris 2026-11-11: a third choice, Mixed untouched and still the default)
+                -- (the renderer's request 75, 2026-11-11: a third choice, Mixed untouched and still the default)
                 { text = "Varied", key = 2 },
             },
         },
     },
     {
-        -- the renderer's World::stormCells (render 309e718, its request 57; Chris 2026-11-06: "Yes, keep it")
+        -- the renderer's World::stormCells (render 309e718, its request 57; 2026-11-06: "Yes, keep it")
         title = "Storm Clouds",
         key = 'remaster_storm_clouds',
         tip = "How a storm's clouds look. Cells: towering storm cells with darker bases and breaks of sun between them. Plain: the storm's clouds as before. Only with Atmosphere on.",
@@ -362,7 +362,7 @@ local looks = {
         },
     },
     {
-        -- the renderer's World::starryNight (render acf9384, its request 58; Chris 2026-11-07: a beautiful starry night)
+        -- the renderer's World::starryNight (render acf9384, its request 58; 2026-11-07: a beautiful starry night)
         title = "Night Sky",
         key = 'remaster_night_sky',
         tip = "The sky at night. Starry: deep and dark, full of stars, the band of the galaxy and a halo round the moon. Plain: the night sky as before.",
@@ -393,7 +393,7 @@ local looks = {
     },
     {
         -- the renderer's World::surroundTreeShadows (render ffc7877c [surshadow], 2026-11-21): the trees on the land
-        -- outside the map cast real shadows; off = no shadows there, the picture as before. In no preset (Chris's
+        -- outside the map cast real shadows; off = no shadows there, the picture as before. In no preset (the
         -- rule: a new look keeps the earlier way as a choice). It shows only with shadows on and the modern look.
         title = "Shadows of Trees Outside the Map",
         key = 'remaster_outside_shadows',
@@ -445,7 +445,7 @@ local looks = {
         },
     },
     {
-        -- the renderer's water ripples (World::waterRipples; Chris's next looks of 2026-10-17): the modern look's
+        -- the renderer's water ripples (World::waterRipples; the next looks of 2026-10-17): the modern look's
         -- water, on a map with water
         title = "Water Ripples",
         key = 'remaster_water_ripples',
@@ -477,7 +477,7 @@ local looks = {
         },
     },
     {
-        -- the renderer's request 34 (Chris's list of 2026-10-17, item 7): AMD's FSR 3 frame generation; like
+        -- the renderer's request 34 (the list of 2026-10-17, item 7): AMD's FSR 3 frame generation; like
         -- Temporal Upscaling it needs one sample a pixel, so on it turns the Anti-Aliasing off (render request 52:
         -- before, with the Anti-Aliasing on it silently did nothing)
         title = "Frame Generation",
@@ -553,7 +553,7 @@ local looks = {
         },
     },
     {
-        -- the renderer's World::ribbons.contrailVapour (render 74a8c0c7; Chris, 2026-11-20: "Yes add the option for
+        -- the renderer's World::ribbons.contrailVapour (render 74a8c0c7; 2026-11-20: "Yes add the option for
         -- contrails"): on = the look since that render; off = the bright trail the remaster drew before; in no preset
         title = "Vapour Contrails",
         key = 'remaster_contrail_vapour',
@@ -597,7 +597,7 @@ local looks = {
         },
     },
     {
-        -- the renderer's photographic finish (World::photoLook, render ef7e1bb; Chris, 2026-10-18: "it should just be an
+        -- the renderer's photographic finish (World::photoLook, render ef7e1bb; 2026-10-18: "it should just be an
         -- option in game as in you can choose which one you want"): a style pick, Off unless chosen, in no preset
         title = "Photographic Look",
         key = 'remaster_photo_look',
@@ -616,7 +616,7 @@ local looks = {
         },
     },
     {
-        -- the renderer's seasons (WorldPicture::SetSeason, render c267feb; Chris, 2026-10-18: seasons as a player's
+        -- the renderer's seasons (WorldPicture::SetSeason, render c267feb; 2026-10-18: seasons as a player's
         -- option, visuals' autumn art for SETONS_R): a style pick, today's Summer unless chosen, in no preset; the
         -- picture's alone, from the next map opened
         title = "Season",
@@ -663,7 +663,7 @@ local looks = {
         },
     },
     {
-        -- ours (Chris 2026-11-13): the renderer's WorldPicture::SetWrecksOnceSeen, the engine's PropSeenBy; off = the
+        -- ours (2026-11-13): the renderer's WorldPicture::SetWrecksOnceSeen, the engine's PropSeenBy; off = the
         -- original game's way; set by no preset level (it is no look: it changes what the player is shown)
         title = "Wrecks Appear Once Seen",
         key = 'remaster_wrecks_once_seen',
@@ -710,7 +710,7 @@ local looks = {
         },
     },
     {
-        -- the renderer's World::lampsTeamColour (its request 50; Chris, 2026-10-28): not a quality step, so in no preset
+        -- the renderer's World::lampsTeamColour (its request 50; 2026-10-28): not a quality step, so in no preset
         title = "Unit Glow Colour",
         key = 'remaster_lamp_colour',
         tip = "The faint glow of the units' own lights: in their army's colour, or in their faction's own (UEF blue whatever colour you play). Headlights and the rest keep their colours.",
@@ -725,7 +725,7 @@ local looks = {
         },
     },
     {
-        -- the renderer's World::headLampColour (its request 78; Chris's test of 2026-11-13: "option for either or follow
+        -- the renderer's World::headLampColour (its request 78; the test of 2026-11-13: "option for either or follow
         -- the color of your team color is best"): Team at first; the lamps are the remaster's, so in no preset
         title = "Head Lamp Colour",
         key = 'remaster_head_lamp_colour',
@@ -742,7 +742,7 @@ local looks = {
         },
     },
     {
-        -- ours (Chris 2026-11-13): the renderer's WorldPicture::SetAlliesPauseMarks; on = the original game's way (it
+        -- ours (2026-11-13): the renderer's WorldPicture::SetAlliesPauseMarks; on = the original game's way (it
         -- marks every allied army's paused units); set by no preset level
         title = "Allies' Pause Marks",
         key = 'remaster_allies_pause_marks',
@@ -758,7 +758,7 @@ local looks = {
         },
     },
     {
-        -- the renderer's HotMetal::softScorch (render 5d77cf6; Chris: the remastered look the default, the old one kept)
+        -- the renderer's HotMetal::softScorch (render 5d77cf6; the remastered look the default, the old one kept)
         title = "Scorch Glow",
         key = 'remaster_scorch',
         tip = "A fresh scorch where a unit died, while its metal is still hot: Soft, a deep-red bed with bright cracks; Bright, the earlier orange-hot sheet. Needs Battle Effects on.",
@@ -772,8 +772,8 @@ local looks = {
             },
         },
     },
-    -- The renderer's looks from Chris's big test (2026-11-01; render/world.h): each on by default, the earlier look kept
-    -- as Off (Chris: new looks are player options); in the preset levels by their costs (remasterPresets above).
+    -- The renderer's looks from the big test (2026-11-01; render/world.h): each on by default, the earlier look kept
+    -- as Off (new looks are player options); in the preset levels by their costs (remasterPresets above).
     -- (ui/user/user_state.h LookSettings has which field of the world each sets.)
     {
         -- the renderer's Ocean::glitter
@@ -791,7 +791,7 @@ local looks = {
         },
     },
     {
-        -- the renderer's Ocean::nearSparkle (render 03fc92c; Chris's pick)
+        -- the renderer's Ocean::nearSparkle (render 03fc92c; the pick)
         title = "Sea Sparkle",
         key = 'remaster_sea_sparkle',
         tip = "Small glints on the steepest wave faces you look down on, where they catch the sky, also where the camera looks. Off unless chosen: the sea looks calmer without them.",
@@ -806,7 +806,7 @@ local looks = {
         },
     },
     {
-        -- the renderer's World::unitDetail (render 5ee436a; Chris: a factory's side 'feels too low res')
+        -- the renderer's World::unitDetail (render 5ee436a; a factory's side 'feels too low res')
         title = "Close-up Detail",
         key = 'remaster_unit_detail',
         tip = "A fine grain in remastered units' paint and relief, seen only at the nearest zoom where their textures are magnified; none at play zoom. Off: as before.",
@@ -836,7 +836,7 @@ local looks = {
         },
     },
     {
-        -- ours as an option (2026-11-17): the renderer's WorldPicture::SetStrongWaterMirror (render 507b42ca; Chris to
+        -- ours as an option (2026-11-17): the renderer's WorldPicture::SetStrongWaterMirror (render 507b42ca; the answer to
         -- the renderer: "Yes, default on"); off = the mirror as the remaster drew it before; set by no preset level
         title = "Land Mirrored in Water",
         key = 'remaster_land_mirror',
@@ -900,7 +900,7 @@ local looks = {
         },
     },
     {
-        -- the renderer's World::hazeMist (request 50; Chris, 2026-11-09: "an option we can adjust like unit glow").
+        -- the renderer's World::hazeMist (request 50; 2026-11-09: "an option we can adjust like unit glow").
         -- A taste setting: no preset level sets it (remasterPresets), and the original look has no haze of ours.
         title = "Haze & Mist",
         key = 'remaster_haze_mist',
@@ -1063,7 +1063,7 @@ for _, item in {
     table.insert(looks, item)
 end
 
--- Ray Tracing's default (Chris, 2026-10-18: every look on at its highest): On where the card can ray trace; where it
+-- Ray Tracing's default (2026-10-18: every look on at its highest): On where the card can ray trace; where it
 -- cannot, its one state, Off. Asked when it is read, as its states are (the card is known once a picture opened).
 for _, item in looks do
     if item.key == 'remaster_ray_tracing' then
@@ -1074,7 +1074,7 @@ for _, item in looks do
     end
 end
 
--- The Remastered tab (Chris, 2026-11-08: the Video tab "getting kinda big ... keep the same theme/look"; the layout:
+-- The Remastered tab (2026-11-08: the Video tab "getting kinda big ... keep the same theme/look"; the layout:
 -- docs/ui-options-layout.md, its recommendation (a)): the looks above in sections under the game's own header rows (FAF's
 -- Gameplay and Interface tabs have them). The Preset comes first (2026-11-11, the review's 4.2 item 11: the one
 -- control that sets all the rest stood ten rows down), then from the screen down to the picture's finish. Display &
@@ -1108,7 +1108,7 @@ do
     local byKey, placed = {}, {}
     for _, item in looks do byKey[item.key] = item end
     local items, headerRows, states = {}, {}, {}
-    -- "Go to Section" (Chris's "drop down menus that open up different remaster options"): the game's own drop-down,
+    -- "Go to Section" (the "drop down menus that open up different remaster options"): the game's own drop-down,
     -- its choice scrolls the tab to that section's header; it hides nothing (the presets and the command palette
     -- need every row there). Nothing of it is applied (no set); each time the tab is made it shows the first section.
     local gotoItem = {
@@ -1174,7 +1174,7 @@ function RemasterShowOptionsTab(key)
     end)
 end
 
--- Colour Vision (ours, the Interface tab; Chris, 2026-10-23): the armies' colours, where the player sees them, from a
+-- Colour Vision (ours, the Interface tab; 2026-10-23): the armies' colours, where the player sees them, from a
 -- palette that stays apart for a kind of colour blindness (the host's GetArmiesTable colours, a unit's teamColor, the
 -- strategic icons and the minimap; ui/user/session_bindings.cpp, ColorVisionColor, has the palettes and their source).
 -- Off is the original's colours. Only what is seen: the simulation keeps its army colours (a marker ping still sends the
@@ -1221,7 +1221,7 @@ table.insert(options.ui.items, {
     },
 })
 
--- The original's path preview, which it has and never shows (Chris, 2026-10-23: "try it first ... I want to see it in
+-- The original's path preview, which it has and never shows (2026-10-23: "try it first ... I want to see it in
 -- action first"): while Shift is held, with the order lines, a line with an arrowhead from the largest selected unit
 -- (from its last order) to the place under the mouse, in the colour of the order a click there would give. The exe
 -- draws it when its console variable ui_DrawPathPreview is on, which nothing sets (ui/user/user_units.cpp
@@ -1243,11 +1243,11 @@ table.insert(options.ui.items, {
     },
 })
 
--- Score Screen Extras (ours; Chris, 2026-11-07, the post-game report): on the score screen's graphs, the game's moments
+-- Score Screen Extras (ours; 2026-11-07, the post-game report): on the score screen's graphs, the game's moments
 -- (the replay timeline's markers, a commander killed, an experimental, a nuke, the game's end) and a strip of the
 -- fighting; "Army Value (Mass)" in the list of graphs; the Kill Stats chart's ACU column counting kills (FAF's shows
 -- the commanders built). Read when a graph or chart is made (ui/data/hook/lua/ui/dialogs/hotstats.lua). On at first, as
--- every remastered addition (Chris, 2026-10-18); Off: FAF's score screen as it is.
+-- every remastered addition (2026-10-18); Off: FAF's score screen as it is.
 table.insert(options.ui.items, {
     title = "Score Screen Extras",
     key = 'remaster_score_extras',
@@ -1266,12 +1266,12 @@ table.insert(options.ui.items, {
 -- (2026-12-05: the Key Bindings import from another game client's profile is left out of Reforged, by request:
 -- no code of M28 or FAF used or named)
 
--- What plays behind the main menu (Chris approved the flight on 2026-11-08: docs/ui-menuflight.md; the ui chat's lead
+-- What plays behind the main menu (the flight was approved on 2026-11-08: docs/ui-menuflight.md; the ui chat's lead
 -- put both here, on the Interface tab, until the Remaster options are laid out anew): the live flight over a staged
 -- battle on Seton's Clutch Remastered (the default; without that map: Dusk), the evening flight over the stock map as
 -- before, or one still picture. Live: the main menu changes at once. And the battle's sound: none (the original's menu
 -- played music only, the default) or heard from afar.
--- The automatic crash report (ours; ui/user/report.cpp AutoCrashReport; Chris, 2026-11-15: "a background thing that
+-- The automatic crash report (ours; ui/user/report.cpp AutoCrashReport; 2026-11-15: "a background thing that
 -- can be disabled in settings"). Read by the main menu's hook when the menu is made (the profile's value: nothing is
 -- sent to the program by `set`).
 table.insert(options.ui.items, {
@@ -1319,7 +1319,7 @@ table.insert(options.ui.items, {
 })
 
 -- The game's own graphics settings drive the renderer (Fidelity, Shadow Fidelity, Anti-Aliasing,
--- Level Of Detail, Texture Detail; ui/user/keymap.cpp) and mean what they say (Chris, 2026-10-15), so a player
+-- Level Of Detail, Texture Detail; ui/user/keymap.cpp) and mean what they say (2026-10-15), so a player
 -- who has never chosen starts at the full look: their defaults are raised to the highest. The
 -- anti-aliasing choices are the renderer's (Off, 2, 4).
 -- Options the remastered picture does its own way are left out of the menu (the renderer's answer
@@ -1390,7 +1390,7 @@ for _, item in options.video.items do
 end
 
 -- The simulation's order for a new game that has no lobby (a campaign operation; the lobby's own option
--- "Simulation Order" decides for a skirmish or a network game): Chris, 2026-10-31, multicore option 2, our own order for
+-- "Simulation Order" decides for a skirmish or a network game): 2026-10-31, multicore option 2, our own order for
 -- new games by default. Read at the launch (ui/app/game_session.cpp LaunchSinglePlayer). Replays play in their own.
 -- (under a header of its own, as ours in the Interface tab: after FAF's "Cursor features" it looked as one of them)
 table.insert(options.gameplay.items, Header("FA Remastered"))
@@ -1477,7 +1477,7 @@ do
     if reforgedHotkeys then table.insert(items, {
         title = "Hotkey Preset",
         key = 'reforged_hotkeys',
-        tip = "Which keys build. Original: the game's own keys, no hotbuild. Reforged (Alt): Alt and a letter builds (Alt-E an extractor). Reforged (single key): the letter alone builds while the selection can build something of its family (E an extractor, at a factory E an engineer), and gives its order otherwise; Alt and the letter always gives the order (Alt-E Reclaim). Hotbuild: the classic hotbuild keyboard (W factory, S extractor, F power, M upgrade...; at a factory the rows are tech 1, 2 and 3), Q Patrol, A Reclaim, Z Repeat build, Tab Pause, Esc Stop. Key Bindings (F1) shows every key and lets you put any of them on any key. Reforged games only: a Vanilla game keeps the game's own keys.",
+        tip = "Which keys build. Original: the game's own keys, no hotbuild. Community: the game's own keys as the community version of the game revised them (Alt-R reclaim labels, G spread orders), no hotbuild. Reforged (Alt): Alt and a letter builds (Alt-E an extractor). Reforged (single key): the letter alone builds while the selection can build something of its family (E an extractor, at a factory E an engineer), and gives its order otherwise; Alt and the letter always gives the order (Alt-E Reclaim). Hotbuild: the classic hotbuild keyboard (W factory, S extractor, F power, M upgrade...; at a factory the rows are tech 1, 2 and 3), Q Patrol, A Reclaim, Z Repeat build, Tab Pause, Esc Stop. Key Bindings (F1) shows every key and lets you put any of them on any key. Reforged games only: a Vanilla game keeps the game's own keys.",
         type = 'toggle',
         default = 'alt',
         set = function(key, value, startup)
@@ -1487,6 +1487,8 @@ do
         custom = {
             states = {
                 { text = "Original", key = 'original' },
+                -- ([Q3-keys] 2026-12-11: the community's default keys, /moho64ui/reforged/hotkeys.lua)
+                { text = "Community", key = 'community' },
                 { text = "Reforged (Alt)", key = 'alt' },
                 { text = "Reforged (single key)", key = 'single' },
                 -- ([hotbuild layout] 2026-12-10: the classic hotbuild keyboard, /moho64ui/reforged/hotkeys.lua)

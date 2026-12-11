@@ -193,21 +193,14 @@ end
 -- tooltips.lua keyID, as the game's tooltip adds the key to its title; our attack-move button its own action). A
 -- button whose order has no key, or whose key is shared (the fire states), shows none. The Options' "Hotkey Labels"
 -- turns them off.
+-- ([ui-58] 2026-12-11, a player's report: "'E' is labeled for reclaim, but it doesn't actually work") The key a label
+-- shows is the one that gives the order for the selection now (hotkeys.lua OrderKey: a key whose hotbuild family the
+-- selection can build builds instead, its Shift twin too), and the labels are made again whenever the keys change
+-- (hotkeys.lua Changed: a preset, a key bound), not only when the selection does.
 do
     local function On()
         local v = import('/lua/user/prefs.lua').GetOption('reforged_hotkey_labels')
         return v == nil or v == 1 or v == true
-    end
-
-    -- the shortest key bound to an action, or nil
-    local function KeyOf(map, action)
-        local best
-        for key, a in map do
-            if a == action and (not best or string.len(key) < string.len(best) or (string.len(key) == string.len(best) and key < best)) then
-                best = key
-            end
-        end
-        return best
     end
 
     -- "Ctrl-M" -> "C+M": short enough for a button's corner
@@ -223,18 +216,33 @@ do
         return text
     end
 
-    local SetAvailableOrdersBeforeLabels = SetAvailableOrders
-    function SetAvailableOrders(availableOrders, availableToggles, newSelection)
-        SetAvailableOrdersBeforeLabels(availableOrders, availableToggles, newSelection)
-        if not On() or import('/moho64ui/reforged/mode.lua').Vanilla() then return end
+    -- the key action a button's order is given by: the one its tooltip names (the game's tooltips.lua keyID), our
+    -- attack-move button its own; nil for none or a shared one (the fire states' 'mode')
+    local function ActionOf(name, button, tips)
+        if name == 'ReforgedAttackMove' then return 'reforged_attack_move' end
+        local help = button._data and button._data.helpText
+        local action = help and tips[help] and tips[help].keyID
+        if not action or action == '' or action == 'mode' then return nil end
+        return action
+    end
+
+    -- every order button's label made again (the old ones gone first)
+    function ReforgedRefreshKeyLabels()
+        for _, button in orderCheckboxMap or {} do
+            if button.ReforgedKeyLabel then
+                pcall(button.ReforgedKeyLabel.Destroy, button.ReforgedKeyLabel)
+                button.ReforgedKeyLabel = nil
+            end
+            button.ReforgedKey, button.ReforgedKeyAction = nil, nil
+        end
         local ok, why = pcall(function()
-            local map = import('/lua/keymap/keymapper.lua').GetCurrentKeyMap() or {}
             local tips = import('/lua/ui/help/tooltips.lua').Tooltips or {}
+            for name, button in orderCheckboxMap or {} do button.ReforgedKeyAction = ActionOf(name, button, tips) end
+            if not On() or import('/moho64ui/reforged/mode.lua').Vanilla() then return end
+            local HK = import('/moho64ui/reforged/hotkeys.lua')
+            local map = import('/lua/keymap/keymapper.lua').GetCurrentKeyMap() or {}
             for name, button in orderCheckboxMap or {} do
-                local help = button._data and button._data.helpText
-                local action = help and tips[help] and tips[help].keyID
-                if name == 'ReforgedAttackMove' then action = 'reforged_attack_move' end
-                local key = action and action ~= '' and action ~= 'mode' and KeyOf(map, action)
+                local key = HK.OrderKey(button.ReforgedKeyAction, map)
                 if key then
                     local label = UIUtil.CreateText(button, Label(key), 10, UIUtil.bodyFont)
                     label:SetColor('ffe8eef2')
@@ -242,10 +250,17 @@ do
                     label:DisableHitTest()
                     LayoutHelpers.AtLeftTopIn(label, button, 6, 4)
                     button.ReforgedKeyLabel = label
+                    button.ReforgedKey = key
                 end
             end
         end)
         if not ok then WARN("Reforged hotkey labels: " .. tostring(why)) end
+    end
+
+    local SetAvailableOrdersBeforeLabels = SetAvailableOrders
+    function SetAvailableOrders(availableOrders, availableToggles, newSelection)
+        SetAvailableOrdersBeforeLabels(availableOrders, availableToggles, newSelection)
+        ReforgedRefreshKeyLabels()
     end
 end
 
@@ -254,6 +269,22 @@ function ReforgedKeyLabels()
     local out = {}
     for name, button in orderCheckboxMap or {} do
         if button.ReforgedKeyLabel then out[name] = button.ReforgedKeyLabel:GetText() end
+    end
+    return out
+end
+
+-- ([ui-58], for the tests) every order button now: { [order] = { action = its key action or nil, key = the key its
+-- label shows or nil, text = the label's text or nil, help = its tooltip's id, control = the button } }
+function ReforgedOrderButtons()
+    local out = {}
+    for name, button in orderCheckboxMap or {} do
+        out[name] = {
+            control = button,
+            help = button._data and button._data.helpText,
+            action = button.ReforgedKeyAction,
+            key = button.ReforgedKey,
+            text = button.ReforgedKeyLabel and button.ReforgedKeyLabel:GetText() or nil,
+        }
     end
     return out
 end

@@ -27,7 +27,7 @@ keyActions['remaster_palette'] = {
     action = 'remaster_palette',
     category = 'ui',
 }
--- "Report a Problem", the report by hand (/moho64ui/lua/report.lua; Chris, 2026-11-20): one line of what happened,
+-- "Report a Problem", the report by hand (/moho64ui/lua/report.lua; 2026-11-20): one line of what happened,
 -- then the report's zip onto the Desktop. In the front end and in a game.
 keyActions['remaster_report_ask'] = {
     action = 'UI_Lua import("/moho64ui/lua/report.lua").Ask()',
@@ -39,7 +39,7 @@ keyActions['remaster_timeline'] = {
     action = 'remaster_timeline',
     category = 'ui',
 }
--- The player's own bookmarks on the replay timeline (Chris, 2026-11-07; /moho64ui/lua/timeline.lua, kept with the
+-- The player's own bookmarks on the replay timeline (2026-11-07; /moho64ui/lua/timeline.lua, kept with the
 -- replay in a file beside it): one where the replay is now, a jump to the next one and to the one before; only while
 -- a replay plays.
 keyActions['remaster_bookmark_add'] = {
@@ -60,7 +60,7 @@ keyActions['remaster_follow_cam'] = {
     action = 'remaster_follow_cam',
     category = 'camera',
 }
--- The radial ping menu (its ring /moho64ui/lua/radialping.lua: Chris, 2026-10-28, pings our own AI understands): held,
+-- The radial ping menu (its ring /moho64ui/lua/radialping.lua: 2026-10-28, pings our own AI understands): held,
 -- the mouse's way lights a ping, letting go sends it to the allies (FAF's ping with our Intent and Target).
 keyActions['remaster_radial_ping'] = {
     action = 'UI_Lua import("/moho64ui/lua/radialping.lua").Open()',
@@ -77,7 +77,7 @@ keyActions['reforged_reclaim_labels'] = {
     action = 'UI_Lua import("/moho64ui/reforged/reclaimlabels.lua").ToggleAlways()',
     category = 'ui',
 }
--- The re-test panel, open or closed (Chris's pick of 2026-11-09; its window /moho64ui/lua/retest.lua, the console
+-- The re-test panel, open or closed (the pick of 2026-11-09; its window /moho64ui/lua/retest.lua, the console
 -- command remaster_retest: ui/user/keymap.cpp, the list and the verdicts ui/user/retest.h). Only in a program started
 -- with --retest <list.md>: without it the action does not exist (nothing of the panel is in a shipped build's way).
 if rawget(_G, 'moho64ui_RetestList') and moho64ui_RetestList() then

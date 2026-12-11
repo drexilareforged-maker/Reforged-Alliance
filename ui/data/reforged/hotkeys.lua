@@ -15,6 +15,11 @@
 --
 -- The presets (the Options' "Hotkey Preset", the Key Bindings dialog's buttons; saved in the profile):
 --   original  the game's own keys only, no hotbuild keys;
+--   community ([Q3-keys] 2026-12-11) the game's own keys as the community's long-running version of the game revised
+--             them, no hotbuild keys: Alt-R the reclaim labels, G and Shift-G spread the selection's orders, Tab and
+--             Shift-Tab cycle the templates for what is under the mouse (Ctrl-Tab then free), Alt-Period the nearest
+--             idle tech 1 engineer, Ctrl-Alt-F1 the notification settings, Shift-F9 quick load, F12 the objectives;
+--             each key only once the game has its action (PresetKeys below), until then what the game's keys give;
 --   alt       Reforged (Alt), the keys of 2026-12-02 and the default: Alt and a letter, each only where that key is free;
 --   single    Reforged (single key): plain letters; each order a builder may want whose key a family takes is also on
 --             Alt and that letter, where the order always wins (Alt-E Reclaim, Alt-R Repair...).
@@ -26,7 +31,11 @@
 --             levels (W..U tech 1, S..L tech 2, X..M tech 3). Its own orders (`orders`): Q Patrol, A Reclaim, Z
 --             repeat build, Tab Pause, Esc Stop (StopOrEscape below); comma and period select the commander and the
 --             engineers as the game's own keys always did. The letters' own orders as in Reforged (single key).
---             (The picture's "~ Special" key is not read: unbound here.)
+--             (The picture's "~ Special" key is not read: unbound here.) ([Q3-keys] 2026-12-11) the rest of the
+--             community's hotbuild preset where the game has the action: Ctrl-D land units and Ctrl-Shift-D the
+--             nearest land factory (in place of Ctrl-L and Ctrl-Shift-L), Ctrl-Alt-R the reclaim labels, Shift-Z
+--             spread orders, Ctrl-Shift-K self-destruct at once, Shift-Esc soft stop, Ctrl-Q fighters, F9 network
+--             statistics, and the community preset's Alt-Period, Ctrl-Alt-F1, Shift-F9 and F12.
 -- The player's own keys: every family and every action can be put on any key (Bind, Unbind, Reset; the dialog is our
 -- hook of /lua/ui/dialogs/keybindings.lua). Each preset keeps the player's changes apart: switching presets and back
 -- finds them again. The game's own UserKeyMap holds the active preset's orders, as the game's key mapper reads it.
@@ -35,7 +44,7 @@
 local Prefs = import('/lua/user/prefs.lua')
 local HB = import('/moho64ui/reforged/hotbuild.lua')
 
-PresetOrder = { 'original', 'alt', 'single', 'hotbuild' }
+PresetOrder = { 'original', 'community', 'alt', 'single', 'hotbuild' }
 
 -- Normalized key names: "Ctrl-Shift-Alt-E" (the modifiers in that order; the game's files write them so)
 function Normalize(key)
@@ -73,6 +82,23 @@ Presets = {
         tip = "The game's own keys only: no hotbuild keys.",
         build = {}, unit = {},
     },
+    -- ([Q3-keys] 2026-12-11) the community's default keys: see the top of this file. `orders`: each only while the game
+    -- has its action (PresetKeys); `unbind`: keys left without an order once the action named beside them is there.
+    community = {
+        name = 'Community',
+        tip = "The game's own keys as the community version of the game revised them, without hotbuild keys: Alt-R reclaim labels, G spread the selection's orders, Tab templates for what is under the mouse, Alt-Period the nearest idle tech 1 engineer, F12 objectives. A key whose feature the game does not have yet keeps the game's own order.",
+        build = {}, unit = {},
+        orders = {
+            ['Alt-R'] = 'reforged_reclaim_labels',
+            G = 'reforged_distribute_orders', ['Shift-G'] = 'reforged_distribute_orders_shift',
+            Tab = 'reforged_context_template_next', ['Shift-Tab'] = 'reforged_context_template_previous',
+            ['Alt-Period'] = 'reforged_select_idle_t1_engineer',
+            ['Ctrl-Alt-F1'] = 'reforged_notify_settings',
+            ['Shift-F9'] = 'reforged_quick_load',
+            F12 = 'reforged_objectives',
+        },
+        unbind = { ['Ctrl-Tab'] = 'reforged_context_template_next' },
+    },
     alt = {
         name = 'Reforged (Alt)',
         tip = "Alt and a letter builds, as Reforged had it first: Alt-E an extractor, Alt-R power, Alt-F a land factory. The game's own keys stay as they are.",
@@ -99,7 +125,7 @@ Presets = {
     },
     hotbuild = {
         name = 'Hotbuild',
-        tip = "The classic hotbuild keyboard. With engineers: W factory, E radar, R shield, T missile defense, Y experimental, S extractor, D fabricator, F power, G template, H engineering station, X point defense, C anti-air, V torpedo, B artillery, N missile launcher, M upgrade. At a factory the rows are the tech levels: W to U tech 1, S to L tech 2, X to M tech 3. Q Patrol, A Reclaim, Z Repeat build, Tab Pause, Esc Stop. Alt and a letter gives the letter's order.",
+        tip = "The classic hotbuild keyboard. With engineers: W factory, E radar, R shield, T missile defense, Y experimental, S extractor, D fabricator, F power, G template, H engineering station, X point defense, C anti-air, V torpedo, B artillery, N missile launcher, M upgrade. At a factory the rows are the tech levels: W to U tech 1, S to L tech 2, X to M tech 3. Q Patrol, A Reclaim, Z Repeat build, Tab Pause, Esc Stop, Ctrl-D land units, Ctrl-Alt-R reclaim labels. Alt and a letter gives the letter's order.",
         build = {
             W = 'reforged_hb_factory', E = 'reforged_hb_intel', R = 'reforged_hb_shield', T = 'reforged_hb_antimissile',
             Y = 'reforged_hotbuild_experimental', S = 'reforged_hb_extractor', D = 'reforged_hb_fabricator',
@@ -120,7 +146,17 @@ Presets = {
         orders = {
             Esc = 'reforged_stop_or_escape', Tab = 'pause_unit', Q = 'patrol', ['Shift-Q'] = 'shift_patrol',
             A = 'reclaim', ['Shift-A'] = 'shift_reclaim', Z = 'reforged_repeat_build',
+            -- ([Q3-keys] 2026-12-11) the community's hotbuild preset's other keys, each only while the game has its
+            -- action (PresetKeys)
+            ['Ctrl-D'] = 'select_land', ['Ctrl-Shift-D'] = 'select_nearest_land_factory',
+            ['Ctrl-Alt-R'] = 'reforged_reclaim_labels', ['Shift-Z'] = 'reforged_distribute_orders_shift',
+            ['Ctrl-Shift-K'] = 'reforged_self_destruct_instant', ['Shift-Esc'] = 'reforged_soft_stop',
+            ['Ctrl-Q'] = 'reforged_select_fighters', F9 = 'reforged_network_stats',
+            ['Alt-Period'] = 'reforged_select_idle_t1_engineer', ['Ctrl-Alt-F1'] = 'reforged_notify_settings',
+            ['Shift-F9'] = 'reforged_quick_load', F12 = 'reforged_objectives',
         },
+        -- ([Q3-keys] land units and the nearest land factory moved to Ctrl-D and Ctrl-Shift-D)
+        unbind = { ['Ctrl-L'] = true, ['Ctrl-Shift-L'] = true },
         alternates = true,
     },
 }
@@ -234,14 +270,47 @@ local function Alternates(def, base)
     return out
 end
 
+-- ([Q3-keys] 2026-12-11) A preset's own order keys (`orders`: in place of what the game has on them) and the keys it
+-- leaves free (`unbind`: true always, or an action's name: once the game has that action), as they are now: each order
+-- only while the game has its action. So the key actions other work adds come onto their keys by their names when they
+-- land, and until then such a key keeps what the game's own keys give there. Returns key -> action, key -> true.
+function PresetKeys(name, includeDebugKeys, actions)
+    local def = Presets[name]
+    local put, off = {}, {}
+    if not def then return put, off end
+    actions = actions or import('/lua/keymap/keymapper.lua').GetKeyActions(includeDebugKeys)
+    for key, action in def.orders or {} do
+        local k = Normalize(key)
+        if k and actions[action] then put[k] = action end
+    end
+    for key, when in def.unbind or {} do
+        local k = Normalize(key)
+        if k and not put[k] and (when == true or actions[when]) then off[k] = true end
+    end
+    return put, off
+end
+
+-- (a key taken out of a map whatever order its modifiers are written in)
+local function Clear(map, k)
+    for key in map do
+        if Normalize(key) == k then map[key] = nil end
+    end
+end
+
 -- The default order map of a preset: the game's own (and the program's own keys), with the preset's alternates where
 -- their keys are free. (`gameDefault`: keymapper's GetDefaultKeyMap before ours; RemasterAddOwnKeys adds the own keys)
 function DefaultOrders(name, includeDebugKeys)
     local KM = import('/lua/keymap/keymapper.lua')
     local map = KM.RemasterAddOwnKeys(KM.RemasterGameDefaultKeyMap(includeDebugKeys))
     local def = Presets[name] or Presets.alt
-    -- [hotbuild layout] the preset's own order keys, in place of what the game had there
-    for key, action in def.orders or {} do map[key] = action end
+    -- [hotbuild layout] the preset's own order keys, in place of what the game had there ([Q3-keys] each while the
+    -- game has its action; and the keys the preset leaves free)
+    local put, off = PresetKeys(Presets[name] and name or 'alt', includeDebugKeys)
+    for k in off do Clear(map, k) end
+    for k, action in put do
+        Clear(map, k)
+        map[k] = action
+    end
     local taken = {}
     for key in map do taken[Normalize(key)] = true end
     local base = {}
@@ -262,6 +331,64 @@ local function DefaultLayer(def, layer, orders)
         if k and not taken[k] then out[k] = action end
     end
     return out
+end
+
+-- ([Q3-keys] 2026-12-11) A map of the player's own (written once they changed a key of this preset) with the preset's
+-- keys whose actions came into the game after it was written (PresetKeys; NoteSeenOrders notes those it was written
+-- with): each on its key where the player left that key as the game gives it, unless the action is on a key already;
+-- and a key the preset leaves free once an action comes in, where the player left it as the game gives it.
+local function Landed(name, raw, debug)
+    local def = Presets[name]
+    if not (def and (def.orders or def.unbind)) then return raw end
+    local KM = import('/lua/keymap/keymapper.lua')
+    local actions = KM.GetKeyActions(debug)
+    local put = PresetKeys(name, debug, actions)
+    local seen = {}
+    for _, a in (Record().presets[name] or {}).seenOrders or {} do seen[a] = true end
+    raw = Copy(raw)  -- (never the profile's own table)
+    local game, have, bound = {}, {}, {}
+    for key, a in KM.RemasterAddOwnKeys(KM.RemasterGameDefaultKeyMap(debug)) do
+        local k = Normalize(key)
+        if k then game[k] = a end
+    end
+    for key, a in raw do
+        local k = Normalize(key)
+        if k then have[k] = a; bound[a] = true end
+    end
+    for k, action in put do
+        if not seen[action] and not bound[action] and (have[k] == nil or have[k] == game[k]) then
+            Clear(raw, k)
+            raw[k] = action
+            bound[action] = true
+        end
+    end
+    for key, when in def.unbind or {} do
+        local k = Normalize(key)
+        if k and when ~= true and actions[when] and not seen[when] and not put[k] and have[k] ~= nil and have[k] == game[k] then
+            Clear(raw, k)
+        end
+    end
+    return raw
+end
+
+-- ([Q3-keys]) The preset's keyed actions the game has now, noted as those the player's own map was written with
+-- (keymapper's RemasterNoteSeen calls this whenever that map is written; see Landed)
+function NoteSeenOrders()
+    local name = Preset()
+    local def = Presets[name]
+    if not (def and (def.orders or def.unbind)) then return end
+    local actions = import('/lua/keymap/keymapper.lua').GetKeyActions(true)
+    local list = {}
+    for _, action in def.orders or {} do
+        if actions[action] then table.insert(list, action) end
+    end
+    for _, when in def.unbind or {} do
+        if when ~= true and actions[when] then table.insert(list, when) end
+    end
+    local r = Record()
+    r.presets[name] = r.presets[name] or {}
+    r.presets[name].seenOrders = list
+    SaveRecord(r)
 end
 
 -- What the keys do now: { orders = { key -> action }, build = { key -> family }, unit = { key -> family }, vanilla }
@@ -289,6 +416,7 @@ function Current(includeDebugKeys)
                 if raw[key] == nil and not plain[key] then raw[key] = action end
             end
         end
+        if raw then raw = Landed(name, raw, debug) end
         raw = raw or KM.GetDefaultKeyMap(debug)
     end
     for key, action in raw or {} do
@@ -308,20 +436,13 @@ function Current(includeDebugKeys)
     return c
 end
 
--- The keys as one map, as the game's scripts read it (keymapper's GetCurrentKeyMap: the order buttons' labels, the
--- tooltips' keys): each key with what it does for the selection now. A key with a family and an order shows the
--- family while the selection can build something of it (a builder's Reclaim button shows Alt-E in Reforged (single
--- key), whose E builds then), its order otherwise (a transport's Ferry button shows F); a key with a family only shows
--- the family.
-function MergedMap(includeDebugKeys)
-    local L = Current(includeDebugKeys)
-    local map = {}
-    for key, action in L.orders do map[key] = action end
+-- What the selection can build, asked once for a whole map: Builds(family) as Key's HB.Try finds it
+local function BuildsNow()
     local sel = nil
     pcall(function() sel = GetSelectedUnits() end)
     local active = sel and sel[1] and HB.Active()
     local can = nil  -- (what the selection can build, asked once)
-    local function Builds(action)
+    return function(action)
         local f = HB.Family(action)
         if not f or not active then return false end
         if f.kind == 'upgrade' or f.kind == 'template' then return HB.CanBuild(f, sel) end
@@ -332,16 +453,61 @@ function MergedMap(includeDebugKeys)
         end
         return HB.CanBuild(f, sel, can)
     end
+end
+
+-- ([ui-58] 2026-12-11) What a key gives for the selection now, by the rule Key below follows (the engine's key map
+-- sends every key of a family, and its Shift twin, to Key): 'build' or 'unit' and the family it places or queues,
+-- 'order' and its order, or nil and the family it refuses. One rule for the labels, the tooltips and the keys.
+local function Gives(L, key, Builds)
+    local shift = HasShift(key)
+    local base = shift and Unshift(key) or key
+    local b = L.build[key] or (shift and L.build[base]) or nil
+    local u = L.unit[key] or (shift and L.unit[base]) or nil
+    if b and Builds(b) then return 'build', b end
+    if u and Builds(u) then return 'unit', u end
+    local order = L.orders[key]
+    if order then return 'order', order end
+    return nil, b or u
+end
+
+-- The keys as one map, as the game's scripts read it (keymapper's GetCurrentKeyMap: the order buttons' labels, the
+-- tooltips' keys): each key with what it does for the selection now. A key with a family and an order shows the
+-- family while the selection can build something of it (a builder's Reclaim button shows Alt-E in Reforged (single
+-- key), whose E builds then), its order otherwise (a transport's Ferry button shows F); a key with a family only shows
+-- the family. ([ui-58] the Shift twins too: Shift and a family's key builds as the key does, so Shift-E is no
+-- Reclaim with Shift while E builds.)
+function MergedMap(includeDebugKeys)
+    local L = Current(includeDebugKeys)
+    local map = {}
+    for key, action in L.orders do map[key] = action end
+    local Builds = BuildsNow()
     local keys = {}
-    for key in L.build do keys[key] = true end
-    for key in L.unit do keys[key] = true end
+    for _, layer in { L.build, L.unit } do
+        for key in layer do
+            keys[key] = true
+            keys[ShiftOf(key)] = true
+        end
+    end
     for key in keys do
-        local b, u = L.build[key], L.unit[key]
-        if b and Builds(b) then map[key] = b
-        elseif u and Builds(u) then map[key] = u
-        elseif not L.orders[key] then map[key] = b or u end
+        local did, action = Gives(L, key, Builds)
+        if did then map[key] = action
+        elseif L.build[key] or L.unit[key] then map[key] = action end
     end
     return map
+end
+
+-- ([ui-58]) The key that gives an order now for the selection, the shortest (an order button's label, its tooltip's
+-- key), or nil when no key gives it. `map`: a MergedMap already made (for many orders at once).
+function OrderKey(action, map)
+    if not action then return nil end
+    map = map or MergedMap()
+    local best
+    for key, a in map do
+        if a == action and (not best or string.len(key) < string.len(best) or (string.len(key) == string.len(best) and key < best)) then
+            best = key
+        end
+    end
+    return best
 end
 
 -- The table the engine's key map is made of (keymapper's GetKeyMappings): key -> { action = console command, keyRepeat }
@@ -415,6 +581,14 @@ function Changed()
     pcall(function()
         local C = import('/lua/ui/game/construction.lua')
         if C.controls and C.controls.choices and not C.controls.choices:IsHidden() then C.controls.choices:CalcVisible() end
+    end)
+    -- ([ui-58] 2026-12-11, a player's report: an order button's key that gave something else) the order buttons'
+    -- labels too: they were made only when the selection changed, so a preset or a key changed with units selected
+    -- left the old keys on them (in a game only)
+    pcall(function()
+        if not SessionGetScenarioInfo() then return end
+        local refresh = rawget(import('/lua/ui/game/orders.lua'), 'ReforgedRefreshKeyLabels')
+        if refresh then refresh() end
     end)
 end
 
