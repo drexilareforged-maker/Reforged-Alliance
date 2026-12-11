@@ -251,8 +251,14 @@ local function NextTo(st, A, p, id, size, anchor)
     if A.Gone(anchor) then return nil end
     if st.L and st.L.adj and A.AdjSpots and A.AdjSkip and A.AdjInExit then
         local skip = EntityCategoryContains(categories.FACTORY, anchor) and A.AdjSkip(anchor) or {}
+        -- ([r17-2b] r17AdjGuard: none of our land units on the place or within a step of it, ai.lua's R17Clear;
+        -- buildings packed round an engineer walled it in. Counted: a place refused, the first of a call)
+        local clear, counted = st.L.r17AdjGuard and A.R17Clear, false
         for _, q in ipairs(A.AdjSpots(anchor, id, skip)) do
-            if FreeHere(st, A, p, id, q.x, q.z, size) and not A.AdjInExit(st, q.x, q.z, size) then return q.x, q.z end
+            if FreeHere(st, A, p, id, q.x, q.z, size) and not A.AdjInExit(st, q.x, q.z, size) then
+                if (not clear) or clear(st, q.x, q.z, size) then return q.x, q.z end
+                if not counted then st.r17GNext = (st.r17GNext or 0) + 1 counted = true end
+            end
         end
         return nil
     end

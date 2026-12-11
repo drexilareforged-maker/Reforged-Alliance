@@ -1029,7 +1029,14 @@ local function Fits(st, A, sid, x, z, ssize)
             if math.abs(x - r.x) < gap and math.abs(z - r.z) < gap then return false end
         end
     end
-    return st.brain:CanBuildStructureAt(sid, A.Ground(x, z)) and true or false
+    if not st.brain:CanBuildStructureAt(sid, A.Ground(x, z)) then return false end
+    -- ([r17-2b] r17AdjGuard: none of our land units on the place or within a step of it, ai.lua's R17Clear; the
+    -- army's units waiting by an extractor kept its storage from being begun. Counted by PlanStorage)
+    if st.L and st.L.r17AdjGuard and A.R17Clear and not A.R17Clear(st, x, z, ssize) then
+        st.r17GStoreRef = true
+        return false
+    end
+    return true
 end
 
 -- the free place beside the zone's T2/T3 extractors that touches the most extractor output (ties: nearer home, then
@@ -1038,6 +1045,7 @@ local function PlanStorage(st, A, U, zone, s, sid)
     local ssize = A.Fact(sid).size
     local seen = {}
     local best, bestScore, bestCount, bestD, bestKey
+    st.r17GStoreRef = nil
     for _, c in ipairs(s.mexes) do
         if c.tech >= 2 and not A.Gone(c.m) then
             local h = (A.Fact(c.uid).size + ssize) / 2
@@ -1058,6 +1066,11 @@ local function PlanStorage(st, A, U, zone, s, sid)
                 end
             end
         end
+    end
+    -- ([r17-2b] r17AdjGuard's count: a plan where a better place was refused for our units on it)
+    if st.r17GStoreRef then
+        st.r17GStore = (st.r17GStore or 0) + 1
+        st.r17GStoreRef = nil
     end
     if not best then return nil end
     best.key = 'up:' .. tostring(zone.id) .. ':storage:' .. bestKey

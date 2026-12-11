@@ -494,6 +494,39 @@ if not (rawget(_G, 'ReforgedR17Off') or rawget(_G, 'ReforgedR17aOff') or rawget(
         Levels[name].r17Wet = true
     end
 end
+-- [r17-2b] (round 17 step 2b, wave 1: the levels below Advanced placed nothing
+-- for adjacency bonuses; adjacency for every structure when reasonable, never
+-- at the cost of a priority build. Off with the rest of round 17 under ReforgedR17Off, and alone under
+-- the test global ReforgedR17bOff; the storages alone under ReforgedR17bStoreOff)
+--   r17AdjAll    Novice, Apprentice, Intermediate: adjacency (`adj`, the development line's since 2026-12-04) on their own
+--                engineer stage. Every place FindPlace finds (factories, the generators it places, radars and defences) is
+--                first the one within its reach that earns the most by touching our buildings, by the game's own buffs
+--                (AdjBest); tier-2 and tier-3 generators beside the factories (AdjPower); and every generator AdjPower did
+--                not place beside our factories, radars and missile defences in the development line's order (eco/power.lua
+--                PlaceGen's anchors: R17AdjPower)
+--   r17AdjStore  the same levels: the storages the development line builds, by an engineer with no extractor, factory or
+--                defence to build (Job, R17Storages): mass storage on the side of a tier-2 or tier-3 extractor that touches
+--                the most (eco/upgrades.lua's storage, from the first such extractor), energy storage by the development
+--                line's count beside our generator of the most output (eco/power.lua's Storage, AdjEStorage). Upgrades'
+--                R6Storage (whose builders are the core's base crew, which these levels do not have) is not called with it
+if not (rawget(_G, 'ReforgedR17Off') or rawget(_G, 'ReforgedR17bOff')) then
+    for _, name in { 'novice', 'apprentice', 'intermediate' } do
+        Levels[name].adj = true
+        Levels[name].r17AdjAll = true
+        if not rawget(_G, 'ReforgedR17bStoreOff') then Levels[name].r17AdjStore = true end
+    end
+end
+-- [r17-2b] (wave 1b: Advanced and Extreme. Off with the rest of round 17 under ReforgedR17Off, with step 2b
+-- under ReforgedR17bOff, and alone under the test global ReforgedR17bGuardOff)
+--   r17AdjGuard  the lower levels' two guards on the development line's adjacency (its `adj`): FindPlace takes its rings'
+--                place first and the best touching place only within that place's distance and a step (AdjBest over
+--                the whole reach began factories and generators far out); and a touching place is taken only with none
+--                of our land units on it or within a step of it (R17Clear: AdjBest, AdjPower, AdjEStorage, and the
+--                eco modules' generators and energy storages beside a building, eco/power.lua NextTo, and mass storages
+--                beside the extractors, eco/upgrades.lua Fits): buildings packed round an engineer walled it in
+if not (rawget(_G, 'ReforgedR17Off') or rawget(_G, 'ReforgedR17bOff') or rawget(_G, 'ReforgedR17bGuardOff')) then
+    for _, name in { 'advanced', 'extreme' } do Levels[name].r17AdjGuard = true end
+end
 
 local Command = import('/moho64ui/reforged/command.lua')
 local Threat = import('/moho64ui/reforged/threat.lua')
@@ -991,27 +1024,73 @@ end
 -- defined with the other Adj* functions below)
 local AdjBest
 
+-- [r17-2b] (r17AdjAll, the lower levels) a touching place is taken only with none of our land units on it or within a
+-- step of it. Touching buildings leave no lane: a generator begun where its own engineer stood, in a block of them round
+-- an energy storage, walled the engineer in for the rest of the game (SCMP_011, Apprentice: one engineer refused 37
+-- orders in a row from 22:30 on, standing inside the generator's footprint); and the army's units waiting by an
+-- extractor kept every storage there from being begun (orders dropped at once, or after a minute). Used by AdjBest
+-- (from FindPlace), AdjPower and AdjEStorage with r17AdjAll or r17AdjGuard only, always by R17AdjPower and the storages'
+-- R17StoreFits, and by the eco modules with r17AdjGuard (EcoApi.R17Clear). The rings' places keep a lane, so FindPlace's
+-- own rings need no such test
+local kR17Walkers = false
+local function R17Clear(st, x, z, size)
+    kR17Walkers = kR17Walkers or (categories.MOBILE * categories.LAND)
+    return (st.brain:GetNumUnitsAroundPoint(kR17Walkers, Ground(x, z), size / 2 + 1.5, 'Ally') or 0) == 0
+end
+
 -- the nearest free place for a building round (cx, cz): squares of the building's size and a lane, ring by ring
 -- (with `adj`: first the best touching place within the same reach, when touching earns something real)
-local function FindPlace(st, id, cx, cz, firstRing, lastRing)
+-- ([r17-2b] with r17AdjAll, the lower levels: the rings' place first, then the best touching place no farther from
+-- (cx, cz) than it and one step more. With the whole reach (rings to 8: 90 for a factory) the touching place was the
+-- best by worth anywhere in it: factories went up 45 to 88 from the start beside buildings far out (SCMP_007,
+-- SCMP_009, X1MP_017, every lower level; a5 never put one 40 out), their engineers walked out, the second factory came
+-- a minute late and the base was split. With no ring place free, the whole reach as before. No new local at the
+-- file's top: Lua 5.0 allows 200 there and this file has 194)
+local function FindPlace(st, id, cx, cz, firstRing, lastRing, plain)
+    -- ([r17-2b] `plain`: the rings only, no touching place; r17AdjAll's early commander generators, TryPower)
     local size = Fact(id).size
     local step = size + 2
-    if AdjBest and st.L.adj then
+    local L = st.L
+    local guard = L.r17AdjAll or L.r17AdjGuard
+    if AdjBest and L.adj and not guard and not plain then
         local ax, az = AdjBest(st, id, cx, cz, (lastRing + 1) * step)
         if ax then return ax, az end
     end
-    cx, cz = math.floor(cx / 2) * 2, math.floor(cz / 2) * 2
+    local gx, gz = math.floor(cx / 2) * 2, math.floor(cz / 2) * 2
+    local px, pz
     for ring = firstRing, lastRing do
         for dx = -ring, ring do
             for dz = -ring, ring do
                 if math.abs(dx) == ring or math.abs(dz) == ring then
-                    local x, z = cx + dx * step, cz + dz * step
-                    if Free(st, id, x, z, size) then return x, z end
+                    local x, z = gx + dx * step, gz + dz * step
+                    if Free(st, id, x, z, size) then px, pz = x, z break end
                 end
             end
+            if px then break end
         end
+        if px then break end
     end
-    return nil
+    if AdjBest and L.adj and guard and not plain then
+        local reach = px and (Dist(px, pz, cx, cz) + step) or ((lastRing + 1) * step)
+        -- ([r17-2b] TEST ONLY: a test game's global ReforgedR17GuardCount counts, on r17AdjGuard, the places the guards
+        -- moved: the place AdjBest gives over the whole reach without R17Clear, as before the guards (its own counts
+        -- kept), farther than this reach, or with our units on it. It reads, it orders nothing)
+        local ox, oz
+        if L.r17AdjGuard and rawget(_G, 'ReforgedR17GuardCount') then
+            local n, w = st.adjPlaced, st.adjWorth
+            ox, oz = AdjBest(st, id, cx, cz, (lastRing + 1) * step)
+            st.adjPlaced, st.adjWorth = n, w
+        end
+        local ax, az = AdjBest(st, id, cx, cz, reach, R17Clear)
+        if ox then
+            if Dist(ox, oz, cx, cz) > reach then
+                st.r17GReach = (st.r17GReach or 0) + 1
+                if Dist(ox, oz, st.x, st.z) >= 40 then st.r17GReachFar = (st.r17GReachFar or 0) + 1 end
+            elseif not R17Clear(st, ox, oz, size) then st.r17GClear = (st.r17GClear or 0) + 1 end
+        end
+        if ax then return ax, az end
+    end
+    return px, pz
 end
 
 local Trace = false   -- (the opening's jobs in the log, for working on it)
@@ -1666,9 +1745,14 @@ local function AdjPower(st, id)
         return a.id < b.id
     end)
     local size = Fact(id).size
+    local guard, counted = st.L.r17AdjAll or st.L.r17AdjGuard, false
     for _, t in list do
         for _, p in AdjSpots(t.f, id, AdjSkip(t.f)) do
-            if Free(st, id, p.x, p.z, size) and not AdjInExit(st, p.x, p.z, size) then return p.x, p.z end
+            if Free(st, id, p.x, p.z, size) and not AdjInExit(st, p.x, p.z, size) then
+                if (not guard) or R17Clear(st, p.x, p.z, size) then return p.x, p.z end
+                -- ([r17-2b] r17AdjGuard's count: a place refused for our units on it, the first of a call)
+                if st.L.r17AdjGuard and not counted then st.r17GPow = (st.r17GPow or 0) + 1 counted = true end
+            end
         end
     end
     return nil
@@ -1691,9 +1775,60 @@ local function AdjEStorage(st, id)
         return a.id < b.id
     end)
     local size = Fact(id).size
+    local guard, counted = st.L.r17AdjAll or st.L.r17AdjGuard, false
     for _, t in list do
         for _, p in AdjSpots(t.g, id, {}) do
-            if Free(st, id, p.x, p.z, size) and not AdjInExit(st, p.x, p.z, size) then return p.x, p.z end
+            if Free(st, id, p.x, p.z, size) and not AdjInExit(st, p.x, p.z, size) then
+                if (not guard) or R17Clear(st, p.x, p.z, size) then return p.x, p.z end
+                -- ([r17-2b] r17AdjGuard's count: a place refused for our units on it, the first of a call)
+                if st.L.r17AdjGuard and not counted then st.r17GPow = (st.r17GPow or 0) + 1 counted = true end
+            end
+        end
+    end
+    return nil
+end
+
+-- [r17-2b] (r17AdjAll, the lower levels) a place for generator `id` beside our buildings, as the development line's
+-- eco/power.lua places every generator (PlaceGen's anchors): the commander's beside the land factories, then the air
+-- ones; an engineer's beside the air factories, the radars and the missile defences, then the land factories; each
+-- list oldest first, the first six buildings within 150 of home; on the sides where the game gives the bonus (AdjSpots),
+-- never on or in front of a land factory's way out (AdjSkip, AdjInExit). nil when none is free
+local function R17AdjPower(st, eng, id)
+    local cmd = Fact(eng:GetUnitId()).command
+    local land, air, other = {}, {}, {}
+    local function eid(u) return tonumber(tostring(u:GetEntityId())) or 0 end
+    for _, f in st.factories do
+        if not Gone(f) and f:GetFractionComplete() == 1 and not EntityCategoryContains(categories.NAVAL, f) then
+            local fx, fz = PosOf(f)
+            if Dist(fx, fz, st.x, st.z) < 150 then
+                table.insert(EntityCategoryContains(categories.AIR, f) and air or land, { u = f, eid = eid(f) })
+            end
+        end
+    end
+    if not cmd then
+        for _, cat in { st.cats.radar, st.cats.tmd } do
+            for _, u in (st.brain:GetListOfUnits(cat, false) or {}) do
+                if not Gone(u) and u:GetFractionComplete() == 1 then
+                    local ux, uz = PosOf(u)
+                    if Dist(ux, uz, st.x, st.z) < 150 then table.insert(other, { u = u, eid = eid(u) }) end
+                end
+            end
+        end
+    end
+    local function byEid(a, b) return a.eid < b.eid end
+    table.sort(land, byEid)
+    table.sort(air, byEid)
+    table.sort(other, byEid)
+    local size = Fact(id).size
+    local n = 0
+    for _, list in (cmd and { land, air } or { air, other, land }) do
+        for _, r in list do
+            n = n + 1
+            if n > 6 then return nil end
+            local skip = EntityCategoryContains(categories.FACTORY, r.u) and AdjSkip(r.u) or {}
+            for _, p in AdjSpots(r.u, id, skip) do
+                if Free(st, id, p.x, p.z, size) and not AdjInExit(st, p.x, p.z, size) and R17Clear(st, p.x, p.z, size) then return p.x, p.z end
+            end
         end
     end
     return nil
@@ -1844,7 +1979,8 @@ local function AdjStructures(st)
     return list
 end
 
-AdjBest = function(st, id, cx, cz, reach)
+AdjBest = function(st, id, cx, cz, reach, clear)
+    -- ([r17-2b] `clear`: a test of the place that must pass too, given by r17AdjAll's FindPlace only, R17Clear)
     local size = Fact(id).size
     local mine = AdjCatSet(id)
     if not mine.STRUCTURE then return nil end
@@ -1896,7 +2032,7 @@ AdjBest = function(st, id, cx, cz, reach)
                     end
                 end
                 if not blocked and w >= kAdjMin and ((not bestW) or w > bestW + 0.001 or (math.abs(w - bestW) <= 0.001 and d < bestD)) then
-                    if Free(st, id, p.x, p.z, size) and not AdjInExit(st, p.x, p.z, size) then
+                    if Free(st, id, p.x, p.z, size) and not AdjInExit(st, p.x, p.z, size) and ((not clear) or clear(st, p.x, p.z, size)) then
                         best, bestW, bestD, bx, bz = true, w, d, p.x, p.z
                     end
                 end
@@ -2209,11 +2345,26 @@ local function TryPower(st, eng, nearBase)
         x, z = AdjPower(st, id)
         if x then st.adjPower = (st.adjPower or 0) + 1 end
     end
+    -- [r17-2b] (r17AdjAll, the lower levels: the generators AdjPower did not place go beside our factories, radars and
+    -- missile defences, as the development line's eco/power.lua places them; then FindPlace, whose AdjBest still looks
+    -- for a touching place worth having)
+    -- [r17-2b] (wave 1b: r17AdjAll's commander, its tier-1 generators to 5:00 in the rings, as before step 2b, with no
+    -- touching place: beside the factory they began a minute later and further out, and on SCMP_007 the commander's
+    -- second factory went to generators: one land factory to 5:17 against a5's two at 4:20 (seed spread, Apprentice:
+    -- 75 units at 10:00 against 120, the win at 22:17 against 14:50))
+    local early = st.L.r17AdjAll and st.tick < 3000 and Fact(id).tech <= 1 and Fact(eng:GetUnitId()).command
+    if (not x) and st.L.r17AdjAll and not early then
+        x, z = R17AdjPower(st, eng, id)
+        if x then
+            st.adjPower = (st.adjPower or 0) + 1
+            st.r17AdjGens = (st.r17AdjGens or 0) + 1
+        end
+    end
     if (not x) and st.L.r6Energy and Fact(id).mass < 1000 then
         x, z = Adjacent(st, id)
         if x then st.r6Adjacent = (st.r6Adjacent or 0) + 1 end
     end
-    if not x then x, z = FindPlace(st, id, st.x, st.z, 2, 14) end
+    if not x then x, z = FindPlace(st, id, st.x, st.z, 2, 14, early) end
     if not x and st.L.reclaim then x, z = FindPlace(st, id, st.x, st.z, 15, 26) end
     if not x then return Why(st, 'power: no place') end
     return Build(st, eng, 'power', id, x, z, 400)
@@ -5161,6 +5312,148 @@ local function JobBP(st, eng, needPower)
     st.lastWait = st.tick
 end
 
+-- [r17-2b] (r17AdjStore, the lower levels' engineer stage) the storages the development line builds for their
+-- adjacency, by an engineer that has no extractor, factory or defence to build (Job calls this after those):
+--   mass storage (eco/upgrades.lua's, priority 90): on a side of one of our finished tier-2 or tier-3 extractors (not one
+--     going up) within kR17StoreReach of the engineer, the place whose touching earns the most by the game's own buffs
+--     (AdjWorth both ways, over every finished building of ours it touches by the engine's rule, AdjTouch: a place
+--     between two extractors counts both), ties nearer home; from the first such extractor (as the development line
+--     with r13Spend / ecoLive); none in a mass stall, none with an enemy that fights within 40 of the place; one under
+--     way, two with the store over half; a part-built one nobody builds is finished first
+--   energy storage (eco/power.lua's Storage, priority 110): its count (one from 6:00 once a tier-2 extractor stands; from
+--     10:00 one more at 800, 2,500 and 6,000 energy a second; four at most; none with the mass store under 10%), a
+--     part-built one finished first, beside our generator of the most output (AdjEStorage), else near home
+local kR17StoreReach = 250
+local kR17StoreGross = { 800, 2500, 6000 }
+
+-- (can a mass storage stand exactly there: on the map, not over a mass point (Free keeps every building 3 off them, just
+-- where storage belongs), not on a place reserved or refused, not in a land factory's way out, no land unit of ours on
+-- it (R17Clear), and the engine agrees)
+local function R17StoreFits(st, sid, x, z, ssize)
+    if x < 8 or z < 8 or x > st.mapW - 8 or z > st.mapH - 8 then return false end
+    if st.bad[Key(x, z)] and st.bad[Key(x, z)] > st.tick then return false end
+    local half = (ssize + 2) / 2 - 0.01
+    for _, s in Spots.mass do
+        if math.abs(s.x - x) < half and math.abs(s.z - z) < half then return false end
+    end
+    for _, r in st.reserved do
+        local gap = (ssize + r.size) / 2 - 0.01
+        if math.abs(x - r.x) < gap and math.abs(z - r.z) < gap then return false end
+    end
+    if AdjInExit(st, x, z, ssize) then return false end
+    if not R17Clear(st, x, z, ssize) then return false end
+    return st.brain:CanBuildStructureAt(sid, Ground(x, z))
+end
+
+-- (a part-built one of ours of the category within reach of the engineer, while no build of that kind is under way: the
+-- engineer finishes it; true when it was sent)
+local function R17FinishPart(st, eng, cat, kind)
+    if Pending(st, kind) > 0 then return false end
+    local ex, ez = PosOf(eng)
+    local best, bestD, bestId
+    for _, u in (st.brain:GetListOfUnits(cat, false) or {}) do
+        if not Gone(u) and u:GetFractionComplete() < 1 then
+            local ux, uz = PosOf(u)
+            local d = Dist(ux, uz, ex, ez)
+            local id = tonumber(tostring(u:GetEntityId())) or 0
+            if d < kR17StoreReach and ((not bestD) or d < bestD or (d == bestD and id < bestId)) then best, bestD, bestId = u, d, id end
+        end
+    end
+    if not best then return false end
+    IssueClearCommands({ eng })
+    IssueRepair({ eng }, best)
+    eng.ReforgedJob = { kind = 'repair', tick = st.tick }
+    st.r17StoreFinish = (st.r17StoreFinish or 0) + 1
+    return true
+end
+
+local function R17MassStorage(st, eng)
+    if st.massRatio < 0.05 and st.massIn < st.massAsk then return false end   -- (a mass stall)
+    if Pending(st, 'storage') >= (st.massRatio > 0.5 and 2 or 1) then return false end
+    local ex, ez = PosOf(eng)
+    local anchors = {}
+    for _, m in st.mexes do
+        if not Gone(m) and m:GetFractionComplete() == 1 and Fact(m:GetUnitId()).tech >= 2 and not m:IsUnitState('Upgrading') then
+            local mx, mz = PosOf(m)
+            if Dist(mx, mz, ex, ez) < kR17StoreReach then table.insert(anchors, { u = m, x = mx, z = mz }) end
+        end
+    end
+    if not anchors[1] then return false end
+    if R17FinishPart(st, eng, st.cats.storage, 'storage') then return true end
+    local list = Choices(st, eng, 'storage')
+    local sid = list[Count(list)]
+    if not sid then return false end
+    local ssize = Fact(sid).size
+    -- (our finished buildings near enough to touch a place within reach)
+    local near = {}
+    for _, o in AdjStructures(st) do
+        if Dist(o.x, o.z, ex, ez) < kR17StoreReach + o.s + ssize then table.insert(near, o) end
+    end
+    local bestW, bestD, bestKey, bx, bz
+    for _, a in anchors do
+        for _, p in AdjSpots(a.u, sid, {}) do
+            local w = 0
+            for _, o in near do
+                if math.abs(o.x - p.x) <= (o.s + ssize) / 2 + 1 and math.abs(o.z - p.z) <= (o.s + ssize) / 2 + 1
+                    and AdjTouch(p.x, p.z, ssize, o.x, o.z, o.s) then
+                    w = w + AdjWorth(sid, o.id) + AdjWorth(o.id, sid)
+                end
+            end
+            if w >= kAdjMin then
+                local d = Dist(p.x, p.z, st.x, st.z)
+                local key = Key(p.x, p.z)
+                if (not bestW) or w > bestW + 0.001 or (math.abs(w - bestW) <= 0.001 and (d < bestD or (d == bestD and key < bestKey))) then
+                    if R17StoreFits(st, sid, p.x, p.z, ssize)
+                        and (st.brain:GetNumUnitsAroundPoint(st.cats.enemyFighting, Ground(p.x, p.z), 40, 'Enemy') or 0) == 0 then
+                        bestW, bestD, bestKey, bx, bz = w, d, key, p.x, p.z
+                    end
+                end
+            end
+        end
+    end
+    if not bx then return false end
+    if not Build(st, eng, 'storage', sid, bx, bz, 600) then return false end
+    st.r6Storages = (st.r6Storages or 0) + 1
+    st.r17StoreWorth = (st.r17StoreWorth or 0) + bestW
+    return true
+end
+
+local function R17EnergyStorage(st, eng)
+    if st.tick < 3600 or st.massRatio < 0.1 then return false end
+    local t2 = false
+    for _, m in st.mexes do
+        if not Gone(m) and m:GetFractionComplete() == 1 and Fact(m:GetUnitId()).tech >= 2 then t2 = true break end
+    end
+    if not t2 then return false end
+    local want = 1
+    if st.tick >= 6000 then
+        for i, g in kR17StoreGross do
+            if st.energyIn >= g then want = 1 + i end
+        end
+    end
+    want = math.min(4, want)
+    if st.brain:GetCurrentUnits(st.cats.estorage) + Pending(st, 'estorage') >= want then
+        -- (all wanted stand or are under way: a part-built one nobody builds is still finished)
+        return R17FinishPart(st, eng, st.cats.estorage, 'estorage')
+    end
+    if R17FinishPart(st, eng, st.cats.estorage, 'estorage') then return true end
+    local id = Best(st, eng, 'estorage')
+    if not id then return false end
+    local x, z = AdjEStorage(st, id)
+    if x then
+        st.adjEStorage = (st.adjEStorage or 0) + 1
+    else
+        x, z = FindPlace(st, id, st.x, st.z, 1, 8)
+    end
+    if not x then return false end
+    return Build(st, eng, 'estorage', id, x, z, 400)
+end
+
+local function R17Storages(st, eng)
+    if R17MassStorage(st, eng) then return true end
+    return R17EnergyStorage(st, eng)
+end
+
 local function Job(st, eng, isCommander)
     Release(st, eng)
     -- a job that came to nothing (the place was no good after all): not there again for a minute
@@ -5393,6 +5686,8 @@ local function Job(st, eng, isCommander)
     if TryFactory(st, eng) then return end
     if not isCommander and TryExperimental(st, eng) then return end
     if TryDefence(st, eng) then return end
+    -- [r17-2b] (r17AdjStore: the storages, after every priority build above: power, extractors, factories, defences)
+    if st.L.r17AdjStore and not isCommander and R17Storages(st, eng) then return end
     if piling and TryPower(st, eng, isCommander) then return end
     if lr and not isCommander and st.massRatio < 0.4 and TryReclaim(st, eng, lr, 5) then return end
     Help(st, eng)
@@ -5838,6 +6133,8 @@ local EcoApi = {
     -- (adjacency, flag adj: the sides of a factory not to build on, whether a place blocks a land factory's way out,
     -- the places touching a building, the best touching place within reach)
     AdjSkip = AdjSkip, AdjInExit = AdjInExit, AdjSpots = AdjSpots, AdjBest = AdjBest,
+    -- ([r17-2b] r17AdjGuard: none of our land units on a place or within a step of it)
+    R17Clear = R17Clear,
     Danger = Danger, R6Danger = R6Danger, EnemyNear = EnemyNear, Pending = Pending, Strength = Strength,
     BuildRate = BuildRate, Speed = Speed, PropMass = PropMass, Order = Order, Threat = Threat,
     Log = function(st, module, text) LOG(string.format('Reforged eco %s army %d: %s', module, st.index, text)) end,
@@ -6460,7 +6757,9 @@ local function Upgrades(st)
     local L = st.L
     Shed(st)
     -- (adjacency: mass storage round the tier-2 and tier-3 extractors)
-    if L.adj and not L.r6Up then R6Storage(st) end
+    -- [r17-2b] (not with r17AdjAll: R6Storage's builders are the core's base crew, which the lower levels have none of;
+    -- their storages are R17Storages', in Job)
+    if L.adj and not L.r6Up and not L.r17AdjAll then R6Storage(st) end
     if L.r6Up then
         R6UpHelp(st)
         R6Storage(st)
@@ -9214,11 +9513,26 @@ local function AdjReport(st)
     LOG(string.format("Reforged AI: army %d adjacency at %d:%02d: factories with generators touching %d of %d (%d bonuses), tier-2+ extractors with storage %d of %d (%d storages), generators with energy storage %d (%d); orders: generators by factories %d, mass storages %d, energy storages by generators %d; generators standing against a factory by position %d; places chosen by their worth %d (%.1f mass a second in all); adjacency bonuses on our buildings %d",
         st.index, math.floor(st.tick / 600), math.mod(math.floor(st.tick / 10), 60), facWith, facAll, facB, mexWith, mexAll, mexB,
         genWith, genB, st.adjPower or 0, st.r6Storages or 0, st.adjEStorage or 0, st.adjTouching or 0, st.adjPlaced or 0, st.adjWorth or 0, st.adjTotal or 0))
+    -- [r17-2b] (r17AdjAll's own counts, a line of its own: the line above is the development line's, unchanged)
+    if st.L.r17AdjAll then
+        LOG(string.format("Reforged AI: army %d r17 adjacency at %d:%02d: generators placed beside our buildings %d; mass storages standing %d (ordered %d, %.1f mass a second of bonus chosen), energy storages standing %d; part-built storages finished %d",
+            st.index, math.floor(st.tick / 600), math.mod(math.floor(st.tick / 10), 60), st.r17AdjGens or 0,
+            st.brain:GetCurrentUnits(st.cats.storage), st.r6Storages or 0, st.r17StoreWorth or 0,
+            st.brain:GetCurrentUnits(st.cats.estorage), st.r17StoreFinish or 0))
+    end
+    -- [r17-2b] (r17AdjGuard's counts, a line of its own; the first two under the test global ReforgedR17GuardCount only)
+    if st.L.r17AdjGuard then
+        LOG(string.format("Reforged AI: army %d r17 guards at %d:%02d: places moved in by the reach %d (from 40 or more out %d), refused for our units on them %d; touching places refused for our units: by a factory or generator %d, eco generators and energy storages %d, mass storage plans %d",
+            st.index, math.floor(st.tick / 600), math.mod(math.floor(st.tick / 10), 60), st.r17GReach or 0, st.r17GReachFar or 0,
+            st.r17GClear or 0, st.r17GPow or 0, st.r17GNext or 0, st.r17GStore or 0))
+    end
 end
 
 local function Status(st)
     local brain = st.brain
-    if st.L.adj then AdjReport(st) end
+    -- [r17-2b] (TEST ONLY: a test game's global ReforgedAdjReport has the count at every level, adjacency on or not; it
+    -- reads, it orders nothing: round-17-2b.md's "before" counts of the lower levels)
+    if st.L.adj or rawget(_G, 'ReforgedAdjReport') then AdjReport(st) end
     LOG(string.format("Reforged AI: army %d (%s) at %d:%02d: mass +%.1f (%d%%), energy +%.0f (%d%%), %d engineers, %d land + %d air factories (tech %d / %d), %d extractors, %d land army, %d attacks, %d retreats, %d reclaim jobs",
         st.index, st.L.name, math.floor(st.tick / 600), math.mod(math.floor(st.tick / 10), 60), st.massIn, math.floor(st.massRatio * 100),
         st.energyIn, math.floor(st.energyRatio * 100), Count(st.engineers), st.landFactories, st.airFactories,
