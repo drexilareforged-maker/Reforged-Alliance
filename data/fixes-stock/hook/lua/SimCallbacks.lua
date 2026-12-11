@@ -653,3 +653,54 @@ do
         return DoCallbackBeforeVanilla(name, data, units)
     end
 end
+
+-- [ui3] (ours, 2026-12-11; Q3-ui3) Giving to an ally, checked by the simulation (the game's Diplomacy panel sends these,
+-- and Reforged's score board; a changed interface could send anything). The game's own GiveResourcesToPlayer and
+-- GiveUnitsToPlayer are carried out only when:
+-- - the sender may command the army it gives from (OkayToMessWithArmy, as every other order);
+-- - the army it gives to is another army, an ally of the giver, not a civilian one, and neither is defeated;
+-- - for resources, each share is a fraction of what the giver has stored, from 0 to 1 (more is taken as all, less than
+--   nothing or not a number as nothing: the game's own takes "a fraction" times what is stored, so a share of -1 took
+--   from the ally and gave to the giver);
+-- - for units, only the giver's own units are given (the game's own looked at the first unit's army alone).
+-- Every case the game's own interface sends passes unchanged. In both Reforged and Vanilla games, as the engine's own
+-- fixes: it only refuses what no interface of the game sends.
+do
+    local function Army(v)
+        if type(v) ~= 'number' or v ~= math.floor(v) or v < 1 or v > table.getn(ArmyBrains) then return nil end
+        return v
+    end
+    local function Share(v)
+        if type(v) ~= 'number' or not (v > 0) then return 0 end
+        return v < 1 and v or 1
+    end
+    -- the giver and the ally when giving between them is allowed, else nil
+    local function Allies(data)
+        if type(data) ~= 'table' then return nil end
+        local from, to = Army(data.From), Army(data.To)
+        if not (from and to) or from == to or not OkayToMessWithArmy(from) then return nil end
+        if ArmyIsCivilian(to) or not IsAlly(from, to) then return nil end
+        if GetArmyBrain(from):IsDefeated() or GetArmyBrain(to):IsDefeated() then return nil end
+        return from, to
+    end
+    local DoCallbackBeforeGiving = DoCallback
+    function DoCallback(name, data, units)
+        if name == 'GiveResourcesToPlayer' then
+            local from, to = Allies(data)
+            if not from then return end
+            return DoCallbackBeforeGiving(name, { From = from, To = to, Mass = Share(data.Mass), Energy = Share(data.Energy) }, units)
+        elseif name == 'GiveUnitsToPlayer' then
+            local from, to = Allies(data)
+            if not from then return end
+            local own = {}
+            for _, u in (type(units) == 'table' and units or {}) do
+                if type(u) == 'table' and u.BeenDestroyed and not u:BeenDestroyed() and not u.Dead and u:GetArmy() == from then
+                    table.insert(own, u)
+                end
+            end
+            if table.getn(own) == 0 then return end
+            return DoCallbackBeforeGiving(name, { From = from, To = to }, own)
+        end
+        return DoCallbackBeforeGiving(name, data, units)
+    end
+end

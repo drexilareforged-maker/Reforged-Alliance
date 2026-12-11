@@ -2632,7 +2632,13 @@ end
 -- (the points of a cluster looked at: not looked at again for R12.lookAgain)
 local function R12Looked(S, x, z, tick)
     for _, p in (R12Points or {}) do
-        if Dist(p.x, p.z, x, z) <= R12.lookJoin then S.looked[p.name] = tick end
+        if Dist(p.x, p.z, x, z) <= R12.lookJoin then
+            -- [r17-tick] (the R12Looked fix, 2026-12-11: a raid can end before the raid's target search has made
+            -- S.looked (Extreme on SCMP_027, seed 777: 12 script errors a game, each one the rest of a thought lost);
+            -- made here only when it is written, so a game that never met the error makes nothing more)
+            if not S.looked then S.looked = {} end
+            S.looked[p.name] = tick
+        end
     end
 end
 
