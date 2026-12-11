@@ -704,3 +704,55 @@ do
         return DoCallbackBeforeGiving(name, data, units)
     end
 end
+
+-- [fixes] (2026-12-11, builder bugs2; clean-room sim.md F-sim-591) The original game's own callbacks take a request's
+-- data as it comes, and a missing unit or a wrong field raises a script error part way (SpawnPing's then leaves its
+-- lock on, so nobody's ping shows again). Here, in both modes (an honest request is never refused, so a game plays
+-- as before): the army a request acts for must be a real army number the sender may command (OkayToMessWithArmy); an
+-- army named as the other side must be a real army number; a self-destruct keeps only the living units the sender
+-- may command, each one; a ping needs its place and owner as numbers. A request left with nothing valid does nothing.
+-- (Gifts of units and resources: the give guard's block above.)
+do
+    local function ArmyNumber(n)
+        return type(n) == 'number' and n == math.floor(n) and n >= 1 and n <= table.getn(ArmyBrains)
+    end
+    local function OwnArmy(n) return ArmyNumber(n) and OkayToMessWithArmy(n) end
+    local guards = {
+        SetResourceSharing = function(data, units) return type(data) == 'table' and OwnArmy(data.Army), data, units end,
+        RequestAlliedVictory = function(data, units) return type(data) == 'table' and OwnArmy(data.Army), data, units end,
+        SetOfferDraw = function(data, units) return type(data) == 'table' and OwnArmy(data.Army), data, units end,
+        BreakAlliance = function(data, units)
+            return type(data) == 'table' and OwnArmy(data.From) and ArmyNumber(data.To), data, units
+        end,
+        ToggleSelfDestruct = function(data, units)
+            if type(data) ~= 'table' or type(data.units) ~= 'table' then return false end
+            local ids = {}
+            for _, id in data.units do
+                local u = (type(id) == 'string' or type(id) == 'number') and GetEntityById(id)
+                if u and u.GetArmy and not u.Dead and OkayToMessWithArmy(u:GetArmy()) then table.insert(ids, id) end
+            end
+            if table.getn(ids) == 0 then return false end
+            local copy = {}
+            for k, v in data do copy[k] = v end
+            copy.units = ids
+            return true, copy, units
+        end,
+        SpawnPing = function(data, units)
+            if type(data) ~= 'table' or type(data.Owner) ~= 'number' or type(data.Location) ~= 'table' then return false end
+            for i = 1, 3 do
+                if type(data.Location[i]) ~= 'number' then return false end
+            end
+            return true, data, units
+        end,
+    }
+    local DoCallbackBeforeChecks = DoCallback
+    function DoCallback(name, data, units)
+        local guard = guards[name]
+        if guard then
+            local ok, checkedData, checkedUnits = guard(data, units)
+            if not ok then return end
+            return DoCallbackBeforeChecks(name, checkedData, checkedUnits)
+        end
+        return DoCallbackBeforeChecks(name, data, units)
+    end
+end
