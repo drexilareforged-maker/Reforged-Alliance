@@ -71,7 +71,7 @@ b655b26bf0df158e763f516aefc82faae81bdaa9213585a406bfa2be77515e01         837  th
 4f0d4e2a859b64bcb15036a3383f0e7b24804c99ee56e2546b551e22e36c5abf         891  ui/data/stock/hook/lua/ui/game/commandmode.lua
 75e05f731089bc5aa06659bcb970ef80852b4b4dfe00ee287d4cf28eaaf47adc         919  render/framegen_check.h
 d57f21406c04bd6df2fa2f49739f4c7b112fac09fe82ae42851c3bac44c018cb         931  tools/compare_rules_log.py
-3774461c36fbea5e9b8e9a2b87c5d89b314f23cfeb23c77c46934516d472a308         932  EXCLUDED.md
+63bade89c65e13fd501e145d8170715189799d222cfcea26f7ea8c0ee41a25a1         932  EXCLUDED.md
 3d8e924edf7c60262a2375cb606a5360af3b17eb0c65fd5787fa1bc3a98e0f5a         945  third_party/tracy/client/TracyCallstack.h
 c17da9876afa7a998f4e1e53ba053d65a9014d795346f95f6e29f9bc5e0c62bf         950  third_party/lua/ltm.h
 2bdd000822bb075d69b6402960498d7b32bb87c0d8f78e815664f0f105a77fb0         955  ui/tests/maps/lobby_test/lobby_test_options.lua
@@ -458,14 +458,13 @@ df135ebabd20c0a4ea441dec6cf2bb1f84ce886590f7c866151dac49540fe037        4655  ui
 eb8ffd372646de14fd8574879440bb5b2ee7520b4dbbf059ccc3b1e862b05df0        4672  ui/data/reforged/fightdata.lua
 6a396c1a00ce1f34bfadb518df51eb04899972515cf9c524dd652d3a8afb7291        4699  src/script/threads.h
 0292b1b66db3c122a532ba04316c885e27396d234bfacf96926f7d79f455cdc4        4711  ui/tests/sound_device.lua
-9d9214b890b433681456433c95bb67a1bd410b95f53704d0c925e1e961aa8620        4720  ui/data/stock/hook/lua/ui/game/gameresult.lua
 ee9d3465ae60e10db35360f19d0be85535ee0464385581af80acccdd1972d444        4746  third_party/tracy/client/TracySysPower.cpp
 40530b2fc02783b122b5b430b0cefc3b06dfed25670177d8842c1fd1885b5c6f        4746  ui/tests/prefs_import.lua
 860844e01949d9d076eb98d54c7c7d8478fe2e0bdc56dc5a2fd6f31515292bab        4757  ui/tests/watch_defeat.lua
 1a4206254c1fd5978cb05db6e071ceac1d1289aa6cedf217a397fa5868492bdf        4767  render/dof.h
 891192c74a20a06d5f83257f02b8b70c1837eb08e18acd113da3cc96f6962d7c        4783  render/third_party/fsr3/ffx_frameinterpolation_reconstruct_dilated_velocity_and_previous_depth.h
 619d47c4b924f8b20d74d249a9f151c1714522a4ff5f1c307a75cb790b4720fe        4813  ui/tests/reforged_queueorders_click.lua
-31192c6b59f5c7021f0a1f10571f0dd6f3283a0b81db261a20275a15bf317777        4834  README.md
+eaa5bcb462c5713f3de78d203d845e9e4f1bdd5a81e2c105d7103a5357e5dbb2        4834  README.md
 bb6a091fd928dcc20848592ac61c8b099fe432bf850c6ec04aae87ed04a65aac        4845  ui/tests/reforged_queueorders_split.lua
 407a0d54e4409fd9079a15d64cc3d7d6aa81efc0731d7780bfa6536507f5847c        4852  docs/ui-window.md
 cb5876045c7500570d5d9692c83cfd77954a740af535f12f47eeabf3caf40b0f        4903  ui/tests/options_preview.lua
@@ -480,6 +479,7 @@ d8d889813e70dbb272ff70d58c8469fc2409702512fc5c07014a9d3b77552a0e        4986  th
 66c07c0750e775f76547cb951286fdb853ce59d7326561a47bba1a42233c0a41        5000  render/tracks.h
 da63d28b3f62ca466918363072c6d361d3db25ecd16137767c70b07423934723        5019  ui/tests/keybind_import.lua
 47b2a3b547690946303ce64aef3701dba1cdc347e3eb773dc3816cd198aad2dd        5023  render/shafts.cpp
+789492ce4715f5422fbd8f0709070e14dce49a3269eb4c67162533d8ef743bb5        5024  ui/data/stock/hook/lua/ui/game/gameresult.lua
 dd79d73d7894880efee39f641d4a6f01fc080a1f8d3016713b7a37c678b263ca        5025  data/fixes-stock/hook/lua/victory.lua
 bfab5283d3b50b1f334c249246bc884502fb95dc0ebc75a3ecaf897612120d9b        5044  render/fsr3.h
 15a55b556f3f4b6c640b21297fd90d95256a63a18f8b608ae2a1bcb48effc4da        5052  ui/tests/uimod.lua
@@ -1295,7 +1295,7 @@ aa14ed8f8317336118682bf777ce89fa9d1d2eb5933be2f67356c6221cefce7b      260722  ui
 effdbcb5e2a6c5c6fa766db67b00e4fbda0efa26e6dfd0f09e36cce98a4dc268      261874  ui/REQUESTS.md
 7ddb8385fa50735a838735428ad94077b0a79c92bb6774a1fa1ff141c492897f      262694  docs/images/showcase/32_scenery_snow.jpg
 a295499b897bb174d93813c07472bcee7aff524a7e4c44126032f9b8d4c68933      269576  docs/images/showcase/30_scenery_rock_hill.jpg
-cdf64e6fdac9a18c312ae2772fc06a6ec8a3a8f77a803ddb5f1e0888c362afb7      279579  CHANGES-Reforged.md
+002e13f75d15727efd46aab5676dd1b899140af84f38ca2c814b3d6795402e50      280343  CHANGES-Reforged.md
 594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3      283010  ui/third_party/stb/stb_image.h
 5b17445b19dc1cda92713d4473298313d3e118bc512c2706fdf95f357a122ab3      287951  docs/images/showcase/20_shields_night.jpg
 a5c6424496944fc1928037bcf551f15ba9a61e8bfe2356d838136689208de446      289068  docs/images/showcase/31_scenery_rain.jpg

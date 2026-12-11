@@ -25,11 +25,9 @@ local function RemasterKeepScoreButton()
     if RemasterTabsWrapped then return end
     RemasterTabsWrapped = true
     local tabs = import("/lua/ui/game/tabs.lua")
-    local origChanged = tabs.FocusArmyChanged
-    if type(origChanged) ~= 'function' then
-        WARN("FA Remastered: Watch after Defeat: tabs.lua has no FocusArmyChanged: the Score button may go when the view is freed")
-        return
-    end
+    local origChanged = rawget(tabs, 'FocusArmyChanged')
+    -- (the game's own tabs.lua has none: nothing then takes the mode texts away, and there is nothing to keep back)
+    if type(origChanged) ~= 'function' then return end
     tabs.FocusArmyChanged = function()
         if RemasterOwnChange and GetFocusArmy() == -1 then
             RemasterOwnChange = false
@@ -66,10 +64,14 @@ function DoGameResult(armyIndex, result)
         if GetFocusArmy() == -1 and not SessionIsGameOver() then
             RemasterWatchAfterDefeat.state = 'watching'
             LOG("FA Remastered: Watch after Defeat: the view is free over the whole map")
-            local announced = pcall(function()
+            -- (the announcement grows out of the score panel and goes back into it: the game's own needs a control
+            -- there, and with none it failed at every frame of its opening)
+            local panel = import("/lua/ui/game/score.lua").controls
+            local goal = panel and panel.bgTop
+            local announced = goal and pcall(function()
                 import("/lua/ui/game/announcement.lua").CreateAnnouncement(
                     "You now watch the whole map",
-                    nil,
+                    goal,
                     "Click an army's name in the score list to see through its eyes")
             end)
             if not announced then print("You now watch the whole map") end
