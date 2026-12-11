@@ -3051,6 +3051,11 @@ bool D3D12Device::MakePipelineWith(const PipelineDesc& desc, PipelineRec* out, s
       bt.BlendEnable = TRUE;
       bt.DestBlend = bt.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
       break;
+    case Blend::PremultipliedSquaredAlpha:  // [shieldlook]
+      bt.BlendEnable = TRUE;
+      bt.SrcBlendAlpha = D3D12_BLEND_SRC_ALPHA;
+      bt.DestBlend = bt.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+      break;
     case Blend::Additive:
       bt.BlendEnable = TRUE;
       bt.SrcBlend = D3D12_BLEND_SRC_ALPHA;

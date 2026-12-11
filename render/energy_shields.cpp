@@ -46,7 +46,8 @@ cbuffer Shields : register(b1) {
   float4 shellGround;              // [clearshell] the map's ground (groundHeights): x, y its width and height; z: world units of
                                    // its heights' largest value (0: not bound); w: how far above it a thing stands up
   float4 shellGlint;               // [shellglint] x: how strong the sun's mirror image on the lit shell; y: 1 = also while the
-                                   // sun is low (as before)
+                                   // sun is low (as before); z: [rainhits]; w: [shieldlook] how much of the shells shows at rest
+                                   // (the player's Shield Opacity, EnergyShields::opacity: 1 as made)
 };
 cbuffer Bubble : register(b2) {
   float4 row0, row1, row2;  // the dome's model -> world
@@ -100,6 +101,9 @@ static const float kSpeed = 1.5;
 static const float kLife = 1.9;
 static const float kSpacing = 0.17;  // radians between a hit's crests
 static const float kWidth = 0.035;   // a crest's width, radians
+// [shieldlook] what the energy shield shows at rest at the Shield Opacity of 100: 0.28 of the look as first made (a player's
+// report on ui-57: it hid too much of what is under it); the hit's light is not scaled
+static const float kRestShown = 0.28;
 
 // At a point of the shell (n: its way out from the centre): how high the rings stand there (h), which way the shell
 // leans along itself there (lean: away from a hit where a crest rises toward the point, unit-less), and how much
@@ -312,6 +316,7 @@ float4 LitShell(VOut i, float3 n, float3 v) {
   float3 cellN = n;
   float3 base = 0;  // [basepattern] the base game's look of it (its light), and its see-through
   float baseAlpha = 0;
+  float baseCover = 0;  // [shieldlook] (how much of what is behind the base game's look hides: 0 for the Seraphim's, which adds)
   [branch] if (info.w > 0.5) {
     float cell, border;
     float3 middle;
@@ -332,8 +337,8 @@ float4 LitShell(VOut i, float3 n, float3 v) {
     float3 aside = normalize(cross(abs(n.y) < 0.99 ? float3(0, 1, 0) : float3(1, 0, 0), n));
     T = dot(T, T) > 1e-12 ? normalize(T) : aside;
     B = dot(B, B) > 1e-12 ? normalize(B) : cross(n, aside);
-    float4 baseLook = OriginalShieldLook(whose, i.uv, n, T, B, -v, time, health, true, albedoMap, normalsMap, specularMap, secondaryMap,
-                                     environmentSky);
+    float4 baseLook = OriginalShieldLook(whose, i.uv, n, T, B, -v, time, health, true, false, baseCover, albedoMap, normalsMap,
+                                         specularMap, secondaryMap, environmentSky);
     base = ToLinear(baseLook.rgb);
     baseAlpha = baseLook.a;
     lines = saturate(dot(base, float3(0.2126, 0.7152, 0.0722)) * 2);
@@ -395,13 +400,23 @@ float4 LitShell(VOut i, float3 n, float3 v) {
   float far = info.y < 0.5 ? lerp(shellRest.x, 1, smoothstep(-0.12, 0.0, dot(m, v))) : 1;
   // (the haze less where it is seen face on, where the units inside are looked at, than toward the rim, where it gives the
   // dome its shape: up to twice as much there)
-  float veil = hex > 0 ? lerp(shellLook.x, min(1, shellLook.x * 2), pow(1 - nDotV, 2.5)) * far : 1, restLines = hex > 0 ? shellLook.w * far : 1;
-  float3 glow = tint * (lines * ((0.12 + 0.9 * rim) * pulse * night * hex * restLines + h * 2.2 * frameInfo.w + flare * 2.5) * on + lines * weak * weak * weak * 0.7 * on * tint * hex +
-                        (1 - lines) * ((h * 0.55 * frameInfo.w + flare * 0.9) * on ) * tint + spark * 4 * (tint * 0.6 + 0.4) +
-                        lines * drizzle * 0.35 * (tint * 0.6 + 0.4));
+  // [shieldlook] (2026-12-11, a player's report on ui-57: the shields hid too much) the other factions' far sides as the hex
+  // shell's: shellRest.x of their look at rest, seen through the near side from outside (the base game draws the Aeon's, the
+  // Cybran's and the Seraphim's from their near side alone); both at full laid two layers over all that stands inside.
+  float veil = hex > 0 ? lerp(shellLook.x, min(1, shellLook.x * 2), pow(1 - nDotV, 2.5)) * far : far, restLines = hex > 0 ? shellLook.w * far : far;
+  // [shieldlook] what it shows at rest goes by the player's Shield Opacity (shellGlint.w, 1 as made); what a hit and a
+  // weakening light stays as made, so that a hit reads as before
+  float shown = shellGlint.w * kRestShown;
+  float3 glowRest = tint * (lines * (0.12 + 0.9 * rim) * pulse * night * hex * restLines * on + spark * 4 * (tint * 0.6 + 0.4) +
+                            lines * drizzle * 0.35 * (tint * 0.6 + 0.4));
+  float3 glowHit = tint * (lines * (h * 2.2 * frameInfo.w + flare * 2.5) * on + lines * weak * weak * weak * 0.7 * on * tint * hex +
+                           (1 - lines) * ((h * 0.55 * frameInfo.w + flare * 0.9) * on) * tint);
   // [hitpatterns] (light along its own lines where a hit's rings pass and where it struck; faint at rest, toward the rim)
-  glow += tint * (hitLines * ((h * 3.2 * frameInfo.w + flare * 3.5) * crackle * on + 0.05 * rim * night) + glyph * 1.6 * tint) * (tint * 0.5 + 0.5);
-  glow *= 1 - 0.5 * nDotV * nDotV;  // (less where seen face on, where the units inside are looked at)
+  glowRest += tint * (hitLines * 0.05 * rim * night) * (tint * 0.5 + 0.5);
+  glowHit += tint * (hitLines * (h * 3.2 * frameInfo.w + flare * 3.5) * crackle * on + glyph * 1.6 * tint) * (tint * 0.5 + 0.5);
+  float faceOn = 1 - 0.5 * nDotV * nDotV;  // (less where seen face on, where the units inside are looked at)
+  glowRest *= faceOn;
+  glowHit *= faceOn;
   // the world's light on it
   float shadow = SunShadow(i.world, N) * CloudShadow(i.world);
   float3 sun = ToLinear(sunColor) * (lightMultiplier * modern.x);
@@ -429,12 +444,15 @@ float4 LitShell(VOut i, float3 n, float3 v) {
   float3 lit = lines * tint * (sun * nDotL * shadow * 0.06 + SkyAmbient(N) * 0.08);
   // (its faction's colour toward its rim, as the plain bubble's: the shield reads as its side's from afar)
   float edge = pow(1 - nDotV, 2.5);
-  float pattern = hex > 0 ? lines * (0.08 + 0.25 * rim) * restLines : baseAlpha * 0.8 + (hitLines * (h + flare) * 0.3 + glyph * 0.3) * on;
-  float alpha = saturate((0.012 + fresnel * lerp(0.35, 0.45, hex) + edge * lerp(0.12, 0.22, hex)) * veil + pattern + (h * 0.12 + flare * 0.15) * on + spark * 0.3 +
-                         lines * drizzle * 0.04) *
-                lerp(0.6, 1, dark);
-  float3 color = (sky * fresnel * lerp(0.5, 1, hex) + small + tint * ((0.03 + 0.9 * edge) * night * (0.06 + 0.22 * edge) / 0.28)) * veil + glint * far +
-                 lit * restLines + glow + base * (2.5 * baseAlpha) * night;
+  // ([shieldlook] the base game's look hides what it hides there, baseCover: the Seraphim's adds its light and hid nothing
+  // in the base game, where its alpha only weighs that light; it had been taken as its see-through)
+  float pattern = hex > 0 ? lines * (0.08 + 0.25 * rim) * restLines : baseCover * 0.8 * far;
+  float patternHit = hex > 0 ? 0 : (hitLines * (h + flare) * 0.3 + glyph * 0.3) * on;
+  float alphaRest = (0.012 + fresnel * lerp(0.35, 0.45, hex) + edge * lerp(0.12, 0.22, hex)) * veil + pattern + spark * 0.3 + lines * drizzle * 0.04;
+  float alpha = saturate(alphaRest * shown + patternHit + (h * 0.12 + flare * 0.15) * on) * lerp(0.6, 1, dark);
+  float3 colorRest = (sky * fresnel * lerp(0.5, 1, hex) + small + tint * ((0.03 + 0.9 * edge) * night * (0.06 + 0.22 * edge) / 0.28)) * veil + glint * far +
+                     lit * restLines + glowRest + base * (2.5 * baseAlpha) * night * far;
+  float3 color = colorRest * shown + glowHit;
   // (with its texture's pattern: all of it stutters below two fifths, as the plain bubble's)
   float stutter = info.w > 0.5 ? 0 : saturate((CloudNoise(float3(time * 6, info.z, 0.5)) - 0.55) * 5) * saturate((0.4 - health) * 5);
   color *= 1 - 0.6 * stutter;
@@ -528,7 +546,7 @@ float4 InsidePS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   // brighten in its colour what is lit already, and the ground's own colours turn a blue light green; by night, when
   // little is lit, it adds a little of its own)
   const float3 luma = float3(0.2126, 0.7152, 0.0722);
-  float amount = saturate(strength * 0.22 * frameInfo.z);
+  float amount = saturate(strength * 0.22 * frameInfo.z * shellGlint.w * kRestShown);  // ([shieldlook] by the Shield Opacity)
   float3 hue = light / max(dot(light, luma), 1e-4);
   float night = skyZenith.w > 0.5 ? skyHorizon.w : 0;
   // [litshell] where the shell meets the ground and what stands in it, a line of its light
@@ -541,7 +559,7 @@ float4 InsidePS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     // and drew a second ring inside the dome)
     float side = dot(normalize(q.xyz / q.w - sphere.xyz), normalize(cameraPosition - sphere.xyz));
     float far = info.y < 0.5 ? lerp(shellRest.x, 1, smoothstep(-0.25, 0.25, side)) : 1;
-    contact = tintHealth.rgb * (exp(-off / (0.15 + 0.008 * sphere.w)) * shellLook.z * 0.5 * dim * far);
+    contact = tintHealth.rgb * (exp(-off / (0.15 + 0.008 * sphere.w)) * shellLook.z * 0.5 * dim * far * shellGlint.w * kRestShown);  // ([shieldlook])
   }
   return float4(lerp(seen, dot(seen, luma) * hue, amount) * (1 + 0.3 * amount) + light * (0.01 * night * frameInfo.z) + contact, 1);
 }
@@ -573,7 +591,7 @@ float4 ShellPS(VOut i) : SV_Target {
   // (half as much of it where the shell is seen face on: that is where the units inside are looked at)
   float faceOn = abs(dot(n, v));
   glow *= 1 - 0.5 * faceOn * faceOn;
-  return float4((plain * alpha + glow) * (1 - 0.6 * stutter), alpha);
+  return float4((plain * alpha * shellGlint.w + glow) * (1 - 0.6 * stutter), saturate(alpha * shellGlint.w));  // ([shieldlook] Shield Opacity)
 }
 
 #if FX_MIRROR
@@ -797,6 +815,7 @@ bool EnergyShields::Lay(const View& view, float* frame) {
   look[12] = groundWidth_, look[13] = groundHeight_, look[14] = ground ? groundUnit_ : 0.0f, look[15] = 0.15f;
   look[16] = std::max(sunGlint, 0.0f), look[17] = lowSunGlint ? 1.0f : 0.0f;  // [shellglint]
   look[18] = rainFromHits ? 1.0f : 0.0f;  // [rainhits] (shellGlint.z)
+  look[19] = std::clamp(opacity, 0.0f, 2.0f);  // [shieldlook] (shellGlint.w)
   return true;
 }
 

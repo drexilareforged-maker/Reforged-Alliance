@@ -126,6 +126,7 @@ void WorldLooks(render::World& w, const LookSettings& looks, bool photoLook) {
   // (Shield Bending: Off nothing bent; Subtle a little, units under the shield never; Full everything behind, as 10-28)
   w.energy.bend = looks.shieldBend <= 0 ? 0.0f : looks.shieldBend == 1 ? 0.35f : 1.0f;
   w.energy.steadyUnits = looks.shieldBend <= 1;
+  w.shieldOpacity = std::max(0.0f, std::min(1.5f, looks.shieldOpacity));  // ([shieldlook] Shield Opacity: every look)
   // (Unit Glow at Night: at 1 the glow as before the big test, all of it)
   const float glow = std::max(0.0f, std::min(1.0f, looks.unitGlow));
   w.hullGlow = glow;

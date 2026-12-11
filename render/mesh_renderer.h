@@ -152,6 +152,10 @@ class MeshRenderer {
   // procedurally at any size, sharp at any zoom, in place of its 256-pixel texture stretched over the gate. False: the
   // original's textures, as before. The world sets it (World::remasteredGate) each frame.
   bool remasteredGate = false;
+  // [shieldlook] How much of a shield's bubble shows at rest (the player's Shield Opacity; World::shieldOpacity each frame):
+  // 1 as the look has it (the original look: as the game draws it), 0 none, up to 2 more; it scales the bubble's colour and
+  // how much of what is behind it hides. The flash where it is hit is not touched.
+  float shieldOpacity = 1;
   // Motion (motion.h). With `motion` on, every model added with a key keeps its place and bones from one
   // frame to the next, and DrawMotion (after the scene's passes) draws those the scene drew where they are,
   // writing where they were the frame before: last frame's place minus this frame's in the picture's 0..1,
@@ -413,6 +417,8 @@ class MeshRenderer {
   gfx::Pipeline pipeline_, blended_, leaves_, shadow_, glass_, dome_, adding_;
   gfx::Pipeline glassRgb_, domeRgb_;  // the same two writing the colour alone (ModelLod::rgbOnly)
   gfx::Pipeline ghost_;               // [glitches] a building's see-through ghost (SeeThroughGhost): blended, its back faces left out
+  gfx::Pipeline shield_, shieldRgb_;  // [shieldlook] a shield's bubble: premultiplied (its colour laid over or added), and the colour alone
+  gfx::Pipeline shieldOriginal_;      // [shieldlook] in the original look: its glow (the picture's alpha) as the original's blending writes it
   gfx::Pipeline prepass_, prepassLeaves_;  // (depthPrepass: depth alone, the scene's samples)
   gfx::Pipeline laid_, laidLeaves_;        // (depthPrepass: then the full shading, writing no depth)
   // two of the game's lookup textures for the original look (where the game's files have them):
@@ -481,6 +487,7 @@ class MeshRenderer {
   struct RunSetup {
     bool shadowPass = false, glass = false, prepass = false, blasts = false, plants = false, snowing = false;
     bool ghosts = false;  // [glitches] (the see-through pass has see-through ghosts: their depth laid first)
+    bool originalLook = false;  // [shieldlook] (the view's look is the original's: shieldOriginal_ for a shield's bubble)
     float snowK[12] = {};
     int cardPass = -1;  // [gpuscenery] (the card's pass the card runs are of)
   };

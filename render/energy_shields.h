@@ -98,6 +98,12 @@ class EnergyShields {
   // a ring running out from each, more of them the harder it rains (energy_shields.cpp, RainHits). False: the shimmer all
   // over the upper side, as on 2026-11-03 (viewer --energy-rain all). (With rainShimmer 0, as Classic1028, neither.)
   bool rainFromHits = true;
+  // [shieldlook] (2026-12-11, a player's report: the shields hid too much of what is under them) How much of a shell shows at
+  // rest, the player's Shield Opacity (World::shieldOpacity): its haze, lines, glint, pattern and see-through, and the tint
+  // and the ground line it lays inside, scaled; 0 none, 1 as made, up to 2. What a hit and a weakening light is not scaled
+  // (the hits read as before). Also since then: the Aeon's, the Cybran's and the Seraphim's far sides at farSide as the
+  // UEF's hex shell's, and the Seraphim's base look adding its light, hiding nothing behind it (original_shield.h).
+  float opacity = 1;
   void Classic1028() {
     bend = 1, veil = restLines = farSide = restShimmer = contactGlow = 1, weakFlicker = 0.85f, weakFlickerRate = 9;
     rainSparks = 1, rainShimmer = 0, steadyUnits = softHorizon = false;

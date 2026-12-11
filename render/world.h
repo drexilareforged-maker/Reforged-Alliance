@@ -970,6 +970,11 @@ class World {
   // weakens, and its light falls on what is inside it. Drawn by `energy` (at the end of the class) in place of the
   // plain bubble (not for the effects stand's original side). Modern look; off by default.
   bool energyShields = false;
+  // [shieldlook] Shield Opacity (2026-12-11, a player's report on ui-57: "the shields aren't see-through enough"): how much
+  // of a shield's bubble shows at rest, in every look: 1 as the look has it (the original look's as the game draws it), 0
+  // none, up to 2. Handed each frame to the model renderer (MeshRenderer::shieldOpacity) and the energy shields
+  // (EnergyShields::opacity); the flash where a shield is hit is not touched.
+  float shieldOpacity = 1;
   // [shieldhit] Personal shields at rest (Chris, 2026-11-09, of the Dragonite's after its lattice was made finer: "just
   // needs to be off unless hit"). A unit whose script has put its personal shield's mesh on it (a commander's upgrade, an
   // Obsidian, a Harbinger, a mod's Dragonite) is drawn in the modern look with its faction's shield light along its

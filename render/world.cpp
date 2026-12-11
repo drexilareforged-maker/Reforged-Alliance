@@ -3144,6 +3144,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   // leaves the sparks under way as they are
   buildNow_ = remasteredBuild && look == Look::Modern && effectsLook == EffectsLook::Remastered && !sidePicture;
   meshes.remasteredGate = remasteredGate && look == Look::Modern && effectsLook == EffectsLook::Remastered;  // [glitches]
+  meshes.shieldOpacity = energy.opacity = std::clamp(shieldOpacity, 0.0f, 2.0f);  // [shieldlook]
   build.Begin(clock, buildNow_, sidePicture);
   meshes.remasteredBuild = buildNow_ && meshes.PrepareBuild();
   // (unitsfx) the real exhausts (exhausts.h): the effects hand this frame's engines' beams to them while they are on

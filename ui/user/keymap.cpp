@@ -325,6 +325,7 @@ const std::vector<const char*>& ConsoleNames() {
         "remaster_photo_look", "remaster_low_latency", "remaster_photo_mode", "remaster_season", "remaster_color_vision",
         "remaster_palette", "remaster_timeline", "remaster_follow_cam", "remaster_lamp_colour", "remaster_scorch",
         "remaster_ocean_glitter", "remaster_shore_soak", "remaster_shield_bend", "remaster_unit_glow", "remaster_sharpen",
+        "remaster_shield_opacity",  // ([shieldlook])
         "remaster_gateway", "remaster_ghost_look", "remaster_guide", "remaster_cloak_look", "remaster_stealth_veil",
         "remaster_sea_sparkle", "remaster_unit_detail", "remaster_cloud_layout", "remaster_storm_clouds", "remaster_night_sky",
         "remaster_menu_background", "remaster_menu_sound", "remaster_haze_mist", "remaster_warpin_colours",
@@ -450,6 +451,9 @@ int l_LooksForTests(lua_State* L) {
   lua_rawset(L, -3);
   lua_pushstring(L, "shieldBend");
   lua_pushnumber(L, looks.shieldBend);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "shieldOpacity");  // [shieldlook]
+  lua_pushnumber(L, looks.shieldOpacity);
   lua_rawset(L, -3);
   lua_pushstring(L, "cloudLayout");  // (0 Even, 1 Mixed, 2 Varied; "cloudMix" above: any but Even)
   lua_pushnumber(L, looks.cloudLayout);
@@ -1686,6 +1690,10 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
       if (v.rfind("OFF", 0) == 0 || v == "0") looks.shieldBend = 0;
       else if (v.rfind("SUBTLE", 0) == 0 || v == "1") looks.shieldBend = 1;
       else if (v.rfind("FULL", 0) == 0 || v == "2") looks.shieldBend = 2;
+      return;
+    }
+    if (key == "REMASTER_SHIELD_OPACITY") {  // ([shieldlook] Shield Opacity: 0..1.5, 1 as the look has it)
+      if (!value.empty()) looks.shieldOpacity = std::max(0.0f, std::min(1.5f, static_cast<float>(std::atof(value.c_str()))));
       return;
     }
     if (key == "REMASTER_UNIT_GLOW" || key == "REMASTER_SHARPEN") {  // (Unit Glow at Night, Sharpen: 0..1)

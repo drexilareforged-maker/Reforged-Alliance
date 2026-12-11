@@ -125,7 +125,8 @@ cbuffer MeshKind : register(b3) {
   float4 kind3; // x: how much it sways in the wind (0: not at all); y: 1 / its height in model units;
                 // z: the model's lowest point and w: 1 / its whole height, in model units (for building)
   float4 kind4; // x: 1 = wreckage, 2 = liquid metal (the Aeon's pool) (a nuke's ball of fire: 1 = the remastered
-                // look's, from the visuals track's textures); y, z, w: a shield's tint (a nuke's shell: how
+                // look's, from the visuals track's textures; [shieldlook] a shield's bubble: how much of it shows at rest,
+                // MeshRenderer::shieldOpacity); y, z, w: a shield's tint (a nuke's shell: how
                 // often its texture repeats, how fast it slides, from what age it fades)
   float4 kind5; // x: 1 = the Cybran's highlight lookup is there; y: 1 = the Seraphim's mirror ramp is there;
                 // w: 1 = the visuals track's lattice for this faction's personal shields is there (shieldPatterns),
@@ -803,21 +804,34 @@ float4 Shade(VOut i, bool front) {
     return float4(glow, slab.a * saturate(i.color.a) * 0.28);
   }
   if (kind.y > 2.5) {
+    // [shieldlook] (drawn by the shields' own pipelines, shield_ and shieldRgb_: premultiplied, the colour times how much
+    // of it shows, and how much of what is behind it hides; kind4.x: the player's Shield Opacity, 1 as the look has it)
+    float shown = kind4.x;
+    float3 sideN = normalize(i.normal);  // (the dome's own normals point out: Sphere01's, every one)
+    bool back = dot(sideN, cameraPosition - i.world) < 0;
     // [ogshield] the original look: each faction's bubble as the game draws it (OriginalShield)
-    [branch] if (look < 0.5)
-      return OriginalShieldLook(int(kind2.x + 0.5), i.uv.xy, normalize(i.normal), normalize(i.tangent), normalize(i.binormal),
-                                normalize(i.world - cameraPosition), time, 1, false, albedoMap, normalsMap, specularMap, secondaryMap,
-                                environmentMap);  // (original_shield.h)
+    [branch] if (look < 0.5) {
+      float cover;
+      float4 og = OriginalShieldLook(int(kind2.x + 0.5), i.uv.xy, sideN, normalize(i.tangent), normalize(i.binormal),
+                                     normalize(i.world - cameraPosition), time, 1, false, back, cover, albedoMap, normalsMap, specularMap,
+                                     secondaryMap, environmentMap);  // (original_shield.h)
+      // (its colour as the original's 8-bit picture takes it, 0..1; premultiplied: what is behind keeps 1 - cover)
+      return float4(saturate(og.rgb) * (og.a * shown), saturate(cover * shown));
+    }
     // a shield's bubble: a faint shell in its faction's tint, stronger where it is seen edge on,
     // with its texture's pattern drifting over it at two sizes against each other
-    float rim = pow(1 - abs(dot(normalize(i.normal), normalize(cameraPosition - i.world))), 2.5);
+    float rim = pow(1 - abs(dot(sideN, normalize(cameraPosition - i.world))), 2.5);
     float pattern = saturate(albedoMap.Sample(samplerLinear, i.uv.xy * 3 + float2(0.01, 0.03) * time).r *
                              albedoMap.Sample(samplerLinear, i.uv.xy * 7 - float2(0.02, 0.013) * time).g * 2.5);
     // (by night much less of its own light, and less of it in the way: an eye opened for the dark
     // would otherwise see a white dome and nothing in it)
     float dark = falling.w > 0 ? falling.w : 1;
     float3 tint = kind4.yzw * (dark * lerp(0.35, 1, dark));
-    return float4(look > 0.5 ? tint * (0.8 + 2.0 * rim + 1.2 * pattern) : tint, saturate(0.05 + 0.45 * rim + 0.18 * pattern) * lerp(0.55, 1, dark));
+    float alpha = saturate(0.05 + 0.45 * rim + 0.04 * pattern) * lerp(0.55, 1, dark);  // ([shieldlook] 0.04 of the pattern, was 0.18)
+    // [shieldlook] its far side, seen through the near side, at a fifth (as the energy shields' hex shell's, farSide):
+    // both at full laid two shells over all that stands inside
+    float k = (back ? 0.2 : 1.0) * shown;
+    return float4(tint * (0.8 + 2.0 * rim + 0.4 * pattern) * (alpha * k), saturate(alpha * k));
   }
   if (kind.y > 1.5) {
     // a frame of light (the UEF's box round what it builds): see-through and blue, its texture's
@@ -1678,6 +1692,26 @@ bool MeshRenderer::Init(std::string* error) {
   glassRgb_ = device_->CreatePipeline(pd, error);
   if (!glassRgb_) return false;
   buildVariants_.push_back({glassRgb_, pd, {}});
+  // [shieldlook] a shield's bubble (ModelLod::shield): as the see-through glass, premultiplied, so that a bubble may lay
+  // its colour over what is behind (the UEF's, the Aeon's, the Cybran's) or add it to it (the Seraphim's) as the game's own
+  // blending does (original_shield.h); never built, so no build variant
+  pd.name = "models, a shield's bubble";
+  pd.blend = gfx::Blend::Premultiplied;
+  pd.alphaWrite = true;
+  shield_ = device_->CreatePipeline(pd, error);
+  if (!shield_) return false;
+  pd.name = "models, a shield's bubble, colour alone";
+  pd.alphaWrite = false;
+  shieldRgb_ = device_->CreatePipeline(pd, error);
+  if (!shieldRgb_) return false;
+  // (in the original look the picture's alpha is its glow, for its bloom: the original blends it as its colour, alpha x
+  // alpha + what is there x (1 - alpha), where the others write alpha + what is there x (1 - alpha))
+  pd.name = "models, a shield's bubble, the original look";
+  pd.blend = gfx::Blend::PremultipliedSquaredAlpha;
+  pd.alphaWrite = true;
+  shieldOriginal_ = device_->CreatePipeline(pd, error);
+  if (!shieldOriginal_) return false;
+  pd.blend = gfx::Blend::Alpha;  // (as before for those below)
   pd.name = "models, a building's see-through ghost";  // [glitches] (SeeThroughGhost: its front faces over its laid depth)
   pd.cull = gfx::Cull::Back;
   ghost_ = device_->CreatePipeline(pd, error);
@@ -2651,6 +2685,7 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
   s.snowing = snowing;
   std::copy(snowK, snowK + 12, s.snowK);
   s.cardPass = cardNow_ && !glass ? CardPassOf(view) : -1;  // [gpuscenery]
+  s.originalLook = view.constants.look < 0.5f;  // [shieldlook]
   if (glass)  // [glitches] (a level that is not glass in the see-through pass: a see-through ghost's)
     for (const Item& item : items_)
       if (!item.lod->glass) {
@@ -2767,7 +2802,8 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
     const bool laid = s.prepass && !depthOnly && early;  // (its depth laid in the round before)
     const int wanted = depthOnly ? (lod->leaves ? 7 : 6)
                        : laid ? (lod->leaves ? 9 : 8)
-                       : shadowPass ? 0 : glass ? (!lod->glass ? 12 : lod->impact == 1 || lod->shell ? 5 : lod->nuke == 1 ? (lod->rgbOnly ? 11 : 4) : lod->rgbOnly ? 10 : 3)
+                       : shadowPass ? 0 : glass ? (!lod->glass ? 12 : lod->impact == 1 || lod->shell ? 5 : lod->nuke == 1 ? (lod->rgbOnly ? 11 : 4)
+                                                   : lod->shield ? (lod->rgbOnly ? 14 : 13) : lod->rgbOnly ? 10 : 3)  // ([shieldlook] 13, 14)
                        : lod->blend ? 2 : lod->leaves ? 1 : 0;
     const bool bends = blasts && lod->sway > 0;  // (what sways, while blasts' waves are under way: the shaders with them)
     const bool reacts = plants && (lod->sway > 0 || (lod->wreck && lod->leaves));  // [plants] (and the game's burnt trees)
@@ -2775,7 +2811,7 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
     const bool sinks = snowing && Sinks(lod, items_[at].entry->model);  // [undersnow] (a low plant under lying snow)
     const int variant = (sinks ? 400 : charred ? 300 : reacts ? 200 : bends ? 100 : 0) + (card ? 1000 : 0);
     if (wanted + variant != drawing) {
-      gfx::Pipeline p = wanted == 12 ? ghost_ : wanted == 11 ? domeRgb_ : wanted == 10 ? glassRgb_ : wanted == 9 ? laidLeaves_ : wanted == 8 ? laid_ : wanted == 7 ? prepassLeaves_ :
+      gfx::Pipeline p = wanted == 14 ? shieldRgb_ : wanted == 13 ? (s.originalLook ? shieldOriginal_ : shield_) : wanted == 12 ? ghost_ : wanted == 11 ? domeRgb_ : wanted == 10 ? glassRgb_ : wanted == 9 ? laidLeaves_ : wanted == 8 ? laid_ : wanted == 7 ? prepassLeaves_ :
                         wanted == 6 ? prepass_ : wanted == 5 ? adding_ : wanted == 4 ? dome_ : wanted == 3 ? glass_ : wanted == 2 ? blended_ :
                         wanted == 1 ? leaves_ : shadowPass ? shadow_ : pipeline_;
       if (sinks) {  // [undersnow]
@@ -2812,6 +2848,7 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
                             static_cast<float>(lod->faction), lod->leaves ? 1.0f : 0.0f, lod->plainMaterial ? 1.0f : 0.0f, lod->border ? 1.0f : 0.0f,
                             lod->sway, 1 / lod->swayHeight, 0, 1,
                             lod->chrome ? 2.0f : lod->wreck ? 1.0f : 0.0f, lod->shieldTint.x, lod->shieldTint.y, lod->shieldTint.z};
+    if (lod->shield) kind[12] = std::clamp(shieldOpacity, 0.0f, 2.0f);  // [shieldlook] (kind4.x: Shield Opacity)
     if (lod->nuke) {
       kind[12] = lod->remasteredEffect ? 1.0f : 0.0f;  // (the remastered look's ball of fire)
       kind[13] = lod->nukeShell.x;

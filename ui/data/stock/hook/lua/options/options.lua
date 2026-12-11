@@ -1618,6 +1618,33 @@ do
     end
 end
 
+-- [shieldlook] (ours, 2026-12-11; a player's report on ui-57: the shields hid too much of the units and ground under them)
+-- Shield Opacity in the Video tab, among the game's own graphics rows (before our header): how much of a shield's bubble
+-- shows at rest, in every look (100 is the look's own: with the Original look the game's own shield, with the Remastered
+-- look a lighter one than before) and in both game modes: it is only seen, nothing in the simulation reads it. The flash
+-- where a shield is hit is not touched. The program takes it at once (ui/user/keymap.cpp, remaster_shield_opacity: the
+-- percent / 100); while the slider is dragged the picture follows it (Preview). No preset level sets it.
+do
+    local row = {
+        title = "Shield Opacity",
+        key = 'remaster_shield_opacity',
+        tip = "How much of a shield's bubble shows while it is not being hit. Lower it to see more of the units and the ground under shields. 100: the look's own shield (with the Original look, the game's own). A hit still flashes on it.",
+        type = 'slider',
+        default = 100,
+        set = function(key, value, startup)
+            ConExecute("remaster_shield_opacity " .. tostring(value / 100))
+        end,
+        update = Preview('remaster_shield_opacity', 100),
+        custom = { min = 0, max = 150, inc = 5 },
+    }
+    local items = options.video.items
+    local at = table.getn(items) + 1
+    for i, item in items do
+        if item.type == 'header' and item.title == "FA Remastered" then at = i break end
+    end
+    table.insert(items, at, row)
+end
+
 -- Our options' tips in the game's tooltip table: FAF's dialog shows only Tooltips["options_" .. key]
 -- (/lua/ui/help/tooltips.lua; its CreateOption, Tooltip.CreateMouseoverDisplay) and never an item's `tip`, so until
 -- 2026-11-08 hovering one of ours showed its key and "No Description". An entry already there (a later FAF's) is kept.

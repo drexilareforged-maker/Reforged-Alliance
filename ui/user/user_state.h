@@ -797,6 +797,11 @@ struct LookSettings {
   // trails and shield shells; off: none of them, as before. Console remaster_water_mirror 0|1.
   bool waterFxMirror = true;
   int shieldBend = 1;
+  // shieldOpacity (World::shieldOpacity 0..1.5, default 1; [shieldlook], 2026-12-11): how much of a shield's bubble shows at
+  // rest, in every look and in both game modes (only seen: nothing in the simulation depends on it); 1 as the look has it
+  // (the original look's as the game draws it), less to see more of what is under it. A hit's flash is not touched.
+  // Console remaster_shield_opacity 0..1.5 (the Options' Shield Opacity sends its percent / 100).
+  float shieldOpacity = 1.0f;
   float unitGlow = 0.75f, sharpen = 0.5f;
   // Haze & Mist (ours; Chris on the menu flight's dusk, 2026-11-09: "mist/haze should be an option we can adjust like
   // unit glow"; the renderer's World::hazeMist, its answer to request 50): how much of the clear weather's haze and

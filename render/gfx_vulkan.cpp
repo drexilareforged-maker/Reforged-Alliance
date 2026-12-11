@@ -3887,6 +3887,11 @@ bool VulkanDevice::MakePipeline(const PipelineDesc& desc, PipelineRec* out, std:
       bt.blendEnable = VK_TRUE;
       bt.dstColorBlendFactor = bt.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
       break;
+    case Blend::PremultipliedSquaredAlpha:  // [shieldlook]
+      bt.blendEnable = VK_TRUE;
+      bt.srcAlphaBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+      bt.dstColorBlendFactor = bt.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+      break;
     case Blend::Additive:
       bt.blendEnable = VK_TRUE;
       bt.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
