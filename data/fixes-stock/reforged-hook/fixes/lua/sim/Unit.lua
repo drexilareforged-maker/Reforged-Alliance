@@ -31,8 +31,8 @@ end
 -- the moment it is attached until it is let go. A nuclear blast (strategic, or a unit's death blast) still hurts
 -- them (lua/shield.lua of this package names the blast being dealt).
 --
--- F-sim-500: while a unit's personal shield is up (and the unit is not carried), the unit's damage goes to the shield
--- first: the shield takes what it can, by its own rules (the balance's, then the owner's armour), and only the
+-- F-sim-500: while a unit's personal shield is up (carried or not: a personal shield stays up aboard, F-sim-229), the
+-- unit's damage goes to the shield first: the shield takes what it can, by its own rules (the balance's, then the owner's armour), and only the
 -- overkill reaches the unit, in the same damage. The engine has already applied the unit's armour to the amount; the
 -- shield is handed the amount before armour, so the armour counts once.
 do
@@ -72,7 +72,7 @@ do
             if amount > 0 and self.CanTakeDamage then
                 if Covered(self) and not Shields.ReforgedNukeHit(instigator, damageType) then return end
                 local s = self.MyShield
-                if s and s.ReforgedPersonal and s:IsOn() and s:GetHealth() > 0 and not self:IsUnitState('Attached') then
+                if s and s.ReforgedPersonal and s:IsOn() and s:GetHealth() > 0 then
                     amount = ThroughShield(self, s, instigator, amount, vector, damageType)
                     if not (amount > 0) then return end
                 end
@@ -94,9 +94,10 @@ end
 
 -- Group F, P3 (fourth shift):
 -- F-sim-505: a unit with a bubble shield (a mobile shield generator) that a transport picks up has its bubble switched
---   off, with its toggle, whatever state the bubble is in: the original switched off only a bubble that was up, so one
---   recharging after damage came up again aboard and covered the transport. Dropped, it comes back as the original
---   does, unless the player had switched it off before the pick-up. (Personal shields as the original.)
+--   off while it is carried: the original switched off only a bubble that was up, so one recharging after damage came
+--   up again aboard and covered the transport; now a shield's coming on while its unit is carried sends it off
+--   instead (lua/shield.lua, eleventh shift: F-sim-229/230, which also keeps a personal shield up aboard and has
+--   every shield enabled when dropped).
 -- F-sim-514: an upgrade under way (a structure building the unit that upgrades from it) takes no damage and cannot be
 --   targeted until it is finished: area damage hit the shell and cut its progress; the structure under it takes the
 --   hits.
@@ -128,24 +129,21 @@ do
     local function Friends(a, b) return a == b or IsAlly(a, b) end
 
     Unit = Class(Before) {
+        -- F-sim-229 / F-sim-230 (eleventh shift): loaded, a personal shield (the PersonalShield kind, not the personal
+        -- bubble) that is up stays up, and the unit's default toggle caps still go as the original's; every other
+        -- kind that is up is switched off by the original's code. A shield that was not up is not touched here: when
+        -- its recharge or its energy returns while the unit is carried, it goes off instead of on (the on state in
+        -- lua/shield.lua of this package). Unloaded, the original's code enables every shield, one the player had
+        -- switched off too (it recharges for ShieldEnergyDrainRechargeTime if it had gone off).
         OnTransportAttach = function(self, attachBone, unit)
             local s = unit and unit.MyShield
-            local bubble = s and not s.ReforgedPersonal and not unit:GetBlueprint().Defense.Shield.PersonalShield
-            local wanted = bubble and unit:GetScriptBit('RULEUTC_ShieldToggle')
-            Before.OnTransportAttach(self, attachBone, unit)
-            if bubble and not Gone(unit) and unit.MyShield then
-                unit.ReforgedLiftShield = wanted and true or false
-                unit:DisableShield()
-                unit:DisableDefaultToggleCaps()
-            end
-        end,
-
-        OnTransportDetach = function(self, attachBone, unit)
-            Before.OnTransportDetach(self, attachBone, unit)
-            if unit and unit.ReforgedLiftShield ~= nil then
-                local wanted = unit.ReforgedLiftShield
-                unit.ReforgedLiftShield = nil
-                if not wanted and not Gone(unit) then unit:DisableShield() end
+            if s and s.ReforgedPersonal and not s.ReforgedPersonalBubble then
+                unit.DisableShield = function() end
+                local ok, err = pcall(Before.OnTransportAttach, self, attachBone, unit)
+                unit.DisableShield = nil
+                if not ok then error(err, 0) end
+            else
+                Before.OnTransportAttach(self, attachBone, unit)
             end
         end,
 

@@ -242,3 +242,36 @@ do
 
     Shield = PersonalBubble(Shield)
 end
+
+-- F-sim-229 / F-sim-230 (eleventh shift): a shield's on state, entered while its unit is attached to something
+-- (carried by a transport), sends the shield to the off state instead (the off state of the original's: no upkeep,
+-- no mesh or bar, the unit's toggle bit untouched; the next on state recharges for ShieldEnergyDrainRechargeTime).
+-- That covers every way back to on: a damage recharge or an energy drain ending, a toggle switched on, a mobile shield
+-- recharging when loaded. The first run of the state, at the shield's creation, is exempt (a mobile shield fresh from
+-- a factory counts as attached for a moment). A personal shield that is left up when the unit is loaded
+-- (lua/sim/Unit.lua of this package) is not in this state's entry and so keeps going; unloading enables every shield.
+do
+    local function Aboard(base)
+        return Class(base) {
+            OnState = State {
+                Main = function(self)
+                    local o = self.Owner
+                    if self.ReforgedOnceOn and o and not o:BeenDestroyed() and o:IsUnitState('Attached') then
+                        ChangeState(self, self.OffState)
+                        return
+                    end
+                    self.ReforgedOnceOn = true
+                    return base.OnState.Main(self)
+                end,
+
+                IsOn = function(self)
+                    return true
+                end,
+            },
+        }
+    end
+
+    Shield = Aboard(Shield)
+    AntiArtilleryShield = Aboard(AntiArtilleryShield)
+    UnitShield = Aboard(UnitShield)
+end

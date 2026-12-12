@@ -20,10 +20,11 @@
 --   ballistic acceleration that drops the central one H in t, and the others a sideways speed radius / t (times a random
 --   0.9 to 1.1) along an angle: evenly spaced from a random start, each moved by up to `var` spacings. Speeds are then
 --   set to InitialSpeed (the central one) or InitialSpeed +- InitialSpeedRange (the others). The second stage's quirk
---   (clarifications.md Q26): its time, ballistic acceleration and sideways speed are worked out for the first shell of
---   it that splits in the game and kept for every later one (the cut of the velocity, vMult, is each shell's own);
---   `once` in its style. Its "vertical speed lifted by 2" is taken as 2 per second (the unit is an open question,
---   reader-queue.md).
+--   (clarifications.md Q26, Q30): its cut factor, ballistic acceleration and sideways speed are all worked out for the
+--   first shell of it that splits in the game and kept for every later one (each later shell still reads its own
+--   velocity, cuts it by the kept factor); `once` in its style. Its lift of 2 (Q30) is map units per second, added
+--   last, to the vertical part of the fragments' velocity only, after the x10 and the cut and unscaled: the fall time
+--   and the acceleration are worked out from the unlifted, uncut vertical speed.
 --   No ReforgedFragments, no change. A shell with the fields but no entry below takes the UEF sensor shell's numbers;
 --   without ReforgedFragmentRadius the original's fixed sideways push (spread, per tick) is used.
 do
@@ -49,7 +50,7 @@ do
                                        spread = 0.15, var = 0.8 },
     }
 
-    local FirstSplit = nil   -- { acceleration, sideways speed per tick } of the first second-stage split of the game
+    local FirstSplit = nil   -- { acceleration, sideways speed per tick, cut factor } of the first second-stage split of the game
 
     local function StyleOf(self)
         local id = self:GetBlueprint().BlueprintId or ''
@@ -83,20 +84,21 @@ do
         local ballistic = nil   -- { acceleration, sideways speed per tick, vMult, speed, range }
         if type(radius) == 'number' and radius > 0 then
             local H, speed = ph.DetonateBelowHeight or 0, ph.InitialSpeed or 0
-            local vxs, vys, vzs = vx * 10, vy * 10 + st.lift, vz * 10
+            local vxs, vys, vzs = vx * 10, vy * 10, vz * 10   -- (per second; the lift is added last, below)
             local now = math.sqrt(vxs * vxs + vys * vys + vzs * vzs)
             if H > 0 and speed > 0 and now > 0 then
-                local mult = speed / now
+                local mult = speed / now   -- the cut factor (the speed it makes is InitialSpeed per second)
                 local t = ((vys + math.sqrt(vys * vys + 9.8 * H)) / 4.9) / mult
                 if t > 0 then
                     local acceleration, sideways = 2 * (-H - vys * mult * t) / (t * t), radius / t / 10
                     if st.once then
                         -- (the quirk: the first shell of this kind to split sets them for the whole game)
-                        if not FirstSplit then FirstSplit = { acceleration, sideways } end
-                        acceleration, sideways = FirstSplit[1], FirstSplit[2]
+                        if not FirstSplit then FirstSplit = { acceleration, sideways, mult } end
+                        acceleration, sideways, mult = FirstSplit[1], FirstSplit[2], FirstSplit[3]
                     end
                     ballistic = { acceleration, sideways, mult, speed, ph.InitialSpeedRange or 0 }
-                    vx, vy, vz = vxs * mult / 10, vys * mult / 10, vzs * mult / 10
+                    -- the fragments' vector: cut by the factor, then the lift (per second) on the vertical part only
+                    vx, vy, vz = vxs * mult / 10, (vys * mult + (st.lift or 0)) / 10, vzs * mult / 10
                 end
             end
         end
