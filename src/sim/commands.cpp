@@ -168,7 +168,7 @@ void EndMoveTaskRect(Unit* u) {
 // flag with it when the head goes: RemoveFirstCommandFromQueue 0x6ede8e (the dispatcher's finished order),
 // RemoveCommandFromQueue 0x6edefe (index 0), ClearCommandQueue 0x6ee2da, a count set to 0 at index 0 (0x6ee364).
 // Not at MoveFirstCommandToBackOfQueue 0x6edfc0 (a repeating queue's order). The next beat's sync then makes the
-// interface rebuild the unit's panels (seen 2026-11-04, Chris's second test: an upgrade queued in a factory left its
+// interface rebuild the unit's panels (seen 2026-11-04, the second test: an upgrade queued in a factory left its
 // build menu as it was, the T2 HQ button live).
 void NoteHeadLeaving(Sim& sim, Unit* u) {
   if (u->commands.empty() || !u->commands.front()) return;
@@ -1118,6 +1118,15 @@ void StartHead(Sim& sim, Unit* u) {
   u->dispatchResult = 0;  // (0x598fc4, before DispatchTask)
   while (!u->commands.empty()) {
     UnitCommand& c = *u->commands.front();
+    // [engine] (2026-12-12, builder engine; F-sim-307) A Reforged game: an order to build or upgrade into a unit the
+    // army may not build clears both of the builder's queues, as IssueClearCommands and IssueClearFactoryCommands do,
+    // before anything of it is dispatched (sim/build.cpp ReforgedRestrictedOrder; Vanilla: never).
+    if ((c.type == CommandType::BuildFactory || c.type == CommandType::BuildMobile || c.type == CommandType::Upgrade) &&
+        ReforgedRestrictedOrder(sim, u, c.blueprintId)) {
+      IssueClearCommandsTo(sim, u);
+      if (u->bpData && u->bpData->hasBuilder) ClearFactoryCommandQueue(u);
+      return;
+    }
     u->headType = static_cast<int>(c.type);  // (HeadTaskType)
     u->headStartTick = sim.tick();
     if (c.type == CommandType::FormMove) FormationTaskStarted(c, u);

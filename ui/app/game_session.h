@@ -140,7 +140,7 @@ class GameSession {
   // End it and start the same game again, as it was launched (a new random seed unless one was
   // given). False with the reason when there was no launch or the start fails.
   bool Relaunch(std::string* why);
-  // The replay timeline's jump back (Chris's third test, 2026-11-05: "skipping BACK reloads the whole replay"). There
+  // The replay timeline's jump back (the third test, 2026-11-05: "skipping BACK reloads the whole replay"). There
   // is no snapshot of the simulation to go back to (the engine, 2026-11-06), so the replay still starts over and runs
   // ahead to the beat, which lands it on exactly the state a straight playback has there; but the player no longer
   // watches a restart: the window holds the last picture it showed, dimmed, with the host's note over it (DrawHeld),
@@ -196,8 +196,8 @@ class GameSession {
     // The map's edge (the renderer's World::worldBeyond / frame / beyondHaze): "beyond" (no
     // machinery: no frame, the land and sea go on past the edge, greyed out where units cannot
     // go, no haze over it) or "frame" (the original's frame of machinery round the map, nothing
-    // past it). Chris, 2026-10-14, chose between the two: "for default have option 2", the land
-    // beyond; the original's frame stays a choice. Since 2026-11-10 (Chris: "On by default";
+    // past it). 2026-10-14, chose between the two: "for default have option 2", the land
+    // beyond; the original's frame stays a choice. Since 2026-11-10 ("On by default";
     // World::mapSurround) "beyond" shows the land sculpted for the map past its edges where the
     // map brings one; "mirror" is the look before that, the map laid out again mirrored on every
     // map. ("surround", that land's own choice for a day, is read as "beyond".)
@@ -236,7 +236,7 @@ class GameSession {
   std::vector<std::string> replayMaps;
   // The lobby's table beside the record (`<prefix>.session.lua`, no --session-out): the second game of the run gets its
   // own, `<prefix>.2.session.lua` as its record (a restart's is copied from the game before). TableFile(): the file the
-  // next game's table goes to. A record never writes over another (Chris's big test, 2026-11-01: he stopped testing
+  // next game's table goes to. A record never writes over another (the big test, 2026-11-01: he stopped testing
   // for fear of losing his recorded game): each game takes the first number whose files are not there yet, also
   // across runs (`<prefix>`, then `<prefix>.2`, `<prefix>.3` ...), and its table the same number.
   bool numberTables = false;
@@ -281,7 +281,7 @@ class GameSession {
   // (fastForwardTo, the world's sounds and shakes left out meanwhile); a jump back starts the replay over (the
   // interface made anew) and then runs ahead, the window holding its last picture meanwhile (Rewind).
   ReplayTimelineSource* timeline();
-  // The game's moments for its score screen (ours, not the original's: Chris, 2026-11-07, the post-game report; the
+  // The game's moments for its score screen (ours, not the original's: 2026-11-07, the post-game report; the
   // graphs mark them, ui/data/hook/lua/ui/dialogs/hotstats.lua). While a replay plays: its timeline's (above). A game
   // played: its own replay (LastGame, currentReplay) scanned the timeline's way (the engine's ScanReplayMoments, on a
   // thread of its own, one worker) from the moment the game is over (Advance), or when the score screen asks first
@@ -289,7 +289,7 @@ class GameSession {
   // again on such an ask once the game is over. nullptr: no replay of the game (a campaign operation's) or not begun.
   // Its Seek does nothing (no replay plays); it stops with the session (End).
   ReplayTimelineSource* GameMoments(bool start);
-  // The score screen's "watch this moment" (ours; Chris's pick of 2026-11-09: a click on a moment in the post-game
+  // The score screen's "watch this moment" (ours; the pick of 2026-11-09: a click on a moment in the post-game
   // graphs opens that game's replay at that moment, with a bookmark). AskWatchMoment: the replay to open is the one
   // playing, else the game's own (currentReplay, LastGame); false with the reason when the game has none (a
   // campaign operation) or its file is not there. The moment is kept and the host is asked to leave the game for it
@@ -385,7 +385,7 @@ class GameSession {
   // --- The graphics device lost, and every picture made anew (the renderer's request 71 B, render/REQUESTS.md; its
   // calls: render/world_picture.h [devicelost]). Ours: nothing of the original's was read for it (its device is of
   // another kind). ---
-  // The card's device can go while the program runs (the driver reset or updated, the card hanging: Chris's game of
+  // The card's device can go while the program runs (the driver reset or updated, the card hanging: the game of
   // 2026-11-06 froze so). The game is the simulation's and is not lost; the renderer's pictures notice it after a
   // frame and can make everything anew. This is the program's side of it.
   // ServeDevice: once a frame, between two frames, on the thread that draws (PresentToWindow calls it after the
@@ -432,7 +432,7 @@ class GameSession {
   // pauses between, and the program closes in order (`closeProgram`), its pictures still without a device. False with
   // the reason: no picture to recover, or the mode not allowed.
   // "nomap" (the front end's background picture): a recovery whose map is taken to be gone afterwards: the menu goes
-  // on without its background and says so in its notice line (Chris, 2026-11-11); the program does not close.
+  // on without its background and says so in its notice line (2026-11-11); the program does not close.
   bool AskDeviceRecovery(const std::string& mode, std::string* why);
   // moho64ui_DeviceState(): a table of how the pictures and their device stand: recoveries (done so far), pending (one
   // asked and not done), lost, closing, shaderCache, pictures = {window, game, gameOwn, backdrop}, last = what the last
@@ -441,11 +441,11 @@ class GameSession {
   // the game's world as that world has them now, stats = the last frame's numbers, backdrop = the menu background's.
   void PushDeviceState(lua_State* L);
   // The card's memory as the picture shown sees it (the renderer's WorldPicture::CardMemory: its own, or the imitated
-  // card's; the system's budget for the program; its use), for the Options' graphics-memory strip (ours, Chris's wish
+  // card's; the system's budget for the program; its use), for the Options' graphics-memory strip (ours, the wish
   // of 2026-11-14, ui/REQUESTS 57). False without a picture of the world drawn on this thread.
   bool CardMemoryNow(double* totalMB, double* budgetMB, double* usedMB) const;
   // The settings the renderer suggests for this card (WorldPicture::SuggestedPreset: by its memory and ray tracing
-  // alone, with the reason in words), for the Options' recommendation (Chris, 2026-11-17: "it should recommend
+  // alone, with the reason in words), for the Options' recommendation (2026-11-17: "it should recommend
   // settings and if users want to use it but max is default"). False without a picture of the world on this thread.
   bool SuggestedPreset(int* preset, int* textureLevel, int* shadowQuality, std::string* reason) const;
 
@@ -509,7 +509,7 @@ class GameSession {
   // picture has no camera). Off again: the world is shown (as OpenPicture left it).
   void HoldBeats(bool on);
   bool BeatsHeld() const { return holdBeats_; }
-  // Chris's "move M28's work into the load" (2026-10-28, the engine's docs/engine-answers.md): a lobby's game without
+  // the "move M28's work into the load" (2026-10-28, the engine's docs/engine-answers.md): a lobby's game without
   // prebuilt units (its GameOptions.PrebuiltUnits not "On"; set by Launch, kept by Relaunch) runs its first beats up to
   // tick kAheadTicks behind the loading screen, one after another as fast as they go, the beats still held for the
   // real time (RunAhead, then RunningAhead() until it is through); their syncs wait for the game's screen, in order.
@@ -522,7 +522,7 @@ class GameSession {
   void RunAhead(uint32_t toTick);
   bool RunningAhead() const;
   uint32_t AheadRanTo() const { return aheadRanTo_; }  // (the tick they ended at; 0 when this game had none)
-  // The same beats INSIDE the load (Chris, 2026-11-07, the engine's m28s proposal; ui REQUESTS 55, the renderer's
+  // The same beats INSIDE the load (2026-11-07, the engine's m28s proposal; ui REQUESTS 55, the renderer's
   // answer to request 46): set before BeginLoad (an Aheadable game, main.cpp's rule for RunAhead) and the loading
   // thread runs beats 1..kAheadTicks itself, right after the simulation's start and the interface's state, once this
   // thread has opened the game's record at the hand-over (ServeLoad), so each beat's advance and fingerprint line go
@@ -933,7 +933,7 @@ class GameSession {
   bool loadPrepared_ = false;  // (the loaded simulation handed to the map opening behind: ServeLoad)
   std::string loadWhy_;
   double loadRulesSeconds_ = 0, loadStartSeconds_ = 0;
-  // The load's parts, for its log (Chris's big test, 2026-11-01: 51 s of load, ~2 s of it in the lines then): seconds
+  // The load's parts, for its log (the big test, 2026-11-01: 51 s of load, ~2 s of it in the lines then): seconds
   // from BeginLoad; -1 not yet. loadThreadDone_ and loadStateSeconds_ are the loading thread's, read once it is through.
   std::chrono::steady_clock::time_point launchAt_{}, loadBegan_{};
   double loadThreadDone_ = -1, loadStateSeconds_ = 0;

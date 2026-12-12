@@ -90,6 +90,8 @@ bool CanBuildStructureAt(Sim& sim, const BlueprintInfo& bp, float x, float z);
 // skip: units to leave out (relation 1/2: those of that relation; none for relation 3).
 bool LiveStructureSkirtOverlaps(Sim& sim, const BlueprintInfo& bp, float x, float z,
                                 const std::function<bool(const Unit*)>& skip = nullptr);
+// [engine] (F-sim-307) a Reforged game's order for a unit the builder's army may not build (sim/build.cpp)
+bool ReforgedRestrictedOrder(Sim& sim, const Unit* u, const std::string& blueprintId);
 bool UnitCanBuild(const Unit* u, const BlueprintInfo& bp);
 void OccupyStructure(Sim& sim, Unit* u);
 void ReleaseStructure(Sim& sim, Unit* u);

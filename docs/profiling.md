@@ -1,6 +1,6 @@
 # Profiling: one timeline for every layer (Tracy)
 
-Chris, 2026-11-02: one tool that times every item of the program (loading, the interface, the sim's stages, the AI,
+2026-11-02: one tool that times every item of the program (loading, the interface, the sim's stages, the AI,
 Lua, effects, the renderer) so that whoever works on speed sees exactly what drops the frame rate, now and later.
 The tool is the Tracy Profiler 0.14.1 (github.com/wolfpld/tracy, 3-clause BSD, Bartosz Taudul): the program sends
 its marks to Tracy's viewer, which shows every thread on one timeline with the time of each mark, statistics per
@@ -176,7 +176,7 @@ keep that in mind before sharing one.
 ## 6. Proof and cost
 
 Measured 2026-11-03 on main 6d2126d with this change (exes: main itself; the change built without the switch; the
-change built with it), on Chris's PC while the other sessions ran their own work. Every run kept a fingerprint
+change built with it), on the PC while the other sessions ran their own work. Every run kept a fingerprint
 (`MOHO64_FINGERPRINT`), compared with main's by `tools/twocopies.py --compare` (the gate's verdict: the state of every
 beat identical; the Lua heap's size alone is a note, as two runs of one program already differ there).
 

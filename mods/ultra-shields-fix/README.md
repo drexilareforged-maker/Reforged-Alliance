@@ -16,7 +16,7 @@ Ultra Shields has two UEF experimental shields, both called "ESD Pulse":
 | Build time | 18,875 | 13,215 |
 | Built by | T3 engineers, commanders | upgrade from the T3 heavy shield only |
 
-Chris (2026-11-03): keep the stronger feb4402 and take feb4401 out of the game; T3 engineers and commanders build
+(2026-11-03): keep the stronger feb4402 and take feb4401 out of the game; T3 engineers and commanders build
 feb4402 directly as well. So:
 
 - feb4401 loses its BUILTBYTIER3ENGINEER / BUILTBYTIER3COMMANDER categories: nothing builds it. Its blueprint stays

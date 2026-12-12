@@ -564,7 +564,7 @@ float4 AirOver(float3 world) {
 // sky's pass shows in that direction, so the land has no rim. On the map: the colour as it is.
 // [weather] The dimming and the line along the edge are the ground's, not the air's before it: what the air adds (fog, mist,
 // the haze) is taken off first and laid again after, as on the map (they darkened the fog past the edge: seams down the
-// strategic view at the map's sides, Chris's snapshot test, 2026-10-25).
+// strategic view at the map's sides, the snapshot test, 2026-10-25).
 // [edgesea] BEYOND_BAND: over how many world units past the edge the soft edge's dimming comes in: the land's, beyondLand.y,
 // unless a shader defines it before this block (the water's pipelines with their own band, water.cpp's EDGE_SEA: beyondMore.x).
 #ifndef BEYOND_BAND
@@ -728,7 +728,7 @@ float3 ModernLight(float3 albedo, float metallic, float roughness, float occlusi
     float upward = saturate(N.y * 1.5 - 0.2);
     albedo *= 1 - 0.25 * SURFACE_WET;  // [unit dirt] (SURFACE_WET: weather.x but on units)
     // puddles: where the ground is level, in patches that grow as it gets wetter: still water, which
-    // mirrors the sky (Chris, 2026-10-20: mirroring, but "not so many puddles that the entire map is a mirror": some 8 %
+    // mirrors the sky (2026-10-20: mirroring, but "not so many puddles that the entire map is a mirror": some 8 %
     // of level ground when soaked, a third of before, and none until it has rained a good while)
     float puddle = SURFACE_PUDDLES * smoothstep(0.90, 0.97, N.y) * smoothstep(1.30 - 0.35 * weather.x, 1.40 - 0.35 * weather.x, CloudNoise(float3(world.xz * 0.45, 3.7)) + CloudNoise(float3(world.xz * 1.7, 8.1)) * 0.35);
 #ifdef SURFACE_DEEP_TRACKS
@@ -743,7 +743,7 @@ float3 ModernLight(float3 albedo, float metallic, float roughness, float occlusi
 #ifdef GROUND_STILL
     stillHere = max(stillHere, groundStill);  // [puddlesun] (the ground's shader's: the still water in the mud's low places)
 #endif
-    roughness = lerp(roughness, 0.6, SURFACE_WET * (0.35 + 0.5 * upward) * (1 - puddle));  // [unit dirt] (SURFACE_WET; not over still water: the puddles keep their mirror, Chris 2026-10-20)
+    roughness = lerp(roughness, 0.6, SURFACE_WET * (0.35 + 0.5 * upward) * (1 - puddle));  // [unit dirt] (SURFACE_WET; not over still water: the puddles keep their mirror, 2026-10-20)
 #ifdef SURFACE_DEEP_TRACKS
     roughness = lerp(roughness, deepGloss.x, deepGloss.y * (1 - puddle));  // [mud ruts] (wet mud in the ruts keeps its own gloss, terrain.cpp; still water over it its own)
 #endif
@@ -941,7 +941,7 @@ float3 ModernLight(float3 albedo, float metallic, float roughness, float occlusi
   [branch] if (matt > 0) F *= 1 - 0.9 * matt;
 #endif
   float3 small = SmallLights(world, N, V, diffuseColor, f0, a2, k, nDotV);
-  // [snowlamps] (Chris's third test, 2026-11-05: "unit flashlights at night too bright with snow on") lying snow gives back
+  // [snowlamps] (the third test, 2026-11-05: "unit flashlights at night too bright with snow on") lying snow gives back
   // nearly all the light a lamp throws on it, five times what grass and earth do, so the units' and buildings' lamps blazed
   // on it as white pools: on snow they light it at half (the modern look; the earlier look keeps its lamps whole)
   small *= 1 - 0.5 * snowLyingHere * look;

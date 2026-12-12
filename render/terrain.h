@@ -80,7 +80,7 @@ class Terrain {
   // [zoomhitch] The dry ground's matt variants (mattGrazing) made now, of the pipelines the dry ground is drawn with (the
   // ground's own or its parallax, and the mask's mud where it is made), not the first frame each is drawn: the mud's is first
   // wanted when a patch that may hold mud comes into the view, which zooming out from a base did at some 450-500 away
-  // (64-100 ms with the driver's copy kept, Chris's snapshot item 2). World::PrepareAhead calls it on the device's own thread.
+  // (64-100 ms with the driver's copy kept, the snapshot item 2). World::PrepareAhead calls it on the device's own thread.
   void PrepareMatt() {
     if (!mattGrazing) return;
     const bool relief = parallax && materials_ && richGround && parallaxPipeline_;
@@ -88,7 +88,7 @@ class Terrain {
     if (morePipeline_[0]) MattVariant(morePipeline_[0]);
   }
   // [snowhitch] The lying snow made ready now, before the first flake (World::readAhead, each frame while the game's weather
-  // can snow: World::SnowAhead; Chris, 2026-10-21: "the game froze for around 5-10 seconds right before it began to snow",
+  // can snow: World::SnowAhead; 2026-10-21: "the game froze for around 5-10 seconds right before it began to snow",
   // 7.7 s in the viewer): the snow materials read with the wet twins into the one set as the first snow read them (once:
   // not a second set over the one the wet ground read the first frame), the ground's snow pipelines (dry, and with the wet
   // twins: a thaw wets the snow) with their matt variants, the shelter's pass and the map's drift mask. What is made is what
@@ -121,7 +121,7 @@ class Terrain {
   // light, how high the wind's drifts stand, how deep they lie and how much of them is drifted; the viewer's --snow-ground-tune)
   float snowTune[4] = {1, 1, 1, 1};
   // [snowhold] How much more snow the steep, windward and scoured ground holds than this ground's own snow lays there (0: as
-  // before; 1: as the plain snow, nothing thinned; Chris, 2026-11-04: "maybe halfway"): viewer --snow-hold.
+  // before; 1: as the plain snow, nothing thinned; 2026-11-04: "maybe halfway"): viewer --snow-hold.
   float snowHold = 0.25f;  // (measured on SETONS_R's west hill: its face 52 % bare at 0, 17 % at 0.5 and in the plain snow; 32 % at 0.25, halfway)
   // [snow mask] How much the map's painted drift mask (remap.json's "snow_drift_mask", the visuals session's: 0.5 as
   // elsewhere, above deeper, below scoured) moves the snow's laying in its shelter, added to the wind's and the props' own

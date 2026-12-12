@@ -5,7 +5,7 @@
 // Terrain::GroundColours (rgb the colour, a how grassy, by the layers' colours); the blade is coloured from the
 // ground under it, a share of them drier toward the tip, and sways in the wind the trees sway in. Low (no taller
 // than half a small unit's hull, for readability), thinner and gone with the distance; nothing when the camera is
-// far, where a blade would be less than a pixel. [cover] (Chris's playthrough of 19 October: "too fake") The tufts
+// far, where a blade would be less than a pixel. [cover] (the playthrough of 19 October: "too fake") The tufts
 // gathered in patches with gaps between, taller and shorter grass in patches, the blades' colour the meadow's (never the
 // brown of bare earth, varied in patches), each blade folded along its middle; none where the ground is bare (`bare`:
 // the streams, the trails); the cover thinning out toward `farthest` and coming in over a second (no pop-in).
@@ -59,7 +59,7 @@ class GroundCover {
   gfx::Texture cleared;
   // [foliage] The square `cleared` is drawn over (as Area(): its first x, z; a texel's size; texels a side): with padGrid on
   // a grid of its own that stays where it is from frame to frame (its texel from a ladder, kept while it serves, its corner
-  // on a multiple of it), round Prepare's square; else Prepare's square itself, as before. Chris's big test (2026-11-01:
+  // on a multiple of it), round Prepare's square; else Prepare's square itself, as before. the big test (2026-11-01:
   // "these foliage flicker in and out during zoom", by the structures): Prepare's square grows and shrinks with the zoom,
   // so the pads' worn rims were drawn into texels that changed size and slid each frame, and a plant or tuft of blades at a
   // rim (left out where the coverage there is over its own chance) went in and out as the camera zoomed. With it, too, a
@@ -122,7 +122,7 @@ class GroundCover {
   // way in the world (a star: from every side and every height of the camera some of it faces the eye, and it keeps its
   // place and shape as the camera moves round it); the grass's clumps (the "clump" group) are tufts of real blades
   // instead, coloured as the meadow's (a side-on picture of a clump seen from above reads as a flat strip on the
-  // ground: Chris, 2026-10-19). Scaled so the tallest is `plantTallest` (no taller than half a small unit: readability)
+  // ground: 2026-10-19). Scaled so the tallest is `plantTallest` (no taller than half a small unit: readability)
   // and the low ones `plantBoost` times their real proportion to it, up to that cap (else they would be too small to
   // read from the game's camera), pressed flat round units as the blades are, swaying in the same wind (more toward
   // the top), lit as the ground a half toward the card's own normals (the side the eye sees), the sun's shadow taken
@@ -133,7 +133,7 @@ class GroundCover {
   // ([birdsgrass] 2026-12-09, a player's report on the live game: the grass too tall; no taller than a tank's tracks, the
   // Striker 0.5 tall in all: the plants 0.15 and the blades 0.12, they were 0.24 and 0.22)
   float plantTallest = 0.15f; // world units: the tallest plant's height
-  // spots a square world unit where the table says 1 (Chris, 2026-10-17, having seen them at 15: on; 0 none)
+  // spots a square world unit where the table says 1 (2026-10-17, having seen them at 15: on; 0 none)
   float plantDensity = 15;
   float plantBoost = 2.75f;   // the low plants this many times their real proportion to the tallest, up to the cap
   // [coverdark] how far the grass's clumps (the cells of the cover's "clump" group but its dry ones) take the colour of the
@@ -157,7 +157,7 @@ class GroundCover {
 
   int drawnBlades = 0;  // (the last Draw: cells gone through)
 
-  // [plantlod] The plants by their size on screen, as the models are (plant_lod.h; Chris's test run of 21 October: "at a
+  // [plantlod] The plants by their size on screen, as the models are (plant_lod.h; the test run of 21 October: "at a
   // distance they are low res like units then close up they are higher res so it just doesn't appear"). Off: as before
   // (a square round what the camera looks at, all of it gone beyond `farthest`). On: the plants over all the ground in
   // view, in tiles chosen each frame (PlantTiles), each spot as long as it is `plantLod.cutLow`..`cutHigh` pixels across

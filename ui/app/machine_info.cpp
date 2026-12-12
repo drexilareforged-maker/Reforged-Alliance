@@ -1,4 +1,4 @@
-// The machine's block at the head of the log (ours; the report bundle's part (b), Chris's "logs extremely detailed so
+// The machine's block at the head of the log (ours; the report bundle's part (b), the "logs extremely detailed so
 // we don't have to keep coming back and forth", 2026-11-14): one block of lines right after the log opens, so that a
 // log sent from another PC says what it ran on without a question back: the processor, the memory, every graphics
 // adapter with its memory and driver version, the screens (size, refresh, scale), the system's version and our build.

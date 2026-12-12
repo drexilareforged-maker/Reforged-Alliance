@@ -80,7 +80,7 @@ struct UnitRating {
   float dps[kTargets] = {}, range[kTargets] = {}, value[kTargets] = {};
   float best = 0;      // max of value
   float maxRange = 0;  // max of range
-  // Chris's points (SupComLab AI/rating_notes_from_chris_2026-10-28.md, his decision 11; docs/ai-architecture.md 3.3):
+  // the points (SupComLab AI/rating_notes_from_chris_2026-10-28.md, his decision 11; docs/ai-architecture.md 3.3):
   // - single / value: against one big target, where every point of damage counts and splash adds nothing;
   // - group / valueGroup: against a group of units of the unit's own tier (GroupHealthOfTier: T1 300, T2 1,000, T3 and
   //   up 3,000 health, kGroupDensity apart): a shot bigger than one of them wastes the rest (overkill), a shot smaller
@@ -89,7 +89,7 @@ struct UnitRating {
   // - mainTarget: ground for land units and structures that hit the ground, naval for ships that hit ships, else the
   //   best;
   // - threat (the headline, the label's number): how dangerous the unit is, never its cost. 0.75 x its best score of
-  //   the seven (its best role) + 0.25 x its group score against its own tier (Chris, decisions 11 and 12: a
+  //   the seven (its best role) + 0.25 x its group score against its own tier (the tester, decisions 11 and 12: a
   //   specialist is not punished for its off-role), x a range factor
   //   ((range / 18)^0.25, 0.7..1.8) and a speed factor ((speed / 3.4)^0.15, 0.8..1.25; 0.8 for a structure), plus a
   //   quarter of its rating against air (an aircraft: against the ground) for versatility. The T1 tank (range 18,
@@ -99,7 +99,7 @@ struct UnitRating {
   // - rangeClass: short (< 30), medium (< 60), long (< 150), strategic; roles: tags for building mixes.
   float dpsGroup[kTargets] = {}, valueGroup[kTargets] = {};
   int mainTarget = 0;
-  // Chris's decision 12: seven scores against the main target type, made once with the ratings (a fixed table per
+  // the decision 12: seven scores against the main target type, made once with the ratings (a fixed table per
   // blueprint; nothing per beat): groupVs[0..2] against an army of T1 / T2 / T3 units (300 / 1,000 / 3,000 health,
   // grouped: overkill, whole shots and splash per shot), singleVs[0..3] against one T1 / T2 / T3 / experimental unit
   // (300 / 1,000 / 3,000 / 50,000 health, alone: whole shots, no splash). Each is sqrt(dps there x (health + shield)) /
@@ -116,7 +116,7 @@ struct UnitRating {
   };
   std::vector<Weapon> weapons;
   int entity = -1;        // its blueprint's entity index
-  // Chris's correction (phase 3; data/ai/lua/remastered/ai/rating_fixes.lua through Remastered.AISetRatingFix): a
+  // the correction (phase 3; data/ai/lua/remastered/ai/rating_fixes.lua through Remastered.AISetRatingFix): a
   // multiplier on every rating of the unit (value, valueGroup, overall, perMass, best); the battle estimate scales the
   // unit's dps by fix^2, so that its rating, sqrt(dps x health), scales by fix. 1 until he sets one.
   float fix = 1;
@@ -136,7 +136,7 @@ float HitShare(float h, float damage, float radius, bool grouped);
 // half-second steps from `startDistance` apart (< 0: the longer of the two sides' ranges, the long-range side's
 // opening). Every weapon fires while the gap is within its own range, at the enemy stacks it can hit in proportion to
 // their health, with HitShare on the target's real health and shield (grouped below 3,000), indirect fire at half
-// against mobile targets, and Chris's corrections (fix^2, "A beats B"); a shield takes hits first, except a bubble
+// against mobile targets, and the corrections (fix^2, "A beats B"); a shield takes hits first, except a bubble
 // shield once the gap is inside its radius; the side with the shorter reach closes at its slowest mobile unit's speed
 // (under fire), the other holds; at most 180 s. ours / theirs: the share of each side's health left; margin = 0.5 +
 // (ours - theirs) / 2.
@@ -155,7 +155,7 @@ BattleResult EstimateBattle(const std::vector<ForceStack>& ours, const std::vect
                             float startDistance, const std::map<std::pair<int, int>, float>& beats, bool kite = false,
                             bool soak = false,  // soak: every unit takes fire by its health and counts (before phase 12)
                             bool theirsHold = false);  // (2026-11-04) the other side stands its ground: an attack
-// The build value (Chris's decision 11, the counter-pick): the unit, as many as the enemy force's mass, fought against
+// The build value (the decision 11, the counter-pick): the unit, as many as the enemy force's mass, fought against
 // it (EstimateBattle from the longer range): the enemy mass killed per own mass lost (own losses counted at least 5%
 // of what was spent, so a clean win reads high but finite). killed / lost: the shares of each side's mass.
 float BuildValue(const UnitRating& r, const std::vector<ForceStack>& enemy,

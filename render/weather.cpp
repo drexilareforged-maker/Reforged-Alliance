@@ -51,7 +51,7 @@ float3 DropLight(float3 p, float3 toEye, out float3 small) {
           fade = (1 - far2) * (1 - far2) / (1 + 1.5 * far2) * reaches + fade * colour.w * saturate(1 - far2 * 25);
         } else {
           // [rainglow] a light shining all round (a structure's hull glow, a beacon, a status lamp) lights the drops a
-          // third as much: over a base at night their sum drew every drop as a bright white or orange streak (Chris's third
+          // third as much: over a base at night their sum drew every drop as a bright white or orange streak (the third
           // test, 2026-11-05: "rain reflecting light looks a tad odd over bases now"); the lamps' beams as before
           // ([lightshade] and a larger one behind a ridge through the ground's shadow, lights.h)
           fade *= 0.35 * LightShadeHulls(beam, p);
@@ -161,7 +161,7 @@ VOut VS(uint id : SV_VertexID) {
   // nothing at the box's sides, so that no drop is seen coming in or going out
   float3 edge = abs(local - 0.5) * 2;
   o.fade = saturate((1 - max(edge.x, max(edge.y, edge.z))) * 6) * (0.5 + 0.5 * Hash1(n + 5.5));
-  // [rainunder] (Chris, through visuals' section 99/100: rain that follows the storm's cells) where the clouds' shadow
+  // [rainunder] (the tester, through visuals' section 99/100: rain that follows the storm's cells) where the clouds' shadow
   // says the sky above is open, less of it: the storm's rain falls from its cover, its pockets of sun dry
   // [rainover] under the clouds themselves: by the clouds' shadow the rain stood where the low sun's light came through
   // the cover, far from the cloud it fell from, and all of it moved at once when the moon took the sun's place
@@ -370,7 +370,7 @@ const Kind& DrawnKind(uint32_t seed, int64_t spell, Climate climate, bool noFog)
   }
   return kKinds[1];
 }
-// [nofogtwice] (Chris, 2026-11-04, his second test: four of the game's first six spells drew fog, about 13 minutes of it;
+// [nofogtwice] (2026-11-04, his second test: four of the game's first six spells drew fog, about 13 minutes of it;
 // asked whether fog should never follow fog: "Yes, avoid repeats") A spell after one the draw made foggy is drawn again
 // among the other kinds. Still the seed's alone: every replay of a game has the same weather, though not the weather
 // earlier builds showed for it.
@@ -435,7 +435,7 @@ WeatherNow WeatherAt(uint32_t seed, double seconds, Climate climate, float spell
   // ([seasons] a spell of showers: its rain as it comes and goes; any other as it was)
   const WeatherNow a = ka.showers ? Showers(ka.weather, seed, seconds) : ka.weather;
   const WeatherNow b = kb.showers ? Showers(kb.weather, seed, seconds) : kb.weather;
-  // [onset] (Chris's snapshot test, 2026-10-25: "Rain pops in at once ... Wanted: clouds slowly forming and covering the map,
+  // [onset] (the snapshot test, 2026-10-25: "Rain pops in at once ... Wanted: clouds slowly forming and covering the map,
   // then the rain slowly picking up, as in real life") The last `kTurn` of a spell goes over into the next (it was the last
   // quarter, everything at once). Where more is to fall, the clouds gather first, over the first three fifths of that
   // (81 s of a 300 s spell), and the rain or snow begins only once they are well on, from just under half of it, easing in
@@ -475,7 +475,7 @@ float LightningAt(uint32_t seed, double seconds, float rain, uint32_t* stroke) {
   if (rain < 0.7f || seconds < 0) return 0;
   // time in stretches of seven seconds; a stretch may have one stroke, the likelier the harder it rains
   // (in a full storm about one in three stretches, a stroke every 22 seconds or so: it was four in
-  // five, and Chris found that too often, 2026-10-13)
+  // five, and the tester found that too often, 2026-10-13)
   float flash = 0;
   const int64_t now = static_cast<int64_t>(seconds / 7);
   for (int64_t stretch = now - 1; stretch <= now; ++stretch) {
@@ -666,9 +666,9 @@ void Precipitation::Fall(const View& view, const Camera& camera, float rain, flo
     f.box[1] = low ? camera.target.y + kLowLayer * 0.5f : camera.target.y + edge * 0.25f;
     f.box[2] = camera.target.z;
     f.box[3] = size;
-    // [rainpace] (Chris's re-test, 2026-11-06: "the rain speeds up when zooming in and out"; it was as fast as the box is
+    // [rainpace] (the re-test, 2026-11-06: "the rain speeds up when zooming in and out"; it was as fast as the box is
     // large, so that from far it did not stand still) one speed at every zoom
-    // [fallpace] (Chris's test, 2026-11-09: "snow seems to speed up as I zoom in": with one speed in the world the flakes
+    // [fallpace] (the test, 2026-11-09: "snow seems to speed up as I zoom in": with one speed in the world the flakes
     // cross the screen the faster the nearer the camera is) by default each box on the ladder falls as fast as it is large,
     // that speed at the box of 181 (the camera 113 away: a playing distance falls as it did); a drop belongs to one box and
     // keeps its speed, so none changes pace during a zoom. The layer near the ground, half the box's size while it follows
@@ -699,7 +699,7 @@ void Precipitation::Fall(const View& view, const Camera& camera, float rain, flo
     f.under[2] = std::max(count * kBand, 1.0f);
     f.under[3] = trail;  // [falltrail]
     // how much of the light on it goes on to the eye (snow is white); near the ground three times that, as a glint: a
-    // thin drop in a beam is seen against the patch of ground the beam lights, and would hardly show (Chris, 2026-10-17:
+    // thin drop in a beam is seen against the patch of ground the beam lights, and would hardly show (2026-10-17:
     // the sparkle is fine as it is)
     f.lit[0] = (flakes ? 1.0f : 0.6f) * (low ? 3.0f : 1.0f);
     f.lit[1] = low ? 1.0f : 0.0f;

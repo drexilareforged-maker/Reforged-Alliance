@@ -1,6 +1,6 @@
-// The replay timeline (ours, not the original's: Chris's approval of 2026-10-23): a bar over a replay with its length,
+// The replay timeline (ours, not the original's: the approval of 2026-10-23): a bar over a replay with its length,
 // where it is, the game's moments and how much fighting there was, and jumps to any point; and the player's own
-// bookmarks on it (Chris, 2026-11-07). The host keeps the replay (app/game_session.cpp: its length, the moments' scan,
+// bookmarks on it (2026-11-07). The host keeps the replay (app/game_session.cpp: its length, the moments' scan,
 // the jumps, the bookmarks); the bar is the interface's own
 // (ui/data/lua/timeline.lua, of the game's own controls); the functions between the two are here.
 #pragma once
@@ -14,7 +14,7 @@
 
 namespace moho::ui {
 
-// A replay bookmark (ours: Chris, 2026-11-07, "lets do all of those"): the player's own named mark on a replay's
+// A replay bookmark (ours: 2026-11-07, "lets do all of those"): the player's own named mark on a replay's
 // timeline, at a game tick. Kept with the replay in a small file beside it (ReplayBookmarksFile; the replay file itself
 // is never written), read when that replay is opened again.
 struct ReplayBookmark {

@@ -108,13 +108,13 @@ void WorldLooks(render::World& w, const LookSettings& looks, bool photoLook) {
   // (render e8a4d56: wrecks and craters that glow and cool; dust, spray and contrails; explosions as lit volumes
   // and the nuke's set piece, which without the volume art still throws the blasts' light and the nuke's flash)
   w.hotMetal = w.movementDust = w.volumeExplosions = looks.battleEffects;
-  w.realExhausts = looks.battleEffects;  // (engines' exhausts as lit plumes, render 3e6ce2e: Chris's item 8)
+  w.realExhausts = looks.battleEffects;  // (engines' exhausts as lit plumes, render 3e6ce2e: the item 8)
   w.remasteredBuild = looks.battleEffects;  // (render 6b8109e: the build effects remade; with the remastered effects and the modern look)
   w.energyShields = looks.energyShields;
   w.lampsTeamColour = looks.lampsTeamColour;  // (Unit Glow Colour: team or faction, render 1fd45da)
   w.headLampColour = std::min(2, std::max(0, looks.headLampColour));  // (Head Lamp Colour: white, faction, team; render e4a967c1)
   w.heat.softScorch = looks.softScorch;        // (Scorch Glow: soft or bright, render 5d77cf6)
-  // (the renderer's looks from Chris's big test, each with the earlier look as Off: LookSettings)
+  // (the renderer's looks from the big test, each with the earlier look as Off: LookSettings)
   w.water.ocean.glitter = looks.oceanGlitter ? 1 : 0;  // (Ocean Glitter)
   w.water.ocean.nearSparkle = looks.seaSparkle ? 0.3f : 0.0f;  // (Sea Sparkle, render 03fc92c; 0.3 on: render 7617828)
   w.unitDetail = looks.unitDetail ? 1.0f : 0.0f;  // (Close-up Detail, render 5ee436a)
@@ -177,7 +177,7 @@ void PictureLooks(render::WorldPicture& p, const LookSettings& looks) {
 void SkyOnWorld(render::World& w, const std::string& edge, float startHour, const std::string& kind) {
   // The map's edge, one of the three looks (the renderer's answer to ui request 20: all three
   // switches set, as their defaults are neither look; its requests 62 and 71 A: the land beyond is
-  // the map's own sculpted land where the map brings one, Chris's default of 2026-11-10, and
+  // the map's own sculpted land where the map brings one, the default of 2026-11-10, and
   // "mirror" the map laid out again mirrored on every map, the look before that. "surround", the
   // name the sculpted land had as a choice of its own for a day, is read as "beyond").
   const bool frame = edge == "frame";
@@ -700,7 +700,7 @@ struct GameSession::Picture : WorldSource {
     // asks for more: kept on until the next picture is made (the next map), as Anti-Aliasing itself changes only
     // then. The picture's samples are taken when it is made (1 under FSR 3 or Frame Generation, SceneSamples); with
     // the temporal pass switched off at once the game showed a bare one-sample picture, no anti-aliasing at all
-    // (Chris's playtest of 2026-11-09: "without fsr 3 on units seem to lack a lot of details like no anti aliasing";
+    // (the playtest of 2026-11-09: "without fsr 3 on units seem to lack a lot of details like no anti aliasing";
     // the renderer's request 65). The options' tips say so.
     if (render::gSceneSamples == 1 && looks.SceneSamples() > 1) {
       if (lookApplied) looks.temporalUpscale = lookNow.temporalUpscale, looks.frameGeneration = lookNow.frameGeneration;
@@ -786,7 +786,7 @@ void GiveLayer(render::WorldPicture& picture, const SoftwareTarget& target, cons
   if (part.empty()) part = IntRect{};
   picture.SetInterfaceLayer(target.pixels().data(), w, h, w, part.x0, part.y0, part.x1 - part.x0, part.y1 - part.y0);
 }
-// The line the player reads while a lost graphics device is made anew (ui request 52 to the renderer, Chris's yes of
+// The line the player reads while a lost graphics device is made anew (ui request 52 to the renderer, the yes of
 // 2026-11-11: the window's title said it, and full screen has no title): a small panel, "Restoring the picture ..."
 // and under it why, drawn as the interface draws its own notes (DrawHeld) and handed to the renderer, which presents
 // it once in the middle of a dark frame as soon as the new device exists and keeps it until the game's first frame
@@ -969,7 +969,7 @@ struct GameSession::WindowPicture {};
 // frame was taken with (KeptKey): a frame of another path or other looks is not shown (the live flight would not take up
 // where it left). Ours.
 // The first start has no such file yet, nor has the first one after a look changed or the window got another size, and
-// the flight's map takes its ten to twenty seconds to open: the menu stood on black all that time (Chris's playtest of
+// the flight's map takes its ten to twenty seconds to open: the menu stood on black all that time (the playtest of
 // 2026-11-09: "initial startup I got no background"). Then the program's own picture of the flight's first view is
 // shown instead (ui/data/menuflight/first_frame.jpg: taken once at 1920x1080 with the looks a new player starts with;
 // `stock`), fitted over the window with its shape kept; the live flight comes in over it as over a kept frame, and this
@@ -1167,7 +1167,7 @@ struct GameSession::LoadAhead {
   size_t hits = 0, impacts = 0, health = 0;  // (the simulation's lists after them, for the picture: logged)
 };
 
-// --- the replay timeline (ours, not the original's: Chris's approval of 2026-10-23; user/replay_timeline.h) ---
+// --- the replay timeline (ours, not the original's: the approval of 2026-10-23; user/replay_timeline.h) ---
 
 namespace {
 // A replay's length in beats: its stream's Advances (sim/command_stream.cpp: messages {u8 type, u16 length with the
@@ -1202,7 +1202,7 @@ uint32_t ReplayBeats(const std::string& data, size_t at) {
   return beats > 0xffffffffu ? 0xffffffffu : static_cast<uint32_t>(beats);
 }
 // A launch's options (the table on the stack's top): a game with cheats on takes orders for a defeated army's units
-// (ours, Chris 2026-11-13: in his test his commander died while he looked through another army, the 26 units he then
+// (ours, 2026-11-13: in his test his commander died while he looked through another army, the 26 units he then
 // spawned for his own took no order: "that should be allowed"). The original's simulation refuses every order for an
 // army that is out of the game (Sim::OkayToMessWith 0x747320), cheats or not; the engine's game option
 // RemasterOrdersAfterDefeat = "on" (docs/engine-answers.md, batch 164) lifts that while cheats are on, and being in the
@@ -2455,7 +2455,7 @@ bool GameSession::LaunchWith(lua_State* L, int config, net::LobbyCore* lobby, st
     params.localOwner = lobby->Uid();
     params.network = true;
   }
-  // The simulation's order (Chris, 2026-10-31, multicore option 2: our parallel-friendly order for new games, the
+  // The simulation's order (2026-10-31, multicore option 2: our parallel-friendly order for new games, the
   // original's kept for the original's replays): the lobby's option RemasterSimOrder ("parallel" / "original"); with
   // "parallel" its version beside it, as src/sim/replay.h ScenarioSimOrder reads them. Every client of a network game
   // adds it alike from the same options, and the record keeps both, so its replay plays in the order it was made in.
@@ -3212,7 +3212,7 @@ static void PostPrints(Sim& sim) {
 // The launch call's part (the original's WLD_SetupSessionInfo + WLD_BeginSession, 0x88cbc0 /
 // 0x88d060): the session is described and its simulation made, nothing loaded yet.
 // The remastered units of the mods this game has on (--remasters-mods, visuals/work_mods: its MODS.json names each
-// mod's folder and mod_uid; visuals, 2026-11-04; Chris's item 22 of 2026-10-20: no mod unit's look unless its mod is
+// mod's folder and mod_uid; visuals, 2026-11-04; the item 22 of 2026-10-20: no mod unit's look unless its mod is
 // on), mounted as the game begins, in the game's own order of its mods: of two mods that define one unit the later
 // wins, as the later's blueprint does (INFERRED: the order the session lists them; Antares and Wyvern both define
 // WES0401). A folder once mounted stays for the later games of the run (the file system has no unmount): only such an
@@ -3729,7 +3729,7 @@ void GameSession::OpenRecords(const SessionDescription& session, const Sim& sim)
     }
     // (the engine's class opens its file from MOHO64_FINGERPRINT: set to this game's for that moment, the
     // variable's own value put back after). Only when recordFingerprint: a played game's record is its stream, seed
-    // and table, and its fingerprint is rebuilt exactly by playing it back headless (the engine, 2026-11-03: in Chris's
+    // and table, and its fingerprint is rebuilt exactly by playing it back headless (the engine, 2026-11-03: in the tester's
     // big test it cost 21 ms a beat on the beat's thread, 50-60 ms late in the game).
     if (fp_) fp_->End(fpBeats_), fp_.reset();
     if (!recordFingerprint) {
@@ -4114,7 +4114,7 @@ void GameSession::ServeWindowMap() {
              windowPicture_ && windowPicture_->shows == Kind::Game && windowPicture_->pending == Kind::None && GameOver()) {
     // The game is over (the victory or defeat, then the score screen: FAF's score.lua covers the window in black): the
     // menus' map is begun behind the game's world now, so that it is ready when the score screen's Continue leaves
-    // the game. Begun only after the game had left, it kept the menu over black for its opening (Chris's big test
+    // the game. Begun only after the game had left, it kept the menu over black for its opening (the big test
     // 2026-11-01: 2.9 s after Continue, the window's picture made anew too as his FSR had changed the scene's
     // samples; that remake now waits for the next game's map, behind its loading screen: EnsureWindowPicture keeps
     // the picture while a game's world shows). (The background itself is stopped while a game runs, main.cpp; the next
@@ -4249,7 +4249,7 @@ void GameSession::ServeMenuFlight(WindowPicture& wp) {
   }
 }
 
-// The flight's air: the least haze its cinematic camera sees (World::cinematicHaze), at 0.4 of the renderer's (Chris on
+// The flight's air: the least haze its cinematic camera sees (World::cinematicHaze), at 0.4 of the renderer's (the tester on
 // the flight's dusk, 2026-11-09: "a bit more clearer if anything"; measured at 1080p, tick 500, the far land's darkest
 // twentieth 0.210 at all of it, 0.195 at 0.65, 0.164 at none: 0.65 could hardly be seen). Always from the amount the
 // world was opened with (`opened`, kept at the menu's swap), so a flight started again does not thin it twice. The
@@ -4873,7 +4873,7 @@ void GameSession::RecoverPictures() {
     return;
   }
 
-  // The MENU's map could not be opened again (Chris, 2026-11-11: the menu goes on without its background rather than
+  // The MENU's map could not be opened again (2026-11-11: the menu goes on without its background rather than
   // the program closing; a game's map gone closes it, above: a game has no picture left). The menu says so in its
   // notice line. The window's picture then shows no world, as when a menu's map would not open in the first place
   // (MenuMapGone); the background's own picture has ended its thread (Backdrop::ServeDevice).
@@ -6422,7 +6422,7 @@ void GameSession::StartBeatOnThread() {
     NotePictureBeat();
     const auto tf = Clock::now();
     // (the recorded game's fingerprint here too: it only reads the simulation, ~10 ms a beat in a big game, and so
-    // stays off the frames (the engine, Chris's item 20))
+    // stays off the frames (the engine, the item 20))
     FingerprintBeat();
     workerSimSeconds_ = std::chrono::duration<double>(tp - ts).count();
     workerPictureSeconds_ = std::chrono::duration<double>(tf - tp).count();
@@ -6530,7 +6530,7 @@ void GameSession::ViewerControls(const std::string& orders) {
     // simulation's game-over listeners send, Sync.ScoreAccum): the replay's game ends as a game does on the stream's
     // EndGame (command_stream.cpp case 23): one more beat runs, in which FAF's GameOverListenerThread sees IsGameOver()
     // and the score goes out, then the game stands. Before, the order was dropped here and the score screen waited
-    // for ever (Chris's third test, 2026-11-05: "click end replay doesn't work, I'm stuck in game"). INFERRED: the
+    // for ever (the third test, 2026-11-05: "click end replay doesn't work, I'm stuck in game"). INFERRED: the
     // original's replay viewer ends the same way (its EndGame is the session's, not the recorded stream's).
     else if (type == 23) replayEndAsked_ = true, ReplayHeld() = false;
     p += length;

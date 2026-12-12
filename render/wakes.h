@@ -3,7 +3,7 @@
 // its edges and churned water between them close to the stern, fading with distance. It is laid
 // in pieces along the places the ship has been (AddPath), so it curves behind a ship that turns.
 //
-// [wakes] The remade wake (World::wakesRemade, the modern look; Chris's test run of 21 October: on the large mod
+// [wakes] The remade wake (World::wakesRemade, the modern look; the test run of 21 October: on the large mod
 // battleship the wake showed as two broad, blotchy white bands cut off square at their end, "white waves but very low
 // res"): the same shape drawn so that it holds for a ship of any size and speed. Its arms are foam lines of a width
 // in world units (not a share of the wake's width, which made broad bands of a wide hull's), its foam streaks lie
@@ -49,7 +49,7 @@ class Wakes {
   // Into the scene's pass, after the water.
   void Draw(const View& view);
   // [prebuild] The pipelines this frame's look draws the wakes with made now, before the first ship's wake (World::
-  // PrepareAhead, after Begin; Chris's second test had them 131 + 88 ms at the first ship's): the remade wake's where it is
+  // PrepareAhead, after Begin; the second test had them 131 + 88 ms at the first ship's): the remade wake's where it is
   // on, and with `lifted` (the ocean lifts the sea: World::oceanLift) the variant that rides the waves. What Draw made at
   // its first use; once made, a check alone.
   void Prepare(bool lifted);

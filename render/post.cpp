@@ -67,7 +67,7 @@ float4 PS(VOut i) : SV_Target { return float4(saturate(Finished(i.uv) + ScreenNo
 // (before FSR 1, into a picture of half floats: nothing is lost there, and the noise is added where FSR writes to the screen)
 float4 TargetPS(VOut i) : SV_Target { return float4(Finished(i.uv), 1); }
 
-// [glitches] The same, sharpened (Post::sharpen; Chris's big test: "a lack of sharpness in some textures across the board ...
+// [glitches] The same, sharpened (Post::sharpen; the big test: "a lack of sharpness in some textures across the board ...
 // extra sharpness so its more high res in looking is important"): each pixel pushed away from the mean of its four
 // neighbours, as the screen shows them, by `sharpen.x`, less where they already span much of what the screen can show
 // (the strong edges, which would ring, and what is near black or white), and never past the darkest and brightest of the
@@ -186,7 +186,7 @@ float4 Blur(VOut i) : SV_Target {
 // takes it: both pictures brought into 0..1 first, the largest change of a channel; [lenstwinkle] as AMD's own
 // defaults (cutoff 0.2, then 0.9), nothing under the cutoff: the soft ramp below it (change x 2) took a lamp's faint beam
 // over its own lens as a third reactive, so FSR 3 kept little of the lens's past frames and the sub-pixel lens showed the
-// jitter's cycle (an SACU's lamp head dimmed every 22 frames at 0.59: Chris's re-test, 2026-11-06)
+// jitter's cycle (an SACU's lamp head dimmed every 22 frames at 0.59: the re-test, 2026-11-06)
 const char kReactiveShader[] = R"hlsl(
 Texture2D opaque : register(t0);
 Texture2D finished : register(t1);

@@ -1,6 +1,6 @@
 # The Vulkan backend
 
-Chris, 2026-10-15: after the optimisation, Vulkan, for Linux and macOS ("I don't have linux so we just have
+2026-10-15: after the optimisation, Vulkan, for Linux and macOS ("I don't have linux so we just have
 to try and make it as good as possible same with mac os on m1"). `render/gfx_vulkan.cpp` implements the
 same `gfx::Device` as `render/gfx_d3d12.cpp`; `gfx::DeviceDesc::backend` chooses (viewer: `--vulkan`;
 `WorldPicture::SetVulkan` before `Open` for a host). It is written and tried on Windows, where Vulkan runs
@@ -107,7 +107,7 @@ when a frame fills one, the read-back in cached memory (reading 15 MB from uncac
   others, so `dxcompiler.dll` reads as LLVM-licensed, and LICENSE-MS most likely as `dxil.dll`'s,
   which is not needed. The Linux and macOS builds are DXC's LLVM-licensed library
   (`libdxcompiler.so` / `.dylib`), v1.7.2212 or newer: older ones gave IUnknown a virtual destructor
-  outside Windows, so their interface tables do not match the one declared. Chris, 2026-10-15: a release may ship `dxcompiler.dll` beside the
+  outside Windows, so their interface tables do not match the one declared. 2026-10-15: a release may ship `dxcompiler.dll` beside the
   program (decided on the stricter reading); its licence files go with it.
 - Direct3D 12 compiles with DXC too (DXIL, shader model 6.0) where `dxcompiler.dll` is beside the
   program, and with Direct3D's own compiler (FXC, part of Windows) where it is not, or where DXC fails

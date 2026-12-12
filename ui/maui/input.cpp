@@ -141,7 +141,7 @@ bool KeyEvent(lua_State* L, UiManager& ui, UiEvent e) {
   // the key's own action made and gave the keyboard does not get the key press that made it (2026-11-11): Escape on
   // the main menu runs uimain.EscapeHandler, the menu's exit question comes up as an input-modal dialog whose Escape
   // means "No" (uiutil.MakeInputModal), and ours handed it the same key down: the question was answered and gone
-  // within the frame, so Escape on the menu seemed to do nothing. In the original the question stays (Chris's picture
+  // within the frame, so Escape on the menu seemed to do nothing. In the original the question stays (the picture
   // of that day). INFERRED how the original keeps the key from the new control (its handlers' order is not read): the
   // controls that had the keyboard before the key map ran are the ones the key down goes to.
   const Control* focusBefore = ui.focus && !ui.focus->dead() ? ui.focus : nullptr;

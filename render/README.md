@@ -44,7 +44,7 @@ So: build it against recordings, combine later by swapping the source of the fra
    modern one (physically based lighting, shadows, better water). The modern look is where the work
    goes; matching the original picture for picture is not a goal.
 6. Effects and the rest: emitters, beams, decals, projectiles, shields, fog of war, strategic icons.
-7. The lighting upgrade of the modern look (Chris, 2026-10-16; plan, costs and state in
+7. The lighting upgrade of the modern look (2026-10-16; plan, costs and state in
    `docs/render-lighting.md`). Every piece a player option, off by default, today's look the fallback,
    measured against 60 frames a second; ray tracing on Direct3D 12 and Vulkan only (none on macOS).
    In order:
@@ -63,7 +63,7 @@ So: build it against recordings, combine later by swapping the source of the fra
       the rays' coarse models would make worse ones); each with a fallback.
    7. Rain and snow, with the visuals session's art: drops and flakes lit where they fall (`World::litRain`,
       `--lit-rain`) and splashes (`World::rainSplashes`, `--rain-splashes`), first versions.
-   8. Chris's next pieces (2026-10-17): the shader cache filled on all cores (a first opening 8 s -> 0.6 s),
+   8. the next pieces (2026-10-17): the shader cache filled on all cores (a first opening 8 s -> 0.6 s),
       lightning inside the clouds, wet shorelines and caustics (`World::waterDetail`), grass near the camera
       (`World::groundCover`, `grass.h`), and AMD's FSR 3 frame generation (`frame_generation.h`,
       `World::frameGeneration`, `--frame-generation`; the device shows a frame made between each two drawn
@@ -553,7 +553,7 @@ Steps 1 and 2 of the order of work are done, steps 3 and 4 in a first version.
   then fading at 0.145 a second as in the original (by `FrameProjectile::age`; the script
   makes one every 1.2 seconds and each lives six). They are drawn weak (0.28 of the texture's
   alpha) and their lilac half way to a pale blue, so that what is being built reads through
-  them over the box's whole height (Chris, 2026-10-13: the box and the lattice are right, the
+  them over the box's whole height (2026-10-13: the box and the lattice are right, the
   violet over them was too strong). The other
   effect shaders but the shields' (glass, glows) are drawn as plain models.
 - Water of the modern look (`water.cpp`, with several samples a pixel, which is the usual): the
@@ -562,7 +562,7 @@ Steps 1 and 2 of the order of work are done, steps 3 and 4 in a first version.
   how much water lies between (so shallows are clear and the deep is dark, by the real depth
   and not by a painted depth picture: the ground under it is no longer tinted by the map's
   water ramp in this look; the colours are fixed numbers, a turquoise over the shallows going to
-  a deep navy, chosen by Chris on the remastered Seton's, and the same for every map for now; while snow lies, with `World::winterWater`, a cold palette, slate and grey-green, and slush and thin ice at the shores: `winter_water.h`); the sky is mirrored (the computed one, or the map's), and so is what
+  a deep navy, chosen by the tester on the remastered Seton's, and the same for every map for now; while snow lies, with `World::winterWater`, a cold palette, slate and grey-green, and slush and thin ice at the shores: `winter_water.h`); the sky is mirrored (the computed one, or the map's), and so is what
   the picture shows in the mirrored direction, land and units, found by walking through the
   picture's depth; foam lies where the water is shallow, along the shore and round whatever
   stands in it, with a line running in toward the land; on a shallow bed the waves throw their

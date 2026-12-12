@@ -76,7 +76,7 @@ float AirGround(float2 xz) {
 // crosses it: exact over the water and flat ground, and nearly so elsewhere. The halving alone put it on steps of a
 // 128th of the cell (the middle of the last stretch), which from a column to the next jumped by a step now and then: rings
 // round the point under the eye, closer and closer outward, that the volume's columns took up as a grid of squares
-// within squares (Chris's "Weird shapes on map", 2026-10-21: from far up over the sea at night in snow and fog).
+// within squares (the "Weird shapes on map", 2026-10-21: from far up over the sea at night in snow and fog).
 float AirOverGround(float3 ray, float t0, float t1) {
   if (airGround.x <= 0) return t1;
   float3 far = cameraPosition + ray * t1;

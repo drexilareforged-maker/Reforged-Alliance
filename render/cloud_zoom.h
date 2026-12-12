@@ -72,7 +72,7 @@ class CloudZoom {
   float letGo = 10;          // ... less as the eye moves: none once it has gone 1 / this of the clouds' distance
   float inside = 0.5f;       // the least of the falling light deep inside them (light scattered on and on; 0.3 without the zoom) ...
   float insideFade = 0.12f;  // ... fading by this share of their depth toward the light (0.25 without)
-  // (sky) The layer lifted (Chris, 2026-10-20: "lift that much higher cause I think its too close to the ground and can
+  // (sky) The layer lifted (2026-10-20: "lift that much higher cause I think its too close to the ground and can
   // make things blurry"): with the zoom on, its underside lies at `lift` times the map's larger side over the ground's
   // zero (at least where it lies without the zoom, Clouds::base's 150; at most `liftMost`), so that the eye goes up
   // through it only far out (on a 20 km map from some 600 over the ground, the map mostly in view), and the zooms

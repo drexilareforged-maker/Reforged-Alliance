@@ -137,7 +137,7 @@ void Ripples(float3 n, out float h, out float3 lean, out float flare) {
   }
 }
 
-// [litshell] (Chris, 2026-10-28: the hex shield should take the world's light, not be the original's look made fancier; a
+// [litshell] (2026-10-28: the hex shield should take the world's light, not be the original's look made fancier; a
 // finer hex.) A hex of cells over the whole sphere, as a geodesic dome is made: an icosahedron's twenty faces (kIcoA..C,
 // made with the shader: IcosahedronBlock), each with a triangular lattice of `f` steps to an edge, laid out onto the sphere;
 // the cells round its points are hexagons (twelve pentagons where its corners are), and the points along an edge are
@@ -179,7 +179,7 @@ void HexCell(float3 p, float f, out float cell, out float3 middle, out float bor
   cell = dot(floor(middle * 977 + 0.5), float3(1, 57, 3361));  // (the same for a point both faces share)
 }
 
-// [hitpatterns] (Chris, 2026-10-28: as the UEF's hexagons, each faction's shield its own pattern when shot at.) Where a
+// [hitpatterns] (2026-10-28: as the UEF's hexagons, each faction's shield its own pattern when shot at.) Where a
 // hit's rings pass, light runs along a faction's own lines (faint at rest):
 //  - the Aeon's: flowing curved seams, as light caught in water (the edges of a slowly drifting cellular noise over the
 //    sphere, at two sizes);
@@ -268,7 +268,7 @@ float SeraphimPattern(float3 n) {
   return glyph;
 }
 
-// [rainhits] (EnergyShields::rainFromHits, shellGlint.z; Chris's second test, 2026-11-04: the rain's shimmer on a shield
+// [rainhits] (EnergyShields::rainFromHits, shellGlint.z; the second test, 2026-11-04: the rain's shimmer on a shield
 // "very good, exactly what I want", but he wished it came from where the rain hits, not all over) Where drops meet the
 // shell's upper side, a faint ring running out from each: the ground under it in cells about a twelfth of the dome's radius
 // across (0.6 to 2.5 world units: rain falls straight down, so they are laid over x and z), each cell with a drop of its
@@ -326,7 +326,7 @@ float4 LitShell(VOut i, float3 n, float3 v) {
     cellN = middle;
     own = frac(sin(cell * 12.9898 + info.z) * 43758.5453);
   } else {
-    // [basepattern] (Chris, 2026-10-28: the modern shields an evolution of the base game's, in its colours) the base game's
+    // [basepattern] (2026-10-28: the modern shields an evolution of the base game's, in its colours) the base game's
     // look of its faction's shield (original_shield.h): its colour, see-through and patterns, as the light it gives; the
     // computed sky in the Aeon's mirror; its blotches (rain's sparks fall on them). Its surface's ways from the screen's.
     int whose = int(-info.w - 0.5);
@@ -370,7 +370,7 @@ float4 LitShell(VOut i, float3 n, float3 v) {
     lines *= lerp(0.25, 1, on);
   }
   // (rain and snow on it: a drop that meets it sparks a cell for a moment, on its upper side; flakes faintly)
-  // [clearshell] (Chris, 2026-11-03: rain on a shield "very subtle", not a light show; no hexagons lit by it.) The cells'
+  // [clearshell] (2026-11-03: rain on a shield "very subtle", not a light show; no hexagons lit by it.) The cells'
   // sparks (as of 2026-10-28) only with shellMore.x; in their place a faint shimmer that runs slowly along the hex's lines
   // on the upper side, smooth in time (a slow noise, not a flash a few frames long: it reads the same at any frame rate).
   float spark = 0, drizzle = 0;
@@ -387,7 +387,7 @@ float4 LitShell(VOut i, float3 n, float3 v) {
   }
   float night = dark * lerp(0.35, 1, dark);
   float hex = info.w > 0.5 ? 1 : 0;  // (its hex's lines glow on their own; the base game's look carries its own light)
-  // [clearshell] (Chris, 2026-11-03: the UEF's dome "hard to see" through; a second layer inside it.) The hex shell's look at
+  // [clearshell] (2026-11-03: the UEF's dome "hard to see" through; a second layer inside it.) The hex shell's look at
   // rest, less of it: its haze (the sky and the small lights it mirrors, its tint toward the rim) by shellLook.x, its lines
   // by shellLook.w; and of its far side, seen through the near side from outside, only shellRest.x of that (both sides at
   // full made a second, inner shell of haze and lines where the far side stands above the ground, and its mirror of the
@@ -424,7 +424,7 @@ float4 LitShell(VOut i, float3 n, float3 v) {
   // (the computed sky, which follows the hour; the map's own cube is a picture of its day, bright at night too)
   // ([clearshell] with shellMore.w, the hex shell's: the horizon in its mirror soft. A ball's mirror shows the horizon as a
   // sharp line round it, the bright low sky above, the dark land below; on a clear shell that line reads as a second shell
-  // inside it, warm when the sun is low (Chris's big test, "during this time of day uef shields seem to show another
+  // inside it, warm when the sun is low (the big test, "during this time of day uef shields seem to show another
   // layer"). So the sky just above the horizon, darkening slowly below it.)
   float3 Rs = R;
   float below = 1;
@@ -507,7 +507,7 @@ float4 InsidePS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   int2 at = min(int2(saturate(uv) * viewport.xy), int2(viewport.xy) - 1);
   float depth = SCENE_DEPTH(at, 0);
   bool keep = any(uv < 0) || any(uv > 1) || depth > i.position.z;
-  // [clearshell] (Chris, 2026-11-03: units under a shield's edge smeared, "should stay exactly the same".) With shellMore.z,
+  // [clearshell] (2026-11-03: units under a shield's edge smeared, "should stay exactly the same".) With shellMore.z,
   // nothing is taken across an edge of what is behind: where the place it would be taken from lies much farther from the
   // place straight behind than the bending moves it (one is a unit, the other the ground beyond it), it is taken straight.
   // The ground bends on as before; a unit stays whole where it stands. What stands: what lies above the map's ground
@@ -834,7 +834,7 @@ void EnergyShields::Dome(const Bubble& b, Vec3 eye) {
     out[20] = static_cast<float>(b.hits);
     out[21] = Length(eye - b.centre) < b.radius ? 1.0f : 0.0f;
     out[22] = std::fmod(std::fabs(b.origin.x * 0.37f + b.origin.z * 0.61f), 97.0f);
-    // [litshell] (the UEF's, for now: Chris asked for it; the others keep their own look) its hex's cells hexSize apart: an
+    // [litshell] (the UEF's, for now: the tester asked for it; the others keep their own look) its hex's cells hexSize apart: an
     // icosahedron's edge is 1.05 of its sphere's radius
     out[23] = !litShell ? 0.0f
               : b.hex && hexSize > 0 ? std::clamp(std::round(1.0515f * b.radius / hexSize), 2.0f, 200.0f)

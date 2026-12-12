@@ -25,7 +25,7 @@
 // `smallest` or larger, or an area of `smallestArea` or larger, is a blast; a flash of `nukeFlash` or larger a nuke.
 // Several of one blast (a unit's death flashes, a nuke's flashes over its first second) are one. A dying unit's blast is
 // as large as the unit (the flash the game's death explosion throws is sized by the unit's hitbox, smaller than its
-// model). Only the UEF's strategic missiles are nukes here (each faction gets its own effects in its own pass, Chris
+// model). Only the UEF's strategic missiles are nukes here (each faction gets its own effects in its own pass, the tester
 // 2026-10-21): another faction's keeps the original's look (no volume for it, its own later flashes or its harm; the
 // deaths it causes make theirs).
 //
@@ -124,7 +124,7 @@ class VolumeBlasts {
   float detail = 0.45f;        // how much a finer noise frays the volumes' edges and shades their folds (0: none)
   float detailSize = 1.5f;     // that noise repeats every this many of a blast's radii
   // How bright a file's glow of 1 is (linear light; the sun at noon lights white about 1.4). [volsoft] 5, from 14
-  // (Chris, 2026-11-21, on a picture of both: "softer works"): at 14 everything above half a blast's heat came out
+  // (2026-11-21, on a picture of both: "softer works"): at 14 everything above half a blast's heat came out
   // pure white, so a big death's first half second was a flat white ball (the Monkeylord's: 21,000 pure-white pixels
   // of 360,000 from near); at 5 the hot phase is a cream-yellow ball that keeps its fire's colour and form.
   float glowUnit = 5.0f;

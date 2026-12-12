@@ -6,12 +6,21 @@
 --   * Which deaths: a unit leaves a wreck when it was overkilled by no more than its health, was at least half built,
 --     and, an EXPERIMENTAL or a STRUCTURE, was finished; whatever layer it died on (the blueprint's
 --     Wreckage.WreckageLayers are not asked). Drones (POD) leave none, nor does a unit without a wreck blueprint.
---   * The value stays the balance's (the whole cost, the tech share, x 0.6 on the water, the overkill and build cuts).
---     The reclaim time multiplier is twice the blueprint's and is not cut by the overkill: the time follows the value.
---     The wreck's health is the unit's own maximum health x Wreckage.HealthMult, whole.
---   * Where: a unit that died off the land and the sea floor (in the air, on or under the water) leaves its wreck on
---     the ground (terrain height + the terrain type's offset), except a ship that was only partly built. In a game
---     with a human army that is no campaign, a wreck outside the playable area is moved to its nearest point inside.
+--   * The value stays the balance's (the whole cost, the tech share, x 0.6 on the water, the overkill and build cuts),
+--     except that the tech share is the mass's alone: the energy is the whole energy cost x Wreckage.EnergyMult, then
+--     x 0.6 on the water and the same cuts (F-sim-317). The reclaim time multiplier is twice the blueprint's and is
+--     not cut by the overkill: the time follows the value. The wreck's health is the unit blueprint's maximum health x
+--     Wreckage.HealthMult (1 when it has none), whole: veterancy or buffs on the unit do not raise it.
+--   * Where (F-sim-318, 564): a finished unit that died in the air, and a finished ship or submarine (NAVAL, no
+--     STRUCTURE), leaves its wreck on the ground (terrain height + the terrain type's offset), the sea floor under
+--     water; a unit on the land or the sea floor too. Anything else keeps the game's place (a hovering unit or a
+--     structure on the water: the surface). A unit still under construction leaves its wreck where it is (in its
+--     factory, never pushed into the ground). In a game with a human army that is no campaign, a wreck outside the
+--     playable area is moved to its nearest point inside.
+--   * The wreck's hit box (F-sim-564) is the dying unit's own: its blueprint box (SizeX/Y/Z, CollisionOffsetX/Y/Z) with
+--     the bottom at the offset, as the engine places a unit's, at the unit's own height when the wreck stayed where
+--     the unit was, turned as the wreck. (The game's centred the box on the offset, half its height lower.) An
+--     aircraft that fell lies flat: only its heading is kept.
 --   * Rebuilding: an engineer (ENGINEER, no FACTORY) that starts a unit exactly on a wreck of that unit's blueprint
 --     gives it a head start in health alone: max health x (the wreck's mass left / (BuildCostMass x Wreckage.MassMult))
 --     x 0.5. The engine then builds it from there (its build progress catches up with its health). The wreck goes.
@@ -44,6 +53,16 @@ do
 
     local function Ground(x, z) return GetTerrainHeight(x, z) + GetTerrainTypeOffset(x, z) end
 
+    -- the tech share the balance's wreck value puts on mass and energy alike (its CreateWreckageProp); energy takes none
+    local function TechShare(u)
+        if Has(categories.COMMAND, u) or Has(categories.SUBCOMMANDER, u) then return 0.9 end
+        if Has(categories.EXPERIMENTAL, u) then return 0.6 end
+        if Has(categories.TECH3, u) then return 0.7 end
+        if Has(categories.TECH2, u) then return 0.8 end
+        if Has(categories.TECH1, u) then return 0.9 end
+        return 1
+    end
+
     Unit = Class(Before) {
         OnFailedToBeBuilt = function(self)
             if self.Dead then return end
@@ -66,20 +85,32 @@ do
             if not prop then return prop end
             local w = self:GetBlueprint().Wreckage
             local time = (w.ReclaimTimeMultiplier or 1) * 2
-            prop:SetReclaimValues(time, time, prop.MassReclaim or 0, prop.EnergyReclaim or 0)
+            local share = TechShare(self)
+            local energy = (prop.EnergyReclaim or 0) / share
+            if prop.MaxEnergyReclaim then
+                prop:SetMaxReclaimValues(prop.ReclaimTimeMassMult or time, prop.ReclaimTimeEnergyMult or time,
+                    prop.MaxMassReclaim or 0, prop.MaxEnergyReclaim / share)
+            end
+            prop:SetReclaimValues(time, time, prop.MassReclaim or 0, energy)
             prop.ReforgedWreckTime = time
             prop.ReforgedWreckMass = prop.MassReclaim or 0
-            prop.ReforgedWreckEnergy = prop.EnergyReclaim or 0
-            local health = self:GetMaxHealth() * (w.HealthMult or 1)
+            prop.ReforgedWreckEnergy = energy
+            local def = self:GetBlueprint().Defense or {}
+            local health = (def.MaxHealth or def.Health or self:GetMaxHealth()) * (w.HealthMult or 1)
             if health > 0 then
                 prop:SetMaxHealth(health)
                 prop:SetHealth(self, health)
             end
             local p = prop:GetPosition()
             local x, y, z = p[1], p[2], p[3]
+            local at = self:GetPosition()
             local layer = self:GetCurrentLayer()
-            if layer ~= 'Land' and layer ~= 'Seabed' and not (Has(categories.NAVAL, self) and self:GetFractionComplete() < 1) then
+            local moved = false
+            if self:GetFractionComplete() < 1 then
+                y = at[2]
+            elseif layer == 'Air' or (Has(categories.NAVAL, self) and not Has(categories.STRUCTURE, self)) then
                 y = Ground(x, z)
+                moved = true
             end
             if KeepInside() then
                 local x0, z0, x1, z1 = Playable()
@@ -87,9 +118,23 @@ do
                 if nx ~= x or nz ~= z then
                     x, z = nx, nz
                     y = Ground(x, z)
+                    moved = true
                 end
             end
             if x ~= p[1] or y ~= p[2] or z ~= p[3] then Warp(prop, Vector(x, y, z)) end
+            local fell = Has(categories.AIR, self) and (layer == 'Air' or self.ReforgedFalling or self.ReforgedCrashLayer)
+            if fell then
+                -- lying flat: the heading alone (the turn about the up axis that keeps the nose's way)
+                local q = self:GetOrientation()
+                local qx, qy, qz, qw = q[1], q[2], q[3], q[4]
+                local yaw = math.atan2(2 * (qx * qz + qw * qy), 1 - 2 * (qx * qx + qy * qy))
+                prop:SetOrientation({ 0, math.sin(yaw / 2), 0, math.cos(yaw / 2) }, true)
+            end
+            local bp = self:GetBlueprint()
+            local sx, sy, sz = bp.SizeX or 1, bp.SizeY or 1, bp.SizeZ or 1
+            local dy = moved and 0 or (at[2] - y)
+            prop:SetPropCollision('Box', bp.CollisionOffsetX or 0, (bp.CollisionOffsetY or 0) + sy * 0.5 + dy,
+                bp.CollisionOffsetZ or 0, sx * 0.5, sy * 0.5, sz * 0.5)
             return prop
         end,
 

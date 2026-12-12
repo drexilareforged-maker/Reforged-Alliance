@@ -41,7 +41,7 @@ namespace moho::ui {
 
 class Backdrop : public BackdropSource {
  public:
-  // What plays behind the main menu (the Interface tab's "Menu Background", LookSettings::menuBackground; Chris
+  // What plays behind the main menu (the Interface tab's "Menu Background", LookSettings::menuBackground; the tester
   // approved the flight on 2026-11-08, docs/ui-menuflight.md): Flight, the live battle over Seton's Clutch Remastered
   // (app/menu_flight.h; the window's picture only); Dusk, this background as it was before (stock Seton's in the
   // evening, the slow round); Still, one picture of Dusk's first view drawn once at the start and shown as it is

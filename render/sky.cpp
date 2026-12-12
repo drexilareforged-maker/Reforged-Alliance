@@ -214,15 +214,15 @@ float4 PS(VOut i) : SV_Target {
   float overHorizon = saturate(d.y * 80 + 0.6);
 
   float night = skyHorizon.w;
-  // [starry] (Chris, 2026-11-07: "a proper night sky like starry night the moon and all that so its beautiful") the night's
+  // [starry] (2026-11-07: "a proper night sky like starry night the moon and all that so its beautiful") the night's
   // sky deep and blue, darkest overhead, a glow kept low over the horizon, so that the stars and the band stand out
   [branch] if (nightLook.x > 0 && night > 0.01) {
     float lum = dot(c, float3(0.3, 0.6, 0.1));
     float3 deep = lerp(c, lum * float3(0.55, 0.68, 1.2), 0.55);
-    // (Chris, 2026-11-07: "a tad darker"; 2026-11-08: "the sky is not dark enough" - 0.5..0.25 -> 0.3..0.14)
+    // (2026-11-07: "a tad darker"; 2026-11-08: "the sky is not dark enough" - 0.5..0.25 -> 0.3..0.14)
     c = lerp(c, deep * lerp(0.3, 0.14, saturate(d.y * 2.2)), night * nightLook.x);
   }
-  // the night's own faint light ([starry] half of it: Chris, 2026-11-08, darker still)
+  // the night's own faint light ([starry] half of it: 2026-11-08, darker still)
   c += float3(0.012, 0.016, 0.028) * sunDisc.w * (1 - 0.5 * nightLook.x);
   [branch] if (night > 0.01 && d.y > -0.02) {
     // among the stars: the sky turned back by the hours
@@ -275,7 +275,7 @@ float4 PS(VOut i) : SV_Target {
   [branch] if (nightLook.x > 0 && night > 0.01 && moon.y > -0.05) {
     float a = acos(saturate(dot(d, moon)));
     float halo = 0.6 * exp(-a * 35) + 0.12 * exp(-a * 6);
-    c += float3(0.75, 0.82, 1.0) * (halo * 0.04 * night * nightLook.x * overHorizon * (1 - sunSky.w));  // (Chris: "not as strong")
+    c += float3(0.75, 0.82, 1.0) * (halo * 0.04 * night * nightLook.x * overHorizon * (1 - sunSky.w));  // ("not as strong")
   }
   // [starry] now and then a shooting star: a streak of some 15 degrees in 0.7 s, its tail fading behind it
   [branch] if (nightLook.x > 0 && night > 0.3 && d.y > 0.05) {
@@ -904,11 +904,11 @@ void SetSky(const SkyLight& s, ViewConstants* c) {
   set(c->skyGlow, s.glow, s.daylight);
   set(c->skyBody, s.body, s.moon ? (s.glowMoon ? 2.0f : 1.0f) : 0.0f);  // (w: over 0.5 the falling light is the moon's, over 1.5 the fitted sky's glow is around it too)
   set(c->skyMoon, s.moonPlace, s.cloudMoon ? 1.0f : 0.0f);  // (w: the volumetric clouds are lit by the moon)
-  // the clouds drift with the wind and change slowly (by the view's clock). [cloudpace] (Chris, 2026-11-06: "Clouds move too
+  // the clouds drift with the wind and change slowly (by the view's clock). [cloudpace] (2026-11-06: "Clouds move too
   // fast ... bolting across the screen") a quarter of the speed before: some 1.4 world units a second (a world unit is
   // about 20 m on Seton's: a strong wind aloft, still seen to move), their shapes changing at half the rate
   c->skyClouds[0] = s.cover;
-  // ([cloudpace] Chris's re-test: "still fast": 0.55 units a second; his test of 2026-11-13: "Not super fast currently
+  // ([cloudpace] the re-test: "still fast": 0.55 units a second; his test of 2026-11-13: "Not super fast currently
   // but I'd say halve the time": 0.27 units a second now, their shapes changing as before)
   c->skyClouds[1] = 0.25f * c->time;
   c->skyClouds[2] = 0.11f * c->time;

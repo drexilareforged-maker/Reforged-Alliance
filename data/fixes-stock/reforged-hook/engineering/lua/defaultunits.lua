@@ -10,6 +10,8 @@
 --   * The factory stays busy only until the unit is gone or stands, on the map, more than half its larger footprint
 --     side away from the factory's build bone, checked every 2 ticks. The original waited, every 0.5 s, for the unit's
 --     move to the roll-off point to be done, so a unit held up there held the factory.
+--   * An engineer that is no aircraft is turned to the roll-off spin (Unit:SetRotation) after the finishing animation,
+--     just before it is let go (Reader R-q5 Q26b).
 do
     local function Live(u) return u and not u.Dead and not u:BeenDestroyed() end
 
@@ -40,6 +42,13 @@ do
                     self.Trash:Add(self.RollOffAnim)
                     WaitTicks(1)
                     WaitFor(self.RollOffAnim)
+                end
+                -- an engineer (only those) is turned to the roll-off spin just before it is let go, a spin of 0 too
+                -- (Reader R-q5 Q26b; Unit:SetRotation, degrees, 0 = +z)
+                if order ~= 'Upgrade' and Live(unitBeingBuilt) and EntityCategoryContains(categories.ENGINEER, unitBeingBuilt)
+                    and not EntityCategoryContains(categories.AIR, unitBeingBuilt) then
+                    local ok, spin = pcall(self.CalculateRollOffPoint, self)
+                    if ok then unitBeingBuilt:SetRotation(tonumber(spin) or 0) end
                 end
                 if Live(unitBeingBuilt) then unitBeingBuilt:DetachFrom(true) end
                 self:DetachAll(bp.Display.BuildAttachBone or 0)

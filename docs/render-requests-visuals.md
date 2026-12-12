@@ -1,11 +1,11 @@
 # Requests from the renderer track to the visuals track
 
-What the renderer (and Chris, through it) asks of the visuals track. The visuals track answers in its own
+What the renderer (and the tester, through it) asks of the visuals track. The visuals track answers in its own
 file (`visuals\renderer_reply_lod.md` in the lab, numbered sections) and by message. Newest first.
 
-## 7. The land outside the map, sculpted by hand: the format (2026-11-09, Chris; a proposal, say what suits you)
+## 7. The land outside the map, sculpted by hand: the format (2026-11-09, the tester; a proposal, say what suits you)
 
-**Who says:** Chris, 2026-11-09: "for map sculpting sculpt an entire terrain outside the map so the map
+**Who says:** 2026-11-09: "for map sculpting sculpt an entire terrain outside the map so the map
 actually looks like it exists vs emptiness or a mirrored exterior outside of the map square." You sculpt
 it; the renderer draws it past the edges. Picture only: the simulation, the pathing and the minimap keep
 the playable square.
@@ -68,9 +68,9 @@ the original's frame.
 **Status:** proposed 2026-11-09. The renderer builds the reader and the drawing against the first
 heights picture; until then nothing changes in the picture.
 
-## 6. A plan for your order of work: wreckage at the end of each faction (2026-10-14, Chris)
+## 6. A plan for your order of work: wreckage at the end of each faction (2026-10-14, the tester)
 
-**Who says:** Chris, with a picture of a Monkeylord's wreck from his walker fight: "We also still
+**Who says:** the tester, with a picture of a Monkeylord's wreck from his walker fight: "We also still
 need a wreckage version I'm assuming that is for visuals after all units are done if so then just
 notify her saying for each faction at the very end we build wreckage then move on to next
 faction."
@@ -99,9 +99,9 @@ the day the first one exists.
 
 **Status:** noted 2026-10-14; for the end of the UEF list.
 
-## 5. For later: each kind of unit its own track in snow and on the ground (2026-10-13, Chris)
+## 5. For later: each kind of unit its own track in snow and on the ground (2026-10-13, the tester)
 
-**Who says:** Chris, after his first game in snow: "For a first iteration the snow is solid. What we
+**Who says:** the tester, after his first game in snow: "For a first iteration the snow is solid. What we
 need later is proper tread for bikes, tanks etc. Pretty much each unit gets its own proper
 tread/track like hover units will probably push stuff like now or not effect it at all while say
 bikes and tanks are different from a fat boy and or a megalith. Either ways that is later since I
@@ -119,15 +119,15 @@ bands with their cleats, the wide deep bands of a Fatboy, a Megalith's or a comm
 New files beside the game's, never over them. A normal map with a print (a pressed-in tread) I can
 draw as the game's normal decals are, if you make one.
 
-**What I need from Chris or you before that is worth doing:** which units; and for hover units his
+**What I need from the tester or you before that is worth doing:** which units; and for hover units his
 choice ("push stuff like now or not affect it at all"): today they tread a disc; say which and I
 set it.
 
 **When:** later (his word). **Status:** noted 2026-10-13; nothing asked yet.
 
-## 4. The Striker's shell: a tad bigger, with some effects (2026-10-13, Chris, not blocking; 2026-10-15 Chris to visuals: "at the end since its not important right now", after the rest of UEF)
+## 4. The Striker's shell: a tad bigger, with some effects (2026-10-13, the tester, not blocking; 2026-10-15 the tester to visuals: "at the end since its not important right now", after the rest of UEF)
 
-**Who asks:** Chris, from a night game with the new tracers ("those tracers are fucking beautiful
+**Who asks:** the tester, from a night game with the new tracers ("those tracers are fucking beautiful
 ... very very very good work"): "I think this is a visual job the projectile for strikers should be
 a tad bigger cause right now it just looks like a line shooting at the acu. But with a tad bigger
 projectile maybe some effects it will look insane."
@@ -144,13 +144,13 @@ What one sees is the trail, which the renderer now draws as a hot tracer with a 
   for the remastered unit.
 - **Mine:** how they are drawn: the tracer's width, bead and colours, the light the shell throws
   (it lights the ground at night already), glow. If a bigger bead or a longer, fatter trail is all
-  that is wanted, that is one number on my side: say so and Chris can judge it the same day.
+  that is wanted, that is one number on my side: say so and the tester can judge it the same day.
 
 **Status:** asked 2026-10-13.
 
-## 3. For later, not now: the commander's death explosion remastered (2026-10-13, Chris's plan)
+## 3. For later, not now: the commander's death explosion remastered (2026-10-13, the plan)
 
-**Who says:** Chris, after looking at the UEF commander's death in his game: "zero issues works for
+**Who says:** the tester, after looking at the UEF commander's death in his game: "zero issues works for
 me. We'll probably remaster it though but not right now, most likely once all we have left is just
 making the other factions. So like end of uef visual list + all units have been finalized." He
 asked whose job it is and to let you know if it is yours. It is both of ours, so this is a note for
@@ -174,14 +174,14 @@ effect controller `UEFNukeEffectController01`, whose script times a sequence of
   the ground and sorts, heat haze, and whatever your new art needs from the renderer (say what, as
   with the unit standard).
 
-**When:** Chris's order: after the UEF visual list is done and all units are finalized. Until then
+**When:** the order: after the UEF visual list is done and all units are finalized. Until then
 the explosion stays as it is.
 
 **Status:** noted 2026-10-13; nothing asked yet.
 
-## 2. Lights lists and one mesh, from Chris's games at night (2026-10-13, not blocking)
+## 2. Lights lists and one mesh, from the games at night (2026-10-13, not blocking)
 
-**Who asks:** Chris, through the interface and the renderer (his words and pictures:
+**Who asks:** the tester, through the interface and the renderer (his words and pictures:
 `ui/REQUESTS.md` "To the renderer 10" and "11"; the pictures are in the lab). The renderer draws each of these as its `<ID>_lights.bp` says (checked
 lamp by lamp in the viewer: `moho64view --remasters <work> --map ... --time-of-day 23 --place <id>
 --pitch 75 --heading 0`, and `MOHO64_DEBUG_LAMPS=1` prints every beam's direction beside the way the
@@ -230,9 +230,9 @@ one cone ahead and nothing else, the land factory has no searchlight, the power 
 is lit evenly. The stock commander has a stand-in of its own now (`UEL0001`: the rebuilt body on
 the stock skeleton, without the BlackOps parts). Open: f (the land factory while it upgrades).
 
-## 1. The rebuilt UEF commander (EEL0001) set up for the game (2026-10-12, Chris's wish, not blocking)
+## 1. The rebuilt UEF commander (EEL0001) set up for the game (2026-10-12, the wish, not blocking)
 
-**Who asks:** Chris, through the renderer: "there should be a new uef model ... I'm pretty sure visual chat
+**Who asks:** the tester, through the renderer: "there should be a new uef model ... I'm pretty sure visual chat
 has the new one, just not set up for game yet ... so we can test the new acu".
 
 **What:** the in-game export of the rebuilt EEL0001, by the same pipeline as the other remastered units
@@ -241,7 +241,7 @@ it as open: "UEF ACU EEL0001 has NO in-game export at all (first unit, before th
 unit.json)". Today the game shows the BlackOps mesh with the `EEL0001_lab_*` textures that lie in
 LabVisuals.
 
-**Why:** the commander is the unit every game starts with and the first thing Chris looks at.
+**Why:** the commander is the unit every game starts with and the first thing the tester looks at.
 
 **What changed on the renderer's side that decides its form:**
 

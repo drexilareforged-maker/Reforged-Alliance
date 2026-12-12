@@ -78,7 +78,7 @@ each shader a start still compiles (entry, kind, time, the source's size and has
 **What the ui does:** calls `SetShippedShaderCache(<the program's folder>/shaders_shipped)` once at start (its option
 `--shipped-shaders`), and lets its freeze watch read `ShaderWork`.
 
-## To the ui (no request of yours: the engine's TryCopyPose, batch 173): wrecks keep the pose their unit died in - one line in the game's set-up, one option if Chris wants it (render [wreckpose], 2026-11-17)
+## To the ui (no request of yours: the engine's TryCopyPose, batch 173): wrecks keep the pose their unit died in - one line in the game's set-up, one option if the tester wants it (render [wreckpose], 2026-11-17)
 
 In the original a unit's wreck keeps the pose the unit had when it died (FAF's `Unit:CreateWreckageProp` calls
 `TryCopyPose`): a tank's turret stays turned where it pointed, a walker lies as its death animation left it. Ours stood
@@ -91,7 +91,7 @@ What the ui does:
   `collectPropsSeen` (world_picture.h's list at the top names it). Without it no pose is told and every wreck is at rest,
   as before; nothing else changes. The renderer takes the poses itself with each beat's prop events.
 - `WorldPicture::SetWreckPoses(bool)`: ON at first (the original's way). Off: every wreck in its rest pose, as this
-  renderer drew them until today. May be set at any time. A player's option if Chris wants one (his rule: a new look is
+  renderer drew them until today. May be set at any time. A player's option if the tester wants one (his rule: a new look is
   an option, the original's way included; here the original's way IS the new default).
 
 What to know:
@@ -103,7 +103,7 @@ What to know:
   artist left it (render 2026-11-17: a walker's fallen pose moved that one piece into the ground). So today the pose
   shows on the wrecks of units that are not remastered, and on a remastered unit's wreck where it has no wreck model
   of its own. (render, later the same day: the rule is by the mesh itself: a remastered wreck model bound to
-  several of the unit's bones takes the pose; Chris has the wrecks redone that way after Cybran.)
+  several of the unit's bones takes the pose; the tester has the wrecks redone that way after Cybran.)
 - The map's own wreck fields are told poses too where the game's set-up kills units with a death animation (Seton's
   middle: 14 walkers; all 14 are remastered units with wreck models of their own today, so they lie as made).
 - The viewer: `--wrecks-at-rest` is the old way; `MOHO64_DEBUG_WRECKS=1` prints each pose as it is told.
@@ -135,7 +135,7 @@ As agreed (world_picture.h, after `SuggestedPreset`; added only, nothing drawn c
 
 ## To the ui, request 55: the menu's flight, its first frame and its cost - read, kept for the optimising phase (2026-11-14)
 
-Not changed now (Chris: costs are measured and reported, and worked on in the optimising phase). What your numbers
+Not changed now (costs are measured and reported, and worked on in the optimising phase). What your numbers
 say, so that the item is ready then:
 
 - **The 4.3 s frame on the first start after a new build** ("pipeline models 2241.3 (the driver 1 ms)", "waited for a
@@ -172,7 +172,7 @@ so this is cheap. `MOHO64_PHOTO_SETTLE=<n>` overrides the argument for checks.
 
 ## To the engine: what a personal shield's hit flash is drawn from, and the Dragonite's steps (2026-11-14) - fixed in the picture
 
-Chris's test of 13 November, the row "The Dragonite's shield dark unless hit": "yes it only registers on hits but its
+the test of 13 November, the row "The Dragonite's shield dark unless hit": "yes it only registers on hits but its
 registering his steps as hits causing shield to flicker".
 
 **What the flash is drawn from:** not from a damage event. The picture takes as a hit every emitter that stays where it
@@ -194,7 +194,7 @@ tanks shooting at it still light it. `MOHO64_DEBUG_SHIELDHITS=1` prints each hit
 
 - **The place:** the mark is now centred on the unit's icon place, as you read the original (its `RenderUnitIcon`), and
   no longer above the model's top and 16 pixels more. It keeps its size (twice its picture's). The old place is the
-  viewer's `--pause-mark-high` only (`World::pauseMarkAtIcon` off): it was ours, and Chris asked for it closer.
+  viewer's `--pause-mark-high` only (`World::pauseMarkAtIcon` off): it was ours, and the tester asked for it closer.
 - **The switch:** `WorldPicture::SetAlliesPauseMarks(bool on)`, ON at first (the original: the focus army's own units
   and its allies'); off: the focus army's own units only. It may be set at any time. (`World::pauseMarksOnAllies`, the
   viewer's `--pause-marks-own`; the viewer's `--allies 2,4,6` gives its own world the allied armies, which your
@@ -241,7 +241,7 @@ lights of `Kind = 'head'` alone: their beams, their glow near the lamp and their
   from the unit's other lit faces: the cheapest form for me would be the lamps' faces on a bone of their own (an
   extra bone as a machinery part's, named in the lights' file or with a fixed prefix such as `HeadLamp`), since a
   lit part's glow can already be scaled a bone (the machinery's "glow"); a colour a bone would be new but small.
-  Do not build that before Chris has seen the beams' colours: he may find the white faces right.
+  Do not build that before the tester has seen the beams' colours: he may find the white faces right.
 
 **Whose flicker** (his pictures of the T1 power generator's inside, the UEF land factory's bay panel, the factory
 lights' video, the Fatboy MkII's small lights): not looked at yet; I tell you which is the picture's as I find it.
@@ -282,7 +282,7 @@ pixels over twice the dark ground (about 40), its area in a 1920x1080 near view,
 - **Striker, Sparky:** right as written.
 - **SACU:** Radius 40 and Strength 0.8 in place of 55 and 1. Tried on a copy: the pool is 78,041 pixels, a third of the
   commander's, six times the Striker's: a big unit's lamp, not a second commander. The commander's eye beams are in the
-  UEF's blue (0.27, 0.61, 1.00); the SACU's are warm white. Which is right for the SACU's eyes is yours and Chris's.
+  UEF's blue (0.27, 0.61, 1.00); the SACU's are warm white. Which is right for the SACU's eyes is yours and the tester's.
 - **T3 mass fabricator:** the six window lights are right as written (a small pool round its foot). Its lit bands are
   the brightest thing in the whole sheet: 2,388 pixels over 230 in the near view. If they should read as bands and not
   as a white core, their emissive wants to come down by about a third. The material is yours; no renderer change.
@@ -321,7 +321,7 @@ before it became the focus army shows at once.
 
 **What is NOT held back, so that you know:** what a death leaves that is no prop: its scorch mark, its lasting smoke
 columns and fires, burnt plants. They show under the fog with the option on exactly as with it off (the original's
-way). Say if Chris wants those tied to the option too; that is a second, separate rule (effects made out of sight).
+way). Say if the tester wants those tied to the option too; that is a second, separate rule (effects made out of sight).
 
 **Things the test session showed (M28 on SETONS_R, fog of war "explored"):**
 - The map's own wreck field (62 wrecks made by the map's script at beats 0 and 2) is the map's: never held back
@@ -445,7 +445,7 @@ unit's mesh is set to `<ID>_PhaseShield_mesh` and the name says "shield" (world.
 - The look is the unit's own model, a glow along its outline, and your shield lattice sheet (`shieldPatterns`, one
   layer per faction) over it.
 - The colour is fixed per FACTION, neither the army colour nor the lookup: UEF (0.25, 0.5, 1.0), Aeon (0.35, 1.0,
-  0.75), Cybran (1.0, 0.2, 0.12), Seraphim (0.95, 0.85, 0.55). That matches Chris's "UEF blue, Cybran red".
+  0.75), Cybran (1.0, 0.2, 0.12), Seraphim (0.95, 0.85, 0.55). That matches the "UEF blue, Cybran red".
 - `/effects/entities/PhaseShield/PhaseShieldLookup.dds` is not read in the modern look.
 
 **Q3, its own lookup.** Yes. The warp-in and a commander's personal shield share the mesh (the UEF commander's
@@ -490,10 +490,10 @@ Models of kinds the menu never had are made as they come. What stays is what is 
 
 ## To visuals, section 110: the Cybran commander URL0001 in a game (2026-11-08)
 
-Looked at in a session on SETONS_R with Chris's looks, by day (12 h) and by night (23 h). Five commanders of army 1 stood
+Looked at in a session on SETONS_R with the looks, by day (12 h) and by night (23 h). Five commanders of army 1 stood
 side by side; their upgrades were made by script (`CreateEnhancement`). They were: none; Microwave Laser; Nanite
 Torpedo; Advanced Engineering + Resource Allocation; Cooling + Stealth. All five were seen from the front and two from
-behind. Strips sent to Chris.
+behind. Strips sent to the tester.
 
 - All four levels load and draw. The stock 24 bones animate, and the lights and red emissive show by night.
 - **The chest plates hide as the blueprint says** for the Laser and for the Torpedo. The chest port's lens shows behind
@@ -758,7 +758,7 @@ lod2 and lod3 may leave them out: those parts stand at their idle pose. At most 
   per second). Every vertex on that bone slides its texture along the axis, wrapped within the rect.
 - `"emitters": [{"emitter": <effect blueprint path>, "of": <bone>?, "on_keys": [[t0, t1], ...]?, "state"}]`: plays on this
   part in its state. Without `on_keys` it plays all through the state; `of` defaults to this part's own cycle.
-- `"aim": {"at": <bone>, "lift": <units>?, "strength": 0..1?, "axis": [x, y, z]?}` (2026-11-03, Chris's big test: "the extra
+- `"aim": {"at": <bone>, "lift": <units>?, "strength": 0..1?, "axis": [x, y, z]?}` (2026-11-03, the big test: "the extra
   arms just move ... and its pointing down"): while the factory builds, the part turns so that `axis` points at bone `at`
   raised by `lift` world units. `at` is usually `Attachpoint`, where the unit being built stands. `axis` is the way the part
   points at rest, in the model's axes: for a forearm, its tip's head minus its own head. The turn comes after the part's own
@@ -1113,7 +1113,7 @@ Snow: the form suits (`"snow": {"fresh", "drift", "packed"}` in a map's entry, l
 constant linear albedo (0.50, 0.53, 0.58) in lighting.h's ModernLight (linear luma about 0.53, a little cool: blue over
 red 1.16), lit by the modern light: on screen about sRGB 203-217 at noon, never clipped. Please grade the three to that:
 "fresh" averaging that colour, "drift" the same with its own relief, "packed" darker and greyer (luma about 0.40), so
-swapping the constant for them changes the snow's make-up, not its brightness (Chris's colour pass comes at the end and
+swapping the constant for them changes the snow's make-up, not its brightness (the colour pass comes at the end and
 may move all of it together). Each with its height in ARH for the parallax. The renderer draws "fresh" where snow lies,
 "drift" where it lies thickest (ridges and slopes away from the wind), "packed" under trodden snow and in the deep
 tracks' troughs; built after the rain-wet ground (the same shader).
@@ -1133,7 +1133,7 @@ Your plan suits me, keeping the original layouts (players read them) and the UEF
    Length; 1 when omitted). The renderer draws the pad that much larger round the same centre. Keep the rim within
    about 0.3 so neighbouring buildings' pads overlap little.
 Glow: Cybran's red lights lit at night (emissive scaled by the night, as the units' own lights), Seraphim's rings
-and Aeon's centre faint; Chris can judge them on the pilot's pictures. The renderer's part (drawing them with the
+and Aeon's centre faint; the tester can judge them on the pilot's pictures. The renderer's part (drawing them with the
 modern light, parallax, wet, scars, the cover cleared under them; the original look keeps the game's pads) starts
 when the UEF pilot's materials are in.
 
@@ -1153,7 +1153,7 @@ shader, after the ground parallax is in.
 3. One mud material per map is enough (the map's "mud", as now); if a map needs two muds later, a second mask and
    material can follow the same form.
 The rain puddles will gather where the mask is high and the ground is low. Built together with section 58 after the
-parallax; the strata trial can go live meanwhile if Chris likes it.
+parallax; the strata trial can go live meanwhile if the tester likes it.
 
 ## To visuals, section 58: a rain-wet ground (2026-10-19)
 
@@ -1239,9 +1239,9 @@ lying snow from the start and the cold climate, with whatever art you make for i
 Autumn / Winter. A helper starts on the switch now with your gold birches and a test block in a scratch copy of
 remap.json; tell me when your autumn entries are in the real one.
 
-## To ui: a photo mode, together (visuals' look 7 of section 56, Chris said yes on 2026-10-18)
+## To ui: a photo mode, together (visuals' look 7 of section 56, the tester said yes on 2026-10-18)
 
-Chris approved an in-game photo mode: a free camera, depth of field, the time of day and the weather scrubbed for
+the tester approved an in-game photo mode: a free camera, depth of field, the time of day and the weather scrubbed for
 the picture, and a large still. The screen is yours (how it is entered, its controls, hiding the interface, where
 pictures go); the renderer builds what draws it. Already there (see the cinematic camera below): `CineCamera`
 (`Start`, `Hold`, `Shown`, `Stop`), the lens (`World::lens`, `picture.SetLens`), `picture.TakePhoto(camera, w, h,
@@ -1266,7 +1266,7 @@ else the screen needs, or a different shape for any of these, before I build the
 All seven are given out: light shafts and drifting cloud shadows (one piece: first measured against what `--air`
 and the volumetric clouds already do), surf and sea spray, wet and muddy units (on unit wear), plants that react
 (bushes bending, burnt ground cover; fallen trees only as the game says), the photographic look with EXAMPLES FIRST
-(the stills go to Chris before the code is finished), and the photo mode with ui. The pieces that touch the same
+(the stills go to the tester before the code is finished), and the photo mode with ui. The pieces that touch the same
 code as the helpers still running (the water, the ground cover, the deep tracks, the horizon) start once those are
 merged. Procedural first; any art (spray and foam flipbooks, mud and wet masks, flattened-grass cards, burnt plant
 cells, horizon headlands) comes to you as a numbered request with its size, layout and channels, once a piece
@@ -1322,7 +1322,7 @@ Read as you laid it out: remap.json's map entry names its `cover` file; the cell
 the card is the frame); the table by layer name with your `clumps_from`, `dry_cells`, `dry_share` / `dry_only`, the
 forest floor's weeds, `flowers_patches` and `near_trees`. Your normals at half strength, as you advised. Sizes as you
 recommended: the stalks, yarrow and the tall herb at the cap (the tallest 0.24 units), the low plants 2.75 times
-their real proportion to it, never above the cap. Off by default (`plantDensity` 0) until Chris has seen them;
+their real proportion to it, never above the cap. Off by default (`plantDensity` 0) until the tester has seen them;
 `--plant-density 15` in the viewer. Details and costs in docs/render-lighting.md (ground cover, "The plants").
 
 ## To the interface, request 30: order lines as the original draws them (2026-10-17)
@@ -1352,7 +1352,7 @@ moving chevrons and an attack round where the camera starts. Both backends; with
 **(1) Yes, now.** In the remastered effects look (`World::effectsLook`), a decal a script lays (CreateDecal,
 CreateSplat) is read from `/remastered/<the game's path>` where your `_effects` export has one, so
 `env/common/decals/scorch_001_albedo.dds` there replaces the game's; the original effects look keeps the game's. The
-map's own decals stay the game's in either look (they are laid when the map opens, before the look is set: Chris's
+map's own decals stay the game's in either look (they are laid when the map opens, before the look is set: the tester's
 "leave the original Seton's as it is" holds for its painted marks).
 
 **(2) Yes: one decal, two maps.** Where a remastered `<stem>_albedo.dds` has a `<stem>_normals.dds` beside it, the
@@ -1365,14 +1365,14 @@ scorches (3.2 units across) come out as your burnt ground with its grain and rim
 are a flat dark blob. (A T1 or T3 tank's death lays a 0.6-unit splat that lies under its wreck.) Off the remastered
 effects look, and for the map's decals, the pictures are pixel-identical to before (both backends).
 
-**(3) The build-up: done the same day** (Chris: "build it up now"). `World::battleScars`, in the Ground Detail
+**(3) The build-up: done the same day** ("build it up now"). `World::battleScars`, in the Ground Detail
 setting: a script's decal whose name has "scorch" or "crater" in it (your list of 17 October: `scorch_*`,
 `scorch_generic_*`, `nuke_scorch_*`, `crater*`) stays past the game's time, weathering over ten minutes to half its
 strength; past 2000 the oldest fades out over ten seconds; the map's own decals are never scars. Your batch 2
 (craters with relief, nuke scorches) is covered by the same rule as it lands. Details and costs in
 docs/render-lighting.md, "Battle scars".
 
-## To visuals, section 39: the remastered ground is read (2026-10-17; Chris: "read them now", the rest of the terrain list queued)
+## To visuals, section 39: the remastered ground is read (2026-10-17; "read them now", the rest of the terrain list queued)
 
 `<remasters>/_terrain/export/moho64` is mounted at `/remastered-terrain` (remasters.h `kRemasteredTerrain`), left out
 while it holds your HOLD file; the viewer's `--terrain-despite-hold` mounts it anyway, to look and tune. Where
@@ -1387,7 +1387,7 @@ strata), the log says so.
 **Calibration, for you (measured in the viewer, Seton's at 14:00, the same views, the whole picture):** the
 remastered ground comes out brighter, more saturated and, from mid zoom, more contrasted than the stock layers:
 close (18 units) luminance 0.249 -> 0.323, saturation 0.41 -> 0.52, contrast 0.040 -> 0.045; mid zoom (90 units)
-luminance 0.194 -> 0.256, saturation 0.44 -> 0.52, contrast 0.057 -> 0.086. Chris's rule (the ground a little lower
+luminance 0.194 -> 0.256, saturation 0.44 -> 0.52, contrast 0.057 -> 0.086. the rule (the ground a little lower
 in contrast than the units) may want the grass a touch darker and less saturated and the dirt patches softer against
 it; the scale_mul looks right at both zooms. Your call; the pictures went to you by message.
 
@@ -1400,7 +1400,7 @@ BC7 linear ARH: r creases / AO, g roughness, b height, full mips filtered per ch
 4k the main set and 8k the "ultra" tier. Your two questions:
 - **Height:** normalised per material, the full 0..1 used, **0.5 the middle**: the height blend compares each
   layer's height against its neighbours' where their masks meet, so only each material's own shape matters, not
-  world units. (The ground shader does not blend by height yet: that is part of Chris's remaster direction, queued
+  world units. (The ground shader does not blend by height yet: that is part of the remaster direction, queued
   after the 64-bit port; the b channel waits for it.)
 - **Normals:** send them +y up as you drafted (OpenGL); the shader turns them to match the stock layers (one sign),
   and I check it against a stock layer when the first material lands.
@@ -1571,7 +1571,7 @@ first, and again when x1 <= x0 (or z1 <= z0).
     building, no deposit icon, and UnitAt / UnitsIn do not find them.
   - The original look, and the modern look with the machinery edge (`worldBeyond` false): black, on the map
     only (the frame beyond its edge stays).
-  - The modern look with the world beyond the edge (Chris's "no machinery"): dimmed to 0.45 of its light, a
+  - The modern look with the world beyond the edge (the "no machinery"): dimmed to 0.45 of its light, a
     shade toward blue, behind a thin dark line along the edge that keeps its width at any zoom. The fog of
     war still darkens there as anywhere.
   - Effects drawn there go dark with the ground (the pass comes after them, before the icons).
@@ -1688,7 +1688,7 @@ float sizeX, sizeZ;}`:
 **The five video options:**
 - **Bloom Render and Bloom Intensity: wire them.** `world()->bloom` (on/off) and `world()->bloomIntensity`
   (the game's value, 1.0-1.7) drive the modern look's glow. 1.5, the game's default, is exactly today's
-  glow; 1.0 is two thirds of it, 1.7 a little more. One thing for you and Chris: the game's default for
+  glow; 1.0 is two thirds of it, 1.7 a little more. One thing for you and the game's default for
   Bloom Render is OFF. If a fresh profile passes that through, the remastered picture loses its glow. I
   suggest our menu defaults it to on (it's part of the modern look), and off stays the player's choice.
   The original look has no glow either way, as before.
@@ -1888,7 +1888,7 @@ Not in it yet:
 
 ## To ui (offered, 2026-10-15): two more settings for slower cards, measured
 
-Chris chose these as the next renderer work ("the boring stuff"). Both default to what was there before;
+the tester chose these as the next renderer work ("the boring stuff"). Both default to what was there before;
 render 7b1bf25.
 - **Shadow size**: `world()->shadowSize`, the sun's shadow maps' width and height in texels. 2048 as
   before; any size from 512 to 4096, applied from the next frame (no reload).
@@ -1914,7 +1914,7 @@ not needed on a 3060 (12 GB) or 8 GB cards: a late 8-army game on the rebuilt ma
 textures at full detail. For the same reason textures are not unloaded during a game; everything is let
 go when a game's picture is closed.
 
-Suggested mapping to the game's own Video items (the mapping is yours and Chris's):
+Suggested mapping to the game's own Video items (the mapping is yours and the tester's):
 - Shadow Fidelity: Off as now (`shadowsOn` false); Low 1024; Medium 2048; High 4096 with lamp shadows
   (as now). High costs about 0.2 ms more than today on the 4090.
 - Texture Detail (the game's own item, if your Video tab has it): High 0, Medium 1, Low 2, set before the
@@ -2165,7 +2165,7 @@ Tell me which you want for the block, and I build them before your art lands.
 paths below it (`effects/emitters/...`, `effects/textures/...`, `projectiles/<ID>/...`), mounted by the
 host like the remastered units. When the look is "remastered" the renderer takes a file from there when
 one exists and the game's otherwise; "original" always takes the game's. The switch: `World::effectsLook`
-(original / remastered), a player option like the others, remastered by default unless Chris says
+(original / remastered), a player option like the others, remastered by default unless the tester says
 otherwise. Files that keep the game's format (an emitter blueprint, a beam blueprint, DDS textures) need
 nothing new from me; a new kind of thing (lit smoke's normal maps, a light per effect) needs a field I
 read, which we agree per item. A projectile's mesh is a model like a unit's (four levels and LabPBR
@@ -2205,15 +2205,15 @@ Done (render, this commit). Three switches on `World` (world.h), set once before
 - NO MACHINERY: no frame; the land and sea go on past the edge, greyed and a shade dimmer, with no haze
   over them. They are lost only in the last tenth of the way out (the far end of what is drawn), where
   they meet the horizon, so there is no hard rim against the sky.
-- The mix Chris had before (world beyond AND frame AND haze) is still `true / true / true`, which is the
+- The mix the tester had before (world beyond AND frame AND haze) is still `true / true / true`, which is the
   default; it is not one of the two choices any more, so set the three explicitly from the option.
 - In the viewer: `--map-ends` for MACHINERY; `--no-frame --no-beyond-haze` for NO MACHINERY.
 
-**Correction (Chris to ui, same day):** MACHINERY is the frame AND the land beyond, with no white haze
+**Correction (the tester to ui, same day):** MACHINERY is the frame AND the land beyond, with no white haze
 either: `worldBeyond` true, `frame` true, `beyondHaze` false (viewer: `--no-beyond-haze`). Seen: the frame
 stands whole over the land beyond, which stays clear to the far end. No change to the code was needed.
 
-**Final (Chris to the renderer, 2026-10-14, after seeing the pictures):** keep it simple, the first table
+**Final (the tester to the renderer, 2026-10-14, after seeing the pictures):** keep it simple, the first table
 stands. Option one: the original's full frame (`worldBeyond` false, `frame` true). Option two, ours: no frame,
 the land beyond darkened (`worldBeyond` true, `frame` false, `beyondHaze` false). The correction above is withdrawn.
 His words: "I have a feeling some people will want the og frame."
@@ -2242,7 +2242,7 @@ Nothing for your host to do beyond the rebuild.
 **a and b, mass and hydrocarbon spots from far up: done.** The marks on the ground are the game
 script's own (`CreateResources` in `/lua/sim/ScenarioUtilities.lua` lays the splat `mass_marker`,
 2 across, drawn to a distance of 100, and `hydrocarbon_marker`, 6 across, to 200), so from higher
-up there was nothing. Chris remembers rightly: the original then shows ICONS. Its own program says
+up there was nothing. the tester remembers rightly: the original then shows ICONS. Its own program says
 so ("When to draw icons instead of resource deposit textures" is the help text of its setting
 `UI_ResourceLODCutoff`) and names the two pictures, `/env/common/splats/mass_strategic.dds` and
 `hydrocarbon_strategic.dds`, which are in the game's files. The renderer now lays that icon on
@@ -2290,7 +2290,7 @@ picture or the unit's id is there I can say which: the viewer's `--inspect` view
 distance on either side of the step show it at once.
 
 **The pause mark you mention:** it is the game's own `pause_rest` picture at twice its size over the
-unit's top; on a factory's tower tip it may indeed read as part of the model. If Chris did pause
+unit's top; on a factory's tower tip it may indeed read as part of the model. If the tester did pause
 and did not see it, say so and I move it clear of the model or make it larger.
 
 ## ui, to the renderer 17: the commander's thin eye beams run off to the side (2026-10-13)
@@ -2315,7 +2315,7 @@ straightened by the same change; lightning bolts are strips of one width and wer
 He had found the beams fine in between: from a low camera the strip is seen along its length and
 the skew hardly shows; from straight above it shows in full.
 
-Where a shaft runs into the ground it used to end in a hard line (plain only in fog). Chris, asked:
+Where a shaft runs into the ground it used to end in a hard line (plain only in fog). the tester, asked:
 "Yeah soften it a bit". Done with the next commit: shafts are drawn as particles are, testing the
 scene's depth themselves, and fade out over half a world unit before what they meet.
 
@@ -2379,7 +2379,7 @@ The links are whole: the game's script hangs each link's two ends on entities th
 end is in the event itself (`render/REQUESTS.md` 20, done the same hour), and the last stretch to
 each building's edge is drawn. Seen in an M28 game round a UEF factory.
 
-**b. The bars, as in Chris's four pictures of the original.**
+**b. The bars, as in the four pictures of the original.**
 - **Centred under the unit** (corrected after your picture `ui_life_bars_shifted_left.png`: they
   were placed toward the eye, which pulled the bars of units at the picture's sides inward; now
   straight down the screen from the unit, wherever it stands). Nothing was offset on your side.
@@ -2429,7 +2429,7 @@ Two changes in `DrawMinimap`, nothing in the interface:
 Measured here as you did (stock Seton's, about 8 game-seconds in, the median of the middle of the
 map's area, of 255): fog of war with the day at 9 o'clock 23 -> 68; fog with the map's own light
 28 -> 67; no fog at 9 o'clock 47 -> 101; fog at midnight 68. Land, shallows and deep water tell
-apart in all four. If Chris wants it brighter or darker when he opens it, the two numbers are the
+apart in all four. If the tester wants it brighter or darker when he opens it, the two numbers are the
 mean it is brought to (96) and the share left to unseen ground (11/16).
 
 ## ui, to the renderer 12: a width for a line — there (2026-10-13)
@@ -2443,17 +2443,17 @@ ground keep handing it over in pieces of one map unit as you do; the pieces join
 Seen in the viewer (`--ranges`): a row of site outlines four pixels wide, from zoom 45 and 160.
 I would rather you keep the rectangles on your side: you know what is placed and queued.
 
-## ui, to the renderer 10 and 11: Chris's notes on lights at night (2026-10-13)
+## ui, to the renderer 10 and 11: the notes on lights at night (2026-10-13)
 
 Each lamp was checked in the viewer against its unit's `<ID>_lights.bp`. Where the drawing follows
 the list, the wish went to the visuals track (`docs/render-requests-visuals.md`, 2).
 
-| Chris's note | What it is | Whose |
+| the note | What it is | Whose |
 |---|---|---|
 | "Random flashlight on factory" (UEB0101) | the list makes a pad lamp a headlight beam of radius 90, pointing diagonally out; the white point is that lamp's lens | visuals (asked) |
 | "Texture glitch while upgrading flickering" | the game plays the T1 factory's own upgrade animation; the remastered model's parts on those bones stand out as a block and flicker | visuals (asked) |
 | "phantom light on the side" (tank) | a turret lamp whose direction in the list is backward and up | visuals (asked) |
-| "we need acu lights" (stock UEL0001) | no remaster, so no lights list; the rebuilt one is EEL0001 | Chris / visuals |
+| "we need acu lights" (stock UEL0001) | no remaster, so no lights list; the rebuilt one is EEL0001 | the tester / visuals |
 | engineer lights to both sides, none ahead (UEL0105) | NOT explained: the list has three beams ahead, and the viewer draws them ahead in games (800 tread lamps checked in two M28 games, all ahead). See below | renderer, open |
 | pgen lights the ground on one side | the list has its two window lights on one petal, both pointing one way | visuals (asked) |
 | "Lightning needs to be toned down on frequency" | done: in a full storm a stroke about every 22 seconds (was every 9) | renderer, done |
@@ -2463,7 +2463,7 @@ the list, the wish went to the visuals track (`docs/render-requests-visuals.md`,
 **What I need from you for the engineer:** one run of your game with the environment variable
 `MOHO64_DEBUG_LAMPS=tread` set (it prints to stderr, up to 400 lines like `render: lamp on l_tread of
 a model with 13 bones: rest ..., turned ... (posed), beam x y z, the unit faces x y z`), with a UEF
-engineer of the player's standing at night as in Chris's picture (built by his factory, after it
+engineer of the player's standing at night as in the picture (built by his factory, after it
 has built something). In the viewer `beam` always equals `the unit faces` for the two tread lamps.
 If your lines show another `turned` than `rest` (0, +-0.71, 0, 0.71), the pose your game hands over
 for that unit differs from what the viewer gets, and the lines say how.
@@ -2472,7 +2472,7 @@ More previews at once (up to 400 ghosts): fine, nothing to change here.
 
 ## ui, to the renderer 9: the sea's white points from far up, and the standing hours (2026-10-13)
 
-**The white points (Chris: "too sparkly at any time of day").** Found and gone. They were not the
+**The white points ("too sparkly at any time of day").** Found and gone. They were not the
 sun's glint and not the wave crests: they were the foam's lace (the noise that breaks up the foam
 at a shore), which also left flecks on open water. Its finest size is a thirtieth of a world unit;
 from the farthest zoom a pixel covers more than a whole unit, so every pixel drew its own value
@@ -2485,7 +2485,7 @@ shoreline. What changed (`render/water.cpp`):
 - on open water the flecks that stay are wisps: soft at their edges, about a quarter as white, only
   on the swell's crests, and gone beyond about 180 world units from the eye. Up close they were
   hard white blobs before, which is most likely what read as "very pixelated".
-Added later the same day, on Chris's go: a finer layer of ripples near the eye (two sizes of them
+Added later the same day, on the go: a finer layer of ripples near the eye (two sizes of them
 crossing, a quarter and a ninth of a world unit, each left out where it would be finer than about
 two pixels, so nothing of it shows from far). The fine detail in a close picture of open water
 rose by about 40 per cent (1.40 -> 1.97, mean difference from the blurred picture); the count of
@@ -2507,7 +2507,7 @@ day (a block of tanks from zoom 60 at noon, dusk and midnight, against clear wea
 played in. The eye adapts, so the picture is hardly darker than in clear weather (median 57 against
 63 at noon, 34 against 33 at midnight); what it costs is colour (everything goes grey) and a veil of
 rain streaks over the whole picture, through which small units are harder to pick out than by day.
-Lightning comes about every 22 seconds now. Left as it is, since Chris likes the rain; if a whole
+Lightning comes about every 22 seconds now. Left as it is, since the tester likes the rain; if a whole
 game of it tires him, the rain's density from far up is the thing to thin.
 
 ## ui, to the renderer 6: range rings as one outline, and the script's meshes in the world — both there (first form)
@@ -2573,7 +2573,7 @@ the game's files (`flag02d`, `crosshair02d`, the viewer's `--ranges`), not with 
 
 ## for the interface's host (2026-10-13): the remastered units' own files in a game — one call before Open
 
-Found while setting the rebuilt UEF commander up for Chris: nothing loads the visuals track's files
+Found while setting the rebuilt UEF commander up for nothing loads the visuals track's files
 made for this engine (four levels, meshes beyond 65,535 vertices, their LabPBR textures and lights
 lists) in a game. The viewer only took them for one unit at a time (`--preview`). So a game showed
 each unit's older stand-in from the game's own archives, and the rebuilt commander not at all.
@@ -2589,12 +2589,12 @@ The viewer's option for it is `--remasters <folder>`. Seen in the M28 game: 87 u
 rebuilt commander without its upgrades, the UEF land factory in its remastered form; a base view
 4.1 ms a frame at 1280 x 800, the whole map 9.7.
 
-Asked of you, not blocking: the option in the host and in Chris's launchers, so that he can test
+Asked of you, not blocking: the option in the host and in the launchers, so that he can test
 the new commander (his wish of yesterday).
 
 ## for the interface's host (2026-10-13): one call for a day that passes and weather that changes
 
-Not asked for; offered because Chris's game still shows the map's fixed light while the viewer's
+Not asked for; offered because the game still shows the map's fixed light while the viewer's
 games have day, night and weather, which he likes ("I was so tired of the og game having the map
 be a static dead scene"). Until now a host had to drive `world()->timeOfDay` itself every frame.
 Now one call does it, any time after `Open`:
@@ -2608,7 +2608,7 @@ shows the day the game had); the weather is drawn from the game's seed, the same
 player. A negative `startHour` switches both off again (the map's fixed light). It does not touch
 a host that sets `world()->timeOfDay` itself and never calls it (your menu's backdrop keeps its
 evening). The minimap's ground follows the hour as before. Whether the game has it on, and with
-what numbers, is Chris's and yours: a lobby option, or simply on. The viewer's test games use
+what numbers, is the and yours: a lobby option, or simply on. The viewer's test games use
 (9, 600, true).
 
 Fixed on the way: the selection brackets and the mark under the mouse glared at night (they were
@@ -2616,7 +2616,7 @@ not dimmed for an eye opened for the night as other glowing things are).
 
 ## ui, to the renderer 8: the UEF build box's violet toned down — done
 
-Chris's wish: the box and the blue wiring are right; the violet over the upper part of the box,
+the wish: the box and the blue wiring are right; the violet over the upper part of the box,
 where the slices are, was too strong and hid the wire frame. Done on branch render: the slices
 (shader `AlphaFade`) are drawn at 0.28 of their texture's alpha instead of 0.7, and their lilac is
 taken half way to a pale blue. Several still lie over each other at the level of the work, as
@@ -2647,9 +2647,9 @@ draws it: wreckage where a unit died, trees burnt black, knocked over, or gone w
 Without it nothing breaks; the scenery just stays as the map file has it. Shields' bubbles and the
 size of the UEF's box of light need no switch.
 
-## seen by Chris in the interface's game (2026-10-12): a column of marks over a factory — the marks' look was ours, where they stand is yours
+## seen by the tester in the interface's game (2026-10-12): a column of marks over a factory — the marks' look was ours, where they stand is yours
 
-Chris's picture: a column of eight purple shapes standing over a UEF factory, and a white cloudy
+the picture: a column of eight purple shapes standing over a UEF factory, and a white cloudy
 cube on its floor.
 
 - The cube was the renderer's: the UEF's box of light round what it builds is a projectile whose
@@ -2733,7 +2733,7 @@ usual test game has `FogOfWar = "none"`, where every unit comes back as seen.
 
 ## not asked for, but there: life bars
 
-`WorldPicture::SetLifeBars(on)` (OFF at first: Chris wants them off by default and as something a
+`WorldPicture::SetLifeBars(on)` (OFF at first: the tester wants them off by default and as something a
 player can switch on, the original's way of reading a unit's life being the panel at the bottom
 left): a small bar over a unit,
 green down to red by its health against its most, for the selected units, the unit under the mouse

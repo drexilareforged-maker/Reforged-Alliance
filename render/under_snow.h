@@ -1,4 +1,4 @@
-// [undersnow] The map's low plants under lying snow (World::plantsUnderSnow; Chris, 2026-10-21, after his test run).
+// [undersnow] The map's low plants under lying snow (World::plantsUnderSnow; 2026-10-21, after his test run).
 //
 // The ground cover sinks under lying snow (grass.cpp, GroundCover::snowDepth), but the map's own undergrowth, its ferns,
 // bushes, weeds and tufts placed as props (models, drawn by mesh_renderer.cpp), stood green through it: they took only the

@@ -1,6 +1,6 @@
 -- Ultra Shields fix (FA Remastered): its two UEF experimental shields, feb4401 and feb4402 (both "ESD Pulse"), have the
 -- same shield (150,000) and cost (19,800 mass); feb4402 has more hull (7,000 against 5,000) and builds faster (13,215
--- against 18,875). Chris, 2026-11-03: keep feb4402, take feb4401 out, and let T3 engineers / commanders build feb4402
+-- against 18,875). 2026-11-03: keep feb4402, take feb4401 out, and let T3 engineers / commanders build feb4402
 -- directly (the T3 heavy shield ueb4301 already upgrades to it, as the mod sets).
 local OldModBlueprints = ModBlueprints
 function ModBlueprints(all_blueprints)

@@ -88,7 +88,7 @@ class Decals {
   // has made one (/remastered, effect_files.h), and lit over the relief beside it where there is one (its
   // "_albedo" named "_normals": a two-channel normal map, x in red, y in green pointing up the picture, OpenGL's).
   bool remastered = false;
-  // Battle scars (World::battleScars; Chris, 2026-10-17: "build it up now"): a scorch or a crater a script lays (a
+  // Battle scars (World::battleScars; 2026-10-17: "build it up now"): a scorch or a crater a script lays (a
   // decal whose name has "scorch" or "crater" in it: deaths, blasts, shells, a nuke's) stays past the time the
   // game gives it, weathering over `scarWeathering` seconds after that time to `scarFloor` of its strength, and
   // goes only when there are more than `mostScars`: then the oldest fades out over ten seconds. So a battlefield
@@ -96,7 +96,7 @@ class Decals {
   // game's time.
   bool battleScars = false;
   // [scars] The marks' relief lit as the ground (World::markRelief, set by the world each frame; the modern look only;
-  // Chris, 2026-10-20): a normal decal (a crater's dent, a trench, a cliff's erosion) changes the ground's light by how
+  // 2026-10-20): a normal decal (a crater's dent, a trench, a cliff's erosion) changes the ground's light by how
   // much more or less of the modern light - the sun through its and the clouds' shadows, the sky from all sides - its
   // tilted ground takes than the flat, so that with the sun down it stays near 1 (the original's formula, which has no
   // sky, darkened a decal's whole square at night, down to 0.35, and lit its slopes toward the moon white: the dark
@@ -129,7 +129,7 @@ class Decals {
   int mostScars = 2000;
   float scarWeathering = 600, scarFloor = 0.5f;
   int Scars() const { return scars_; }  // (scars there now, the ones fading out included)
-  // [settled] Settled scars (World::settledScars, set by the world each frame; the review of 2026-11-09, ground 14; Chris:
+  // [settled] Settled scars (World::settledScars, set by the world each frame; the review of 2026-11-09, ground 14; the tester:
   // a place that looks lived in and fought over). As above, the scars are kept as single pictures, each drawn and lit by
   // itself, and only `mostScars` of them: in a long game the scars of the first battles went as the most was passed, and
   // where a battle piled dozens on one spot the ground there was lit once for every layer (500 scorches on one patch
@@ -298,7 +298,7 @@ class Decals {
     heightsHeight_ = mapHeight + 1;
   }
   // [churn] Shell holes under the marks (deep_tracks.h's holes; World::churnedHoles, set by the world each frame before
-  // Draw; Chris's test of 2026-11-09: "some parts will look like a hole while others look like a layer of mud over
+  // Draw; the test of 2026-11-09: "some parts will look like a hole while others look like a layer of mud over
   // it"). A picture the game lays (a shot's scorch, kept as a battle scar) is a flat picture thrown straight down on the
   // ground's own surface: it knows nothing of the holes the ground's shader draws there, so a scorch lay over a hole
   // like a black sheet - at the height of the ground before the hole, lit flat, hiding the bowl's walls and its shade -

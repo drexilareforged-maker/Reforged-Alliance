@@ -22,7 +22,7 @@ namespace {
 // within kMaxCellsAcross each way (before: 96 across whatever the lights spread over, which made squares of nine to ten
 // world units on a whole map's lights, more than 48 lights in a square over a lit base at night, the farthest left out
 // and the square dark; and the squares moved every frame with the lights at the map's far ends, so the dark squares
-// jumped about - Chris's black squares over building units at night, 2026-10-20).
+// jumped about - the black squares over building units at night, 2026-10-20).
 constexpr int kMaxCellsAcross = 256;  // the grid is at most this many squares each way
 constexpr float kSmallestCell = 3;    // world units (about a unit's lamp's reach)
 constexpr int kMostInSquare = 48;     // the lights a pixel looks at, at most (lighting.h, and the shaders reading the grid)
@@ -379,7 +379,7 @@ void Lights::Build(View* view) {
   };
   merged = 0;
   if (lay()) {
-    // [unitfx] Crowded squares (Chris, 2026-10-21: "shadow squares" when a private mod's flagship fires its missiles and guns: a hundred
+    // [unitfx] Crowded squares (2026-10-21: "shadow squares" when a private mod's flagship fires its missiles and guns: a hundred
     // and more shots' glows and hits' flashes where its salvos land, up to 192 lights reaching one square). A square keeps
     // only the kMostInSquare lights that light it most, so where its neighbour keeps a light it does not, the pool of light
     // steps at the square's edge. Where squares are that crowded, the lights that crowd them are first merged: lights to
@@ -448,7 +448,7 @@ void Lights::Build(View* view) {
           Light& kept = lights_[first];
           kept.position = at;
           kept.radius = farthest + spread / weight;
-          // [mergeflux] (Chris's big test of 2026-11-01: "random bright red flash when upgrading goes away and comes back",
+          // [mergeflux] (the big test of 2026-11-01: "random bright red flash when upgrading goes away and comes back",
           // "random orange flashes" on factories, a red pool in the air between four factories) as much light in all as
           // the lights it stands for, not as bright at its middle as all of them there: the light a light lays on the
           // ground goes with its colour times its reach squared, so the merged one's colour is theirs so counted over its

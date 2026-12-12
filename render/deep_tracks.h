@@ -37,7 +37,7 @@
 // is picked stays as the game has it. Holes fade as the tracks do, slower (a hole is deeper than a rut): falling snow
 // fills them, rain softens them, mud keeps them longest. The holes of the last while are listed, so that one comes back
 // into the levels round the camera when it comes back to them (at what is left of it).
-// [churn] Holes one over another (churnedHoles; Chris's test of 2026-11-09: where many shells struck one spot "some parts
+// [churn] Holes one over another (churnedHoles; the test of 2026-11-09: where many shells struck one spot "some parts
 // will look like a hole while others look like a layer of mud over it"). Added up, as above, thirty holes on one patch
 // came to twenty and more world units of depth in its middle, far past what the ground's shader takes for a hole (it
 // looks one unit down for where the eye's ray meets them, and shades a hole's bottom by its walls): the middle read as one

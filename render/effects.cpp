@@ -585,7 +585,7 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
   // moment, explored or not, as the original shows them)
   const bool deposit = f == "CreateSplat" && Decals::IsDepositMark(event.blueprint);
   // [fogwar] (an emitter made at a unit's or a shot's bone stays where it was made, but it is that thing's: it is made
-  // whatever the place, and shown or hidden at every frame by what the army sees of the thing now, Update; Chris's big
+  // whatever the place, and shown or hidden at every frame by what the army sees of the thing now, Update; the big
   // test, 2026-11-01: glows of Cybran units in the fog of war. By the place, as before, when the thing is in no list)
   const bool onThing = (f == "CreateEmitterAtBone" || f == "CreateEmitterAtEntity") && Listed(frame, event.entity);
   if (!event.seen && !deposit && !onThing &&
@@ -675,7 +675,7 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
     if (said.insert(f + " " + event.blueprint + " " + on).second)
       printf("render: fxown: %s %s on %s -> %s\n", f.c_str(), event.blueprint.c_str(), on.c_str(), e.blueprint.c_str());
   }
-  // [fxturn] (Chris's test of 18 November: a hit-only shield's patch on the side away from the hit) The turn of the point it
+  // [fxturn] (the test of 18 November: a hit-only shield's patch on the side away from the hit) The turn of the point it
   // is made at: the thing's in the frame where it is listed; else as the engine says it (FrameEffectEvent::orientation).
   // Before, an emitter made on a thing that is in no list had no turn at all, and OffsetEmitter moved it along the WORLD's
   // axes: a personal shield's script makes its hit sparks on a helper entity without a mesh, turned toward the hit, and
@@ -768,7 +768,7 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
     // numbers: size, lifetime in ticks; the texture and the ramp are names in /textures/particles
     const std::vector<float>& n = event.numbers;
     if (VolfxLog* log = VolfxLog::Get()) log->SetOrigin(event, frame);  // (MOHO64_DEBUG_VOLFX: what the flash is on)
-    // [scars] not a light that is no explosion's: Chris, 2026-10-20, a black mass under every wall begun and wherever a
+    // [scars] not a light that is no explosion's: 2026-10-20, a black mass under every wall begun and wherever a
     // wreck or a tree was reclaimed; nor a volume explosion where nothing exploded (Lights::onFlash)
     const bool explosion = Explosion(event, frame);
     // [warpin] (effects.h, warpInColours) a warp-in's flash in its army's faction's ramp: one thrown by the warp-in's own

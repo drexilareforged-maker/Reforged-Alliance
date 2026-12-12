@@ -1,4 +1,4 @@
-// [tarmac] Remastered tarmacs (World::remasteredTarmacs; Chris, 2026-10-19: "We should remake it too so its more detailed
+// [tarmac] Remastered tarmacs (World::remasteredTarmacs; 2026-10-19: "We should remake it too so its more detailed
 // and nicer as well"): the pads the game lays under its buildings, drawn in the visuals track's materials.
 //
 // The game lays a structure's pad as two decals (StructureUnit's CreateTarmac: the blueprint's Display.Tarmacs Albedo as an

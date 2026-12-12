@@ -1,4 +1,4 @@
-// Seasons (Chris, 2026-10-18, through the visuals session: seasons as player options; the form agreed in
+// Seasons (2026-10-18, through the visuals session: seasons as player options; the form agreed in
 // docs/render-answers.md, "To visuals, section 57"). A season is the picture's alone: the simulation keeps the map's
 // summer blueprints, and every player of a game may pick his own. It is taken in when a map is opened (its ground's
 // materials, its ground cover and its props are loaded then: World::season, WorldPicture::SetSeason); a change shows

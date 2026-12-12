@@ -630,3 +630,58 @@ end
 
 -- the lines kept, for the tests
 function ReforgedHistory() return chatHistory end
+
+-- [wireup] (ours, 2026-12-12; ui.md F-ui-143) A click on a message in the open chat window copies the message's text to the
+-- system clipboard (moho64ui_CopyToClipboard, engine 2026-12-12; nothing is read back). A line that carries a camera link
+-- keeps the game's own click (it moves the camera). While the window is closed the lines of the feed take no click. Reforged
+-- games only.
+ReforgedCopies = 0   -- (for the tests: how many lines were copied)
+ReforgedCopied = false -- (for the tests: the text of the last one)
+local function LinesTakeClicks()
+    if not GUI.chatLines or not ReforgedGame() or not moho64ui_CopyToClipboard then return end
+    local open = GUI.bg and not GUI.bg:IsHidden()
+    for _, line in GUI.chatLines do
+        local mine = line
+        local entry = line.EntryID and chatHistory[line.EntryID]
+        if entry and line.text:GetText() ~= '' then
+            if not line.reforgedCopy then
+                line.reforgedCopy = true
+                local before = line.textBG.HandleEvent
+                mine.textBG.HandleEvent = function(self, event)
+                    if event.Type == 'ButtonPress' and mine.EntryID then
+                        local e = chatHistory[mine.EntryID]
+                        local mods = event.Modifiers or {}
+                        if e and not e.camera and not mods.Right and not mods.Middle and type(e.text) == 'string' then
+                            ReforgedCopies = ReforgedCopies + 1
+                            ReforgedCopied = e.text
+                            pcall(moho64ui_CopyToClipboard, e.text)
+                            return true
+                        end
+                    end
+                    return before(self, event)
+                end
+            end
+            if open then
+                line.textBG:Enable()
+            elseif not entry.camera then
+                line.textBG:Disable()
+            end
+        end
+    end
+end
+
+local SetupChatScrollBeforeCopy = SetupChatScroll
+function SetupChatScroll()
+    SetupChatScrollBeforeCopy()
+    local calc = GUI.chatContainer.CalcVisible
+    GUI.chatContainer.CalcVisible = function(self)
+        calc(self)
+        LinesTakeClicks()
+    end
+end
+
+local ToggleChatBeforeCopy = ToggleChat
+function ToggleChat()
+    ToggleChatBeforeCopy()
+    LinesTakeClicks()
+end

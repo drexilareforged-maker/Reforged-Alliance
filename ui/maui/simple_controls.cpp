@@ -188,7 +188,7 @@ int l_Histogram_SetData(lua_State* L) {
 // plays (a stopped one shows its paused picture, a finished one nothing), in the control's alpha.
 // The game's movies carry no sound: its scripts play cues beside them (/lua/maui/movie.lua). The
 // main menu's film (/movies/main_menu.sfd) is not decoded: the host's moving picture of a map is
-// shown there instead (UserState::Config::backdrop, Chris, 2026-10-12: the new front-end
+// shown there instead (UserState::Config::backdrop, 2026-10-12: the new front-end
 // background).
 class Movie : public Control {
  public:

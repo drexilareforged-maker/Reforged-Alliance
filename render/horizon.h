@@ -1,4 +1,4 @@
-// The weather on the horizon (World::horizonWeather; Chris, 2026-10-18 evening, "beyond the map's edge, part 2"):
+// The weather on the horizon (World::horizonWeather; 2026-10-18 evening, "beyond the map's edge, part 2"):
 // the sea beyond the map's edge (World::worldBeyond) is no longer flat and empty into the haze. Modern look, a time of
 // day (the computed sky), off by default. Three parts, each by the weather of the moment:
 //  - Winter ice, only while snow lies (World::snowLying): floes drifting on the sea past the edge, few and small near

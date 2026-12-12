@@ -15,7 +15,7 @@ engine's measurements in `benchmarks.md`, `performance-lessons.md` and `engine-a
   given as orders of magnitude, so that we know what it does; they are not values to copy.
 - The general techniques named here (zones, influence or threat maps, build orders, kiting, focus fire, Lanchester
   estimates) are common RTS-AI knowledge and belong to nobody.
-- A side note for Chris: the old M28AI v92 in `Documents\My Games\...\Mods\M28AI` says "MIT License" in its
+- A side note for the old M28AI v92 in `Documents\My Games\...\Mods\M28AI` says "MIT License" in its
   `LICENSE` and `mod_info.lua`. The version we run (v326) is CC BY-NC-SA 4.0. Nothing changes for us: we follow
   `CLAUDE.md` and treat M28 as CC BY-NC-SA.
 - Our own AI will be written from scratch from the ideas in sections 6 and 7, not from M28's files.
@@ -230,7 +230,7 @@ fight even when it is far ahead (section 4).
 - As said in 2.4, it likely reads more from radar blips than a player could. Otherwise it plays from what it
   detects.
 
-## 4. Why M28 does not want to fight (Chris: "5 experimentals and 500 T3 units afraid of T1 tanks")
+## 4. Why M28 does not want to fight ("5 experimentals and 500 T3 units afraid of T1 tanks")
 
 From the reading, these are the reasons, roughly in the order I think they matter. They are behaviours seen in the
 code, not measured in a game. A test with a log of which branch each zone takes would confirm which ones bite most.
@@ -285,7 +285,7 @@ code, not measured in a game. A test with a log of which branch each zone takes 
    experimentals. Big amphibious forces are sent at the enemy base only in narrow cases: the enemy has artillery
    or game enders, and we have at least as many experimentals as the enemy.
 9. **It slows itself down in big games.** Above about 1,500 units it stretches its decision cycles (land a tick
-   per few hundred units, navy up to about 4 s). So at the size where Chris sees the problem, it also reacts
+   per few hundred units, navy up to about 4 s). So at the size where the tester sees the problem, it also reacts
    slower and dithers longer between "attack" and "retreat".
 
 In short: M28 asks "can the units here safely win the fight here?", many times a second, and the answer is often

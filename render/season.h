@@ -1,4 +1,4 @@
-// [seasons] The seasons a map may be drawn in (Chris, 2026-10-18: a player's option; seasons.h says what each changes
+// [seasons] The seasons a map may be drawn in (2026-10-18: a player's option; seasons.h says what each changes
 // and where its art is named). Its own small header, for hosts that only set it (world_picture.h).
 #pragma once
 #include <string>

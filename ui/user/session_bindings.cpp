@@ -305,7 +305,7 @@ std::string GameColorNamed(lua_State* L, const char* field) {
 }
 
 // GetArmiesTable(): {numArmies, focusArmy, armiesTable = {[army] = {name, nickname, faction, human,
-// Colour Vision (ours; LookSettings::colorVision, Chris 2026-10-23): for each kind (1 Deuteranopia, 2 Protanopia,
+// Colour Vision (ours; LookSettings::colorVision, 2026-10-23): for each kind (1 Deuteranopia, 2 Protanopia,
 // 3 Tritanopia, 4 High Contrast) the colours of the 16 army slots and the civilians'. Every colour is from a published
 // colour-blind-safe set (Okabe & Ito 2008; Paul Tol 2021, SRON/EPS/TN/09-002; the IBM Design Library's; Kelly 1965),
 // picked and ordered by ui/tools/colorvision_palettes.py: each slot the candidate farthest (CIEDE2000) from the slots

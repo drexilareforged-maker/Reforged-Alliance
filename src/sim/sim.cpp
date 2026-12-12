@@ -1659,7 +1659,7 @@ bool Sim::Start(const ReplayHeader& replay) {
     lua_gpg_setgcmode(L, incremental ? 1 : 0);
     // The atomic step's weak tables on the pool (lgcinc.c lua_gpg_setparfor): the mode check reads only, and each
     // table's clearing writes only its own slots and the strings it keeps (marked black with atomic byte operations),
-    // so the result is the one of the single thread at any thread count. Chris's big-test game at 40-48 min: ~106,000
+    // so the result is the one of the single thread at any thread count. the big-test game at 40-48 min: ~106,000
     // weak tables (FAF's trash bags, ~15 a unit), their clearing 9-20 ms and the mode check 3-5 ms of an atomic step of
     // 28-32 ms (1 thread, MOHO64_GC_PHASES). From MOHO64_GC_PARMIN weak tables (default 4096); MOHO64_GC_PAR=0: never.
     static const bool gcPar = !getenv("MOHO64_GC_PAR") || std::strcmp(getenv("MOHO64_GC_PAR"), "0") != 0;
@@ -1817,7 +1817,7 @@ namespace {
 // The multicore stages' minimum items (Sim::Start; MOHO64_PAR_<NAME>=on:N overrides): units in the entity pass a beat
 // for MOTION and AIM; for NAV, navigators that test in one army's navigator stage (the stages run army by army).
 // NAV's was 110, measured on two-army B3-16k; with many armies each stage holds fewer. Measured in one run by beat
-// parity (7 threads; the navigators' execute, the minimum against 110): Chris's 10-army game of 2026-11-01 at 35-50 min
+// parity (7 threads; the navigators' execute, the minimum against 110): the 10-army game of 2026-11-01 at 35-50 min
 // (7 AIs, 6,400-7,350 units) 24: -28%, 48: -15%; B1S (4 AIs, 36000 beats) 8: +27%, 24: +20%, 48: +1% (noise). 48
 // takes most of the many-army gain without slowing the 4-army game.
 constexpr size_t kParMotionMin = 1024, kParAimMin = 1024, kParNavMin = 48;
@@ -1870,7 +1870,7 @@ bool Sim::Start(const SessionDescription& session) {
   // the replay. Only with the fixes on the original game's own scripts, the only set the Reforged layer is written for.
   reforgedRules_ = fixes && StockScripts(vfs_) && ScenarioOptionString(session.header.scenario, "ReforgedMode") != "vanilla";
   startRefusal.clear();  // [flowfield] (step S0c: each refusal below says why in a few words, for the player)
-  // A game with the fixes on and no fix files is a broken install, not a game to play unfixed (Chris, 2026-11-09):
+  // A game with the fixes on and no fix files is a broken install, not a game to play unfixed (2026-11-09):
   // it does not start, and says why. MOHO64_FIXES=0 plays without them on purpose.
   if (fixes && FixesHookFolder(vfs_).empty()) {
     Logf(LogLevel::Error, "moho64: the engine's script fixes are on, but their folder (data/fixes/hook, or data/fixes-stock/hook for the original game's scripts) is not beside the "

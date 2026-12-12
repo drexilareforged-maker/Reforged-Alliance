@@ -371,7 +371,7 @@ void Exhausts::Add(uint64_t key, const std::string& blueprint, const std::string
   const Look& look = LookOf(blueprint, faction, remastered);
   const float beam = length > -1e29f ? length : look.length;
   const float target = std::fabs(beam) * look.lengthScale;
-  // [thinbeam] a thin drive stays a thin beam (Chris, 2026-11-01, via visuals: the Cyclone's "wide soft cone" against the
+  // [thinbeam] a thin drive stays a thin beam (2026-11-01, via visuals: the Cyclone's "wide soft cone" against the
   // original's thin beams; a fighter's beams are 0.05 across): under 0.1 across, the plume at half its width and dimmer (its
   // core bloomed it wide), easing to the full plume at 0.2 and over (the bombers' and the experimentals' drives as before)
   const float across = thickness > -1e29f ? std::fabs(thickness) : look.halfWidth;

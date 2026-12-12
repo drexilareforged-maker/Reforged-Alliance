@@ -335,7 +335,7 @@ says `the rules are loaded again with the engine's script fixes`, about one seco
 ### 12. Remaster aliases of emitter files (2026-11-04)
 
 - **What it is for:** the remastered renderer gives each use of a shared stock emitter file a look of its own.
-  Chris, 2026-11-04: each use of `/effects/emitters/small_test_fire.bp` (the stock small fireball) gets a fireball
+  2026-11-04: each use of `/effects/emitters/small_test_fire.bp` (the stock small fireball) gets a fireball
   of its own. A use is one table of `EffectTemplates.lua` that holds the file: ten distinct tables, found by walking
   every table reachable from a session's `_G`. Four are literal: `ExplosionSmall`, `ExplosionSmallAir`,
   `FireCloudMed01`, `FireCloudSml01`. Six are `table.concatenate` copies of those: `ExplosionEffectsSml01`,
@@ -366,7 +366,7 @@ says `the rules are loaded again with the engine's script fixes`, about one seco
   shell below height 0 impact (engine-ref/specs/faf3840.md S3: the exe tests only the height, not the map's
   edge), and its `DummyProjectile.OnImpact` destroys it; the builder's cached handle then names a destroyed object,
   every later build raises "Game object has been destroyed" (`ProjectileSetVelocity`, lines 60 / 115 / 302) and
-  shows no beams. Under 3839's rules it drifts on unseen. (Chris's second test, a 3840 game: about 1,700 such errors
+  shows no beams. Under 3839's rules it drifts on unseen. (the second test, a 3840 game: about 1,700 such errors
   from 5:56 on, UEF commander, SACU and engineers without beams.)
 - **What we do:** `data/fixes/hook/lua/EffectUtilitiesUEF.lua` wraps `CreateDefaultBuildBeams`,
   `CreateUEFBuildSliceBeams` and `CreateUEFCommanderBuildSliceBeams`: a cached beam end that is destroyed, or has
@@ -374,7 +374,7 @@ says `the rules are loaded again with the engine's script fixes`, about one seco
   function makes a new one, as for a builder's first build.
 - **Why it is safe, what it changes:** only a builder whose beam end is gone or under the ground; the engine's 3840
   rule stays as the exe has it.
-- **Tested:** Chris's second-test game 3 played again headless from its session, seed and stream to beat 4,800:
+- **Tested:** the second-test game 3 played again headless from its session, seed and stream to beat 4,800:
   without the hook 9 "Game object has been destroyed" errors (effectutilitiesuef.lua 60) from 5:56 on, with it none
   and no other script error ("Hooked /lua/effectutilitiesuef.lua"). FAF 3840's off-map shell still impacts below 0
   (tests/faf3840_rules.txt scene D, beat 138).
@@ -419,7 +419,7 @@ EntityCategoryFilterDown 0x759c50 tests the list with LuaObject::IsTable (0x759c
 that text (0xe34be0, 0x759d0d); our binding follows it. It is the same in M28 itself and in our variant, on 063f6e8
 and on main, and with `Remastered` hidden: M28's, not ours. The error ends that `DecideAndBuildUnitForFactory` thread
 (forked per factory event), so that factory skips one build decision, and M28 asks again at its next event.
-Chris, 2026-10-29: leave it. We are building our own AI, so M28's own bugs are not fixed; the variant keeps M28's
+2026-10-29: leave it. We are building our own AI, so M28's own bugs are not fixed; the variant keeps M28's
 decisions exactly.
 
 ### A mod shield without `Display.AnimationActivate` (xsb11022)

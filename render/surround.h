@@ -1,6 +1,6 @@
-// (surround) The land round the map (Chris, 2026-11-09: "sculpt an entire terrain outside the map so the map actually
+// (surround) The land round the map (2026-11-09: "sculpt an entire terrain outside the map so the map actually
 // looks like it exists vs emptiness or a mirrored exterior outside of the map square"): a map may bring a sculpted
-// surround, its own ground past its four edges, and with World::mapSurround (Chris, 2026-11-10: on by default) that is
+// surround, its own ground past its four edges, and with World::mapSurround (2026-11-10: on by default) that is
 // drawn there in place of the map laid out again mirrored (terrain.h, beyondReach). A picture only: nothing of it is in
 // the game.
 //
@@ -95,7 +95,7 @@ class Surround {
   float ownColours = 40;   // over how many world units outside the edge the map's own colours go over into its own
   // [edgehand] (the detail look) How the map's own ground goes over into the surround's at the edge. The earlier way
   // (`edgeMirror`; viewer --surround-edge-mirror): the map's masks and upper layer read on past the edge mirrored, over
-  // `ownColours` units; from straight above that showed as a pattern doubled about the edge (Chris's pictures of
+  // `ownColours` units; from straight above that showed as a pattern doubled about the edge (the pictures of
   // 2026-11-11: the rock ledges and paths twice, either side of the line). Now: the map's masks held at the edge's own
   // values and handed over to the surround's within `handOver` world units (uneven along the edge, four tenths of it to
   // all of it), since the visuals session's masks carry the map's own shares over the edge; the upper layer's colour

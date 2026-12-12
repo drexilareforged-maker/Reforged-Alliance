@@ -101,7 +101,8 @@ local icons = nil        -- the fitted upgrades' icons
 local Prefixes = { LCH = 'la-', RCH = 'ra-', Back = 'b-' }
 local Factions = { a = 'aeon', e = 'uef', r = 'cybran', s = 'seraphim' }
 
--- 1.25 -> "+1.25", 0.6 -> "+0.6", 12.34 -> "+12.3", 130.2 -> "+130", -3 -> "-3"
+-- 1.25 -> "+1.25", 0.6 -> "+0.6", 12.34 -> "+12.3", 130.2 -> "+130", -3 -> "-3"; ([ui3] 2026-12-11) below a tenth three
+-- places, so that the small bonuses of adjacency show: 0.025 -> "+0.025", 0.004 -> "+0.004"
 function Signed(v)
     local a = math.abs(v)
     local text
@@ -109,8 +110,10 @@ function Signed(v)
         text = string.format('%d', math.floor(a + 0.5))
     elseif a >= 10 then
         text = string.format('%.1f', a)
-    else
+    elseif a >= 0.1 then
         text = string.format('%.2f', a)
+    else
+        text = string.format('%.3f', a)
     end
     if string.find(text, '%.') then
         text = string.gsub(text, '0+$', '')
@@ -154,6 +157,18 @@ local function Icons(controls)
     return icons
 end
 
+-- the small icon of one enhancement (`e` of the blueprint `id`'s Enhancements, fitted in `slot`): the texture of the
+-- faction's enhancement folder, or nil when there is none
+function UpgradeTexture(id, slot, e)
+    local faction = Factions[string.sub(tostring(id or ''), 2, 2)]
+    if not faction or not Prefixes[slot] or type(e) ~= 'table' or not e.Icon then return nil end
+    local dir = '/textures/ui/common/game/' .. faction .. '-enhancements/'
+    for _, tex in { dir .. e.Icon .. '_btn_up.dds', dir .. Prefixes[slot] .. e.Icon .. '_btn_up.dds' } do
+        if DiskGetFileInfo(tex) then return tex end
+    end
+    return nil
+end
+
 -- the fitted upgrades of the unit, as texture names in the order left arm, right arm, back
 local function Upgrades(info, bp)
     local out = {}
@@ -161,20 +176,10 @@ local function Upgrades(info, bp)
         local fitted = import('/lua/enhancementcommon.lua').GetEnhancements(info.entityId)
         local id = info.blueprintId or (bp and bp.BlueprintId)
         if not fitted or not id or not bp or not bp.Enhancements then return end
-        local faction = Factions[string.sub(id, 2, 2)]
-        if not faction then return end
         for _, slot in { 'LCH', 'RCH', 'Back' } do
             local name = fitted[slot]
-            local e = name and bp.Enhancements[name]
-            if e and e.Icon then
-                local dir = '/textures/ui/common/game/' .. faction .. '-enhancements/'
-                for _, tex in { dir .. e.Icon .. '_btn_up.dds', dir .. Prefixes[slot] .. e.Icon .. '_btn_up.dds' } do
-                    if DiskGetFileInfo(tex) then
-                        table.insert(out, tex)
-                        break
-                    end
-                end
-            end
+            local tex = name and UpgradeTexture(id, slot, bp.Enhancements[name])
+            if tex then table.insert(out, tex) end
         end
     end)
     return out

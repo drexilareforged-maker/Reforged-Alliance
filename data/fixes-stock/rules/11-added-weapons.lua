@@ -5,7 +5,11 @@
 -- Each added weapon starts as a copy of one of the unit's own weapons (its bones, sounds and projectile), takes the
 -- table's values and goes at the end of the unit's list, so the weapons the engine and the scripts find first stay
 -- the same. Today: the commanders' automatic overcharge (Label AutoOverCharge, a copy of OverCharge that picks its own
--- targets: ManualFire off; its script is the "overcharge" Reforged hook package's).
+-- targets: ManualFire off; its script is the "overcharge" Reforged hook package's), and the second anti-torpedo
+-- launchers of the Exodus (uas0201), the Tempest (uas0401) and the Vesper (xas0204) and the tactical missile defence of
+-- the Aeon and Seraphim carriers (uas0303, xss0303): an entry may name the unit whose weapon it starts from
+-- (fromunit: the same faction's cruiser's) and its parts on this unit's model (parts: the muzzle bone, the rack bone,
+-- the turret bones and an aim precedence), which the copy takes in place of the source's.
 doscript '/lua/reforged/rules/balance/added_weapons.lua'
 
 ReforgedBlueprintStep('added weapons', function(bps)
@@ -43,15 +47,24 @@ ReforgedBlueprintStep('added weapons', function(bps)
     for _, a in ipairs(ReforgedAddedWeapons or {}) do
         local bp = bps.Unit[a.unit]
         local source = nil
-        for _, w in ipairs(bp and bp.Weapon or {}) do
+        local from = a.fromunit and bps.Unit[a.fromunit] or bp
+        for _, w in ipairs(from and from.Weapon or {}) do
             if w.Label == a.from then source = w break end
         end
-        if source then
+        if source and bp then
             local w = Copy(source)
             w.Label = a.label
             w.ManualFire = false
             for _, row in ipairs(a.rows) do
                 if row[2] == 'del' then Del(w, row[1]) else Set(w, row[1], row[3]) end
+            end
+            local p = a.parts
+            if p then
+                if p.muzzle then
+                    w.RackBones = { { MuzzleBones = { p.muzzle }, RackBone = p.rack or p.muzzle } }
+                end
+                w.TurretBoneYaw, w.TurretBonePitch, w.TurretBoneMuzzle = p.yaw, p.pitch, p.tmuzzle
+                if p.precedence then w.AimControlPrecedence = p.precedence end
             end
             table.insert(bp.Weapon, w)
             made = made + 1

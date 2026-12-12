@@ -338,12 +338,12 @@ const float kHeardFrom = -60.0f;
 
 // SET BY EAR, NOT READ FROM THE ORIGINAL. The hums of working buildings (the game's sound
 // categories "ActiveLoops...": a power generator's crackle, a mass extractor's thump) come out
-// far louder here than Chris hears them in the original, by everything that could be read:
+// far louder here than the tester hears them in the original, by everything that could be read:
 // the cue's and the track's volume, the categories down the chain (the game's sound library
 // itself was read for this, xactengine2_10.dll: a cue's volume is multiplied by its category's
 // and every parent's, each the authored volume times what the game last set, as here), the
 // distance and angle curves, the sharing between the ears, the rule for starting. What still
-// differs is not found. Chris, 2026-10-13, with ours beside the original: at the zoom where a
+// differs is not found. 2026-10-13, with ours beside the original: at the zoom where a
 // commander is a thumbnail the hums "should be pretty much unheard"; only with the camera
 // right at the building "even slightly at all", and then "like 2-3 out of 100. A very very
 // subtle noise"; guns are right as they are. So, until the cause is found, for these
@@ -373,7 +373,7 @@ const float kHumWithin = 40.0f, kHumEnds = 50.0f;
 //   filtered (the place no longer seen, 0x8abba0) or ended. See MayStartLoop.
 // INFERRED, not read: that the place given to the listener is the camera's EYE. The call that
 // hands it over was not found. (For some hours of 2026-10-13 this took the place the camera
-// looks at instead: wrong, the camera's height then made no difference, and Chris heard at
+// looks at instead: wrong, the camera's height then made no difference, and the tester heard at
 // once that it does in the original.)
 float SoundSystem::Heard(const std::vector<uint32_t>& curves, const float position[3], float* left, float* right) const {
   if (!listening_) {
@@ -404,7 +404,7 @@ float SoundSystem::Heard(const std::vector<uint32_t>& curves, const float positi
   // world has in the original (its sound library spreads one channel over the two speakers; the
   // game's own curve for that spreading is flat, 0xf61398, so nothing else is taken off there).
   // INFERRED that the share is half and half, not read: the library is not part of the game's
-  // program; Chris, 2026-10-13, hearing ours beside the original with a full share in each ear:
+  // program; 2026-10-13, hearing ours beside the original with a full share in each ear:
   // "cut it in half and I think we got the og sound".
   float side = ((position[0] - focus_[0]) * right_[0] + (position[2] - focus_[2]) * right_[2]) / std::max(1.0f, zoom_ * 0.5f);
   side = std::max(-1.0f, std::min(1.0f, side));

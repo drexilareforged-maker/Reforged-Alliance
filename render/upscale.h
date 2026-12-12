@@ -1,6 +1,6 @@
 // The picture drawn smaller than the screen and brought up to it with AMD's FidelityFX Super Resolution 1
 // (FSR 1: an edge-aware upscale, EASU, then a sharpening, RCAS; MIT, render/third_party/fsr1). For slower
-// cards: a player's option (Chris, 2026-10-15: "Let's just do fsr"). What is drawn on top afterwards -
+// cards: a player's option (2026-10-15: "Let's just do fsr"). What is drawn on top afterwards -
 // strategic icons, life bars, the interface - stays at the screen's own size.
 #pragma once
 #include <utility>  // [views] (std::swap)

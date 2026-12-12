@@ -25,7 +25,7 @@
 //      game runs at the smaller of the speed asked for and every connected client's value (GetSimRate 0x53e720).
 // And one of ours, not the original's (we are not network-compatible with it or FAF; its types end at 57):
 //   60 DESYNC PARTS {the bytes the game gives}: after a checksum differs, this copy's parts of that beat's state to the
-//      client whose checksum differs, so that each side can say which parts differ (GameSession::NetAfterBeat; Chris
+//      client whose checksum differs, so that each side can say which parts differ (GameSession::NetAfterBeat; the tester
 //      approved, 2026-10-30). An earlier build of ours logs it as a type it ignores.
 //   61 REJOIN {u8 client} (ours, 2026-12-02): a client that left asks, over a new connection, to come back (each
 //      other client then marks it in its orders: sim/lockstep.h).

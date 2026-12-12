@@ -604,7 +604,7 @@ static void clearone (Table *h, int (*marked) (const TObject *)) {
 }
 
 /* The pool's task over weak tables [lo, hi). The cost is the memory (each table's header and slots, then the objects
-** its live slots hold, ~30 ns a slot in Chris's game): the next tables' headers and slot arrays are fetched ahead. */
+** its live slots hold, ~30 ns a slot in the game): the next tables' headers and slot arrays are fetched ahead. */
 #define AHEAD 8
 static void cleartask (void *ctx, size_t lo, size_t hi) {
   GCInc *inc = (GCInc *)ctx;
@@ -1277,7 +1277,7 @@ LUA_API int lua_gpg_setgcmode (lua_State *L, int mode) {
   inc = (GCInc *)calloc(1, sizeof(GCInc));
   if (!inc) return 0;
   inc->currentwhite = WHITE0;
-  /* pause 300 / hard 600 (were 200 / 400): Chris's game 2 (27817 ticks, M28 variant, fixes on), both at once on a
+  /* pause 300 / hard 600 (were 200 / 400): the game 2 (27817 ticks, M28 variant, fixes on), both at once on a
   ** quiet PC (2026-10-28, pure C++ phases equal to 0.01 s), state identical over 29036 beats: collector cycles by
   ** tick 25200 45 vs 72, mean 0.94 vs 1.34 ms a beat, destroy+sync 38.4 vs 51.4 s (about -0.47 ms a tick), beats over
   ** 5 / 10 / 20 / 50 ms 716 / 42 / 2 / 0 vs 1357 / 55 / 0 / 0, longest beat 28.6 vs 19.9 ms, no step past `hard' in

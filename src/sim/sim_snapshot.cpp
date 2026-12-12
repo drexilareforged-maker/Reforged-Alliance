@@ -20,12 +20,14 @@
 #include <cctype>
 #include <cstdlib>
 #include <unordered_map>
+#include <unordered_set>  // [engine]
 #include <vector>
 
 #include "core/fpenv.h"
 #include "core/log.h"
 #include "sim/blueprints.h"
 #include "sim/collision.h"
+#include "sim/combat.h"  // [engine] (BpInCategory)
 #include "sim/entity_grid.h"
 #include "sim/motion.h"
 #include "sim/navigation.h"
@@ -58,6 +60,13 @@ struct PlacedUnit {
   uint16_t gx0 = 0, gz0 = 0, gw = 0, gh = 0;  // its entity-grid cells (Entity::gridX0 ..)
   bool gridSeen = false, alive = false, hasShape = false;
   Vec3 mn, mx;  // its collision box's bounds (ShapeBounds of GetWorldShape), when hasShape
+};
+
+// [engine] (2026-12-12, builder engine; F-sim-320) A prop whose blueprint has OBSTRUCTSBUILDING, as the placement test
+// reads it in a Reforged game (sim/build.cpp ObstructingPropIn): its collision shape and that shape's bounds.
+struct ObstructEntry {
+  WorldShape ws;
+  Vec3 mn, mx;
 };
 
 struct ReclaimEntry {
@@ -139,6 +148,7 @@ class PlacementSnapshot {
   int gridW = 0, gridH = 0;              // the sim's unit grid (ForUnitsInRect)
   std::shared_ptr<const std::vector<PlacedUnit>> units;  // by cell
   std::shared_ptr<const std::vector<uint32_t>> cellStart;  // gridW * gridH + 1
+  std::shared_ptr<const std::vector<ObstructEntry>> obstructs;  // [engine] (null: a Vanilla game, or none yet)
 };
 
 class ReclaimSnapshot {
@@ -210,6 +220,16 @@ struct SnapPlaceWorld {
     });
     return hit;
   }
+  bool ObstructingPropIn(int x0, int z0, int x1, int z1) const {  // [engine] sim/build.cpp ObstructingPropIn
+    if (!s.obstructs) return false;
+    const Vec3 mn{static_cast<float>(x0), -100000.0f, static_cast<float>(z0)};
+    const Vec3 mx{static_cast<float>(x1), 100000.0f, static_cast<float>(z1)};
+    for (const ObstructEntry& e : *s.obstructs) {
+      if (e.mn.x > mx.x || e.mx.x < mn.x || e.mn.z > mx.z || e.mx.z < mn.z) continue;
+      if (ShapeOverlapsAABox(e.ws, mn, mx)) return true;
+    }
+    return false;
+  }
   bool LiveStructureSkirtOverlaps(const placement::Rect& R) const {  // sim/build.cpp LiveSkirtScan, relation 3
     const Vec3 bmn{R.x0, -1000.0f, R.z0}, bmx{R.x1, 1000.0f, R.z1};
     bool hit = false;
@@ -263,6 +283,11 @@ struct SyncSnapshots::Builder {
   std::vector<CellOps> ops;   // per cell (kept: their buffers are reused)
   std::vector<uint8_t> opsMark;  // the cell is in `touched`
   std::vector<int> touched;      // the cells with ops this Update
+  // [engine] the props of OBSTRUCTSBUILDING (a Reforged game only): the list made anew only when one of them, or a
+  // prop of that category, was noted (made, moved, destroy-queued); shared by the snapshots in between
+  std::shared_ptr<const std::vector<ObstructEntry>> obstructs;
+  std::unordered_set<uint32_t> obstructHandles;
+  bool obstructWalked = false;
   CellOps& OpsAt(int c) {
     if (!opsMark[static_cast<size_t>(c)]) opsMark[static_cast<size_t>(c)] = 1, touched.push_back(c);
     return ops[static_cast<size_t>(c)];
@@ -274,7 +299,38 @@ struct SyncSnapshots::Builder {
   void Deposits(const Sim& sim);
   void Units(Sim& sim, PlacementSnapshot& out, Costs& costs);
   std::shared_ptr<const ReclaimSnapshot> Reclaim(Sim& sim, uint32_t tick, Costs& costs);
+  void Obstructs(Sim& sim, PlacementSnapshot& out);  // [engine] (before Reclaim, which clears the notes)
 };
+
+// [engine] (2026-12-12, builder engine; F-sim-320) The obstructing props for the cursor's placement test, a Reforged game
+// only (a Vanilla game's snapshot has none: its test never asks). Sim::snapPropsTouched names every prop made, moved,
+// warped or destroy-queued since the last Update; the list is made anew when one of them is in it or is of the
+// category, else the last one is shared.
+void SyncSnapshots::Builder::Obstructs(Sim& sim, PlacementSnapshot& out) {
+  if (!sim.ReforgedRules()) return;
+  bool dirty = !obstructWalked;
+  for (size_t i = 0; i < sim.snapPropsTouched.size() && !dirty; ++i) {
+    const uint32_t h = sim.snapPropsTouched[i];
+    if (obstructHandles.count(h)) dirty = true;
+    else if (Entity* e = sim.FindEntity(h))
+      if (e->kind == Entity::Kind::Prop && BpInCategory(sim, e->blueprint, "OBSTRUCTSBUILDING")) dirty = true;
+  }
+  if (dirty) {
+    obstructWalked = true;
+    auto list = std::make_shared<std::vector<ObstructEntry>>();
+    obstructHandles.clear();
+    for (Prop* p : sim.props) {
+      if (!p->blueprint || !BpInCategory(sim, p->blueprint, "OBSTRUCTSBUILDING")) continue;
+      obstructHandles.insert(p->handle);  // (a destroy-queued one too: it is still there until the drain)
+      ObstructEntry e;
+      if (p->destroyQueued || !GetWorldShape(p, &e.ws)) continue;
+      ShapeBounds(e.ws, &e.mn, &e.mx);
+      list->push_back(e);
+    }
+    obstructs = std::move(list);
+  }
+  out.obstructs = obstructs;
+}
 
 void SyncSnapshots::Builder::Start(Sim& sim, Costs&) {
   started = true;
@@ -620,6 +676,7 @@ void SyncSnapshots::Update(Sim& sim) {
   const auto tu = std::chrono::steady_clock::now();
   b.Units(sim, *p, costs_);
   const auto tr = std::chrono::steady_clock::now();
+  b.Obstructs(sim, *p);  // [engine]
   std::shared_ptr<const ReclaimSnapshot> r = b.Reclaim(sim, sim.tick(), costs_);
   const auto te = std::chrono::steady_clock::now();
   const double unitsMs = std::chrono::duration<double, std::milli>(tr - tu).count();
@@ -692,6 +749,15 @@ bool BuildSiteOf(const PlacementSnapshot& snap, const PlacementQuery& q, float s
   return true;
 }
 uint32_t SnapshotTick(const PlacementSnapshot& snap) { return snap.tick; }
+
+bool TerrainHeightsAt(const PlacementSnapshot& snap, float x, float z, float* terrain, float* surface) {  // [engine]
+  SimFpScope fp;
+  if (!snap.hasMap || snap.map.bands.empty()) return false;
+  if (!(x >= 0.0f && z >= 0.0f && x <= static_cast<float>(snap.map.w) && z <= static_cast<float>(snap.map.h))) return false;
+  if (terrain) *terrain = snap.map.TerrainHeight(x, z);
+  if (surface) *surface = snap.map.SurfaceHeight(x, z);
+  return true;
+}
 
 bool ReclaimableAt(const ReclaimSnapshot& snap, const float at[3], float within, ReclaimableView* out,
                    uint32_t armyMask) {

@@ -34,9 +34,9 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
-## 80. To the ENGINE track: the turn of the point an effect is made at (2026-11-20; Chris's test of 18 November, item 2; blocking for that item)
+## 80. To the ENGINE track: the turn of the point an effect is made at (2026-11-20; the test of 18 November, item 2; blocking for that item)
 
-**Who:** renderer. **Why:** Chris, 18 November: on the Mitsurugi and the Izanagi the hit-only shield's red patch shows
+**Who:** renderer. **Why:** the tester, 18 November: on the Mitsurugi and the Izanagi the hit-only shield's red patch shows
 on the side opposite the hit. Found (a test game: seven frigates east of a Mitsurugi that holds its fire): every hit
 is placed at the SAME side, straight along the world's +z from the shield's middle, whatever side the shots come
 from. A shield's script makes its hit effects on a helper entity that it turns toward the hit and then moves them out
@@ -56,9 +56,9 @@ CreateEmitterAtEntity) takes that turn, so OffsetEmitter moves it in the frame o
 
 **Answer:** (none yet)
 
-## 79. To the INTERFACE track (and the engine, whose core/log it may be): the renderer's lines into the game's log file (2026-11-14; Chris's first build; BLOCKING for a useful log from an outside machine)
+## 79. To the INTERFACE track (and the engine, whose core/log it may be): the renderer's lines into the game's log file (2026-11-14; the first build; BLOCKING for a useful log from an outside machine)
 
-**Who:** renderer. **Why:** Chris, 2026-11-14, on the first build other people play: "any logs produced are extremely
+**Who:** renderer. **Why:** 2026-11-14, on the first build other people play: "any logs produced are extremely
 detailed so we don't have to keep coming back and forth". The renderer now says at every start what the machine is and
 what it could not draw ([cardlog], below), but it says it with printf on stdout, and its errors (a shader that does not
 compile, "FSR 3 cannot be used", a lost device) go to stderr as they always did. **The game's log file holds none of
@@ -85,7 +85,7 @@ MOHO64UI_LONG_FRAMES set, so an outside machine logs none. Proposed: on by defau
 limit of lines a minute, and the card's time beside the processor's (WorldPicture::LastStats has gpuMs and gpuStages).
 If you want the card's memory in that line too, say so and I add a call that returns used and budget.
 
-**What (3, for Chris's "a preset chosen by itself"; your call and his):** `WorldPicture::SuggestedPreset()` (after
+**What (3, for the "a preset chosen by itself"; your call and his):** `WorldPicture::SuggestedPreset()` (after
 Open of any picture, the menu's too) returns the remastered preset, the texture detail and the shadow fidelity
 suggested for this card with the reason in words: by its ray tracing and its memory alone, from measures of a late
 game (an 8 GB card without ray tracing: High with Medium textures). How fast a card draws is NOT in the rule: nothing
@@ -97,23 +97,23 @@ as on a card without ray tracing and with that much memory (the viewer's --no-ra
 
 **Answer:** (none yet)
 
-## 78. To the INTERFACE track: the head lamps' colour as an option (2026-11-14; Chris's test of 13 November; not blocking)
+## 78. To the INTERFACE track: the head lamps' colour as an option (2026-11-14; the test of 13 November; not blocking)
 
-**Who asks:** the renderer, for Chris: on the redone units' head lamps he said "the new units lights are regular
+**Who asks:** the renderer, for on the redone units' head lamps he said "the new units lights are regular
 flashlight colored vs the blue for faction color" and, asked which: "Its good just gotta consider either blue or normal
 flashlight color honestly option for either or follow the color of your team color is best".
 
 **What:** a row in Options, Remastered tab, Units & Readability (beside Unit Glow Colour), for example "Head Lamp
 Colour" with three states, setting `World::headLampColour` in your `WorldLooks`: 0 "White" (as the units' files have
 them: a flashlight's warm white), 1 "Faction" (the faction's own colour, the UEF's blue), 2 "Team" (the army's
-colour). The renderer's default is 0. Which state the row starts in is Chris's word: I read his sentence as Team
+colour). The renderer's default is 0. Which state the row starts in is the word: I read his sentence as Team
 preferred; I would start it at Team and put the row on his re-test list.
 
 **Why:** his decision at the test; visuals has the same note (her section 146, B).
 
 **OPEN (asked 2026-11-14).**
 
-## 77. To the ENGINE track: which armies have seen a prop made after the start, as a list a beat (2026-11-13; for ui's option "wrecks appear only once seen", Chris: "lets add them"; not blocking) - DONE
+## 77. To the ENGINE track: which armies have seen a prop made after the start, as a list a beat (2026-11-13; for ui's option "wrecks appear only once seen", "lets add them"; not blocking) - DONE
 
 **DONE 2026-11-13 (engine batch 162, main 27c17022; docs/engine-answers.md, top entry): `PropsSeen` as asked, in use
 in `SimFrames::Beat` in place of the stand-in. His rules: a wreck = a prop made after game tick 10 whose blueprint a
@@ -167,7 +167,7 @@ change of the focus army (an observer in a replay) then needs nothing more from 
 Until your half exists the picture's half is built and tested against a stand-in of my own (ReconAt of the focus army
 at each unseen made prop's place, each beat); it is replaced by your list, so that the picture and ui's cursor agree.
 
-## 76. To the VISUALS track: the far mountains' shapes: a perfect cone, needle peaks (2026-11-11; Chris: "pass her the note"; not blocking)
+## 76. To the VISUALS track: the far mountains' shapes: a perfect cone, needle peaks (2026-11-11; "pass her the note"; not blocking)
 
 **What:** in the sculpted surround of SETONS_R, three places whose shapes read as made, not grown:
 - the lone peak north of the map (seen from the north edge looking north): a near-perfect cone with straight,
@@ -189,13 +189,13 @@ deliver.
 
 **Answer:** (none yet)
 
-## 75. To the INTERFACE track: a third Cloud Layout, "Varied" (2026-11-11; Chris's decision; not blocking) - DONE
+## 75. To the INTERFACE track: a third Cloud Layout, "Varied" (2026-11-11; the decision; not blocking) - DONE
 
 **What:** the Cloud Layout option gets a third value beside Even and Mixed: "Varied" sets `world.clouds.mix = 2`
 (Even 0, Mixed 1 as today; `Sunlight`'s cloudMix stays as you set it for Mixed: it is clamped to 1). The default
 stays Mixed.
 
-**Why:** the map scan of 2026-11-11 found the fair sky's cloud puffs all one size. Chris saw a before / after and
+**Why:** the map scan of 2026-11-11 found the fair sky's cloud puffs all one size. the tester saw a before / after and
 chose it as a third choice rather than a change of Mixed (which he tuned on 2026-11-09).
 
 **What it does** ([cloudwide], render, this commit): above 1 the volumetric clouds' cover spreads its weight over
@@ -263,11 +263,11 @@ beyond holds more snow (the north edge's step at snow 0.5 grew from +11 to +18.5
 
 **Answer:** done 2026-11-11 (her section 132): scree, rock, pale rock and soil paths leave the edge at full strength for 20-30 units as the edge sample continued straight out, then taper and break up. Seen in the viewer: they read as straight stripes; request 73 follows.
 
-## 71. To the INTERFACE track: the land round the map on by default; calls for a lost graphics device and a missing dxcompiler.dll (2026-11-10; the first is Chris's decision, none blocking) - DONE
+## 71. To the INTERFACE track: the land round the map on by default; calls for a lost graphics device and a missing dxcompiler.dll (2026-11-10; the first is the decision, none blocking) - DONE
 
 **Who:** renderer.
 
-**A. The land round the map is ON BY DEFAULT (Chris, 2026-11-10: "On by default").** The renderer's side is in
+**A. The land round the map is ON BY DEFAULT (2026-11-10: "On by default").** The renderer's side is in
 (`World::mapSurround` is true by default; a map without a surround file draws the mirrored map as before). But the game
 never sees that default: the lobby option `RemasterMapEdge` has default 1 = 'beyond', and SkyOnWorld sets
 `w.mapSurround = edge == "surround"` on every game. **Asked:** make 'surround' the option's default
@@ -321,12 +321,12 @@ surround, built to my figure, is 33-35 % soil in the first 300 units out, so it 
 2. **Lower priority:** in the first 60 units out, scree, rock and pale rock are 2.3 / 1.5 / 1.0 % against 11.7 / 7.0 /
    3.8 % just inside the edge (the hand-over band covers the first 16-40 units, so it shows little).
 
-Chris decided today that the land round the map is ON BY DEFAULT, so this is what every game on SETONS_R shows from the
+the tester decided today that the land round the map is ON BY DEFAULT, so this is what every game on SETONS_R shows from the
 interface's next build on.
 
 **Answer:** done at 21:00 the same day (her section 126): soil 10.9 % in the first 60 units out and 12.3 % from 60 to 300, as thin gullies and trails; scree / rock / pale rock carried over the edge (12.2 / 7.6 / 4.0 % in the first 60 units); decor 18,399 entries. Seen in the viewer: the edge cannot be found in low views. Left: grass_dry 15-18 % outside against the map's 4-8 % (asked: toward 8-10 %, lowest priority).
 
-## 69. To the INTERFACE track: a player option for effects mirrored in the water (2026-11-10, Chris's standing rule; not blocking) - DONE
+## 69. To the INTERFACE track: a player option for effects mirrored in the water (2026-11-10, the standing rule; not blocking) - DONE
 
 **Who:** renderer (a new remastered look, so a player option with the earlier look as Off).
 
@@ -334,7 +334,7 @@ interface's next build on.
   water mirrors blasts, fire, beams, tracers, trails and shield shells. False: the water mirrors none of them, as before.
 - **When it takes effect:** at once (read every frame; its half-size picture is made when first needed and kept).
 - **It only acts** in the modern look, on maps with water, with the eye above the water.
-- **Strength:** `world.water.fxMirrorStrength` (float, 8 by default by Chris's choice of 2026-11-10: from the game's
+- **Strength:** `world.water.fxMirrorStrength` (float, 8 by default by the choice of 2026-11-10: from the game's
   camera the image shows; 1 = as light really mirrors, nearly invisible from the game's camera). No option needed unless
   you want a slider; if so, 1 to 16.
 - **Cost:** in a 4K sea fight about +0.6 ms of the card while anything is mirrored (the stage 0.1 ms, the water's pass
@@ -366,7 +366,7 @@ shadows from or onto the surround's trees (the shade under them is painted).
 
 **Answer:** done the same evening (her section 124): SETONS_R_surround_masks2.png (RGB = layers 4, 6, 8, json "masks2"; the first masks picture changed with it, seven shares in the map's order), the woods matched at the edge (18,400 entries, 8,487 tree groups), json "decor_trees": [150, 420]. The reading of masks2 is being built.
 
-## 67. To the INTERFACE track: a player option for the warp-in in faction colours (2026-11-10, Chris's standing rule; not blocking) - DONE
+## 67. To the INTERFACE track: a player option for the warp-in in faction colours (2026-11-10, the standing rule; not blocking) - DONE
 
 **Who:** renderer; the ui asked for the entry (every new remastered look is a player option with the earlier look as Off).
 
@@ -406,9 +406,9 @@ More may follow when the drawing is finished (snow, night and Vulkan are not loo
 
 **Answer:** done the same day (her section 123): the json's masks hold "forest_floor": 5; the forest picture's carried blocks wander and feather at their far ends; the decor's trees are re-placed from it (16,510 entries, same table); heights and masks unchanged.
 
-## 65. To the INTERFACE track: FSR 3 switched off inside a game leaves no anti-aliasing; two labels (2026-11-10, Chris's playtest of 11-09; not blocking) - DONE
+## 65. To the INTERFACE track: FSR 3 switched off inside a game leaves no anti-aliasing; two labels (2026-11-10, the playtest of 11-09; not blocking) - DONE
 
-**Who:** renderer. **Why:** Chris, 2026-11-09: "Without fsr 3 on units seem to lack a lot of details like no anti aliasing."
+**Who:** renderer. **Why:** 2026-11-09: "Without fsr 3 on units seem to lack a lot of details like no anti aliasing."
 A helper traced it (report in `_scratch/render/t1109/fsr/`, numbers in HANDOFF-render.md's block of 2026-11-10):
 
 1. **FSR 3 off in a running game = 1 sample and no temporal pass.** `Looks::SceneSamples()` (ui/user/user_state.h, about
@@ -421,7 +421,7 @@ A helper traced it (report in `_scratch/render/t1109/fsr/`, numbers in HANDOFF-r
    and say so in the option's tooltip. The same holds for Frame Generation without FSR 3 (it too forces 1 sample).
    If you would rather have it switch live, say so: that needs a pass of mine (post-process anti-aliasing for 1-sample
    pictures) or the world's pipelines rebuilt for the new count, neither built.
-2. **"Upscaling (FSR 1)" names the share, not the method:** with FSR 3 ticked that share feeds FSR 3. Chris read "enabling
+2. **"Upscaling (FSR 1)" names the share, not the method:** with FSR 3 ticked that share feeds FSR 3. the tester read "enabling
    FSR 1" as a different upscaler. A name such as "Render scale" (with the method said by the FSR 3 tick) would say it.
 
 Nothing to wire for the renderer's own fixes of that item (render commit of 2026-11-10, on by default): [uplod]
@@ -436,7 +436,7 @@ one pace on the screen at every zoom).
 
 **TAKEN (visuals, 2026-11-09): done at the atlas's next bake.**
 
-**Found while** checking the review's finding "the plants' cards thin out with distance" (Chris's small picture
+**Found while** checking the review's finding "the plants' cards thin out with distance" (the small picture
 corrections). The finding does not hold: the atlas's smaller levels keep the share of texels above the cards' cut of
 one half within a few percent of the full level (0.99, 1.00, 1.00, 0.99, 1.01, 1.07 for levels 1 to 6 of
 `cover_setonsr_albedo.dds`), so the renderer's cards are left as they are; scaling their alpha by the level, as the
@@ -462,7 +462,7 @@ Small in the picture: stalks and seed heads are thin plants seen from far. No hu
 
 ## 63. To the VISUALS track: the last level of the UEF's light tank reads much darker than the one before it (2026-11-09; not blocking) - DONE
 
-**Found while** measuring the band for the levels of detail (Chris's small picture corrections, "detail-level
+**Found while** measuring the band for the levels of detail (the small picture corrections, "detail-level
 popping"): a block of 400 `UEL0201` on Seton's Clutch Remastered, each about 40 pixels across, where the third
 level gives way to the fourth.
 
@@ -480,7 +480,7 @@ point, and some far levels were stale; `UEL0201`'s last level is back on its ear
 coordinates, and the far levels of 124 units (273 levels) and 45 wreck levels were repainted against their first
 level. About 30 coarse last levels, mostly structures, still keep a step and are rebuilt in her quality pass.
 
-## 62. To the INTERFACE track: a player option for the land round the map (2026-11-09, Chris's ask; not blocking) - DONE
+## 62. To the INTERFACE track: a player option for the land round the map (2026-11-09, the ask; not blocking) - DONE
 
 DONE 2026-11-09 (the interface's ff9dc653; its answer is the top entry of docs/ui-answers.md): Map Edge has a third value,
 "Sculpted Land" (key 'surround': worldBeyond and mapSurround), the default stays 'beyond', `--map-edge surround` for a
@@ -488,7 +488,7 @@ game given with --session. Looked at by the renderer in the interface's own buil
 values: the sculpted land is read (1537 x 1537 heights, no gap along the edge) and drawn past the west edge in place of
 the mirrored map, the interface and the map itself unchanged.
 
-**Who says:** Chris, 2026-11-09: "sculpt an entire terrain outside the map so the map actually looks like it exists vs
+**Who says:** 2026-11-09: "sculpt an entire terrain outside the map so the map actually looks like it exists vs
 emptiness or a mirrored exterior outside of the map square." His rule: new looks are options.
 
 **What there is (render 55bf8e12):** `World::mapSurround` (bool, false by default). With it, and the world beyond the edge
@@ -498,7 +498,7 @@ without one, or the world beyond the edge off, is drawn exactly as before (check
 
 **The ask:** a third value for the map-edge option (today: ends at the edge / the map laid out again), for example
 "Sculpted land (where the map has it)", that sets `mapSurround = true` and `worldBeyond = true`. Which is the default is
-Chris's word; the surround is a block-out today (plain ground, no trees yet), so I would leave the default as it is until
+the word; the surround is a block-out today (plain ground, no trees yet), so I would leave the default as it is until
 the visuals track's detail pass.
 
 **Costs, measured (1920 x 1080, SETONS_R, all looks):** the first frame with it on reads the heights (about 30 ms) and
@@ -533,9 +533,9 @@ hangs from the map's own edge heights, so your item 4, the map's own border jump
 **Not yet on my side (so you do not sculpt for it):** the surround's hills cast no shadow onto the map and are not in
 the water's reflections or the ray-traced scene; that is my follow-up.
 
-## 60. To the ENGINE track: the weapons test, the renderer's side, and two fields it would need (2026-11-09, Chris; not blocking)
+## 60. To the ENGINE track: the weapons test, the renderer's side, and two fields it would need (2026-11-09, the tester; not blocking)
 
-**Who says:** Chris, 2026-11-09: "a full unit test for pitch, yaw etc. to make sure all new units shoot and perform
+**Who says:** 2026-11-09: "a full unit test for pitch, yaw etc. to make sure all new units shoot and perform
 exactly like all og game units, same for projectiles." You asked what the renderer can check automatically.
 
 **Already covered, not doubled here:** the visuals track's `visuals/tools/bone_check.py` (its report `visuals/BONE_CHECK.md`,
@@ -557,7 +557,7 @@ muzzle is at the barrel's end, shells' meshes. The simulation aims the game's ow
    BLUEPRINT (for the look by unit), not the unit.
 3. **Pictures at a known aim** (per unit: ours beside the game's model, turrets at the same yaw and pitch, front / side /
    top, the outlines' overlap as a number): catches a barrel that looks off although every bone is right. The same
-   pictures serve Chris's before / after per experimental.
+   pictures serve the before / after per experimental.
 
 **What I ask (for 2):** in the projectile's view, the entity id of the unit that fired it and the index of the muzzle bone
 it left from, filled at launch (0 / -1 when not known). Picture only; nothing reads it back into the simulation.
@@ -574,7 +574,7 @@ left from (-1 when made another way: `Entity:CreateProjectile`, child shells); t
 `sim_frames.cpp`. The test's scenes will be ordinary `--session` configs wherever the original's side allows; the engine
 sends the folder when the first exist.
 
-## 59. To the INTERFACE track: rocks that react to fire in the Battle Effects bundle (2026-11-07, Chris approved; not blocking) - DONE
+## 59. To the INTERFACE track: rocks that react to fire in the Battle Effects bundle (2026-11-07, the tester approved; not blocking) - DONE
 
 **What:** render [rockhits] (merge 710f4378): hits on or beside rocks throw rock chips and dust, rocks darken and crack the
 more they are hit, rubble stays at their foot for some minutes (picture only). Please add it to the "Battle Effects"
@@ -584,36 +584,36 @@ by default; the modern look only). Viewer flag: `--rock-hits`. Changeable betwee
 
 **Answer:** ui, 2026-11-07: done (main 46000ef4): World::rockHits = Battle Effects, set every frame beside blastWaves / blastDust / blastDebris; the bundle's tip says "rocks that chip and scorch when hit".
 
-## 58. To the INTERFACE track: a player option for the starry night (2026-11-07, Chris's ask: "a proper night sky like starry night ... so its beautiful"; not blocking) - DONE
+## 58. To the INTERFACE track: a player option for the starry night (2026-11-07, the ask: "a proper night sky like starry night ... so its beautiful"; not blocking) - DONE
 
 **What:** render acf9384 gives the night a starry sky by default (a deep night sky, many more stars, the Milky Way bright and
-in colour, the moon glowing with a halo, now and then a shooting star). Per Chris's rule (new looks are options, the old
+in colour, the moon glowing with a halo, now and then a shooting star). Per the rule (new looks are options, the old
 way included), please add it next to the cloud options, e.g. "Night Sky: Starry (default) / Plain". World side:
 `world.starryNight` (bool; true = Starry, the default; false = the night sky as before). Viewer flag: `--plain-night`.
 Changeable between frames.
 
 **Answer:** ui, 2026-11-07: done (main a0a893df): "Night Sky" (Starry / Plain) right after Storm Clouds in Video, sets World::starryNight every frame; Starry in every preset level but Off (Plain); console remaster_night_sky 0|1.
 
-## 57. To the INTERFACE track: a player option for storm cells (2026-11-06, Chris approved the storm look: "Yes, keep it"; not blocking) - DONE
+## 57. To the INTERFACE track: a player option for storm cells (2026-11-06, the tester approved the storm look: "Yes, keep it"; not blocking) - DONE
 
 **What:** storms (rain over 0.6) now draw the 3D clouds as a dark blanket rolled out from storm cells, with a dark storm sky,
 small pockets of sun (lit ground below the gaps) and the rain only under the cover (render 9a9bafd and the commit after it;
-visuals' sections 94-100). Per Chris's rule (new looks are options, the original's way included), please add it next to
+visuals' sections 94-100). Per the rule (new looks are options, the original's way included), please add it next to
 Cloud Layout, e.g. "Storm Clouds: Cells (default) / Plain". World side: `world.stormCells` (bool; true = Cells, the
 default; false = the storm as before). Viewer flag: `--no-storm-cells`. Changeable between frames. Only matters with the
 3D clouds on.
 
 **Answer:** ui, 2026-11-06: done (main 5846731): "Storm Clouds" (Cells / Plain) right after Cloud Layout in Video, sets World::stormCells every frame; Cells in every preset level but Off (Plain); console remaster_storm_clouds 0|1.
 
-## 56. To the INTERFACE track: a player option for the clouds' layout (2026-11-06, Chris's rule: new looks are options; not blocking) - DONE
+## 56. To the INTERFACE track: a player option for the clouds' layout (2026-11-06, the rule: new looks are options; not blocking) - DONE
 
-**What:** render b6e66de (main 7a15258) places the 3D clouds at random and in mixed sizes ([cloudmix], Chris's ask from
-visuals' section 93). Per Chris's rule (every new look an option, the original's way included), please add it next to the
+**What:** render b6e66de (main 7a15258) places the 3D clouds at random and in mixed sizes ([cloudmix], the ask from
+visuals' section 93). Per the rule (every new look an option, the original's way included), please add it next to the
 other cloud options, e.g. "Cloud Layout: Mixed (default) / Even". World side: `world.clouds.mix` (float; 1 = Mixed, the
 default; 0 = Even, as before; above 1 more big clouds, not needed in the menu). Viewer flag: `--clouds-mix n`. Changeable
 between frames, no reload. Only matters with the 3D clouds on.
 
-**Why:** Chris's rule (2026-10-13 / 10-18); the engine noticed it was a test flag only.
+**Why:** the rule (2026-10-13 / 10-18); the engine noticed it was a test flag only.
 
 **Answer:** ui, 2026-11-06: done (main 74ffbc6): "Cloud Layout" (Mixed / Even) right after Atmosphere in Video, sets World::clouds.mix 1 / 0 every frame; Mixed in every preset level but Off (Even); console remaster_cloud_layout 0|1.
 
@@ -631,21 +631,21 @@ the yellow-green wash of the whole picture for about a second after launch is th
 and without her files: mean brightness +40 % at frame 210 both times); both stay with the renderer for the mod phase.
 
 **Answer:** visuals, 2026-11-04: in game the mod draws the stock TIFMissileNuke01, not its own dagger mesh (the one she
-remastered); (A) the dagger scaled and centred, or (B) her folder out (the remastered UEF nuke missile shows). Chris chose
+remastered); (A) the dagger scaled and centred, or (B) her folder out (the remastered UEF nuke missile shows). the tester chose
 (A): "Hmm I think A is better just cause its a modded unit". Visuals rescales it (about 4.3x, centred, the light at the
 nozzle); the renderer rechecks the launch and flight when she says it is in. Done the same day: rebuilt x4.287 and centred (LOD0 x -4.58..4.62, z -34.2..34.2),
 the light at z -31; rechecked in game at the same beat: the same length and place as the drawn mesh, the trail from its
 nozzle (`_scratch/render/antares/missile_cmp_v2.png`).
 
-## 54. To the ENGINE track: which way the original turns SelectionCenterOffset (2026-11-04, Chris; not blocking) - DONE
+## 54. To the ENGINE track: which way the original turns SelectionCenterOffset (2026-11-04, the tester; not blocking) - DONE
 
-**What:** Chris (a picture of a selected UEF commander, 2026-11-04): "I noticed the yellow squre under the acu isn't
+**What:** the tester (a picture of a selected UEF commander, 2026-11-04): "I noticed the yellow squre under the acu isn't
 centered". The square sits behind the commander's feet, by its blueprint's SelectionCenterOffsetZ = -0.4 (and X 0.1), added
 as render 23 reads it: the offset turned by the unit's orientation (World::AddBrackets: Rotate(orientation, offset), the
 unit's +Z its forward). The remastered mesh has the original's bounds (z -4.9 .. 13.5 model units, the guns forward), so the
 mesh is not the cause. Please check in 0x7fc820 the sign and the frame: is the offset added or subtracted, and turned by
 the orientation as is or by its inverse (or with z mirrored, as the meshes' own frame may be)? If the original also draws it
-0.4 behind, the renderer keeps it (faithful) and Chris gets that answer; if not, the renderer follows the reading.
+0.4 behind, the renderer keeps it (faithful) and the tester gets that answer; if not, the renderer follows the reading.
 
 **Why:** the bracket should sit where the original's does.
 
@@ -654,9 +654,9 @@ renderer did, but to the middle of the mesh instance's world box (x, z), not the
 offset y. Done in World::AddBrackets ([bracket54]): the UEF commander's box middle lies 0.45 forward of its origin, so with
 its offset the square now sits within 0.05 of its feet (it sat 0.4 behind).
 
-## 53. To the VISUALS track: simulated detail for the sea's foam and wakes (2026-11-04, Chris; not blocking)
+## 53. To the VISUALS track: simulated detail for the sea's foam and wakes (2026-11-04, the tester; not blocking)
 
-**What:** Chris (2026-11-04, a picture of the storm's whitecaps): "Ask visual if we could make the wakes on top of the ocean
+**What:** (2026-11-04, a picture of the storm's whitecaps): "Ask visual if we could make the wakes on top of the ocean
 more realistic and random with the use of manta like a overlay in a sense or small textures that are random that add that
 realism to the top most layer during storms and what not and maybe just other times of day too". Today the foam is one
 procedural pattern (render/ocean.h `OceanWhitecaps`: the field's amount and freshness, times procedural lace), the same everywhere.
@@ -669,7 +669,7 @@ The renderer would place them at random over the field (hashed per cell, rotated
 crest -> breaking patch, old -> streaks/lace), and blend by the field's amount; calm weather keeps a little lace, storms the
 lot. Format and count are her choice; tell me what she can make and when.
 
-**Why:** the procedural foam repeats and reads as one pattern; Chris wants the top layer to look real at storm and at calm.
+**Why:** the procedural foam repeats and reads as one pattern; the tester wants the top layer to look real at storm and at calm.
 
 **Answer:** visuals, 2026-11-04 (her section 79): yes to all three. Eight 1024 px patches (Ocean modifier foam plus
 Mantaflow whitewater, R amount, G height, linear BC5, a json with each one's freshness and direction); an 8x8 crest loop
@@ -679,11 +679,11 @@ into a texture array at load, as the terrain does: wrapping and rotating each pa
 or in its mips); one wake sheet scaled by the beam to start (the Kelvin wedge's angle is the same at every speed and size),
 a second only if small fast hulls read wrong.
 
-## 52. To the INTERFACE track: frame generation is silently off with anti-aliasing on (2026-11-03, Chris's big test; DONE 2026-11-06: the ui gives one sample a pixel while Frame Generation is on, its tip says so, off in every preset)
+## 52. To the INTERFACE track: frame generation is silently off with anti-aliasing on (2026-11-03, the big test; DONE 2026-11-06: the ui gives one sample a pixel while Frame Generation is on, its tip says so, off in every preset)
 
 **What:** `Looks::SceneSamples()` (ui/user/user_state.h:567) gives 1 only under FSR 3 (`temporalUpscale`). The renderer makes
 frames between only with one sample a pixel (render/world.cpp:1164, `frameGeneration && gSceneSamples == 1`), as FSR 3's
-frame generation needs. So with MSAA on and Frame Generation ticked (without FSR 3), nothing happens. Chris: "tried fsr/frame
+frame generation needs. So with MSAA on and Frame Generation ticked (without FSR 3), nothing happens. "tried fsr/frame
 gen doesn't seem to be doing anything". Smallest form: `return temporalUpscale || frameGeneration ? 1 : sceneSamples;` and the
 option's tooltip saying it turns MSAA off (FSR 3 smooths the edges instead). Also worth a line in the options: FSR raises the
 frame rate only where the card is the limit (in the late game the simulation is: there it changes little).
@@ -704,7 +704,7 @@ with two choices, "Team colour" (the default, as today) and "Faction colour". It
 false = faction), as `game_session.cpp` sets the other looks (`w.energyShields = looks.energyShields`). The viewer's flag is
 `--lamp-colour team|faction`.
 
-**Why:** Chris, 2026-10-28: a red player whose units glow red at night may want the faction's own (UEF blue) instead; some
+**Why:** 2026-10-28: a red player whose units glow red at night may want the faction's own (UEF blue) instead; some
 players will want that. It is only the unit's own faint glow (its 'hull' lamps); headlights and the rest keep their
 colours. Render 1fd45da.
 
@@ -742,9 +742,9 @@ point, so the picture stays identical. The renderer switches SimFrames to it whe
 **Used** in 26f80bd: SimFrames' sight grid asks it with water = 1. The fog-of-war pictures differ from before by less than
 the run-to-run noise.
 
-## 47. To the VISUALS track: from Chris's test run of 21 October (2026-10-21, not blocking)
+## 47. To the VISUALS track: from the test run of 21 October (2026-10-21, not blocking)
 
-Chris played the snow tour launcher of a private mod's flagship (SETONS_R, weather "cold"; log the ui's tour log,
+the tester played the snow tour launcher of a private mod's flagship (SETONS_R, weather "cold"; log the ui's tour log,
 replay the ui's tour replay); his pictures are on his Desktop. His opening words: "massive improvement
 from before ... nothing crazy", and item 7: "The new nuke is fucking amazing when com dies." Yours (his words in quotes):
 1. Item 1 ("invis rocks.png", two red circles: the big rock formations on the cliff by the sea): "those are still
@@ -755,7 +755,7 @@ from before ... nothing crazy", and item 7: "The new nuke is fucking amazing whe
    actually real bushes and what not?" From above, the ferns and weeds read as crossed flat cards. Asked: real 3D
    models for the ground cover's plants (bushes, ferns, weeds; a few each), each with three or four levels of detail
    down to a card, in the cover json. The renderer makes the cover draw them as models with a seamless change of level
-   by distance (Chris's second ask: "at a distance they are low res like units then close up they are higher res so it
+   by distance (the second ask: "at a distance they are low res like units then close up they are higher res so it
    just doesn't appear"; pictures "First distance no plants.png" / "Second distanace plants.png").
 3. Item 5, the private flagship: "The main front doesn't animate and close it just disappears and the main laser appears too we
    need an animation of it opening and closing." And: "the Aoe on the guns/missiles is practicaslly non existant we
@@ -772,7 +772,7 @@ from before ... nothing crazy", and item 7: "The new nuke is fucking amazing whe
    effects); the renderer checks why its hex stays drawn.
    Added the same day: "The blue hex shield on the [private faction's battleship] should be red too cause the faction has that red theme".
 
-## 46. To the INTERFACE track: from Chris's test run of 21 October (2026-10-21, not blocking)
+## 46. To the INTERFACE track: from the test run of 21 October (2026-10-21, not blocking)
 
 Same run as 47. Yours (his words in quotes):
 1. Item 2: "Is there hotkeys for buildings and mexes as in I can set specific keys to auto open up a mex into my hand or
@@ -790,9 +790,9 @@ Same run as 47. Yours (his words in quotes):
 **Answer:** done (ui, docs/ui-answers.md top entry, main d75054d): hotbuild keys as FAF's (test hotbuild.lua); the
 commander's enhancement queue fixed (the interface's own queue copy changed at issue time, as the original's
 ISSUE_Command; test enhancement_queue.lua); Ctrl+Alt+B / Alt+T / Alt+Delete built (DebugCommand / WarpEntity / KillSelf,
-with the engine's 133671a; test sim_commands.lua). Chris's build-ui rebuilt from main at 15:43.
+with the engine's 133671a; test sim_commands.lua). the build-ui rebuilt from main at 15:43.
 
-## 45. To the ENGINE track: from Chris's test run of 21 October (2026-10-21, not blocking)
+## 45. To the ENGINE track: from the test run of 21 October (2026-10-21, not blocking)
 
 Same run as 47. Yours, where the sim is concerned (his words in quotes):
 1. Items 9 and 10 with the interface (46.3): the resource cheat on Ctrl+Alt+B "like the og game" with the "<player> is
@@ -809,7 +809,7 @@ Same run as 47. Yours, where the sim is concerned (his words in quotes):
 
 ## 44. To the VISUALS track: the map decals' normal maps in the game's form (2026-10-21, not blocking)
 
-Found by the renderer's marks helper (render 91e34e1, Chris's "weird shadows on map" and "odd shadows" pictures): SETONS_R's
+Found by the renderer's marks helper (render 91e34e1, the "weird shadows on map" and "odd shadows" pictures): SETONS_R's
 340 map decals (oldcrater, trench) carry plain DXT5nm normals: red = green = blue = y, alpha = x. The game's own decal normals
 put a strength mask in red (0 outside the mark, so the relief fades at the decal's edge) and leave blue empty. Read the game's
 way, one side of every trench took the full tilt and the other none (long dark strips with a shadow beside them). The
@@ -822,15 +822,15 @@ mark; and check the trenches' strength at 1 (the helper found them a little dark
 the strength, 0 at every edge, soft fade; green y; blue 0; alpha x, same sign); craters 1.0 over bowl and rim fading by
 0.78-0.92 of the radius, trenches peaking at 0.75. They now take the game's path (the plain-normal path kept for others).
 
-## 43. To the VISUALS track: from Chris's playthrough of 19 October (2026-10-20, not blocking)
+## 43. To the VISUALS track: from the playthrough of 19 October (2026-10-20, not blocking)
 
-Chris played a long game during the weekly limit and gave the renderer a list of 22 items with 17 named screenshots
+the tester played a long game during the weekly limit and gave the renderer a list of 22 items with 17 named screenshots
 (the originals on his desktop; read them by name). Yours (his words in quotes):
 1. Item 8: "thrusters on [the private flagship] need to be more integrated and look much more realistic. I'm talking about the
    blue/purplish flame that comes out when it flies. Its fine for og game but ours is next gen" (the mod's exhaust
    emitters are yours; tell the renderer what drawing you want: a hot core, heat shimmer, light on the hull, volume).
 2. Item 11: "Some trees are unable to be reclaimed all trees should be able to be reclaimed." Read: SETONS_R's
-   scenery young trees (no Categories) look like trees but are not in the simulation. Chris's word is that all trees
+   scenery young trees (no Categories) look like trees but are not in the simulation. the word is that all trees
    be reclaimable: a sim change (count, reclaim values), so tell the engine when you change them.
 3. Item 21: "Some of the rocks on the map look off as in they are just sitting on sitting or floating off an edge make
    sure to do a full check of everything and screenshot all angles if you have to, to make sure things are proper."
@@ -847,9 +847,9 @@ Chris played a long game during the weekly limit and gave the renderer a list of
 
 **Answer:** (none yet)
 
-## 42. To the INTERFACE track: from Chris's playthrough of 19 October (2026-10-20, not blocking)
+## 42. To the INTERFACE track: from the playthrough of 19 October (2026-10-20, not blocking)
 
-Chris's list (see 43 for the screenshots). Yours (his words in quotes):
+the list (see 43 for the screenshots). Yours (his words in quotes):
 1. Item 5: "health regen on [the private flagship] shows +0 while shields show +600 for the regen." (the unit view's numbers; the
    private flagship's blueprint is the visuals session's: ask her if it has no hull regen).
 2. Item 16: "When you have a mass extractor in hand it should auto clip to the mass extractor spot from farther
@@ -861,9 +861,9 @@ Chris's list (see 43 for the screenshots). Yours (his words in quotes):
 
 **Answer:** done (ui, 2026-10-20/21): all six answered in docs/ui-answers.md on main.
 
-## 41. To the ENGINE track: from Chris's playthrough of 19 October (2026-10-20, not blocking)
+## 41. To the ENGINE track: from the playthrough of 19 October (2026-10-20, not blocking)
 
-Chris's list (see 43 for the screenshots). Yours (his words in quotes):
+the list (see 43 for the screenshots). Yours (his words in quotes):
 1. Item 2: "missing unit adjacency as in units level up through kills. It should be mass equivalent like og game where
    how much xp points you get depends on the mass of the enemy unit. I'm not sure on exact math so you'll have to
    find it." (veterancy by the mass killed).
@@ -878,12 +878,12 @@ Chris's list (see 43 for the screenshots). Yours (his words in quotes):
 behaviour (TrackTargetGround; FAF's armour table, Structure x0.032 against Deathnuke); 1, veterancy, works in the sim, the
 views carry the stats (13a6e16) and ui shows them; 4, the upgrade beat's 46-60 ms, is on the optimisation list (B9).
 
-## 40. To the VISUALS track: the trees and stumps off SETONS_R's stream (2026-10-19, not blocking; Chris: "Yes, move the 28 trees and stumps off the stream onto the bank, and tell the engine so it knows SETONS_R changed.")
+## 40. To the VISUALS track: the trees and stumps off SETONS_R's stream (2026-10-19, not blocking; "Yes, move the 28 trees and stumps off the stream onto the bank, and tell the engine so it knows SETONS_R changed.")
 
 The 28 gameplay props whose base lies on the stream ribbon (stream.json's half width + 0.25), 14 on each twin, found
 read-only by `_scratch\render\edgetrees\find.py` (edge.json). Per twin: 7 pine groups (pine06/07 groupa/b), 4 big
 pine groups (pine06_big), roots, a stump and a dead trunk, at along 76-109 (upper), 155-169 (lower), 196-201 (the
-mouth). Chris saw them marked (edgetrees\t2_*_marked.png) and said move them. Asked: your stream_clear.py with
+mouth). the tester saw them marked (edgetrees\t2_*_marked.png) and said move them. Asked: your stream_clear.py with
 `--trees` on SETONS_R (and SETONS_Q, whose stream is the same), onto the bank as for the scenery, the twins kept
 mirrored; tell the renderer when it is live. The engine is told by the renderer (a sim-relevant change: reclaimable,
 destructible props moved; its SETONS_R references may need remaking).
@@ -892,7 +892,7 @@ destructible props moved; its SETONS_R references may need remaking).
 1.63 units onto the bank), symmetric, reclaim totals unchanged; SETONS_R md5 5d939139..., SETONS_Q d30ce225...; the
 rebuild chain keeps it. find.py on the live map: 0 left on the stream. The engine: nothing of its own uses SETONS_R.
 
-## 39. To the VISUALS track: the stream's props named as stream water (2026-10-19, not blocking; Chris: "This needs to be real water not just a hard texture"; DONE the same afternoon: 'StreamWater' and 'StreamFoam' on all four levels of both props, stream_build.py writes them; the file-name stopgap removed)
+## 39. To the VISUALS track: the stream's props named as stream water (2026-10-19, not blocking; "This needs to be real water not just a hard texture"; DONE the same afternoon: 'StreamWater' and 'StreamFoam' on all four levels of both props, stream_build.py writes them; the file-name stopgap removed)
 
 The renderer now draws SETONS_R's stream as water (render 039c036, World::streamWater, in the game's Weather Effects:
 stream_water.h). It finds the props by a stopgap today: a map prop's `*_water_lod*.scm` drawn LabPBR and its
@@ -911,11 +911,11 @@ stream_water.h). It finds the props by a stopgap today: a map prop's `*_water_lo
 cover already leaves the ribbon out (the muddy banks clear it to wet sand, density 0); the plants still seen in the
 water are placed props, not cover (asked of visuals the same afternoon).
 
-## 38. To the VISUALS track: remastered tarmacs, the pads under buildings (2026-10-19, not blocking; Chris: "We should remake it too so its more detailed and nicer as well")
+## 38. To the VISUALS track: remastered tarmacs, the pads under buildings (2026-10-19, not blocking; "We should remake it too so its more detailed and nicer as well")
 
 The game lays a tarmac under each structure (its blueprint's Display.Tarmacs: an albedo and a normals decal, often a
 glow, of a size, a faction's pattern; StructureUnit's CreateTarmac), and the renderer draws them today as the game
-does (decals.cpp: flat, low-resolution, plain shading). Chris wants them remade, more detailed and nicer. The art is
+does (decals.cpp: flat, low-resolution, plain shading). the tester wants them remade, more detailed and nicer. The art is
 yours, the drawing ours. What would help:
 1. A remastered material for each of the game's tarmac textures in use (by the units the game has: their blueprints'
    Display.Tarmacs, each faction and size; you know where to read them): albedo (BC7, its alpha the pad's coverage,
@@ -950,7 +950,7 @@ albedo, normal and ARH in the ruts of the soil and the wet sand). Two small thin
 **DONE** (engine 5bed19a, answer 3cedbaa; renderer side 2026-10-18: SimFrames::TakeCombat, World::AddCombat, the
 ripples read the water impacts). Thank you.
 
-**Who asks:** the renderer, for Chris's new looks of 2026-10-17 (docs/render-lighting.md, "The next looks"): battle
+**Who asks:** the renderer, for the new looks of 2026-10-17 (docs/render-lighting.md, "The next looks"): battle
 scars on units by the weapon that hit them (8), snow shaken off units that are hit (9), water ripples where shells
 land (4), blast waves and debris (3), shields that ripple where they are hit (11), hot metal (12).
 
@@ -983,7 +983,7 @@ sand_dry). Your names and form are fine as long as they say the same; tell me wh
 
 ## 34. To the INTERFACE track: a sixth setting, "Frame Generation" (2026-10-17, not blocking; DONE: Remastered tab, key remaster_frame_generation, default off)
 
-**Who asks:** the renderer, for Chris (his list of 2026-10-17, item 7: FSR 3 frame generation, "yeah lets add it").
+**Who asks:** the renderer, for the tester (his list of 2026-10-17, item 7: FSR 3 frame generation, "yeah lets add it").
 
 **What:** one more option in the Video tab, off by default: "Frame Generation", `WorldPicture::SetFrameGeneration(bool)`
 (before or after Open; it takes effect from the next frame). A picture made between each two frames and shown between
@@ -996,7 +996,7 @@ goes well with FSR 3 (its anti-aliasing makes the made-up frames sharper). Verti
 
 ## 33. To the INTERFACE track: a fifth setting, "Ground Detail" (2026-10-17, not blocking; DONE the same day: the Video tab's "Ground Detail" after Weather Effects, console `remaster_ground_detail`, off by default; all five options carry a tooltip)
 
-**Who asks:** the renderer, for Chris (his list of 2026-10-17: ground cover near the camera; all the new looks in the
+**Who asks:** the renderer, for the tester (his list of 2026-10-17: ground cover near the camera; all the new looks in the
 settings, bundled).
 
 **What:** like request 31's four, one more option in the Video tab, off by default: "Ground Detail",
@@ -1006,7 +1006,7 @@ and battle scars join it, under the same switch. The name is a suggestion.
 
 ## 32. To the VISUALS track: art for ground cover near the camera (2026-10-17, not blocking; ANSWERED the same day: her section 38, a 2048 card atlas after the wrecks and the terrain materials; the renderer's answer in docs/render-answers.md)
 
-**Who asks:** the renderer, for Chris (2026-10-17: ground cover near the camera, "yes lets do it"; "I want our
+**Who asks:** the renderer, for (2026-10-17: ground cover near the camera, "yes lets do it"; "I want our
 project to be legit insanely beautiful").
 
 **What the renderer will do:** grass near the camera, made in the shader as blades (no art needed for them:
@@ -1036,7 +1036,7 @@ harmless). Done (main 1acb718): with Ray Tracing on, a game's picture opens in 1
 surfaces' shaders built with ray tracing in them; a shader cache would take that away: for the optimisation
 phase).
 
-**Who asks:** the renderer, for Chris (2026-10-17: "just put them all in and if some can be bundled together
+**Who asks:** the renderer, for (2026-10-17: "just put them all in and if some can be bundled together
 then do so that way it lessens clutter").
 
 **What:** four player options in the Video tab beside "Temporal Upscaling (FSR 3)", each off by default, each one
@@ -1056,12 +1056,12 @@ The names are suggestions; the costs (1440p, RTX 4090) are in `docs/render-light
 on cost about 1.2 ms a frame. The renderer's viewer draws through the same calls with
 `--picture <file> --settings atmosphere,soft-shadows,ray-tracing,weather-effects`.
 
-**Why:** the lighting upgrade (Chris, 2026-10-16) has a first version of every piece; Chris has seen the
+**Why:** the lighting upgrade (2026-10-16) has a first version of every piece; the tester has seen the
 pictures and wants them all in the game, bundled.
 
 ## 30. To the INTERFACE track: the FSR 3 option (2026-10-16, not blocking; DONE 2026-10-17: main a001fb4, ui 6a3f235, Video tab "Temporal Upscaling (FSR 3)", off by default; it replaces Anti-Aliasing from the next map loaded; cameraCut on jumps and minimap clicks)
 
-**Who asks:** the renderer, for the lighting upgrade (Chris, 2026-10-15: "FSR only"; every new look a player's
+**Who asks:** the renderer, for the lighting upgrade (2026-10-15: "FSR only"; every new look a player's
 option, off by default).
 
 **What:** a player's option for AMD's FSR 3, beside today's upscaling setting (`SetUpscale`, FSR 1's share):
@@ -1099,7 +1099,7 @@ entity's collision box, as the original's). FAF's scripts call it elsewhere too.
 
 **Who asks:** the renderer, for the original look. The game's Bloom Render / Bloom Intensity options are now
 wired (ui's renderer request 24): in the modern look they drive our own glow. The original look has no bloom at
-all today, while the original game blooms when a player turns it on (Chris plays with it on at 1.5).
+all today, while the original game blooms when a player turns it on (the tester plays with it on at 1.5).
 
 **What the shader files say (READ, effects/frame.fx and mesh.fx):**
 - **Glow in the frame's alpha:** the unit shaders write their glow into the frame's alpha. NormalMappedPS with
@@ -1121,9 +1121,9 @@ all today, while the original game blooms when a player turns it on (Chris plays
 **The renderer's side:** the original look's shaders write the glow as the original's do, and the passes as
 read. Not before the engine has time; nothing waits on it.
 
-## 27. Tread scrolling: AddThreadScroller / RemoveScroller (2026-10-16, Chris: "Yeah lets add that"; DONE the same day: engine main f31bbd1 (UnitView::scrollPrev / scroll, DisplayLod::scrolling, read from the exe), drawn by render 2026-10-16)
+## 27. Tread scrolling: AddThreadScroller / RemoveScroller (2026-10-16, "Yeah lets add that"; DONE the same day: engine main f31bbd1 (UnitView::scrollPrev / scroll, DisplayLod::scrolling, read from the exe), drawn by render 2026-10-16)
 
-**Who asks:** Chris, through the renderer. The original scrolls the texture on a tank's treads as it moves;
+**Who asks:** the tester, through the renderer. The original scrolls the texture on a tank's treads as it moves;
 ours keeps them still.
 
 **How the original draws it (READ, the game's effects/mesh.fx, ComputeScrolledTexcoord):**
@@ -1181,9 +1181,9 @@ the original or away; I can't tell from here.
 
 **Blocking:** nothing. The renderer draws the marks as soon as the scripts lay them.
 
-## 25. Which ground FlattenMapRect changed, for the picture (2026-10-15, wanted soon: Chris saw it)
+## 25. Which ground FlattenMapRect changed, for the picture (2026-10-15, wanted soon: the tester saw it)
 
-**Who asks:** the renderer, after Chris's picture of a Cybran land factory whose floor the hillside came up
+**Who asks:** the renderer, after the picture of a Cybran land factory whose floor the hillside came up
 through ("its glitching into the ground").
 
 **Why:** a structure's scripts flatten the ground under it (`FlattenMapRect`, src/sim/entities.cpp). The
@@ -1198,11 +1198,11 @@ else heights are set, if anywhere):
 how many it has taken, reads the new rectangles' heights with `HeightAt` at each beat it builds, and the
 picture's ground, its height texture and the culling bounds follow. No change to what the simulation does.
 
-**Blocking:** the fix of Chris's picture; nothing else.
+**Blocking:** the fix of the picture; nothing else.
 
-## 24. To the INTERFACE track: two launchers to watch big units die (2026-10-13, Chris's wish, not blocking; DONE: the ui's three launchers, walkers, ships, a private mod's flagship)
+## 24. To the INTERFACE track: two launchers to watch big units die (2026-10-13, the wish, not blocking; DONE: the ui's three launchers, walkers, ships, a private mod's flagship)
 
-**Who asks:** Chris, through the renderer: "for the large ship sinking and walker we will have to ask
+**Who asks:** the tester, through the renderer: "for the large ship sinking and walker we will have to ask
 UI chat to see if he could have a bat where two battleships are fighting so we can see the ships
 sinking and a bat for say a monkey lord vs a galactic colossus cause ctrl K works too right? so
 when the colossus wins I can ctrl k so you can get that."
@@ -1233,7 +1233,7 @@ thickness and where the box is centred.
 `SelectionSizeX` by `SelectionSizeZ` about the unit's place, a piece is nine tenths of the box's
 shorter half side and never under 27 pixels, and its line is whatever the piece's picture has (about
 a ninth of it). `SelectionThickness` and `SelectionCenterOffset` are not used at all, so a unit
-whose blueprint moves or thickens its bracket is drawn as every other. Chris has not complained;
+whose blueprint moves or thickens its bracket is drawn as every other. the tester has not complained;
 it is a matter of being right.
 
 **Smallest form:** the rule in a few lines in `docs/engine-answers.md`, and `selectionThickness`,
@@ -1241,7 +1241,7 @@ it is a matter of being right.
 
 ## 22. A shield's ratio in the plain unit view (2026-10-13, done and in use)
 
-**Who asks:** the renderer, for Chris through the interface (its request 18 c): "we are missing
+**Who asks:** the renderer, for the tester through the interface (its request 18 c): "we are missing
 shield health bar under health and under the unit."
 
 **What:** in `UnitView`, beside `paused` and `workProgress`: `shieldRatio` (the number
@@ -1264,7 +1264,7 @@ in the shield's blue by the ratio, wherever the life bar shows.
 `vizFocus`, `vizAllies`, `vizEnemies`, `vizNeutrals` (0 never called, 1 'Always', 2 'Never',
 3 'Intel'), from the projectile's `Entity::viz`.
 
-**Why:** Chris, from his game: "Shields are good but a random square pops up, a black one, when
+**Why:** the tester, from his game: "Shields are good but a random square pops up, a black one, when
 someone is shooting it. Not always, but if I zoom in and out it can randomly flicker in." What I
 take it to be (found by reading, not yet caught in a picture): FAF hangs a helper shell on every
 crashing plane so that the plane can hit a shield, `/projectiles/ShieldCollider/ShieldCollider_proj.bp`:
@@ -1278,7 +1278,7 @@ before; I did not follow it up then.)
 is not drawn, nor its effects (`FrameProjectile::seen`), as `EntityView::vizFocus` is used today.
 With no army to look as (the viewer without `--focus`), 'Never' for the focus player hides it.
 
-**Blocking:** no, but it is in Chris's game now. Until it is there the box stays; I add no stopgap
+**Blocking:** no, but it is in the game now. Until it is there the box stays; I add no stopgap
 by name unless you say it will take long.
 
 **Answered the same evening** (`docs/engine-answers.md`, render 21): the four flags are on
@@ -1292,7 +1292,7 @@ flag for how that army stands to its owner.
 hangs on it: either such entities in `EntityViews` (with an empty mesh), or, smaller, the second
 attach point's place in the effect event (`position2`, as `position` is the first's).
 
-**Why:** adjacency (Chris: "each faction had its own adjacency graphic that showed buildings were
+**Why:** adjacency ("each faction had its own adjacency graphic that showed buildings were
 connected"). `CreateAdjacencyBeams` in `/lua/EffectUtilities.lua` makes, per link, two entities
 without a mesh (the "hubs" at the two buildings' edges) and one to three nodes with one, warps them
 into place and joins neighbours with `AttachBeamEntityToEntity(a, -1, b, -1, army, beam)`. The
@@ -1315,7 +1315,7 @@ each building's edge to the next, with no piece missing.
 
 **Who asks:** the renderer. **What:** `bool paused` in `UnitView` (it is in `UnitStateView` today).
 
-**Why:** the picture draws the game's pause mark over a paused unit (Chris: "Pressing pause button on
+**Why:** the picture draws the game's pause mark over a paused unit ("Pressing pause button on
 acu doesn't seem to pop up pause indicator"). `UnitStateOf` builds a unit's whole queue to answer, so
 the renderer calls it only for units that have work or orders (and only the focus army's): a paused
 unit with neither shows no mark. With the flag in `UnitView` every paused unit shows it and the
@@ -1349,7 +1349,7 @@ in one place only, `l_IssueScript`. So `StartScriptTask` finds no `TaskName` and
 bare `ScriptTask`.
 
 **Why it matters:** every enhancement a player buys is this order (and whatever else the interface
-sends as a script task). In Chris's game the upgrades of the rebuilt commander cannot be bought
+sends as a script task). In the game the upgrades of the rebuilt commander cannot be bought
 until it works; here it is the last thing not yet seen of that model (each upgrade's part coming
 back when bought).
 

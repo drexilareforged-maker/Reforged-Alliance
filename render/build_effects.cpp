@@ -590,7 +590,7 @@ void BuildEffects::AddLights(Lights* lights, float night) {
     }
     ends.push_back(e);
   }
-  // [nightlight] Many builders on one thing (Chris's snapshot test of 2026-10-25, item 4: a dozen engineers assisting at
+  // [nightlight] Many builders on one thing (the snapshot test of 2026-10-25, item 4: a dozen engineers assisting at
   // night, the commander pure white and a blinding bloom): their spots' light and sparks added up without limit, each
   // spot lighting the whole of a small unit. The ends on one thing (or, where the thing is not known, within three units
   // of each other: the squares of three units round its own) share: together as bright as 1 + ln(n) of them, each 1 / n
@@ -637,7 +637,7 @@ void BuildEffects::AddLights(Lights* lights, float night) {
     // (a little larger on what is large, but a spot, not a floodlight: by day a factory's beam lit half the grass round it)
     const float radius = std::clamp(2.0f + 0.2f * size, 2.0f, 4.0f);
     // ([nightlight] the air, air.h, shows the arc's mean, not its quick flicker: in fog the flicker lit the whole air round a
-    // factory, item 7 of Chris's snapshot test; the surfaces keep it)
+    // factory, item 7 of the snapshot test; the surfaces keep it)
     const float steadyInAir = (f == 1 || f == 3 ? 0.85f : 0.72f) / flicker;
     lights->Add(e.contact + back * 0.35f + Vec3{0, 0.1f, 0}, radius, hue * (2.0f * flicker * lightStrength * night * together), nullptr, steadyInAir);
     // and a faint light half way along a long beam

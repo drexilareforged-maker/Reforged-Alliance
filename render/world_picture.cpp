@@ -135,10 +135,10 @@ struct WorldPicture::Impl {
     if (b.weatherEffects >= 0) w.snowGround = b.weatherEffects > 0;  // [snow ground] (with the weather effects)
     if (b.weatherEffects >= 0) w.plantsUnderSnow = b.weatherEffects > 0;  // [undersnow] (with the weather effects)
     if (b.weatherEffects >= 0) w.wakesRemade = b.weatherEffects > 0;  // [wakes] (the ships' wakes remade: with the weather effects)
-    // [ocean] the real ocean: its waves, whitecaps and glitter, the sea lifted by them and what floats riding it (Chris, 23-24
+    // [ocean] the real ocean: its waves, whitecaps and glitter, the sea lifted by them and what floats riding it (the tester, 23-24
     // October: yes; with the weather effects, as the surf and the wakes)
     if (b.weatherEffects >= 0) w.oceanWaves = w.oceanLift = b.weatherEffects > 0;
-    // [foampatch] the visuals track's foam patches in its whitecaps (Chris, 2026-11-04: yes; with the ocean)
+    // [foampatch] the visuals track's foam patches in its whitecaps (2026-11-04: yes; with the ocean)
     if (b.weatherEffects >= 0) w.water.ocean.foamPatches = b.weatherEffects > 0 ? 1.0f : 0.0f;
     if (b.frameGeneration >= 0) w.frameGeneration = b.frameGeneration > 0;
     if (b.hiddenOutlines >= 0) w.hiddenOutlines = b.hiddenOutlines > 0;
@@ -166,7 +166,7 @@ struct WorldPicture::Impl {
   // drawn before shown until then. Drawn anew as the hour and the weather move, the minimap waited for the card each time
   // (the main frame's work and its own: some 8 ms of a 4K frame, the frame after slowed too): a hitch at a rain's start
   // (the clouds' cover jumped), every few seconds while the ground got wet or a fog came, every quarter of an hour of the
-  // game's day (Chris's snapshot test, 2026-10-25, "Rain pops in at once with a small hitch").
+  // game's day (the snapshot test, 2026-10-25, "Rain pops in at once with a small hitch").
   bool mapWaiting = false;
   void GroundFromCapture(int width, int height);
   float mapX0 = 0, mapY0 = 0, mapX1 = 1, mapY1 = 1;  // where the map's corners (0, 0) and (width, height) are on it
@@ -2138,7 +2138,7 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedPreset() const {
 
 // [vram] (world_picture.h, EstimateCardMemory; the interface's request 57) The card's memory a set of settings takes, by part.
 // The measures, 2026-11-14 (_scratch/render/t1114/card/runs.txt, the morning's; t1114/vram/runs/, vruns.sh, the afternoon's):
-// SETONS_R, the M28 session of eight armies (config_fog.lua, seed 3977804112, --fixed-step), Chris's full looks
+// SETONS_R, the M28 session of eight armies (config_fog.lua, seed 3977804112, --fixed-step), the full looks
 // (helpers/snowhitch/looks.sh), 2560x1440 (3.6864 megapixels), MSAA 4 (the game's default), noon, clear, rays off unless said,
 // --card-memory 8192 (a card of 8 GB imitated: a budget of 7931 MB); a run's figure is "the most" its card memory held over 90
 // frames (Device::MemoryInUse). The late game: beat 9000, near the first land factory (680,341,70,50,20) or over the whole map

@@ -441,7 +441,7 @@ void VolumeBlasts::Offer(const std::string& ramp, Vec3 position, float size, dou
   if (size >= nukeFlash) {
     // (the game's strategic missiles flash 140 to 300 large and harm 40 round; a commander's tactical nuke 100 and 25.
     // Only the UEF's draw the nuke's volume, its fireball and mushroom: each faction gets its own effects in its own pass
-    // (Chris, 2026-10-21). Whose: as the effects know it, else by the flash's ramp, ramp_nuke_04, which the UEF's nukes
+    // (2026-10-21). Whose: as the effects know it, else by the flash's ramp, ramp_nuke_04, which the UEF's nukes
     // throw (UEFNukeEffectController01 and 02) and the others' do not (ramp_quantum_warhead_flash_01, ramp_red_09,
     // ramp_white_07, ramp_blue_22).)
     const bool uef = from.faction.empty() ? ramp.empty() || ramp.find("ramp_nuke_") != std::string::npos : from.faction == "uef";  // (no ramp: --volume-test)

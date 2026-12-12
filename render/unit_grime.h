@@ -1,4 +1,4 @@
-// [grime] Battle grime, visible damage and weather dirt on units (the modern look; Chris, 2026-10-23: "100% yes", the
+// [grime] Battle grime, visible damage and weather dirt on units (the modern look; 2026-10-23: "100% yes", the
 // visuals session's section 65 and the renderer's answer in docs/render-answers.md, "To visuals, section 65"). Two player
 // options, off by default: World::unitGrime (grime and the weather's dirt) and World::unitDamage (damage shown by health).
 // They build on the first versions in unit_wear.h (battle scars, snow on units, wet and muddy units): one state per unit

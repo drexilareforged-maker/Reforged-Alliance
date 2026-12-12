@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """bench_render.py: the renderer's benchmark set for the optimisation run (docs/render-optimisation.md section 10).
 
-Fixed scenes, every one with the looks Chris's game has on, so that the numbers before and after a change can be put
+Fixed scenes, every one with the looks the game has on, so that the numbers before and after a change can be put
 side by side:
   R1  a game's start: the first 600 frames from the session's start (loading and first-time costs)
   R2  a base at middle zoom (150 up) at minute 10
@@ -66,7 +66,7 @@ VIEWERS = LAB + "/_scratch/render/helpers/viewers.ps1"
 SESSION = LAB + "/_scratch/render/config_m28_setons_r.lua"
 BENCH_VERSION = 1  # (raise it when a scene changes: runs of different versions are not compared)
 
-# The looks Chris's game has on (_scratch/render/helpers/snowhitch/looks.sh, 2026-10-21: menu.prefs with every remastered
+# The looks the game has on (_scratch/render/helpers/snowhitch/looks.sh, 2026-10-21: menu.prefs with every remastered
 # look at max; ui's game_session.cpp's bundles and battle effects), and the plants and wakes merged since (render 90e8169,
 # 1aa86f3). Kept here, not read from there, so that the set stays fixed.
 LOOKS = """--air --clouds-3d --sky-tables --cloud-zoom --beyond-land --sunlight
@@ -89,7 +89,7 @@ SPIKES_LISTED = 12
 
 
 def chris_day(tick):
-    """Chris's weather (the lobby's "cold": weather that changes by itself in the cold climate, by the game's seed; the
+    """the weather (the lobby's "cold": weather that changes by itself in the cold climate, by the game's seed; the
     day from 9 h, 1200 game seconds long) as it stands at that beat of a game: the viewer runs its day by the run's own
     clock, so the hour the game would show then is given as the start."""
     hour = (9 + tick / 10.0 / 1200.0 * 24.0) % 24.0
@@ -122,7 +122,7 @@ SCENES = {
            GROUND + GAME + ["--tick", "13420"] + chris_day(13420) + ["--cam", "475,555,70,50,20"], 1200, 60),
     "R5": ("16 upgrades at once (B9): 16 UEF land factories of army 1 ordered to their T2 at beat 160, seen from 80 up",
            GROUND + GAME + ["--tick", "140"] + upgrades_b9() + chris_day(140) + ["--cam", "685,365,80,50,20"], 1200, 60),
-    "R6": ("the snow's start without a game (snowstart.sh): Chris's weather by seed 3977804112, 20 s spells, the first "
+    "R6": ("the snow's start without a game (snowstart.sh): the weather by seed 3977804112, 20 s spells, the first "
            "flakes at 15 s (frame 900)",
            GROUND + ["--map", "/maps/SETONS_R/SETONS_R.scmap", "--time-of-day", "9", "--day-length", "1200", "--weather", "auto",
                      "--climate", "cold", "--seed", "3977804112", "--weather-spell", "20", "--cam", "600,560,90,50,20"], 1500, 60),

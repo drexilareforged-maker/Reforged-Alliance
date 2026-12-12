@@ -1,6 +1,6 @@
 # Options menu: reorganising the remastered options
 
-For the ui chat to decide. Chris, 2026-11-08: "eventually we will need to organize the video menu with how many
+For the ui chat to decide. 2026-11-08: "eventually we will need to organize the video menu with how many
 features we have since its getting kinda big ... keep the same theme/look ... drop down menus that open up different
 remaster options. Or putting everything in remaster into its own tab or something I'll let you decide."
 
@@ -187,7 +187,7 @@ Path Preview, Score Screen Extras, Key Bindings; Gameplay keeps Simulation Order
 | What moves for a player who knows today's place | The 42 leave the bottom of Video for the next tab; a "Show" button stays where they were; values kept. | Same, plus hidden behind a click. | Spread over 8 tabs. | Behind a button at the bottom of Video. |
 | FAF's video settings | Video = exactly FAF's own again (12 rows). | Same. | Same. | Same. |
 
-Chris's "drop down menus that open different remaster options" maps best onto the game's own drop-down (the
+the "drop down menus that open different remaster options" maps best onto the game's own drop-down (the
 `toggle` Combo) used as **"Go to Section"**: it scrolls the Remastered tab to the chosen header. It hides nothing,
 so presets and the palette are untouched. It is part of the recommendation as its last, separable step.
 
@@ -311,20 +311,20 @@ label too wide in the game's title font at 146 px, "Remaster", or the five label
   to Low through its `OnClick` -> `currentOptionsSet` (read as the palette reads controls) has Sharpen 0, Shore Soak 0,
   Atmosphere 0 (the preset works on its new page); "Go to Section" Water -> the grid's top row is the Water header;
   Video tab: its last row's button clicks over to the Remastered tab; Cancel. A picture with `--screenshot` for
-  Chris (the stretched tab art, the headers).
+  the tester (the stretched tab art, the headers).
 - Unchanged: `colorvision.lua`, `pathpreview.lua`, `keybind_import.lua` (Interface items stay), `screens.lua`
   (FAF's adapters stay in Video), `firststart.lua`, `keys.lua`, `postgame.lua`.
 - Note: the README's pixel check of the options dialog against the original (README ~558) will differ in the tab
   bar from now on, by design.
 
-### 4.4 If Chris wants literally everything in the tab
+### 4.4 If the tester wants literally everything in the tab
 
 Variant: also move our Interface 4 and Gameplay 1 into the Remastered tab as two last sections "Interface" and
 "Game". Technically the same (flat prefs, no preset involved); then `colorvision.lua` 50, `pathpreview.lua` 62 and
 `keybind_import.lua` 67 read `options.remaster` instead of `options.ui`. Not recommended: a colour-blind or FAF
 player looks for Colour Vision and the key import in Interface, and that tab is not crowded.
 
-## 5. "Tab Defaults" (built 2026-11-13; Chris: "lets add them")
+## 5. "Tab Defaults" (built 2026-11-13; "lets add them")
 
 The review of 2026-11-09 (section 5, "In the options"): FAF's one Reset puts every option of every tab back at once
 (`optionslogic.ResetToDefaults`), the sound's and the gameplay's with the graphics', after a question, and closes the
@@ -340,17 +340,17 @@ stand 143 outside the panel on the left: the five get 138 each, the textures dra
 (every option of the tab at its default in the working set, another tab's option untouched, nothing kept before OK,
 Cancel leaves all, every button's label inside its button; at 1920x1080 and 3840x2160).
 
-## 6. "Wrecks Appear Once Seen" (built 2026-11-13; Chris: "lets add them")
+## 6. "Wrecks Appear Once Seen" (built 2026-11-13; "lets add them")
 
 A toggle in the Remastered tab's section Units & Readability (`remaster_wrecks_once_seen`, console the same; set by
-no preset level: it is no look). OFF by default, Chris's word: "default to how the og game performed". Off is the
+no preset level: it is no look). OFF by default, the word: "default to how the og game performed". Off is the
 original's and FAF's way (the review of 2026-11-09, row L: FAF's wreckage.lua leaves wrecks visible to every army
 on purpose): a wreck made out of sight is drawn under the fog at once, takes the reclaim cursor and has its reclaim
 label.
 
 On, a unit's wreck is in the picture, under the reclaim cursor and among the reclaim labels only once the player's
 army or an ally has had its place in sight. Trees, rocks, the map's own wrecks and whatever else is no unit's wreck
-are never held back; nor a death's scorch mark, smoke and burnt plants (Chris: "leave it as is"). An observer, and a
+are never held back; nor a death's scorch mark, smoke and burnt plants ("leave it as is"). An observer, and a
 replay showing all armies, see everything. A wreck reclaimed out of sight goes at once, as before. Nothing of the
 simulation changes: no order, no checksum, no replay.
 
@@ -374,11 +374,11 @@ take no reclaim cursor and their labels are held back while the one beside the c
 beside one: cursor and label come; switched off: the held label shows; switched on in the middle: it goes again.
 The picture's half is the renderer's own check.
 
-## 7. "Allies' Pause Marks" and "Head Lamp Colour" (built 2026-11-14; Chris's test of 13 November)
+## 7. "Allies' Pause Marks" and "Head Lamp Colour" (built 2026-11-14; the test of 13 November)
 
 Two rows in the Remastered tab's section Units & Readability (57 rows on the page now), set by no preset level.
 
-**Allies' Pause Marks** (`remaster_allies_pause_marks`, console the same; ON by default). Chris's picture "I don't
+**Allies' Pause Marks** (`remaster_allies_pause_marks`, console the same; ON by default). the picture "I don't
 think I should be able to see what allies pause.png"; told that the original marks allies too: "yeah lets make it an
 option and have it stick closer to the unit vs floating up so high". On is the original's way: its icon pass marks
 a paused or switched-off unit of every army allied to the focus army (0x85bd99 `IArmy::IsAlly`); off, the mark is on
@@ -388,7 +388,7 @@ ui request 54). The mark's place is no option: the original draws the pause pict
 until render e4a967c1 and is there now.
 
 **Head Lamp Colour** (`remaster_head_lamp_colour`, console `white|faction|team` or 0|1|2; Team by default). The
-renderer's request 78 for Chris, on the redone units' head lamps: "option for either or follow the color of your team
+renderer's request 78 for the tester, on the redone units' head lamps: "option for either or follow the color of your team
 color is best". White: as the units' files have the lamps (a flashlight's warm white); Faction: the faction's own
 colour (the UEF's blue); Team: the army's colour. `World::headLampColour` through `WorldLooks`
 (`LookSettings::headLampColour`). The lamps are the remaster's (the original's units have none), so there is no
@@ -408,12 +408,12 @@ wreck in its resting pose, as the remaster drew them until that day. The simulat
 
 **Land Mirrored in Water** (`remaster_land_mirror`, console the same; ON by default; the Remastered tab's section
 Water, before Effects Mirrored in Water: 59 rows on the page now; set by no preset level). The renderer's
-`WorldPicture::SetStrongWaterMirror` (render 507b42ca; Chris to the renderer, 2026-11-17: "Yes, default on"): without
+`WorldPicture::SetStrongWaterMirror` (render 507b42ca; the tester to the renderer, 2026-11-17: "Yes, default on"): without
 ray tracing the water mirrors land and rocks strongly, as the ray-traced mirror does; off, the earlier look (mostly the
-sky). With ray tracing on it changes nothing. An option by Chris's rule that a new look keeps the earlier way.
+sky). With ray tracing on it changes nothing. An option by the rule that a new look keeps the earlier way.
 `LookSettings::strongWaterMirror`.
 
-**The recommendation** (Chris, 2026-11-17, asked whether a first start should pick the preset for the card by itself:
+**The recommendation** (2026-11-17, asked whether a first start should pick the preset for the card by itself:
 "it should recommend settings and if users want to use it but max is default"). Nothing is set by itself, at a
 first start or ever; the defaults stay at their highest. The graphics-memory strip under the dialog
 (`data/lua/memory_strip.lua`) asks the renderer what it suggests for this card (`moho64ui_SuggestedPreset`:
@@ -424,7 +424,7 @@ control; one on the other tab into the dialog's working set, the preset with the
 still presses Apply or OK; Cancel drops it. The reason in the renderer's words goes into the log once. Without a
 picture of the world on the interface's thread there is no suggestion and no line.
 
-## "Vapour Contrails" (built 2026-11-20; Chris: "Yes add the option for contrails")
+## "Vapour Contrails" (built 2026-11-20; "Yes add the option for contrails")
 
 A toggle in the Remastered tab's section Effects & Battle, after Shell Tracers (`remaster_contrail_vapour`, console the
 same; ON by default; set by no preset level). The tab has 60 rows with it.
@@ -434,7 +434,7 @@ or moon and the sky as a thin cloud is, in the clouds' shadow where they shade i
 remaster drew it before: the game's contrail trail taken by the tracers' rule, white hot with an orange end, as bright
 at one in the night as at noon. The renderer's switch is `World::ribbons.contrailVapour`; the interface sets it in
 `WorldLooks` from `LookSettings::contrailVapour`, so it follows a change in the middle of a game and a world made anew.
-An option because of Chris's rule that a new look keeps the earlier way as a choice
+An option because of the rule that a new look keeps the earlier way as a choice
 (memory `supcomlab-looks-are-player-options`).
 
 Tests: `ui/tests/options_tabs.lua` (on at first, switched by the console as the row's `set` does), `device_lost.lua`
@@ -452,7 +452,7 @@ own do (it shows only with shadows on, the modern look and the surround's detail
 shadows out there. The renderer's switch is `World::surroundTreeShadows`; the interface sets it in `WorldLooks` from
 `LookSettings::outsideShadows`, so it follows a change in the middle of a game and a world made anew. His measure:
 0.12 ms of the card a frame at 2560x1440 with the thickest wood outside filling the picture, nothing otherwise; so one
-switch, no levels. An option because of Chris's rule that a new look keeps the earlier way as a choice (memory
+switch, no levels. An option because of the rule that a new look keeps the earlier way as a choice (memory
 `supcomlab-looks-are-player-options`).
 
 Tests: `ui/tests/options_tabs.lua` (on at first, switched by the console as the row's `set` does), `device_lost.lua`

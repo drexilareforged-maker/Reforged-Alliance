@@ -201,7 +201,7 @@ float4 PS(float4 position : SV_Position) : SV_Target {
   float mottle = CloudNoise(float3(world.xz * 2.7, 4.1)) * 0.65 + CloudNoise(float3(world.xz * 7.3, 1.7)) * 0.35;
   float4 look = PlantsBurnLookOf(b, saturate(mottle * 1.3 - 0.15));
   // [scars] under lying snow what burnt more than a minute or so ago is snowed over (as a mark laid on the snow is, decals.h;
-  // Chris, 2026-10-20: black masses on the snow round a base); what burns now has melted it and shows
+  // 2026-10-20: black masses on the snow round a base); what burns now has melted it and shows
   [branch] if (weather.y > 0) {
     float fresh = b.g / b.r;
     float age = fresh > 1e-4 ? -100 * log(min(fresh, 1)) : 1e3;
@@ -344,7 +344,7 @@ void PlantLife::WatchBlasts(const Blasts& blasts, double clock, const std::funct
     // [scars] as large as its scorch and a little more (its radius 0.3 + 0.7 x the scorch across: some 1.4 times the
     // scorch's; the burn's ragged edge thins out over its outer half), sized by what made it - the scorch or crater the
     // script laid, or the shot's damage radius - and not by the flash, whose glow is one size for every missile of a kind:
-    // an MML's missile (damage radius 1, a scorch under 1 across) burnt 6 across with its flash's size (Chris, 2026-10-20:
+    // an MML's missile (damage radius 1, a scorch under 1 across) burnt 6 across with its flash's size (2026-10-20:
     // "those missiles are small"). A flash alone (a shot without a radius): half its size. A shell's small blast singes,
     // a big one burns through; a commander's warp-in mark burns nothing (no heat, and the first quarter-minute: above).
     const float scorch = b.scorch > 0 ? b.scorch : 0.5f * b.size;

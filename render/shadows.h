@@ -45,7 +45,7 @@ class Shadows {
   // view reaches the horizon (a corner of it looking level or up) nothing is drawn in.
   bool fitCasters = false;
   float fitFloor = -1e9f;
-  // [shadowtri] Chris's second test (2026-11-04, his overlay early in a game at 4K: "triangles 0.52M + shadows 15.48M",
+  // [shadowtri] the second test (2026-11-04, his overlay early in a game at 4K: "triangles 0.52M + shadows 15.48M",
   // the sun's shadows 1.87 ms of a 19.6 ms frame bound by the card): the sun's maps drew thirty times the triangles the
   // camera's picture did, and nearly all of them were casters the camera does not see, the scenery round the view (the
   // squares of props listed for it reach well past it). Two things made the box they are fitted to far wider than what
@@ -88,7 +88,7 @@ class Shadows {
     for (Kept& k : kept_) k.valid = false;
   }
   // [shadowstep] The game camera's cascades sized from a ladder (World::shadowZoomSteps; viewer --shadow-zoom-smooth: off).
-  // Chris's second test (2026-11-04, "small foliage flicker: less, still there", his picture of ferns and bushes in the
+  // the second test (2026-11-04, "small foliage flicker: less, still there", his picture of ferns and bushes in the
   // woods' shade): the nearest cascade was max(8, the camera's distance x 0.55) wide, so every frame of a zoom its texel
   // changed size and the whole map of the trees' dappled shade slid under the plants, by a part of a texel a frame. The
   // cards take the sun's shadow at their corners (grass.cpp), so a corner at the shade's edge went lit, dark, lit as the

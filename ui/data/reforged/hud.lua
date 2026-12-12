@@ -486,6 +486,34 @@ end
 local Columns = { { 'Mass', 44 }, { 'Energy', 50 }, { 'Units', 40 }, { 'Value', 46 }, { 'Kills', 46 } }
 local NameWidth = 96
 
+-- [ui3] (2026-12-11; F-ui-065 and 120's clan tag) A player's clan tag, from the game's option ClanTags (the lobby puts
+-- each player's tag there, by their name): the tag as the board shows it, "[TAG]" before the name, or nil. A tag is text
+-- without brackets or control characters, at most 8 long. `State.clanTags` stands in for the option (for the tests).
+function ClanTagOf(nickname)
+    if type(nickname) ~= 'string' then return nil end
+    local tags = State.clanTags
+    if type(tags) ~= 'table' then
+        local ok, info = pcall(function() return SessionGetScenarioInfo() end)
+        tags = ok and type(info) == 'table' and type(info.Options) == 'table' and info.Options.ClanTags or nil
+    end
+    local tag = type(tags) == 'table' and tags[nickname]
+    if type(tag) ~= 'string' then return nil end
+    tag = string.gsub(tag, '[%[%]%c]', '')
+    tag = string.gsub(tag, '^%s+', '')
+    tag = string.gsub(tag, '%s+$', '')
+    if tag == '' then return nil end
+    return string.sub(tag, 1, 8)
+end
+
+-- the name a board line shows: the clan tag in brackets before the name (when the name is the player's own, not the
+-- "Player <n>" an enemy is with Show Player Names on Allies Only)
+function BoardName(army)
+    local shown = Nickname(army)
+    local a = GetArmiesTable().armiesTable[army]
+    local tag = a and shown == a.nickname and ClanTagOf(a.nickname)
+    return tag and ('[' .. tag .. '] ' .. shown) or shown
+end
+
 local function Short(v)
     v = tonumber(v) or 0
     if v >= 100000 then return string.format('%dk', math.floor(v / 1000 + 0.5)) end
@@ -948,7 +976,8 @@ local function CreateScoreBoard()
             }
             local out = e.army.outOfGame
             r.color:SetSolidColor(out and 'ff000000' or (e.army.color or 'ffffffff'))
-            r.name:SetText(Nickname(e.index))
+            local shownName = BoardName(e.index)
+            r.name:SetText(shownName)
             local color = out and 'ff808080' or (e.index == focus and 'ffffc060' or 'ffe8eef2')
             r.name:SetColor(color)
             for k, t in r.cells do
@@ -960,7 +989,7 @@ local function CreateScoreBoard()
             r.army = e.index
             r.ally = e.index ~= focus and focus ~= -1 and IsAlly(focus, e.index)
             PaintLine(r)
-            table.insert(State.board, { name = e.army.nickname, values = values, army = e.index })
+            table.insert(State.board, { name = e.army.nickname, shown = shownName, values = values, army = e.index })
         end
         local n = table.getn(list)
         -- (no rows, as with the board turned off: the speed line alone, narrower; [ui3] with rows, the map line under them)

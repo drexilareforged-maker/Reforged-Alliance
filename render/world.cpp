@@ -1652,7 +1652,7 @@ void World::SetLooks(const std::vector<BlueprintLook>& looks) {
   // they build is asked for each frame from now, MakeAhead): the visuals track's scorches and craters and its particles'
   // pictures, where the remastered effects are on, and the game's particles' pictures that have no remastered twin (the
   // original effects: all of them). Each made as its first use would make it; they hold about a third of a gigabyte of the
-  // card with the remastered effects. (Measured on SETONS_R, Chris's mods: 37 + 82 + 745 files.)
+  // card with the remastered effects. (Measured on SETONS_R, the mods: 37 + 82 + 745 files.)
   if (!looks.empty() && readAhead && haveMap_ && !effectsAhead_) {
     effectsAhead_ = true;
     const bool remastered = effectsLook == EffectsLook::Remastered;
@@ -1755,7 +1755,7 @@ void World::LoadBrackets() {
 // 3 pixels (ren_SelectBracketMinPixelSize; the engine's reading says pixels, its unit not read).
 // [bracket54] The centre is the middle of the mesh's bounds as placed (x, z; the engine's "render 54": the original adds the
 // offset to its mesh instance's world box's centre), not the unit's origin: the UEF commander's mesh lies forward of its
-// origin, and its SelectionCenterOffsetZ -0.4 brings the box's middle back over its feet (Chris, 2026-11-04: "the yellow
+// origin, and its SelectionCenterOffsetZ -0.4 brings the box's middle back over its feet (2026-11-04: "the yellow
 // squre under the acu isn't centered"). The unit's place without a mesh.
 void World::AddBrackets(int kind, Vec3 position, const Quat& orientation, const StrategicIcons::Kind& unit, const Model* model) {
   if (model && model->ok) {
@@ -1793,7 +1793,7 @@ void World::AddBrackets(int kind, Vec3 position, const Quat& orientation, const 
 // on the water rises and falls with the long waves under it and pitches and rolls with their slopes. [whitecaps] Its hull,
 // shell, outline and lamps (the unit's drawing) and what hangs on its bones (Effects::drawnAt) are moved so. Not a building
 // nor a dead unit (the callers say). False: left where the game has it.
-// [hulls] A ship sits a little down in the sea (Chris, 2026-10-23: "floating on the water vs in the water"). The game puts a
+// [hulls] A ship sits a little down in the sea (2026-10-23: "floating on the water vs in the water"). The game puts a
 // ship's place, its model's origin, at the water's level, and the models are made so (the original's water is a flat sheet
 // it may see through): most of their hulls reach only a little under the origin (UES0103 0.14 world units, its flat bottom
 // 0.09, against a hull side of about 0.43 to the deck), so that on the lifted waves the hull showed its whole side down to
@@ -1801,7 +1801,7 @@ void World::AddBrackets(int kind, Vec3 position, const Quat& orientation, const 
 // cruiser's: UES0103 0.08 down, UES0201 0.15, UES0302 0.5), never deeper than its hull already reaches (a hull made deep, as
 // a battleship's, keeps nearly its own); never a unit above the water's level (a hover unit) nor one below it.
 // [hull sit] And never more than half its freeboard: the height of its deck at its sides (Model::deckHeight) over the water
-// (Chris's snapshot test of 25 October, item 10: the Seraphim T3 battleship, its deck 0.18 over its origin, was sunk 0.38 -
+// (the snapshot test of 25 October, item 10: the Seraphim T3 battleship, its deck 0.18 over its origin, was sunk 0.38 -
 // its deck awash; "some ships sit too deep, mostly other factions'": the Seraphim's, the Aeon's and Cybran's low hulls).
 static float HullSink(const Model* model) {
   const float keel = std::max(-model->boundsMin.y * model->scale, 0.0f);
@@ -1934,7 +1934,7 @@ void World::AddLamps(const Model* model, Vec3 position, const Quat& orientation,
     // (a lamp on a part the script has hidden is not there: a commander's upgrade not bought yet. [lamps hidden] One on
     // no bone rides on the unit itself, its first bone: gone with it where the script has hidden that - a commander
     // before it warps in, and the invisible helper FAF's drones carry (ZXA0003, HideBone(0) on the drone's own mesh at
-    // its own scale: the drone's lamps lit a second time, a little above it, Chris's snapshot test of 25 October))
+    // its own scale: the drone's lamps lit a second time, a little above it, the snapshot test of 25 October))
     if (pose) {
       const uint32_t on = light.bone >= 0 ? static_cast<uint32_t>(light.bone) : 0;
       bool hidden = false;
@@ -2008,7 +2008,7 @@ void World::AddLamps(const Model* model, Vec3 position, const Quat& orientation,
     Vec3 tint = light.color;
     if (light.hull && armyColor && lampsTeamColour) {
       tint = {std::pow(std::max(armyColor->x, 0.0f), 2.2f), std::pow(std::max(armyColor->y, 0.0f), 2.2f), std::pow(std::max(armyColor->z, 0.0f), 2.2f)};
-      // (a fifth weaker than at first: Chris, 2026-10-13, "the red glow which is the army color is a bit strong")
+      // (a fifth weaker than at first: 2026-10-13, "the red glow which is the army color is a bit strong")
       tint = tint * (0.8f / std::max({tint.x, tint.y, tint.z, 0.05f}));
     } else if (light.hull && !lampsTeamColour) {
       // ([lampcolour] its faction's own: its file's colour, deepened (raised to the 2.5th: the UEF's (0.27, 0.61, 1.0) to about
@@ -2200,7 +2200,7 @@ void World::FlushLamps() {
         shafts.Add(l.at, l.at + l.along * l.shaftReach, l.shaftThick, l.shaftWide, l.color * (shown * l.shaftAir));
       } else {
         float shared = hullShares.empty() ? 1.0f : hullShares[i];  // [hullglow]
-        // [glowsteady] (Chris's third test, 2026-11-05: "the orange light on the ground" by every factory "flickers around a lot
+        // [glowsteady] (the third test, 2026-11-05: "the orange light on the ground" by every factory "flickers around a lot
         // ... like 10 factories all flashing at once", "a pulsating mist"; Unit Glow at Night off stopped it) the share eased as
         // the lamp's level is, over a quarter of a second, not set afresh each frame
         if (l.key) {
@@ -2349,7 +2349,7 @@ bool World::SnowAhead() const {
 }
 
 // [snowhitch] (PrepareAhead, while snow may come and the snow ground is on) What the first snow made, made now, so that the
-// frame it begins in makes nothing (Chris's game, 2026-10-21: "froze for around 5-10 seconds right before it began to snow";
+// frame it begins in makes nothing (the game, 2026-10-21: "froze for around 5-10 seconds right before it began to snow";
 // the viewer measured 7.7 s on a new build's pipelines: the ground's snow materials read again with the rest of its set 2.0 s,
 // the marks' two snow pipelines 3.0 s, the ground's snow pipeline and its matt variant 2.5 s, the props' raster 0.2 s):
 // the ground's (Terrain::PrepareSnow: its materials, pipelines, the shelter's pass and drift mask), the marks' and the pads'
@@ -2793,7 +2793,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     decals.snowing = snow;
     const float cover = std::max({cloudCover, SetIn(rain) * (0.8f + 0.2f * rain), SetIn(snow) * (0.75f + 0.2f * snow), fog * 0.6f});  // ([onset])
     skyLight = SkyAt(timeOfDay, cover, skyTables && look == Look::Modern);
-    // [stormcells] (Chris, 2026-11-06: "lets do separate tall towers") a storm's sky dark of itself, slate grey, the sun's
+    // [stormcells] (2026-11-06: "lets do separate tall towers") a storm's sky dark of itself, slate grey, the sun's
     // glow round it dimmed: with the 3D clouds' cells standing apart, what shows between them is a storm's sky, not a fair one
     if (stormCells && volumetricClouds) {
       const float t = std::clamp((rain - 0.6f) / 0.35f, 0.0f, 1.0f), s = t * t * (3 - 2 * t);
@@ -2897,14 +2897,14 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     c.weather[1] = snowLying;
     // (rain and snow thicken the air a little; the air never hides all of a far thing, or the
     // whole map seen from high up would be gone)
-    // [weather] (Chris's snapshot test, 2026-10-25: "Foggy weather: too heavy, the map hard to see, odd light. Wanted: toned
+    // [weather] (the snapshot test, 2026-10-25: "Foggy weather: too heavy, the map hard to see, odd light. Wanted: toned
     // down and low, near the ground, not the whole map") With the low fog (World::lowFog), fog past the quarter the rain's and
     // snow's murk brings (a storm's, a snowfall's, an overcast day's: those as they were) goes mostly into a layer that hugs
     // the ground and the water, the mist's (below: deeper than the mist, thickest over the water and in the hollows, thin
     // over the hills), and only a little of it into the air all over: from far up the map shows through it.
     const float fogLow = lowFog ? std::max(fog - 0.25f, 0.0f) / 0.75f : 0.0f;
     // [mistpatch] (World::mistPatches) a thick fog leaves only a little in the air all over (at full fog a tenth, not 0.36:
-    // from the game's camera the ground next to it showed through a third to two fifths of grey, Chris's second test,
+    // from the game's camera the ground next to it showed through a third to two fifths of grey, the second test,
     // 2026-11-04, measured on his pictures); what there is of it lies in the layer's patches. A storm's and an overcast day's
     // murk (fog up to a quarter) as before.
     const bool patches = lowFog && mistPatches;
@@ -2925,7 +2925,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
         return t * t * (3 - 2 * t);
       };
       // by the hour: a third of it lies from nine in the evening, half of it from half past five
-      // to seven, and the morning has burnt it off by half past nine ([mist1107] Chris, 2026-11-07, the mini trailer's dawn:
+      // to seven, and the morning has burnt it off by half past nine ([mist1107] 2026-11-07, the mini trailer's dawn:
       // "the morning mist might be a bit too strong I think we should halve it": its peak was all of it)
       const float h = timeOfDay;
       const float byHour = h < 12 ? (0.3f + 0.2f * rise(4, 5.5f, h)) * (1 - rise(7, 9.5f, h)) : 0.3f * rise(19, 21, h);
@@ -2937,7 +2937,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       mistNow = std::min(mistNow * hazeAmount, std::max(mistNow, 1.0f));  // ([hazeamt] a set amount of mist too)
     }
     // [weather] the low fog in the mist's layer: up to 0.75 mists more, the layer half as deep again at its thickest (it
-    // fills the hollows and leaves the hilltops). ([fog1103] Chris's big test, 2026-11-02: "Fog makes everything hard to see should
+    // fills the hollows and leaves the hilltops). ([fog1103] the big test, 2026-11-02: "Fog makes everything hard to see should
     // be more low to the ground but visible": the game's low camera looked along it through the ground's units; was 1.2
     // mists, three times as deep, hiding at most 0.8: now lower, thinner, at most 0.45)
     const float fogLayer = fogLow * 0.75f * (1 - SetIn(snow));
@@ -3181,7 +3181,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   // the resource deposits' icons, from where their marks on the ground are no longer drawn (cinecam: not for a
   // cinematic camera, which sees far over the ground: they would stand along the horizon)
   if (depositIcons && !camera.cinematic && !decals.Deposits().empty()) {
-    // (small, as the original has them from all the way up: 8 pixels, measured in Chris's picture
+    // (small, as the original has them from all the way up: 8 pixels, measured in the picture
     // of it; 16 while two and a half units of ground at the deposit still take that many)
     // (ours: times depositIconScale, the player's Mass Marker Size; asked for again when it changes)
     const float depositScale = std::max(1.0f, std::min(3.0f, depositIconScale));
@@ -3393,7 +3393,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     }
   CpuTimes::Part("frame, ghosts, placed, lines");
   meshes.addingScenery = false;
-  // (the original's frame round the map, also with a world that goes on beyond it: Chris, 2026-10-14,
+  // (the original's frame round the map, also with a world that goes on beyond it: 2026-10-14,
   // "keep the out of bounds thing but just have the mechanical thing")
   if (haveMap_ && frame)
     for (const std::string& border : borders) {
@@ -3405,7 +3405,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     }
   // the interface's ghosts, lines and rings
   // ([ghostfaint] the same building queued by several builders comes as one ghost a builder: drawn once. Two see-through
-  // ghosts on one place were blended in an order that changed from frame to frame - Chris, 2026-11-06: the green outline
+  // ghosts on one place were blended in an order that changed from frame to frame - 2026-11-06: the green outline
   // "flickers" while one unit of a group still has it in its queue)
   std::vector<const Ghost*> shown;
   for (const Ghost& g : ghosts) {
@@ -3649,7 +3649,7 @@ void World::UnlistProp(PlacedProp* prop, uint32_t key, bool made) {
   prop->cell = -1;
 }
 
-// [underfoot] Chris's second test (2026-11-04, his picture "foliage shouldn't be glitching into a structure. If a structure is
+// [underfoot] the second test (2026-11-04, his picture "foliage shouldn't be glitching into a structure. If a structure is
 // built the foliage below should be removed"): a bush's leaves stood out of a building's walls. They were the map's
 // render-only props (its decor: the plants, small rocks and branches kept out of the .scmap so that the simulation never
 // makes them, scmap.h LoadDecor; on SETONS_R 43,326 of its 55,172), which nothing ever took away: the simulation does not
@@ -3660,7 +3660,7 @@ void World::UnlistProp(PlacedProp* prop, uint32_t key, bool made) {
 // gives them back once it is no longer in the frame (ReleaseClearings), unless another structure still stands over them:
 // each prop counts the structures over it (a mass extractor upgraded: the new one is built over the old, which goes when
 // it is done). Only once a structure: a structure does not move. A stream's water is drawn by its own pass, whatever stands
-// on it. [simunder] (Chris's third test, 2026-11-05: plants still poked into structures) A prop is taken when its leaves
+// on it. [simunder] (the third test, 2026-11-05: plants still poked into structures) A prop is taken when its leaves
 // reach into the box, not only when its root stands in it (kLeafReach: a bush rooted beside a mass extractor in his big test's
 // game spread its leaves over it); and the simulation's own props (the .scmap's trees and bushes, reclaimable or not) are
 // taken out of the picture the same way, the simulation keeping them. A change the game makes to one taken (felled, burnt,
@@ -4302,7 +4302,7 @@ bool World::WreckPosed(uint32_t id, const PlacedProp& prop, const WreckPose** po
   if (worn == wreckPoses_.end() || worn->second.bones.empty()) return false;
   *pose = &worn->second;
   if (worn->second.ownPlace) {  // (where its unit stood when it died, sized as the prop is)
-    // [wrecksunk] (Chris's test of 18 November: "Dead ships have a silhouette of how they look when normal") But no higher
+    // [wrecksunk] (the test of 18 November: "Dead ships have a silhouette of how they look when normal") But no higher
     // than the prop itself lies: a ship dies at the surface and its wreck is made on the sea's bed once it has sunk, so
     // the place its unit died at is the surface - the wreck stood there whole and level, with its shadow on the sea,
     // above the place it had sunk to. Where the prop lies lower than the unit died (by more than a quarter of a unit),
@@ -4550,7 +4550,7 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
   // another army's building is kept as it is while it is seen (0x10: seen at some time, which
   // the army's own and its allies' never say), and drawn as it was kept while it is not: what
   // has become of it since, the army does not know
-  // [fogwar] a still photo of it (Chris, 2026-11-02: under the fog one sees the structures as last scouted, nothing
+  // [fogwar] a still photo of it (2026-11-02: under the fog one sees the structures as last scouted, nothing
   // more): its pose and hidden bones, its treads' scroll, its health and its wear as they were, and nothing that works -
   // no machinery, lamps, dust, outline (below, by asRemembered; its effects by Effects::Hidden, its shield's bubble by
   // the bubble's own sight)
@@ -4619,7 +4619,7 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
   // [underfoot] a structure standing or being built (seen, or as last seen): the map's decor under it taken away
   if (l.noting && building && model && UnitList::ClearsUnder(*this, model)) l.Note(UnitList::kClear, u, model, position, orientation);
   if (building && model) ClearUnderStructure(u.id, model, position, orientation);
-  // Its bars, as the original draws them (Chris's pictures of it, 2026-10-13): the life bar under
+  // Its bars, as the original draws them (the pictures of it, 2026-10-13): the life bar under
   // the unit, about as wide as the unit, black with a filling that is green, yellow at middling
   // health and red when low, on every unit near enough to be a model (and on a selected or
   // pointed-at one at any distance); the work bar directly under it, black with an orange filling,
@@ -4642,7 +4642,7 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
         break;
       }
   }
-  // [fogwar] (a remembered one: no bars at all - Chris in the original, 2026-11-03: a remembered enemy structure under the
+  // [fogwar] (a remembered one: no bars at all - the tester in the original, 2026-11-03: a remembered enemy structure under the
   // fog shows no life bar, only its name and owner on hover; its work and its shield are not the army's to know either)
   const float health = photo ? photo->health : u.health, maxHealth = photo ? photo->maxHealth : u.maxHealth;
   if (!blip && !blueprint.empty() && (u.Seen() || photo) && !allHidden) {
@@ -4656,7 +4656,7 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
     const uint32_t army = (u.id >> 20) & 0xff;
     const bool friendly = own || (army < 64 && ((alliedArmies >> army) & 1) != 0);
     const bool life = lifeBars && !photo && maxHealth > 0 && (friendly || lifeBarsOnEnemies) && (isSelected || u.id == hover || icons.Measure(position) < kind->fadeIn * 0.9f);  // ([iconzoom] as the icons)
-    // (a firing cycle only on the unit under the mouse or selected: Chris, 2026-10-14, the Summit's
+    // (a firing cycle only on the unit under the mouse or selected: 2026-10-14, the Summit's
     // reload bar "should only show if I put my cursor over it instead of at all times")
     const bool work = workBars && own && !photo && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock || isSelected || u.id == hover);
     if (life || work) {
@@ -4684,9 +4684,9 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
       float ax = 0, ay = 0;
       if (life && icons.BarsAnchor(before, &ax, &ay)) barAnchors.push_back({u.id, ax, ay});
     }
-    // ([pausemark] ui request 42, Chris's big test: a switched-off extractor had no mark; the original marks an allied unit
+    // ([pausemark] ui request 42, the big test: a switched-off extractor had no mark; the original marks an allied unit
     // that is paused or has a toggle off; [fogwar] none on a remembered photo)
-    // ([pausemark2] Chris's test of 2026-11-13, on an ally's paused unit: "make it an option and have it stick closer to
+    // ([pausemark2] the test of 2026-11-13, on an ally's paused unit: "make it an option and have it stick closer to
     // the unit vs floating up so high": allies' units only with pauseMarksOnAllies; and the mark centred on the unit's
     // icon place, as the original draws it (its RenderUnitIcon 0x85d9a0 lays the pause picture's quad round the same
     // centre as the icon's, whether the icon is drawn or not: the interface session's reading), not above its top)
@@ -4903,7 +4903,7 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
       MarkOutline(model, drawAt, IconColor(u.Army(), color), building, u.id, u.blueprint < iconKinds_.size() ? iconKinds_[u.blueprint] : nullptr);
     if (veiled) {  // ([stealthlook] its veil, after its wear: Wear takes the model added last)
       const Vec3 tint{0.35f, 0.62f, 0.78f};
-      // ([veilshake] no key of its own: Chris's second test, 2026-11-04, "stealth overlay shakes units and structures up and
+      // ([veilshake] no key of its own: the second test, 2026-11-04, "stealth overlay shakes units and structures up and
       // down very fast". The veil is the unit's own model again, so with the unit's key it took the unit's place in the
       // motion's memory (MeshRenderer::Prepare keeps one place per key, the last model added under it: the veil, 1.035 the
       // size). The frame after, the unit's body was "last seen" 3.5 % larger about its feet, its top 3.5 % of its height
@@ -4987,7 +4987,7 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
       } else if (keeps && wakesRemade && look == Look::Modern) {
         // [wakeway] (a ship that has stopped, or gone aground: the way it came is let go of. Kept, it was the way of the
         // next wake too: a ship that turned where it lay and went on drew its wake along the old way, beside itself and
-        // at the old heading - Chris's test of 18 November, "the wakes imprint in a spot then disappear and/or lag behind
+        // at the old heading - the test of 18 November, "the wakes imprint in a spot then disappear and/or lag behind
         // the ship".)
         m.trailCount = 0;
       }
@@ -5085,7 +5085,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
     for (const Effects::MovedOut& moved : hits) {
       // ([stephit] not an effect made on a unit: the footfall dust of a walking unit is made on the unit and moved out
       // to its foot as a shield's hit sparks are moved out to the hit (unit.lua, OnAnimCollision), and each step of a
-      // mod's walker with a personal shield lit the shield: Chris's test of 2026-11-13, "its registering his steps as
+      // mod's walker with a personal shield lit the shield: the test of 2026-11-13, "its registering his steps as
       // hits causing shield to flicker". A shield's hit effects are made on the shield's own impact entity.)
       if (moved.entity != 0xffffffff &&
           std::any_of(frame.units.begin(), frame.units.end(), [&](const FrameUnit& u) { return u.id == moved.entity; })) {
@@ -5859,7 +5859,7 @@ void World::PrepareAhead() {
   if (decals.remasteredTarmacs) decals.tarmacs.Ahead();
   // [prebuild] the temporal upscaler's (FSR 3) and frame generation's compute pipelines, where they are on (as World::Begin
   // asks for them): a game's load draws its warm frames as photos (World::photo), for which Begin makes neither, so that
-  // the game's first frames made them on the frames' thread (Chris's second test, 2026-11-04: 1.53 s and 1.03 s, the
+  // the game's first frames made them on the frames' thread (the second test, 2026-11-04: 1.53 s and 1.03 s, the
   // driver's first time). Made here on the device's own thread, Begin then finds them made (fsr3State_, framegenState_)
   // and only switches them on; the same Init, so the same pipelines. (Begin's own Init stays for where this has not run:
   // --no-read-ahead, a side picture.) One that the device's thread cannot make draws nothing, as every pipeline asked for
@@ -5896,7 +5896,7 @@ void World::PrepareAhead() {
   if (groundCover && (ao.strength > 0 || contactShadows)) ao.PrepareCover();
   if (halfOcclusion && (ao.strength > 0 || contactShadows)) ao.PrepareHalf();  // [step2b]
   if (groundCover && grassMade_ && plantsFar) grass.PrepareAhead(plantsReact);  // [plantlod] (the 3D plants' and the far cover's)
-  // [prebuild] (Chris's second test, 2026-11-04: "light stuttering early on") what its hitch log had the game's first
+  // [prebuild] (the second test, 2026-11-04: "light stuttering early on") what its hitch log had the game's first
   // minutes make the first frame each was wanted: the scene's motion of the ground cover and of what sways (a game's load
   // draws its warm frames as photos, which draw no motion), the ground cover with the blasts' waves, the drives' plumes,
   // the ships' wakes and the wash on their hulls (none of which a load's warm frames have). Each made here the first frame
@@ -6080,7 +6080,7 @@ float World::ShotDentSize(const std::string& weapon) {
           if (v["Label"].StringOr(std::string()) == label) w = &v;
       if (w) {
         const float radius = static_cast<float>((*w)["DamageRadius"].NumberOr(0)), damage = static_cast<float>((*w)["Damage"].NumberOr(100));
-        // ([dents] Chris, 2026-11-08: "too small", sized by the weapon - a big shell's hole much larger than small arms':
+        // ([dents] 2026-11-08: "too small", sized by the weapon - a big shell's hole much larger than small arms':
         // 1.3 x its radius at full damage, up to 1.4 x for the heaviest; a direct hit's from 0.3 to 1.2 by its damage)
         size = radius > 0 ? 1.3f * radius * std::clamp(0.01f * damage, 0.35f, 1.4f) : std::min(0.3f + damage / 500, 1.2f);
       }

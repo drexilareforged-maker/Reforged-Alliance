@@ -144,3 +144,46 @@ do
         end, curName)
     end
 end
+
+-- [ui3] (ours, 2026-12-12; ui.md F-ui-146) After the player has been switched to another army (a cheat, or an ally's army under shared
+-- control), a ping goes out for his original team only: the army he first played, which sits in the ping's Owner and Color.
+-- Reforged games only; a game that never switches is not touched. ReforgedOriginalArmy: the focus army when this module was
+-- loaded (the game's start), else the first one seen.
+ReforgedOriginalArmy = false
+do
+    local function Note()
+        if ReforgedOriginalArmy then return end
+        local focus = GetFocusArmy()
+        if focus and focus ~= -1 then ReforgedOriginalArmy = focus end
+    end
+    Note()
+
+    -- the ping's data as it should go out (the same table when nothing changes)
+    function ReforgedPingArgs(args)
+        pcall(Note)
+        local ok, result = pcall(function()
+            if type(args) ~= 'table' or type(args.Owner) ~= 'number' or not ReforgedOriginalArmy then return args end
+            if import('/moho64ui/reforged/mode.lua').Vanilla() then return args end
+            if args.Owner + 1 == ReforgedOriginalArmy then return args end
+            local copy = {}
+            for k, v in args do copy[k] = v end
+            copy.Owner = ReforgedOriginalArmy - 1
+            if copy.Color then
+                local army = GetArmiesTable().armiesTable[ReforgedOriginalArmy]
+                if army and army.color then copy.Color = army.color end
+            end
+            return copy
+        end)
+        if ok then return result end
+        return args
+    end
+
+    local SimCallbackBeforeTeam = SimCallback
+    SimCallback = function(callback, withUnits)
+        if type(callback) == 'table' and callback.Func == 'SpawnPing' then
+            local args = ReforgedPingArgs(callback.Args)
+            if args ~= callback.Args then callback = { Func = callback.Func, Args = args } end
+        end
+        return SimCallbackBeforeTeam(callback, withUnits)
+    end
+end

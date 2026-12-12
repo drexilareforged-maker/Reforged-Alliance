@@ -1,6 +1,6 @@
 # Renderer optimisation: what it costs today, and the options
 
-Written 2026-10-15 for the talk with Chris before the optimisation phase starts. Nothing here has been
+Written 2026-10-15 for the talk with the tester before the optimisation phase starts. Nothing here has been
 done yet; this is the starting point to decide from.
 
 ## 1. What a frame costs today
@@ -80,7 +80,7 @@ speed (100 ms a tick), but it limits fast-forward to about 3x. The engine chat's
   picture is compared too, so nothing looks different by accident.
 - On this PC, and on the lower hardware we aim at, if there is a machine to run it on.
 
-## 4. Questions for Chris
+## 4. Questions for the tester
 
 1. **The target:** what frames a second, at what resolution, on what hardware? For example "60 at 1080p on an
    RTX 3060 with a 6-core processor, in a late 8-army game".
@@ -90,7 +90,7 @@ speed (100 ms a tick), but it limits fast-forward to about 3x. The engine chat's
 5. **Vulkan** (other systems than Windows, roadmap f06): before the optimisation, after it, or later?
 6. **Frame cap:** vsync on by default (smooth, no tearing, caps at the screen's rate), or uncapped?
 
-## 5. Chris's answers (2026-10-15)
+## 5. the answers (2026-10-15)
 
 1. Target: 60 frames a second, without giving up quality ("we'll see how feasible it is").
 2. Test hardware: only this PC. Lower hardware is estimated: fewer cores by limiting the viewer to some
@@ -113,7 +113,7 @@ speed (100 ms a tick), but it limits fast-forward to about 3x. The engine chat's
   its mistakes without a Linux machine. Then a Linux build, which can be tried on this PC from a Linux
   USB stick (free, no install); the Mac last, through MoltenVK, with players who own a Mac testing it.
 
-## 7. Later: mods (Chris, 2026-10-15)
+## 7. Later: mods (2026-10-15)
 
 When every faction is done and the remaining work is mods: the mods' units we remaster are held to
 the same costs as our own units (levels, triangles, textures, lights, effects), measured with the
@@ -175,7 +175,7 @@ Measured on this PC (Ryzen 9 9950X3D, RTX 4090), eight-army M28 game ten minutes
 
 ## 9. The latency limiter ("Low Latency", 2026-10-18)
 
-Chris approved it 2026-10-17 (the renderer's next looks, item 7): the camera, the cursor's feedback and the
+the tester approved it 2026-10-17 (the renderer's next looks, item 7): the camera, the cursor's feedback and the
 interface answer the mouse and the keys sooner. Our own and vendor-neutral: no NVIDIA Reflex, AMD Anti-Lag or
 LatencyFleX code (the "just in time" frame start is the common idea). `gfx::Device::SetLatencyLimiter`,
 `WaitForNextFrame` (gfx.h), the shared reckoning in `render/gfx_latency.h`; viewer `--low-latency` (key K), the
@@ -287,7 +287,7 @@ frame rate is the same). The processor's "waiting for a free frame" falls from 0
 comes before the input read). Switching vsync with the limiter on makes Direct3D 12's swap chain anew once (a wait for
 the card, as switching frame generation does).
 
-**Default on?** The renderer's recommendation: yes, Chris's call. With vsync and frames that keep up with the
+**Default on?** The renderer's recommendation: yes, the call. With vsync and frames that keep up with the
 refresh (the usual case) the frame rate is the same and the latency falls by a half to four fifths; without vsync
 and with frame generation the frame rate is the same within runs (1.02, 0.96) and the latency the same or lower;
 long frames are fine. Strictly by the ui's bar ("costs nothing measurable") it falls a little short, all of it seen
@@ -309,9 +309,9 @@ picture answers the mouse and the keys sooner; on a busy PC a frame may now and 
 variable refresh (G-Sync, FreeSync), a window filling the screen (shown a refresh sooner: the deadline is then a
 refresh early, which costs that refresh but misses none), other cards and drivers, Linux and the Mac.
 
-## 10. The optimisation run (agreed with Chris, 2026-10-21)
+## 10. The optimisation run (agreed with 2026-10-21)
 
-**The target.** Chris: "if we can push it beyond 60 into 120 then that is even better. Since 60 is the minimum while
+**The target.** "if we can push it beyond 60 into 120 then that is even better. Since 60 is the minimum while
 anything higher is the goal. Cause mods change things a lot too." And on 4K: "4k 120 for this game is possible so lets
 try and aim for it and past it." So: 60 frames a second is the floor, 120 and more the aim, at native 4K (FSR stays a
 player's option, not the default), with room left for mods. A frame's budget is about 8 ms on each side.
@@ -335,7 +335,7 @@ collections 96-195 ms; a new footprint kind's first path grid 21-144 ms; on the 
 model 50-145 ms, the ground cover's first time near the ground 30-200 ms, the game's first frame about 3 s; on the
 interface's, the minimap redrawn whole as the weather moves.
 
-**Chris's answers.**
+**the answers.**
 1. The order: the spikes first, then a steady 120, then tens of thousands of units, then loading and memory.
 2. M28's half of the upgrade's cost: our own M28 variant (its own folder, maudlin27 credited, CC BY-NC-SA, as CLAUDE.md
    sets out), separate from the engine.

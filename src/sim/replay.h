@@ -55,7 +55,7 @@ int ScenarioSimOrder(const std::string& scenario, int* version);
 // Options.<key>, or "" when it is missing or not a string. Sim::Start reads the lobby's ReforgedMode with it.
 std::string ScenarioOptionString(const std::string& scenario, const char* key);
 
-// Options.RemasterOrdersAfterDefeat = "on" in the scenario info of the header (Chris, 2026-11-13: units he spawned
+// Options.RemasterOrdersAfterDefeat = "on" in the scenario info of the header (2026-11-13: units he spawned
 // for his own army after its defeat took no orders): with cheats on, a defeated army's units take orders. The host's
 // launch writes it with a game that has cheats on, and the replay keeps it. False for a missing field or anything
 // else (every recording of the original, every FAF replay): the original's refusal (Sim::OkayToMessWith 0x747320).
@@ -81,7 +81,7 @@ int ScenarioHumanArmies(const ReplayHeader& header);
 // the replay client's command sources). Sim::gameVersion keeps the one a session plays by.
 constexpr int kGameVersion3839 = 3839, kGameVersion3840 = 3840;
 // The version a NEW game is made with, written into its header (SessionFromGameConfig / SessionFromSinglePlayerInfo)
-// so that its replay plays by the same rules. The single switch for new games: 3840 (Chris, 2026-11-04: its changes
+// so that its replay plays by the same rules. The single switch for new games: 3840 (2026-11-04: its changes
 // are all repairs). MOHO64_GAME_VERSION=3839 | 3840 overrides it (and, in Sim::Start, the version of any session, a
 // replay's too: for tests).
 constexpr int kNewGameVersion = kGameVersion3840;

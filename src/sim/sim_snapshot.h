@@ -85,6 +85,10 @@ struct PlacementQuery {
 // Runs in the simulation's floating-point state (core/fpenv.h), whatever the calling thread's.
 bool BuildSiteOf(const PlacementSnapshot& snap, const PlacementQuery& q, float site[3], bool* canBuild);
 uint32_t SnapshotTick(const PlacementSnapshot& snap);  // the sim's tick it was made at
+// [engine] (2026-12-12, builder engine; F-ui-085) The ground's and the surface's height at (x, z) as the sim's
+// GetTerrainHeight / GetSurfaceHeight answered at the snapshot's sync point (the copied heightfield and water level).
+// False: no map, or (x, z) off it.
+bool TerrainHeightsAt(const PlacementSnapshot& snap, float x, float z, float* terrain, float* surface);
 
 // ---- the reclaim cursor ---------------------------------------------------------------------------------------------
 // ReclaimableAt(Sim&, ...)'s choice at the snapshot's sync point (the props of a RECLAIMABLE blueprint with a script

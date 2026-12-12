@@ -1,4 +1,4 @@
-// [cover] Where the ground cover does not grow (grass.h, GroundCover::bare; Chris, 2026-10-19: "some parts of map don't
+// [cover] Where the ground cover does not grow (grass.h, GroundCover::bare; 2026-10-19: "some parts of map don't
 // need it like past trails", and plants standing on the stream). A picture over the whole map, two texels a world unit,
 // 1 where it is bare:
 //  - a stream (stream_water.h: the map's props whose finest level is a stream's water or its white water) and its wet

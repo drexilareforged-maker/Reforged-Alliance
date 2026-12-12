@@ -19,6 +19,8 @@
 --   order to that transport; when tiers share a transport, the smaller ones are first sent to points of a circle round
 --   their middle, so they do not block the large ones. With Clear the orders of both are cleared first. The sender is
 --   told how many units go into how many transports.
+--   (bugs2, 2026-12-12: the seat counts are the blueprint's Transport.ReforgedSmallSeats / ReforgedMediumSeats /
+--   ReforgedLargeSeats when it has them: the fixes rules give them to the ten carriers.)
 do
     local function Number(v) return type(v) == 'number' and v == v and v > -1e6 and v < 1e6 end
 
@@ -105,7 +107,11 @@ do
         if not small or small < 1 then return nil end
         local c2 = tr.Class2AttachSize or 2
         local c3 = tr.Class3AttachSize or 4
-        return { s = small, m = math.floor(small / c2), l = math.floor(small / c3) }
+        -- (the medium and large counts the blueprint gives, rules/63-fixes.lua; else derived from the small count)
+        local m, l = tr.ReforgedMediumSeats, tr.ReforgedLargeSeats
+        if type(m) ~= 'number' or m < 0 then m = math.floor(small / c2) end
+        if type(l) ~= 'number' or l < 0 then l = math.floor(small / c3) end
+        return { s = small, m = m, l = l }
     end
 
     local function ClassOf(u)

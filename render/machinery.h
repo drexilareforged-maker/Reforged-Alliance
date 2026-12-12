@@ -72,7 +72,7 @@ struct MachinerySpec {
     Vec3 axis{0, 0, 1};     // (Loop)
     float from = 0, to = 0, gap = 0;
   };
-  // [buildarms] (Chris's big test, 2026-11-02: "the extra arms just move but don't actually help build like shoot the build
+  // [buildarms] (the big test, 2026-11-02: "the extra arms just move but don't actually help build like shoot the build
   // laser thing and its pointing down") A part that turns toward what the factory builds while it builds: its `axis` (the
   // way it points at rest, in the model's axes) turned onto the way from its head to the target - a bone of the unit (`at`,
   // its build attach point) lifted `lift` units, where the unit being built stands - by `strength` of its work (1: all of

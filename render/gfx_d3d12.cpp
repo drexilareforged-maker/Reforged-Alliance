@@ -660,7 +660,7 @@ class D3D12Device final : public Device {
   // [snowhitch] pipelines made on a thread of the device's own (BeginBackgroundPipelines): asked for, made there in turn,
   // taken into their slot the first time one is set (TakeBackground: waited for, or made then if its turn has not come)
   bool backgroundAsked_ = false;
-  // [bgpool] several threads (Chris's third test, 2026-11-05: the first start after a new build took two minutes: 221
+  // [bgpool] several threads (the third test, 2026-11-05: the first start after a new build took two minutes: 221
   // pipelines made one after another, 108.7 s, the water's about 5 s each; the second start 0.17 s from the caches)
   std::vector<std::thread> backgroundThreads_;
   std::mutex backgroundMutex_;

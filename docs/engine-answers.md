@@ -70,7 +70,7 @@ Two things the check of 2026-11-17 settled between our two descriptions, and one
 ## 2026-11-15 09:42, for the interface: the crash dump no longer takes the memory the stacks point at; the window points to remaster_report (batch 170)
 
 Your report test showed the dump (flags 0x1040) carrying the process's environment block whenever a stack pointed
-into it: a player's environment values (passwords, keys) went into the file. Chris (09:3x): the smaller dump and a new
+into it: a player's environment values (passwords, keys) went into the file. the tester (09:3x): the smaller dump and a new
 text. Now:
 - **The dump** is 0x1000 (MiniDumpWithThreadInfo): every thread's stack and registers and the module list, nothing
   else (about half the size). A value planted in the environment is no longer in it (moho64 --crash-test now holds
@@ -150,7 +150,7 @@ Letter case: 37 mod and map folders differ in case from what FAF's init asks for
 
 ## 2026-11-14 08:53, to the renderer: where a new shell is in its first view; ProjectileView::previous and stepped (batch 165)
 
-**The question** (Chris's test: "Pillar: projectile starts a tad far from barrels"): the first view that lists a
+**The question** (the test: "Pillar: projectile starts a tad far from barrels"): the first view that lists a
 shell has it 3.0 (the Pillar) or 2.5 (the Striker) in front of the muzzle.
 
 **The rule.** In a beat the weapons stage runs before the entity pass and the projectiles' stage (Sim::Tick:
@@ -165,13 +165,13 @@ place of the view before in later ones; for a shell a shell throws, where its pa
 `position`). From `Projectile::prevPos` / `prevPosTick`, which the step already kept; the simulation is unchanged.
 A host draws a shell from `previous` to `position` over the beat.
 
-## 2026-11-14 06:11, to the ui: the game option RemasterOrdersAfterDefeat (batch 164; Chris's test of 13 November)
+## 2026-11-14 06:11, to the ui: the game option RemasterOrdersAfterDefeat (batch 164; the test of 13 November)
 
-**What Chris saw.** In his second test game the 26 Pillars he spawned for his own army took no orders. From the
+**What the tester saw.** In his second test game the 26 Pillars he spawned for his own army took no orders. From the
 replay: his commander had died at tick 1817 while he looked through army 8, so army 1 was out of the game; the
 spawned units got the dead army's entity ids again (0x0 to 0x19), and his 11 move orders were refused, as the
 original refuses every order for an army that is out of the game, cheats or not (`Sim::OkayToMessWith` 0x747320,
-army+0x1c0). Chris: "that should be allowed".
+army+0x1c0). "that should be allowed".
 
 **The option.** `Options.RemasterOrdersAfterDefeat = "on"` in the scenario info of the launch (it travels as
 `RemasterSimOrder` does and the replay keeps it, so a replay plays as the game was played). With it, and only
@@ -437,7 +437,7 @@ Done in the local Antares mod fix (outside the repository, it carries other peop
 `wes0401` (Gemini Class) is never registered, so with the Wyvern Battle Pack on, `wes0401` is always the Ultimina,
 whatever the mods' order; without the Wyvern pack there is no `wes0401`. The mod's own files are untouched. A headless
 check (both mods on, both load orders) runs after the oracle queue ends. Whether a Gemini trait moves into the
-Ultimina is Chris's call and would be a Wyvern fix.
+Ultimina is the call and would be a Wyvern fix.
 ## ui request 54: the refresh flag at the original's command-queue points (2026-11-04) — done
 
 The unit's refresh flag (unit+0xa2 = entity+0x9a, ours `Entity::refreshUI`, which reaches you as
@@ -467,14 +467,14 @@ memory rule), plus b8 and B1, played with this patch and with clean main c1122bb
 is identical. Only the `lua=` heap counter differs, by a byte or two: in LAND, MP2, Naval and B1. That counter also
 differs between two runs of the SAME exe (LAND, wtref against wtref: 65 lines), so it is noise between runs, not the
 patch. b8 (6,000 beats with fixes on) is byte-identical. A scratch build that logs every unit whose synced flag is
-on was run on Chris's game 3 (army 8). It shows the flag on the beat after each event:
+on was run on the game 3 (army 8). It shows the flag on the beat after each event:
 - each Upgrade queued: 1084, 1100, 1168, 1256, 1532, 1565, 2092, 2142, 3402, 3416;
 - each Stop: 1115, 1138, 1215, 3373, 3393;
 - the factory's finished builds (1383, 1423, 1463, ...) and the started upgrades (cap changes: 1151, 2905).
 
 What it means for you: the next beat after an upgrade is queued, your CheckForNecessaryUIRefresh sees the flag and
 rebuilds the build menu, so the HQ button goes away (GetUnitCommandData already leaves out queued upgrades). It also
-explains part of item 6 in Chris's game 3. The air factory 0x700001 was not stuck. Chris queued Upgrade ueb0202 at
+explains part of item 6 in the game 3. The air factory 0x700001 was not stuck. the tester queued Upgrade ueb0202 at
 1099 and Stopped it at 1114 (0%). At 2091 he queued it behind a uea0101 build, then removed it (2125). At 2141 he
 queued it again, behind three T1 builds; it began at 2600, as the queue order says (the original's order too). At
 3392 he Stopped the factory again, which ended the upgrade at 52%, and queued the chain [0202, 0302] at 3401. That
@@ -512,14 +512,14 @@ original marks allied units that are paused or have a toggle off. Read-only; no 
 
 ## ui request 50: zlib's deflate half (2026-10-29)
 
-Done with Chris's OK for the download (2026-10-29 07:44). zlib 1.3.1 from its official release
+Done with the OK for the download (2026-10-29 07:44). zlib 1.3.1 from its official release
 (github.com/madler/zlib, zlib-1.3.1.tar.gz, SHA-256 9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23,
 the hash zlib publishes). The 15 files we already had are byte-identical to that release, so the four new ones come
 from the same one: `third_party/zlib/deflate.c`, `deflate.h`, `trees.c`, `trees.h`, unchanged. build_zig.py and
 CMakeLists.txt (library `zlibinflate`, name kept) compile them; README's third-party line says inflate and deflate.
 They land with the batch after batch 33 (that one was already gating). Deflate can go on in the UDP connector.
 
-## ui (by message): Chris's "Move M28's work into load": run the first beats inside the loading screen (a host request)
+## ui (by message): the "Move M28's work into load": run the first beats inside the loading screen (a host request)
 
 Helper m28n measured and read it. The freeze of the first seconds is FAF's nav mesh at tick 10 (asked by M28's
 RecordBrainStartPoint) and M28's SetupMap at ticks 16 / 17 / 21. SetupMap reads state made at ticks 1-10 (brain start
@@ -557,9 +557,9 @@ trailing slash ignored, so a folder the init file lists relative to the working 
 before (MP2, 1500 ticks). moho64 --scan-moments takes them as `--scan-mount <folder> <point>` / `--scan-skip <folder>`
 (in Git Bash set MSYS_NO_PATHCONV=1, or the mount point is turned into a Windows path).
 
-## ui (+ renderer): Chris's item 20, the hiccups in his snapshot games: what the sim did, and three switches that were off
+## ui (+ renderer): the item 20, the hiccups in his snapshot games: what the sim did, and three switches that were off
 
-Helper hic played both of Chris's games back on 2b8886d. Game 2's fingerprint matches all 29035 beats; game 1 was
+Helper hic played both of the games back on 2b8886d. Game 2's fingerprint matches all 29035 beats; game 1 was
 rebuilt (its session file had been overwritten, see 4) and matches all 686. The sim never fell behind real time.
 Its hiccups are single long beats that hold the picture: 1049 of 170220 frames in his log; a model of FinishBeat's
 lead gives 8.9 s held in game 2. Most of the low fps and the frame drops are the picture's and the host's, not the
@@ -588,14 +588,14 @@ For the ui, in order of effect:
    at doing the map setup ahead in the variant.
 
 The engine's part: the Lua collector's big atomic steps (40% of the sim's held time: every ~2000 ticks 240-660 ms)
-are gone with e1's GC stage 3, checked on Chris's game (fingerprint identical; collecting beats of 50 ms or more
+are gone with e1's GC stage 3, checked on the game (fingerprint identical; collecting beats of 50 ms or more
 30 -> 0). It lands after its proofs. Still open on my side: an army's death under ShareUntilDeath re-makes 380-500
 units in one beat (320-555 ms, the script object part is new), and a unit kind's first skeleton load (23-42 ms).
 With the variant, stage 3 and cores together, what's left is mostly M28's start. (helper hic)
 
-## renderer (Chris's item 10, LIST_2026-10-25): the Seraphim T3 battleship sits on the water in the sim
+## renderer (the item 10, LIST_2026-10-25): the Seraphim T3 battleship sits on the water in the sim
 
-Chris's game 2 was played back on 2b8886d, and its fingerprint matched his .fp. Every xss0302 (14 ships, 3645 samples
+the game 2 was played back on 2b8886d, and its fingerprint matched his .fp. Every xss0302 (14 ships, 3645 samples
 every 20 beats, all in the Water layer) has sim Y exactly at the water surface (17.5): 0.00000 above it whether
 sailing or standing, and +0.00379 only on its naval factory's build spot before it sails off. The sim never puts it
 below the surface. That is the original's rule: SnapToWater 0x6c1cb0 (picked by CalcMoveWater for any non-Land layer,
@@ -673,7 +673,7 @@ panel then.
 
 ## visuals (by message, 2026-10-21): a private mod's air experimental holding still while its main weapon fires — answered
 
-Chris's design: a private mod's air experimental (a winged air unit) stops and holds in the air for the bow opening, the 3 s
+the design: a private mod's air experimental (a winged air unit) stops and holds in the air for the bow opening, the 3 s
 charge and the beam (about 9 s), preferably CZAR-like, then flies on as a bomber. Helper ct read the exe and tested in
 ours (headless, with mod_r2 read in place).
 
@@ -717,9 +717,9 @@ the motion blueprint. So a CZAR-style hover that turns on the spot needs Winged 
 **Seen on the way, not looked into:** in the hover runs (no enemies, a ground point 55 ahead) the beam never fired,
 locked or not. Its fire clock went 0 -> 299 at the order (RateOfFire 10/300: a shot every 30 s), and the ground target
 was dropped after about 15 s. With enemy units at the point it fired 5.6 s after the order. If the beam often fails to
-fire for Chris, look there next.
+fire for the tester, look there next.
 
-## render 45: Chris's test run of 21 October, the engine's part — answered (the cheats built, 133671a; the rest not the sim's)
+## render 45: the test run of 21 October, the engine's part — answered (the cheats built, 133671a; the rest not the sim's)
 
 Helper ct read each item in the exe. Only item 1 needed engine code.
 
@@ -763,7 +763,7 @@ applies the pitch twice. The original does the same (CSlaveManipulator::MoveMani
 the pitch bone's local rotation), and so does ours. Against a stationary target at 100: mod_r2's flag false, 27 of 27
 shells hit; true, 0 of 27 (58.6 long); a stock Summit, 33 of 33.
 
-**4. The commander's enhancement queue: the interface's own queue copy.** Our views carry every order. In Chris's
+**4. The commander's enhancement queue: the interface's own queue copy.** Our views carry every order. In the tester's
 stream they are 4485 LeftPod + RightPod, 4947 AdvancedEngineering + T3Engineering, 4987 ResourceAllocation, each a
 Script order held until done. The original's ISSUE_Command 0x8b0180 sends the order and then at once changes the
 interface's own copy of each unit's queue (a clear 0x8b6e60, an add 0x8b6de0), before OnCommandIssued 0x83e770.
@@ -813,8 +813,8 @@ selectable from 52 on, so a try can only succeed when one 0.1 s round steps over
 controls' frame (after the threads, as CScApp::Main) moves the tries' phase, not a tick. Two ways on your side,
 both yours to choose:
 - Keep the original's behaviour, race included.
-- Or treat it as a broken script under Chris's rule for those (a user-side hook behind `fixes`, listed in
-  docs/deviations.md, and tell Chris). Example: let the loop wait until the commander can be selected.
+- Or treat it as a broken script under the rule for those (a user-side hook behind `fixes`, listed in
+  docs/deviations.md, and tell the tester). Example: let the loop wait until the commander can be selected.
 
 An oracle probe is not needed for (1) or (2); the code settles both. A user-side probe in the original would only show
 one sample of the race's phase. If you want its odds, say so and I'll queue it with the next hold.
@@ -896,9 +896,9 @@ The user side's army fields +0x1bc..+0x1d0 are a copy of the sim army's +0x1c4..
     'vision' is an error in ours.
   - FAF's own XRB3301 script calls `GetIntelRadius('vision')`.
 
-## render 41: from Chris's playthrough of 19 October — answered (items 2, 3: the original's own; item 1: 13a6e16)
+## render 41: from the playthrough of 19 October — answered (items 2, 3: the original's own; item 1: 13a6e16)
 
-**First: which build played them.** Chris played these games on build-ui as rebuilt at 14:51 that day (ui 80c6cd7).
+**First: which build played them.** the tester played these games on build-ui as rebuilt at 14:51 that day (ui 80c6cd7).
 Main had six sim commits more by the next day, so main leaves his tour game at beat 9796 (a unit in the water,
 28b00bc). A worktree at 80c6cd7 reproduces the snow and tour games exactly: 152 units at the end of the tour game,
 his commander's death at 16181. The Quixel game plays back exactly to about beat 13,870, then leaves his game
@@ -912,20 +912,20 @@ cause. The interface now writes the build's commit into every game's .seed file.
   (blueprints-units.lua 464-469). The default multiplier is 2 for T1, 1.5 for T2, 1.25 for T3, and 2 for
   commanders and experimentals.
 - The engine passes the instigating unit to OnDamage (DoDamagePoint 0x737140) and to OnKilled (Unit::Kill 0x6a8090).
-- Seen in Chris's game: experience arrives and levels are gained. Seen in the LAND replay: units reach levels 1 and
+- Seen in the game: experience arrives and levels are gained. Seen in the LAND replay: units reach levels 1 and
   2, and that replay stays identical to the original, health included.
 - The interface reads `UserUnit:GetStat('VetLevel')` and `GetStat('VetExperience')` (unitview.lua 553-554); ours
   answered the default. New in the views (13a6e16): `UnitStateView::stats`, every number stat a unit's scripts set,
   sorted by name. The original's GetStat (0x8c3160) reads an object kept on the user unit (+0x148); that it is
   the synced copy of the sim unit's stats is inferred. The interface's GetStat reads `stats` now.
-- The drones of Chris's private mod cost 0 mass, so every kill was a full level for them; on Chris's choice they are now
+- The drones of the private mod cost 0 mass, so every kill was a full level for them; on the choice they are now
   excluded from veterancy (visuals: General.ExcludeFromVeterancy).
 
 **2. The T2 missile launcher: the original's behaviour.**
 - The UEF Flapjack's missile has `TrackTargetGround` (TIFMissileCruise03_proj.bp 59). FAF's Projectile.lua
   (158-207) then sends it to a point in the target's hitbox as it stood at launch, fuzzed by 0.8 x its size. A
   moving unit dodges it by design.
-- In Chris's game, from his 5 launchers: against standing targets the missiles landed about 0.5 from the target;
+- In the game, from his 5 launchers: against standing targets the missiles landed about 0.5 from the target;
   against moving targets about 7 from the target, but about 0.6 from where it stood at launch.
 - The LAND replay shows the same, and it matches the original's every random draw (the ground point's and the
   zig-zag's included).
@@ -936,7 +936,7 @@ cause. The interface now writes the build's commit into every game's .seed file.
   ACUDeathWeapon.lua 46-49). It hurts its own army too.
 - FAF's armour table gives 'Structure' x0.032 against Deathnuke (armordefinition.lua 81): a building within 30
   loses 80, one between 30 and 40 loses 16.
-- Chris's commander died at 16181 (two Ripper missiles from an AI gunship): his T3 factory went 16000 -> 15920,
+- the commander died at 16181 (two Ripper missiles from an AI gunship): his T3 factory went 16000 -> 15920,
   his power generators 600 -> 520, his point defences 1300 -> 1220; the engineer and two pods within 30 died.
 - The original does the same: in the MP2 replay (11690) its structures within 30 lost 80 and those between 30
   and 40 lost 16, and our MP2 matches the original to the end.
@@ -1162,7 +1162,7 @@ makes the console echo, so only a console window that is already open shows them
 
 **Results:** the 13, MP2 and MP3 stay at their marks, and MP1 too (the full gate on 16 replays passed with it).
 
-## ui 40: PreGameData no longer comes from Chris's real Game.prefs — done (7e4857e)
+## ui 40: PreGameData no longer comes from the real Game.prefs — done (7e4857e)
 
 **Decided.** CurrentMapDir is Dirname(Options.ScenarioFile) of the session's own scenario info, whether that is a
 lobby game, a replay or a campaign launch. Without that option it is the folder of header.map. A replay uses its own.
@@ -1393,7 +1393,7 @@ Our simulation keeps `autoSurfaceMode` but does not act on it yet.
 - "Selectable" is UserUnit::IsSelectable 0x8c0500 (with FAF's patch at 0x1291519). A unit is NOT selectable if it is:
   - attached, mobile (motion type 1..8) and NOT a POD (cargo on a transport); an attached POD (a docked drone) IS
     selectable (0x8c0567 `test al,al`, 0x8c056d `je 0x8c0574` when not in POD; corrected 2026-11-03 by simfix: the
-    first version of this answer had it the other way, so docked drones could not be clicked in Chris's big test);
+    first version of this answer had it the other way, so docked drones could not be clicked in the big test);
   - in unit state 33 (UnSelectable);
   - dead;
   - being built and in neither FACTORY nor CQUEMOV;
@@ -1930,7 +1930,7 @@ corner, never under the 3) is the plain one to try against a picture of the orig
 **New in `BlueprintDisplay`** (at its end, nothing moved): `selectionThickness` and
 `selectionCenterOffset[3]`.
 
-## Chris, 2026-10-13 (through the renderer's chat): a tank's shell goes through the commander — found; the fix is the renderer's, with one new field from the engine
+## 2026-10-13 (through the renderer's chat): a tank's shell goes through the commander — found; the fix is the renderer's, with one new field from the engine
 
 The simulation stops the shell where it should. Checked on his own game (the one of 20:52, played back from
 its recorded stream: all 853 sound lines equal the live game's): 64 tank shells came at the commander, every
@@ -1972,7 +1972,7 @@ in the original (the guard task reads the same flag); ours' assisting factory st
 For your driver: `moho64 --orders` has a line `<tick> info <unit id> <key> <value>` now (an info pair as the
 interface sends it), beside `<tick> lua <one line>`.
 
-## Chris, 2026-10-13 (through the renderer's chat): "the acu is not aiming properly and shooting the tanks" — fixed
+## 2026-10-13 (through the renderer's chat): "the acu is not aiming properly and shooting the tanks" — fixed
 
 A commander's gun missed everything that was not where it had first aimed. Rebuilt headless (the same session and
 seed as his game, ten of his tanks set round the AI's commander): it killed the first tank, then fired at the
@@ -2042,7 +2042,7 @@ you see yourself.
 
 The Reclaim order's task was a shorter form of the original's. It is now CUnitReclaimTask state by state
 (read at 0x61f000; `TickPropReclaim` in src/sim/build.cpp carries both a prop and a unit), and the three things
-Chris saw come from that.
+the tester saw come from that.
 
 **a. The walk.** The original's rule, now ours: the builder must be within MaxBuildDistance of the target,
 measured as the distance between the two centres LESS the larger side of the builder's footprint LESS the larger
@@ -2109,7 +2109,7 @@ comes into view. That is the original's way of handling a reclaim on something t
 may be gone. So a click on bare ground in view does nothing at all in the original.
 
 Ours used to hand such an order to an old fallback ("go to the target and end there"), which is where the
-commander's odd standing came from. Now `TickReclaim` does the original's thing. The beam Chris saw I cannot
+commander's odd standing came from. Now `TickReclaim` does the original's thing. The beam the tester saw I cannot
 place from here: no reclaim had started on the simulation's side (OnStartReclaim is only called with a target
 in range), so if a beam shows again on an order WITH an entity that does not get reclaimed, send me the unit
 and prop ids and the beat.
@@ -2146,14 +2146,14 @@ tick from 41 to 51, one per beat, so it can never happen. I have not seen the or
 eyes, and I cannot tell from the code how often it wins; the bound of 50 against a warp that ends at 52 looks
 like a slip in FAF's script more than a design.
 
-What I would do, and it is yours and Chris's to decide since it is the interface's behaviour: give Chris what
+What I would do, and it is yours and the to decide since it is the interface's behaviour: give the tester what
 he expects (the commander selected with its build menu as the warp ends), for example by letting that loop's
 last try come after the commander is free, and list it as a deviation from the script as written. Nothing to
 change on the simulation's side.
 
 ## ui 17: a building can be set inside another building's skirt — fixed
 
-Chris is right, and the original tests exactly what he says: skirt against skirt. Read in the exe: the site test
+the tester is right, and the original tests exactly what he says: skirt against skirt. Read in the exe: the site test
 (0x720d90, asked by the engineer's build task just before it creates the unit, 0x5f7aec, and by
 `CAiBrain::CanBuildStructureAt` 0x57cbb0) calls 0x720770, which takes every unit that is not mobile from the
 collision grid around the new building's skirt rect and refuses the site when that unit's skirt rect meets the
@@ -2177,7 +2177,7 @@ Three things to know:
 - One quirk of the original is kept: the candidates come from the collision grid's 4 by 4 cells around the new
   skirt, and a standing building is filed there by its collision box, not its skirt. A skirt that reaches into
   the new one from a building whose box lies wholly in another cell is not found. With the stock buildings'
-  sizes this can only happen at the outer 1.5 of a factory's skirt and only for certain alignments; if Chris
+  sizes this can only happen at the outer 1.5 of a factory's skirt and only for certain alignments; if the tester
   finds a spot where a generator still goes one step into a factory's square, that is this, and the original
   does the same there.
 - Not built: the original also keeps a new skirt off the AI brain's own pending build plans (brain+0x98). That
@@ -2260,7 +2260,7 @@ diameter). And +0x564 is read by the world view at 0x853f56, a plain circle of M
 selected builder in the "buildanchored" mode. My two points below about the ring at 10 and "none of these" are
 therefore wrong; the offsets and block starts above stand.
 
-**For Chris's picture** (your reading, with the blueprint's numbers beside it; the scale is 1 : 1, the
+**For the picture** (your reading, with the blueprint's numbers beside it; the scale is 1 : 1, the
 commander's OmniRadius is 24):
 
 - The ring at 10 is `Economy.MaxBuildDistance` (10 on uel0001), as you took it. But by the table above the
@@ -2303,7 +2303,7 @@ interface's enhancement button; please run them.
 
 ## ui 14: what the original's interface sends with a group's order — from about 1,250 orders of the 13 replays
 
-Taken from the command streams of the lab's thirteen replays (all played by Chris in the original's own
+Taken from the command streams of the lab's thirteen replays (all played by the tester in the original's own
 interface), with `engine-ref\replay_dump.py` and a count over all of them. Not read from the exe's interface
 code: where the data does not decide, I say so.
 
@@ -2873,7 +2873,7 @@ bool capturable = true, reclaimable = true;              // what SetCapturable /
 
 The thirteen test replays keep their marks (the list is only kept when asked for).
 
-## visuals (relayed by Chris, 2026-10-12): scenery under a new building — it is already removed, by FAF's script
+## visuals (relayed by 2026-10-12): scenery under a new building — it is already removed, by FAF's script
 
 No engine change is needed, and none would be right: the game's own script does it, and the engine runs
 that script.
@@ -3385,7 +3385,7 @@ a game against the classic AI) was a Lua VM bug the new AI code exposed; fixed (
 
 ## render 5: standing request to merge `render` into `main` — accepted
 
-Chris confirmed it (2026-10-12): the engine track merges `origin/render` into `main` at its convenient
+the tester confirmed it (2026-10-12): the engine track merges `origin/render` into `main` at its convenient
 stops, without a pull request, after checking that only `render/` and `docs/render-*` paths differ. The
 interface track merges its own branch. First merge: 2026-10-12, `render` at 2b92b8a (commit 3934213).
 

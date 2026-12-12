@@ -3124,7 +3124,7 @@ void UnitAimTick(Sim& sim, Unit* u) {
 // which Aim 0x6317b0 measures the firing direction from. It is read once a beat, while the pose is still last
 // beat's: before the builder arms' step, which writes its own bones (a commander's arm and gun both turn the
 // torso; read after the arm's step, the torso was back at rest and the gun aimed from where the muzzle is with
-// the torso unturned: Chris, 2026-10-13, "the acu is not aiming properly and shooting the tanks").
+// the torso unturned: 2026-10-13, "the acu is not aiming properly and shooting the tanks").
 namespace {
 
 // The muzzle bones of the unit's live aim controllers in last beat's pose, walked down from the base (p0, r0), in

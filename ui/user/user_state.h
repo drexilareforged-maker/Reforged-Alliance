@@ -96,7 +96,7 @@ class UserState {
   struct Config {
     // The game version this state's GetVersion() names ("1.5.<it>", ScriptState::gameVersion): a game's interface the
     // session's own (Sim::gameVersion: a replay the one it was recorded with); 0, the front end's: the version new
-    // games are made with (NewGameVersion, 3840 since 2026-11-04; Chris: the menus show it too).
+    // games are made with (NewGameVersion, 3840 since 2026-11-04; the menus show it too).
     int gameVersion = 0;
     std::vector<std::string> hookDirs;  // the init file's `hook` table
     std::vector<std::string> protocols;  // the init file's `protocols` table (the schemes OpenURL may open)
@@ -279,7 +279,7 @@ class UserState {
     const char* takingFor = "remaster_photo_mode";
   };
   PhotoModeState photoMode;
-  // The follow camera (ours, Chris's approval of 2026-10-23: worldview.cpp FollowCamFrame, its frame
+  // The follow camera (ours, the approval of 2026-10-23: worldview.cpp FollowCamFrame, its frame
   // /moho64ui/lua/followcam.lua): on, the unit it follows (an entity id), where its picture lies in the window (x, y,
   // width, height; shown: its frame is on the screen), the unit's place and heading as last seen (`seen`: there is one),
   // the interface clock when the unit was lost (-1 while it is there), and the camera made from it each frame.
@@ -333,6 +333,9 @@ class UserState {
   // simulation's copies made at each sync point (the engine's SyncSnapshots, sim/sim_snapshot.h: the same code, exact),
   // so no wait for a running beat; through LiveSim only until the first copy exists. False: no such blueprint / none.
   bool BuildSite(const std::string& blueprint, const float at[3], float site[3], bool* canBuild);
+  // [engine] (F-ui-085) the ground's and the surface's height at (x, z), from the sync point's placement copy (false:
+  // no simulation, no copy yet, or off the map)
+  bool TerrainHeights(float x, float z, float* terrain, float* surface);
   // (armyMask: 0 every prop; else a wreck none of those armies has seen is passed over: the option "Wrecks appear
   // only once seen", LookSettings::wrecksOnceSeen)
   bool Reclaimable(const float at[3], float within, ReclaimableView* out, uint32_t armyMask = 0);
@@ -418,7 +421,7 @@ std::string AutoCrashReport(lua_State* L, std::string* why);
 void RegisterReportBindings(lua_State* L);
 void LoadPrefs(lua_State* L, const std::string& file);
 // Take over the original game's profiles once, when our preferences file does not exist yet
-// (Chris's decision, 2026-10-12: take over the player's existing profile once, on first start; read
+// (the decision, 2026-10-12: take over the player's existing profile once, on first start; read
 // his Game.prefs, never write it): `source` (the original's Game.prefs) is read, never written, and of each
 // profile with a name only Name, options, UserKeyMap, UserDebugKeyMap, UserKeyMapName and
 // UserKeyActions go into this state's preferences, with profile.current. Nothing else of it (no
@@ -609,7 +612,7 @@ struct DisplayMode {
   // The screen the live window is on (its middle), as last looked at (after it opened and after each change of
   // mode); -1 without a window.
   int windowScreen = -1;
-  // The framed window's place in the preferences (ours, Chris 2026-11-13: "a remembered window place"; the keys are
+  // The framed window's place in the preferences (ours, 2026-11-13: "a remembered window place"; the keys are
   // the original's, Windows.Main.x / y / width / height / maximized, of which it writes the size and "maximized",
   // 0x8cdd40, and only reads the corner, 0x8d0bdc). `placeKept`: this run opens its window by them and writes them
   // when the window goes (a live window whose mode the command line left free: main.cpp; run_window.cpp).
@@ -620,7 +623,7 @@ DisplayMode& Display();
 // The window's place from the preferences into Display(): Windows.Main.width / height (both there: the window's
 // size, the original's read at 0x8d09ee; else what it was), x / y (placeKnown when both are there), maximized.
 void ReadWindowPlace(lua_State* L);
-// Alt+Enter (ours, Chris 2026-11-13): the other display mode, as if the player had chosen it as the Options'
+// Alt+Enter (ours, 2026-11-13): the other display mode, as if the player had chosen it as the Options'
 // Primary Adapter: a full screen on screen `screen` of Display()'s list (the one the window is on), or a window.
 // The profile's option follows (and the Secondary Adapter's list), unless the command line chose the mode.
 void TogglePrimaryMode(lua_State* L, bool toFull, int screen);
@@ -634,7 +637,7 @@ int ScreenOfModeKey(const std::string& key, int ownAdapter);
 // 0x8d37c0; FAF's options.lua sends it whenever the primary's choice changes). Each gives its default.
 void SetupPrimaryAdapterSettings(lua_State* L);
 void SetupSecondaryAdapterSettings(lua_State* L, bool windowed);
-// The program's own looks, each a player's choice in the game's Options menu (Remastered tab; Chris,
+// The program's own looks, each a player's choice in the game's Options menu (Remastered tab; the tester,
 // 2026-10-15: "The new looks will go into options menu for each player"). The options send them
 // as console commands (remaster_effects, remaster_effects_quality, remaster_tracers,
 // remaster_rich_ground, remaster_snow_tracks; keymap.cpp), and the game's picture takes them
@@ -650,23 +653,23 @@ struct LookSettings {
   // request 30). It needs one sample a pixel: on, the Anti-Aliasing gives way (SceneSamples), from the next
   // map loaded as that setting. Off as at first.
   bool temporalUpscale = false;
-  // The lighting upgrade's four switches (the renderer's request 31; Chris, 2026-10-17: all of it in, bundled
+  // The lighting upgrade's four switches (the renderer's request 31; 2026-10-17: all of it in, bundled
   // to keep the menu short), each one WorldPicture call: Atmosphere (light in the air, volumetric clouds, the
   // sky from the atmosphere's tables; needs a time of day), Soft Shadows (with contact shadows), Ray Tracing
   // (bounce light and reflections, the reflections from the next map loaded; only where the card can) and
   // Weather Effects (lit rain and snow, rain's splashes; each unit's own snow, in the renderer's bundle). ON by
-  // default (Chris, 2026-10-18: every remastered look on at its highest, "if they can't handle it they lower it";
+  // default (2026-10-18: every remastered look on at its highest, "if they can't handle it they lower it";
   // ray tracing only where the card can: the renderer leaves it out elsewhere).
   bool atmosphere = true, softShadows = true, rayTracing = true, weatherEffects = true;
   // Ground Detail (the renderer's request 33): grass near the camera, pressed flat round units and buildings; later
   // the remastered ground's decals and battle scars; deep tracks and wildlife (the renderer's bundle). ON by default.
   bool groundDetail = true;
-  // Frame Generation (the renderer's request 34; Chris's list of 2026-10-17, item 7): AMD's FSR 3 frame generation,
+  // Frame Generation (the renderer's request 34; the list of 2026-10-17, item 7): AMD's FSR 3 frame generation,
   // a picture made between each two drawn ones (twice the frames shown, a little more delay). Needs one sample a
   // pixel, as FSR 3's upscaler: with the Anti-Aliasing on it does nothing (its tooltip says so). Off: a speed
-  // trade-off, not a look (Chris, 2026-10-18), as the two upscalers.
+  // trade-off, not a look (2026-10-18), as the two upscalers.
   bool frameGeneration = false;
-  // Water Ripples (the renderer's World::waterRipples, render/ripples.h; Chris's next looks of 2026-10-17): shells
+  // Water Ripples (the renderer's World::waterRipples, render/ripples.h; the next looks of 2026-10-17): shells
   // landing in the water, ships, hover units and units wading leave rings and wakes that spread and die out. The
   // Remastered Preset turns it on with Weather Effects (High and Ultra). ON by default.
   bool waterRipples = true;
@@ -681,11 +684,11 @@ struct LookSettings {
   // energyShields): shields that look like energy. Hidden Unit Outlines (WorldPicture::SetHiddenOutlines): units
   // seen behind trees and cliffs, only what the player may see, none in the Original look. All ON by default.
   bool battleEffects = true, energyShields = true, hiddenOutlines = true;
-  // Unit Glow Colour (the renderer's request 50, Chris 2026-10-28; World::lampsTeamColour): a unit's own faint glow in
+  // Unit Glow Colour (the renderer's request 50, 2026-10-28; World::lampsTeamColour): a unit's own faint glow in
   // its army's colour (true, the default: Team colour) or in its faction's own (Faction colour: UEF blue for a red
   // player's units). Console remaster_lamp_colour team|faction.
   bool lampsTeamColour = true;
-  // Wrecks Appear Once Seen (ours, Chris 2026-11-13; OFF by default = the original's and FAF's way: a wreck made out
+  // Wrecks Appear Once Seen (ours, 2026-11-13; OFF by default = the original's and FAF's way: a wreck made out
   // of sight shows under the fog at once and the reclaim cursor and labels answer over it). On: a unit's wreck is in
   // the picture (the renderer's WorldPicture::SetWrecksOnceSeen), under the reclaim cursor and among FAF's reclaim
   // labels only once the focus army or an ally has had its place in sight (the engine's PropSeenBy and
@@ -693,14 +696,14 @@ struct LookSettings {
   // own wrecks and a death's scorch and smoke are never held back; an observer sees everything. Console
   // remaster_wrecks_once_seen 0|1.
   bool wrecksOnceSeen = false;
-  // Allies' Pause Marks (ours, Chris 2026-11-13: "I don't think I should be able to see what allies pause", then, told
+  // Allies' Pause Marks (ours, 2026-11-13: "I don't think I should be able to see what allies pause", then, told
   // that the original marks them too, "yeah lets make it an option"): the pause mark on allies' paused or switched-off
   // units as on one's own (true, the default: the original's icon pass marks every unit of an allied army, 0x85bd99
   // IArmy::IsAlly) or on the focus army's own units only. The renderer's WorldPicture::SetAlliesPauseMarks (his answer
   // to ui request 54, render e4a967c1; the mark itself now sits on the unit's icon place as the original's). Console
   // remaster_allies_pause_marks 0|1.
   bool alliesPauseMarks = true;
-  // Wreck Poses (the renderer's request of 2026-11-17, render 7b30aa05, with the engine's batch 173; by Chris's rule
+  // Wreck Poses (the renderer's request of 2026-11-17, render 7b30aa05, with the engine's batch 173; by the rule
   // that a look is a player's option): a unit's wreck keeps the pose its unit died in, as in the original (true, the
   // default: a tank's turret stays turned, a walker lies as it fell), or every wreck in its resting pose (false, as
   // the remaster drew them until then). The renderer's WorldPicture::SetWreckPoses. Console remaster_wreck_poses 0|1.
@@ -713,13 +716,13 @@ struct LookSettings {
   // Vanilla game (GameSession::DisplayModelsWanted). Console reforged_display_model <option> 0|1; the Options' Video tab,
   // Fatboy Model (ui/data/stock/hook/lua/options/options.lua).
   std::vector<std::string> displayModels;
-  // Land Mirrored in Water (the renderer's WorldPicture::SetStrongWaterMirror, render 507b42ca; Chris to the renderer,
+  // Land Mirrored in Water (the renderer's WorldPicture::SetStrongWaterMirror, render 507b42ca; the tester to the renderer,
   // 2026-11-17: "Yes, default on"; an option by his rule that a new look keeps the earlier way): without ray tracing
   // the water mirrors land and rocks strongly, as the ray-traced mirror does (true, the default), or as the remaster
   // drew it until then, mostly the sky (false). With ray tracing on it changes nothing. Console
   // remaster_land_mirror 0|1.
   bool strongWaterMirror = true;
-  // Vapour Contrails (the renderer's World::ribbons.contrailVapour, render 74a8c0c7 [contrailvapour]; Chris, 2026-11-20:
+  // Vapour Contrails (the renderer's World::ribbons.contrailVapour, render 74a8c0c7 [contrailvapour]; 2026-11-20:
   // "Yes add the option for contrails"; an option by his rule that a new look keeps the earlier way): an aircraft's
   // contrail is drawn as vapour: pale, lit by the hour's sun or moon as a thin cloud is, lighting nothing (true, the
   // default: the look since that render), or as the remaster drew it until then: a bright trail by the tracers' rule,
@@ -736,37 +739,37 @@ struct LookSettings {
   // render; needs shadows, the modern look and the surround's detail), or none as before (false). In no preset;
   // 0.12 ms of the card a frame at most (the renderer's measure). Console remaster_outside_shadows 0|1.
   bool outsideShadows = true;
-  // Head Lamp Colour (the renderer's request 78, Chris's test of 2026-11-13 on the redone units' head lamps: "option
+  // Head Lamp Colour (the renderer's request 78, the test of 2026-11-13 on the redone units' head lamps: "option
   // for either or follow the color of your team color is best"; World::headLampColour): 0 White (as the units' files
   // have them: a flashlight's warm white), 1 Faction (the faction's own colour: the UEF's blue), 2 Team (the army's
-  // colour: the default here, Chris's "is best"; the renderer's own default is 0). The lamps are the remaster's: the
+  // colour: the default here, the "is best"; the renderer's own default is 0). The lamps are the remaster's: the
   // original's units have none. Console remaster_head_lamp_colour white|faction|team (0|1|2).
   int headLampColour = 2;
-  // Scorch Glow (the renderer's HotMetal::softScorch, render 5d77cf6; Chris: the remastered look the default, the old one
+  // Scorch Glow (the renderer's HotMetal::softScorch, render 5d77cf6; the remastered look the default, the old one
   // kept): a death's fresh scorch on the ground with hot metal on: soft (true, the default: a deep-red bed with bright
   // cracks) or bright (the earlier orange-hot sheet). Console remaster_scorch soft|bright.
   bool softScorch = true;
-  // The renderer's looks from Chris's big test of 2026-11-01 (render/world.h), each a player's option with the earlier
-  // look kept as Off (Chris: new looks are player options, the original's way kept); all ON by default, in no preset
+  // The renderer's looks from the big test of 2026-11-01 (render/world.h), each a player's option with the earlier
+  // look kept as Off (new looks are player options, the original's way kept); all ON by default, in no preset
   // level (corrections of the remastered look, not quality steps). On the world each frame (WorldLooks):
   //  - oceanGlitter (water.ocean.glitter): the sun's glitter off the sea worked out from the waves' true slopes, a soft
   //    path of light; off: the field of single bright pixels as before. Console remaster_ocean_glitter 0|1.
-  //  - seaSparkle (water.ocean.nearSparkle 1 / 0, render 03fc92c; Chris's pick for "whitecaps only far away"): the
+  //  - seaSparkle (water.ocean.nearSparkle 1 / 0, render 03fc92c; the pick for "whitecaps only far away"): the
   //    steepest wave faces looked down on catch the sky, so small glints show where the camera looks too; off: as
-  //    before. OFF unless chosen (renderer 7617828, Chris 2026-11-06: the sea is better without it); on = 0.3.
+  //    before. OFF unless chosen (renderer 7617828, 2026-11-06: the sea is better without it); on = 0.3.
   //    Console remaster_sea_sparkle 0|1.
-  //  - unitDetail (World::unitDetail 1 / 0, render 5ee436a; Chris, a factory's side 'feels too low res'): a grain finer
+  //  - unitDetail (World::unitDetail 1 / 0, render 5ee436a; the tester, a factory's side 'feels too low res'): a grain finer
   //    than a texel in a remastered unit's paint and relief where its textures are magnified (the nearest zoom only;
   //    none at play zoom); off: as before. Console remaster_unit_detail 0|1.
-  //  - cloudLayout (World::clouds.mix 0 / 1 / 2; render b6e66de, request 56, Chris 2026-11-06; the third value render
-  //    135feb4a, request 75, Chris 2026-11-11): the 3D clouds' Cloud Layout. 1 Mixed, at random places and of mixed
-  //    sizes (the default; Chris tuned it on 2026-11-09, untouched); 0 Even, in rows of one size, as before; 2 Varied,
+  //  - cloudLayout (World::clouds.mix 0 / 1 / 2; render b6e66de, request 56, 2026-11-06; the third value render
+  //    135feb4a, request 75, 2026-11-11): the 3D clouds' Cloud Layout. 1 Mixed, at random places and of mixed
+  //    sizes (the default; the tester tuned it on 2026-11-09, untouched); 0 Even, in rows of one size, as before; 2 Varied,
   //    clouds of more sizes in a fair sky (wide masses, middling clouds, few of the smallest, clearer sky between).
   //    Only with the 3D clouds (Atmosphere). Console remaster_cloud_layout 0|1|2 (or even|mixed|varied).
-  //  - stormCells (World::stormCells, render 309e718, request 57; Chris 2026-11-06 "Yes, keep it"): a storm's clouds in
+  //  - stormCells (World::stormCells, render 309e718, request 57; 2026-11-06 "Yes, keep it"): a storm's clouds in
   //    towering cells (Storm Clouds: Cells); off = Plain, the storm as before. Only with the 3D clouds (Atmosphere).
   //    Console remaster_storm_clouds 0|1.
-  //  - starryNight (World::starryNight, render acf9384, request 58; Chris 2026-11-07: "a beautiful starry night"):
+  //  - starryNight (World::starryNight, render acf9384, request 58; 2026-11-07: "a beautiful starry night"):
   //    the night sky deep and starry, the band and the moon's halo (Night Sky: Starry); off = Plain, as before.
   //    Console remaster_night_sky 0|1.
   //  - shoreSoak (water.shoreSoak): the bed under the shallows drawn soaked as the wet beach; off: as before.
@@ -806,17 +809,17 @@ struct LookSettings {
   // Console remaster_shield_opacity 0..1.5 (the Options' Shield Opacity sends its percent / 100).
   float shieldOpacity = 1.0f;
   float unitGlow = 0.75f, sharpen = 0.5f;
-  // Haze & Mist (ours; Chris on the menu flight's dusk, 2026-11-09: "mist/haze should be an option we can adjust like
+  // Haze & Mist (ours; the tester on the menu flight's dusk, 2026-11-09: "mist/haze should be an option we can adjust like
   // unit glow"; the renderer's World::hazeMist, its answer to request 50): how much of the clear weather's haze and
   // mist the modern look shows, 1 as made, 0 clear air, up to 2. The weather's own fog, storm and snowfall stay, and
   // the original look has none of it. A taste setting: no preset level sets it. Console remaster_haze_mist 0..2.
   float hazeMist = 1.0f;
-  // Colour Vision (ours, the Interface tab; Chris, 2026-10-23): the armies' colours as the player SEES them replaced by
+  // Colour Vision (ours, the Interface tab; 2026-10-23): the armies' colours as the player SEES them replaced by
   // a palette that stays apart for a kind of colour blindness: 0 Off (the original's colours), 1 Deuteranopia,
   // 2 Protanopia, 3 Tritanopia, 4 High Contrast (session_bindings.cpp, ColorVisionColor). Only what is shown changes:
   // the simulation keeps its army colours, so a replay is the same with it on or off.
   int colorVision = 0;
-  // Menu Background (ours, the Interface tab; Chris approved 2026-11-08, docs/ui-menuflight.md): what plays behind the
+  // Menu Background (ours, the Interface tab; the tester approved 2026-11-08, docs/ui-menuflight.md): what plays behind the
   // main menu, 0 Remastered Flight (the live battle over Seton's Clutch Remastered: app/menu_flight.h, the default),
   // 1 Original Dusk (the menu's background as before: stock Seton's in the evening), 2 Still (one picture, the lightest).
   // Menu Battle Sound: the flight's battle heard from afar (true: Distant) or not (false, the default: music only, the
@@ -834,12 +837,12 @@ struct LookSettings {
   // with a near cutoff +0x84 comes in the other way over L f .. L). Kept for the picture: the renderer's decals fade
   // their own way for now (render/decals.cpp, the last fifth; the ui's request to the renderer).
   float decalFadeFraction = 0.5f;
-  // The Photographic Look (the renderer's World::photoLook, render/photo_look.h; Chris, 2026-10-18: "an option in
+  // The Photographic Look (the renderer's World::photoLook, render/photo_look.h; 2026-10-18: "an option in
   // game as in you can choose which one you want"): 0 off (today's picture), 1 Natural (the adapting eye and the lens
   // touches with today's colours: the grade "plain"), 2 Film, 3 Warm, 4 Cold War (the graded looks). A style pick, not
-  // a quality step: Off unless chosen (the renderer's proposal, told to Chris), in no preset. Modern look only.
+  // a quality step: Off unless chosen (the renderer's proposal, told to the tester), in no preset. Modern look only.
   int photoLook = 0;
-  // The Season (the renderer's WorldPicture::SetSeason, render/season.h; Chris, 2026-10-18: seasons as a player's
+  // The Season (the renderer's WorldPicture::SetSeason, render/season.h; 2026-10-18: seasons as a player's
   // option, visuals' autumn art for SETONS_R): 0 Summer (today's), 1 Autumn (where the map has an autumn look: its
   // ground, plants and props in autumn art, leaves in the wind, autumn weather). A style pick: Summer unless chosen,
   // in no preset; the picture's alone (the simulation keeps the map's blueprints), taken when a map opens.
@@ -847,7 +850,7 @@ struct LookSettings {
   // Whether the graphics card can ray trace (WorldPicture::RayTracingSupported, asked after a picture opened,
   // the menu's or a game's): -1 not known yet, 0 no, 1 yes.
   int rayTracingSupported = -1;
-  // The game's own graphics settings (its Video tab; Chris, 2026-10-15: they drive the renderer's
+  // The game's own graphics settings (its Video tab; 2026-10-15: they drive the renderer's
   // switches and mean what they say): graphics_Fidelity 0..2 (Low: no ambient occlusion, plain
   // ground), shadow_Fidelity 0..3 (Off: none; Low, Medium: the sun's; High: the lamps' too),
   // SC_AntiAliasingSamples (the scene's samples 1 / 2 / 4, from the next picture made),
@@ -859,16 +862,16 @@ struct LookSettings {
   bool selectAnything = false, debugAltClick = false;
   // The samples a pixel the scene is drawn with: the player's Anti-Aliasing, or 1 under FSR 3.
   // (frame generation too: the renderer makes frames between only at one sample, world.cpp; with MSAA on it did
-  // nothing, Chris's big test 2026-11-01, render request 52)
+  // nothing, the big test 2026-11-01, render request 52)
   int SceneSamples() const { return temporalUpscale || frameGeneration ? 1 : sceneSamples; }
   float meshDetail = 1.0f;
   // ren_MipSkipLevels 0..2 (the game's Texture Detail: High 0, Medium 1, Low 2): the largest sizes
   // of each big texture left out, from the next picture made (WorldPicture::SetTextureDetail).
   int textureDetail = 0;
-  // "Graphics API" (Chris, 2026-10-15): Vulkan in place of Direct3D 12, the default; taken when a
+  // "Graphics API" (2026-10-15): Vulkan in place of Direct3D 12, the default; taken when a
   // picture is made (WorldPicture::SetVulkan before Open).
   bool vulkan = false;
-  // "Look" (Chris's rule: every new look is a player's option, the original's way included): the
+  // "Look" (the rule: every new look is a player's option, the original's way included): the
   // renderer's original look of lighting, sky, water, ground shading, unit shaders, glow and the
   // build look all together (World::look, the viewer's key L), at once; the other looks stay apart.
   bool originalLook = false;
@@ -964,14 +967,14 @@ const std::string* CustomNameOf(lua_State* L, uint32_t id);
 std::string SelectionSetsText(lua_State* L, uint32_t id);
 bool AnyCustomNames(lua_State* L);
 bool AnySelectionSets(lua_State* L);
-// The frame rate the player's options ask for. Ours: "Frame Rate" in the Remastered tab (Chris,
+// The frame rate the player's options ask for. Ours: "Frame Rate" in the Remastered tab (the tester,
 // 2026-10-15, via the renderer track: "have options for all and default is vsync on"):
 // remaster_frame_rate vsync | uncapped | <frames a second>. The game's own two, "Vertical Sync"
 // (SC_VerticalSync) and "Frametime" (SC_FrameTimeClamp, the shortest frame in milliseconds),
 // set the same when changed in the menu. The window's loop keeps to it.
-// "Low Latency" beside it (the renderer's latency limiter, look 7 of Chris's list of 2026-10-17, render 0ed9975;
+// "Low Latency" beside it (the renderer's latency limiter, look 7 of the list of 2026-10-17, render 0ed9975;
 // WorldPicture::SetLowLatency on the window's pictures, WaitForNextFrame before each frame's input):
-// remaster_low_latency 0 | 1. ON by default (Chris, 2026-10-18: every new thing on; the renderer's ask).
+// remaster_low_latency 0 | 1. ON by default (2026-10-18: every new thing on; the renderer's ask).
 struct FramePacing {
   bool verticalSync = true;   // the screen's own rate
   double frameMs = 8;         // otherwise the shortest frame; 0: as fast as it goes
@@ -1047,7 +1050,7 @@ struct LongFrameLog {
   }
   // While a launch loads (GameSession: BeginLoad to FinishLoad): what the renderer noted off the frames' thread
   // (render/hitch_log.h: its pipelines made in the background, the map opening behind's models and textures), which a
-  // frame's line leaves out; summed by kind, the longest kept, for one line at the load's end (Chris's big test,
+  // frame's line leaves out; summed by kind, the longest kept, for one line at the load's end (the big test,
   // 2026-11-01: 51 s of load, ~2 s of it in the log). The window's thread alone.
   bool loading = false;
   struct Aside {
@@ -1072,7 +1075,7 @@ void LongFramesInWindow();
 bool OnMainThread();
 double BeatThreadGcMs();  // the Lua collections on the beats' thread so far, in ms (with MOHO64UI_LONG_FRAMES)
 // The graphics card's time per frame of a game's world picture, for the first-start graphics check (this program's
-// own, not the original's: ui/data/hook/lua/ui/game/gamemain.lua; Chris, 2026-10-18: "if the PC can't hold 60 fps,
+// own, not the original's: ui/data/hook/lua/ui/game/gamemain.lua; 2026-10-18: "if the PC can't hold 60 fps,
 // turn ray tracing off first, then step the preset down"). The game's script starts a measurement
 // (moho64ui_MeasureFrameCost) and reads its result (moho64ui_FrameCost). The window's loop gives it the card's time
 // of every frame of the game's picture it shows (WorldPicture::LastStats().gpuMs: the card's own, not the frame
@@ -1104,7 +1107,7 @@ std::string ArmyColorOf(lua_State* L, int army);
 // is in view); the place of the world under the mouse (false without a world view).
 void WorldCameraShowBox(lua_State* L, const float lo[3], const float hi[3], float seconds);
 // The cinematic camera for replays and the photo (worldview.cpp; ours, not the original's: the renderer's
-// CineCamera and TakePhoto, Chris's approval of 2026-10-17). The console's remaster_cinecam [on|off] (no word:
+// CineCamera and TakePhoto, the approval of 2026-10-17). The console's remaster_cinecam [on|off] (no word:
 // it turns over), in a replay only (in a game one plays it says so and does nothing): on, it takes over from the
 // main world view's camera, following the first selected unit when there is one; any camera input of the player's
 // or a script's move of that camera hands it back. remaster_photo: the world at twice the view's size, as a PNG in
@@ -1115,7 +1118,7 @@ void CinePhotoCommand(lua_State* L, const std::string& rest = std::string());
 void CameraLodCommand(lua_State* L, const std::string& rest);
 // UI_TrackUnit <camera> ... (worldview.cpp): each named camera follows the selection, or lets go (the original's).
 void TrackUnitCommand(lua_State* L, const std::string& rest);
-// The photo mode (worldview.cpp; ours, not the original's: Chris's approval of 2026-10-18, the visuals session's look
+// The photo mode (worldview.cpp; ours, not the original's: the approval of 2026-10-18, the visuals session's look
 // 7). The console's remaster_photo_mode [on|off] (no word: it turns over; the key "Photo mode", Alt-P at first), in a
 // game or a replay: a free camera, the picture's own time of day, weather and lens, and photos up to four times the
 // screen's size; in a game one plays alone and in a replay the game pauses meanwhile. While it is open the photo

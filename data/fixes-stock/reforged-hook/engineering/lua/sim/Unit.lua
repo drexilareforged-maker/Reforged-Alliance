@@ -1,12 +1,13 @@
 -- [supcom-fork] (2026-12-11, builder fact) Assisting engineers join the task, not the builder (the clean-room notes
 -- F-sim-301). A Reforged hook (package "engineering": the engine joins it to the end of /lua/sim/Unit.lua only in a
 -- Reforged game, after the packages before it in name order). Unit becomes a class of its own made from the one it finds.
---   * An engineer that starts to reclaim: every engineer assisting it (guarding it; not INSIGNIFICANTUNIT) that is
---     repairing it, or that has no work of its own, has its orders cleared, is given a reclaim order on the same
---     target and then its assist order on the engineer again. (The game's guard helps a builder's construction and
---     repairs a damaged builder, but never helps a reclaim: an assister stood by or went on repairing.)
---   * A damaged engineer that starts a construction: every assister repairing it is given, the same way, a repair
---     order on the unit being built and then its assist order again.
+--   * An engineer that starts to reclaim: every engineer assisting it (guarding it; not INSIGNIFICANTUNIT) that is in
+--     the Repairing state has its orders cleared, is given a reclaim order on the same target and then its assist
+--     order on the engineer again. An assister that is idle, building or reclaiming is left as it is. (The game's
+--     guard helps a builder's construction and repairs a damaged builder, but never helps a reclaim: a repairing
+--     assister went on repairing.)
+--   * A damaged engineer that starts a construction: every assister in the Repairing state is given, the same way, a
+--     repair order on the unit being built and then its assist order again.
 --   * An engineer that starts to repair another engineer that is itself at work (building, repairing or reclaiming)
 --     helps with that work instead: its orders are cleared, it is given the work's order, and then its order on the
 --     engineer again (its assist order when it was assisting, else its repair order). A factory is no engineer: a
@@ -41,28 +42,26 @@ do
         end
     end
 
-    -- the engineers assisting `self` that take its new work: those repairing it, and (`idle`) those with no work
-    local function Assisters(self, idle)
+    -- the engineers assisting `self` that take its new work: those in the Repairing state
+    local function Assisters(self)
         local out = {}
         for _, g in self:GetGuards() or {} do
-            if Live(g) and g ~= self and Engineer(g) and not Ignored(g) and g:GetGuardedUnit() == self then
-                local f = g:GetFocusUnit()
-                if f == self or (idle and f == nil and not g:IsUnitState('Reclaiming') and not g:IsUnitState('Building')) then
-                    table.insert(out, g)
-                end
+            if Live(g) and g ~= self and Engineer(g) and not Ignored(g) and g:GetGuardedUnit() == self
+                and g:IsUnitState('Repairing') then
+                table.insert(out, g)
             end
         end
         return out
     end
 
     -- on the next tick, `self`'s assisters (as Assisters) are given its work, then their assist order again
-    local function Redirect(self, kind, target, idle)
+    local function Redirect(self, kind, target)
         self:ForkThread(function(self)
             WaitTicks(1)
             if not Live(self) or not target or target:BeenDestroyed() then return end
             local now, what = Work(self)
             if now ~= kind or what ~= target then return end
-            for _, g in Assisters(self, idle) do
+            for _, g in Assisters(self) do
                 IssueClearCommands({ g })
                 Give(g, kind, target)
                 IssueGuard({ g }, self)
@@ -74,7 +73,7 @@ do
         OnStartReclaim = function(self, target)
             self.ReforgedAssistReclaim = target
             local r = Before.OnStartReclaim(self, target)
-            if Engineer(self) and target then Redirect(self, 'reclaim', target, true) end
+            if Engineer(self) and target then Redirect(self, 'reclaim', target) end
             return r
         end,
 
@@ -103,7 +102,7 @@ do
                 end
             elseif self:GetHealth() < self:GetMaxHealth() then
                 -- a damaged engineer starts a construction: its repairing assisters help with it
-                Redirect(self, 'build', unitBeingBuilt, false)
+                Redirect(self, 'build', unitBeingBuilt)
             end
             return r
         end,

@@ -2986,7 +2986,7 @@ bool PodNearby(Sim& sim, Unit* u, BuildTask& t, TransportTaskData& d) {
   // The range is the pod's AI.GuardScanRadius (0x61dab8..0x61dac2: GetBlueprint, then ubp+0x460, the first field of
   // RUnitBlueprintAI; Economy.MaxBuildDistance is ubp+0x564). A Kennel's drone (XEA3204) sets none, so it has the
   // RUnitBlueprintAI default 25 (FAF's blueprints-units.lua leaves engineers' unset); the Hives set it equal to their
-  // MaxBuildDistance (15 / 20 / 25). Seen (Chris's big test, 2026-11-01): ours took MaxBuildDistance (default 5),
+  // MaxBuildDistance (15 / 20 / 25). Seen (the big test, 2026-11-01): ours took MaxBuildDistance (default 5),
   // so a Kennel's drone stayed docked while factories and constructions around the Kennel went on without it.
   const float R = GuardScanRadiusOf(u);
   const Vec3 p = u->position;

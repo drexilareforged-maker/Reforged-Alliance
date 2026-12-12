@@ -2,7 +2,7 @@
 -- hook of /lua/ui/game/tabs.lua). Run by work/ui3/checks/run_ui3_test.sh (Seton's Clutch, three armies): every kind of menu has
 -- Key Bindings, Notify Management and Scenario before the rows that leave the game; the Scenario row opens the window with the
 -- map, the objective, the players and the lobby's options in the lobby's words; Close and the key action close it; the key
--- action is registered; Restart Replay asks first. With ReforgedMode = 'vanilla': none of it.
+-- action is registered; Restart Replay asks once (the game's own question). With ReforgedMode = 'vanilla': none of it.
 -- Every check logs "TEST ok ..." or "TEST FAIL ..."; the last line is "TEST done: <n> failed".
 local failed = 0
 local function check(what, got, want)
@@ -99,6 +99,20 @@ ForkThread(function()
     WaitSeconds(0.5)
     check("Notify Management opens", import('/moho64ui/reforged/notifyscreen.lua').IsOpen(), true)
     import('/moho64ui/reforged/notifyscreen.lua').Open()
-    check("Restart Replay asks first", tabs.RemasterMenuAction('RestartReplay') == nil or type(tabs.RemasterMenuAction('RestartReplay')) == 'function', true)
+    -- Restart Replay asks once: the game's own question, and no question of ours before it
+    local G = getfenv(0)
+    local UIUtil = import('/lua/ui/uiutil.lua')
+    local realQuick, realLaunch = UIUtil.QuickDialog, G.LaunchReplaySession
+    local asked, launched = {}, 0
+    UIUtil.QuickDialog = function(parent, text, b1, c1, b2, c2) table.insert(asked, { text = text, c1 = c1 }) end
+    G.LaunchReplaySession = function() launched = launched + 1 end
+    local restart = tabs.RemasterMenuAction('RestartReplay')
+    check("the menu has the Restart Replay action", type(restart), 'function')
+    if restart then pcall(restart) end
+    check("Restart Replay asks one question", table.getn(asked), 1)
+    check("  the game's: are you sure you'd like to restart", asked[1] and string.find(LOC(asked[1].text), 'restart', 1, true) ~= nil, true)
+    if asked[1] and asked[1].c1 then asked[1].c1() end
+    check("  Yes starts the replay at once, with no second question", launched == 1 and table.getn(asked) == 1, true)
+    UIUtil.QuickDialog, G.LaunchReplaySession = realQuick, realLaunch
     done()
 end)

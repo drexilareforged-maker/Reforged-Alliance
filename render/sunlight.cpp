@@ -508,7 +508,7 @@ bool Sunlight::Drift(View* view, gfx::Texture cloudsOwn) {
   const float sy = std::max(c.sunDirection[1], 0.2f);
   const Vec3 at = placing_.cinematic ? placing_.Eye() : placing_.target;
   const float want = placing_.cinematic ? 3000.0f : std::min(placing_.distance * 2.5f + 400, 12000.0f);
-  // [driftsnap] (Chris's second test, 2026-11-04: "flicker when zooming in and out", at every zoom, under clouds) Its
+  // [driftsnap] (the second test, 2026-11-04: "flicker when zooming in and out", at every zoom, under clouds) Its
   // size on a ladder of rungs a quarter apart (400 x 1.25^k, the last 12000), the smallest that holds what is wanted, kept
   // until what is wanted outgrows it or would fit two rungs lower (a camera going to and fro does not swap rungs each
   // frame); and its middle on whole texels of that size.

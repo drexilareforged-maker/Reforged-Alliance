@@ -115,7 +115,7 @@ class Lights {
 
   float strength = 3.0f;      // how bright a flash of full ramp colour is
   float reach = 3.0f;         // a flash's radius, in sizes of its glow
-  // [calmflash] (Chris's 11-08 test, item 12: the picture dimming and brightening at night) the farthest a flash that is
+  // [calmflash] (the 11-08 test, item 12: the picture dimming and brightening at night) the farthest a flash that is
   // no explosion's reaches (a warp-in's, a factory's, a structure begun: the game draws these as a glow of `size`, and
   // a warp-in's is 35 - three times that lit everything within 105 of a commander, the whole picture lifting into a grey
   // wash for two seconds and falling back). Explosions keep their reach (a nuke lights the land round it).

@@ -129,7 +129,7 @@ end
 local Commands = {}
 
 Commands.help = function()
-    Note("Chat commands: /mute Name, /unmute Name, /muted, /notify on|off, /notify labels on|off, /notify screen, /report Name what happened, /ban Name days reason (admins), /recall, /all, /allies, /w Name text, /clear, /gift [Name], /giveres percent mass|energy [Name], /engineers")
+    Note("Chat commands: /mute Name, /unmute Name, /muted, /notify on|off, /notify labels on|off, /notify screen, /report Name what happened, /ban Name days reason (admins), /recall, /all, /allies, /w Name text, /clear, /gift [Name], /giveres percent mass|energy [Name], /engineers, /taunt N")
 end
 
 Commands.mute = function(rest)
@@ -322,6 +322,14 @@ Commands.engineers = function()
     Note(string.format("%d engineer%s selected", table.getn(picked), table.getn(picked) == 1 and '' or 's'))
 end
 
+-- /taunt N: the game's own taunt N, as "/N" (the same cooldown: one taunt in 15 seconds)
+Commands.taunt = function(rest)
+    if not ReforgedOnly() then return end
+    local _, _, n = string.find(rest or '', '^(%d+)%s*$')
+    if not n then return Note("/taunt N: sends taunt number N, as /N does") end
+    import('/lua/ui/game/taunt.lua').CheckForAndHandleTaunt('/' .. n)
+end
+
 -- what Tab completes, and what a command takes (for the hint)
 function CommandNames()
     local out = {}
@@ -332,7 +340,7 @@ end
 
 local Usages = { mute = 'Name', unmute = 'Name', notify = 'on | off | labels on | labels off | screen', report = 'Name what happened',
     ban = 'Name days reason', whisper = 'Name text', w = 'Name text', pm = 'Name text',
-    gift = '[Name]', giveres = 'percent mass|energy [Name]' }
+    gift = '[Name]', giveres = 'percent mass|energy [Name]', taunt = 'N' }
 function Usage(word)
     local key = Key(word)
     if not Commands[key] then return '' end

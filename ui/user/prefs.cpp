@@ -593,7 +593,7 @@ void LoadPrefs(lua_State* L, const std::string& file) {
   lua_settop(L, top);
 }
 
-// moho64ui_OriginalKeyBindings() (ours; Chris's third test, 2026-11-05: "import my FAF hotkeys"): the key bindings of
+// moho64ui_OriginalKeyBindings() (ours; the third test, 2026-11-05: "import my FAF hotkeys"): the key bindings of
 // the original game's current profile, from its own preferences file (FAF's; only read, as ImportPreferences reads it),
 // as {Name, UserKeyMap, UserDebugKeyMap, UserKeyMapName, UserKeyActions} (each that the profile has); nil and why when
 // there is no such file or profile. The key binding dialog's import button (our hook of keybindings.lua) offers them.

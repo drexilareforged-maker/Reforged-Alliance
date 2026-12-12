@@ -1,6 +1,6 @@
 # Smoke and fire lit properly (the next looks, item 2)
 
-Chris, 2026-10-17: "1-7 100% yes"; item 2 of the renderer's list ("The next looks" in render-lighting.md). Three options
+2026-10-17: "1-7 100% yes"; item 2 of the renderer's list ("The next looks" in render-lighting.md). Three options
 of the modern look, each off by default; off, the picture is the same pixel for pixel (the regression, both backends).
 Viewer flags in `render/main.cpp`; the code in `render/particles.*` (the smoke's lighting, six-way maps, heat shimmer),
 `render/smoke.*` (the smoke's shadow map), `render/lighting.h` (`SmokeShadowAt`, `SunShadow`), `render/world.cpp` (the
@@ -127,7 +127,7 @@ frames, their alpha taken as density and light marched through each frame from s
 rows, as a bake's), the first ten frames with a hot core in B's alpha.
 
 Unity's blog names a Blender add-on of its own that renders the six maps and the emission and packs the flipbooks
-(`unity_6way.py`); it was not looked at (its licence unknown, and it would be a download: Chris's call). The six lights
+(`unity_6way.py`); it was not looked at (its licence unknown, and it would be a download: the call). The six lights
 and the packing are a few lines of Blender's own Python, which the visuals session can write herself.
 
 ## Motion-vector blending between flipbook frames ([motionblend], 2026-11-04)
@@ -184,7 +184,7 @@ after: the helper's scratch folder (`_scratch/render/helpers/smoke/cmp/9_*.png`)
   fading at the edge; beyond it smoke casts none. At night the moon casts it, as it does the other shadows.
 - **The game's smoke textures carry their own shading**; lit smoke shades them again: dense dark smoke comes out a
   little darker on the whole (its sunny side about as before, its far side darker). Tuned by eye and by numbers on a
-  test column and two fights; Chris's eye is the judge.
+  test column and two fights; the eye is the judge.
 - **Heat shimmer** is seen only in motion (a still shows it as a pixel or two of difference); at most 2 pixels at 1080
   lines, each patch sized by its source, at most 3 units (an experimental's burning death with larger ones bent most of
   a close camera's picture). To look at in a playtest.

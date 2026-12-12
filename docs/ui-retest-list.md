@@ -1,6 +1,6 @@
 # The re-test panel and its list (ui, 2026-11-11)
 
-Chris's pick of 2026-11-09 (the review's idea 12, "What's new: try it"): a small panel of our own that reads the
+the pick of 2026-11-09 (the review's idea 12, "What's new: try it"): a small panel of our own that reads the
 re-test list, shows the items for the screen the player is on, and takes Pass / Fail / Skip and a short note into a
 file. This page is for whoever writes a list or starts a test session. The code: `ui/user/retest.h`,
 `ui/data/lua/retest.lua`; the tests: `ui/tests/retest.lua` with `ui/tests/retest_list.md`.
@@ -54,7 +54,7 @@ is the PC's clock at the click, Build the program that was running (`moho::Build
 ## What the panel does to the game
 - It takes no key: only its note line, once clicked, has the keyboard (Enter keeps the note, Escape gives the kept
   one back, a click elsewhere keeps it too). It never pauses the game.
-- A note may be 2000 characters long (200 until 2026-11-13: Chris's notes of that day's test were cut; the line
+- A note may be 2000 characters long (200 until 2026-11-13: the notes of that day's test were cut; the line
   shows its end while it is typed in).
 - While a dialog of the game holds the input (the Options dialog, the score screen), the panel's own controls still
   get the mouse (`maui/control.h` `overCapture`, set only while the panel is open): this is ours, the original gives

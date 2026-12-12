@@ -702,7 +702,7 @@ float4 Shade(VOut i, bool front) {
       c = (first.rgb + second) * first.a;
       alpha = 0.2;
     } else if (kind.y > 7.5 && kind13.z > 0.5) {
-      // [glitches] the remastered quantum gate's field (MeshRenderer::remasteredGate; Chris's big test: "Portal effect is too
+      // [glitches] the remastered quantum gate's field (MeshRenderer::remasteredGate; the big test: "Portal effect is too
       // lowres"): the original's look - streams of small blue and cyan blocks running across the field, pale violet bands
       // drifting through them, a cloudy shimmer over all - made at any size from where on the field a pixel is (the field's
       // own place, at rest), not from its 256-pixel texture stretched over the gate: each block's edges a pixel sharp at any
@@ -798,7 +798,7 @@ float4 Shade(VOut i, bool front) {
     // the texture's alpha and by how much of it is left (the instance says: its age's doing)
     float4 slab = albedoMap.Sample(samplerAniso, i.uv.xy);
     // (weak, and its lilac taken half way to a pale blue: several lie over each other at the level
-    // of the work, and what is being built must read through them - Chris, 2026-10-13)
+    // of the work, and what is being built must read through them - 2026-10-13)
     float3 pale = lerp(slab.rgb, float3(0.55, 0.75, 1.0), 0.5);
     float3 glow = look > 0.5 ? pow(max(pale, 0), 2.2) * 1.3 * (falling.w > 0 ? falling.w : 1) : pale;
     return float4(glow, slab.a * saturate(i.color.a) * 0.28);
@@ -1077,9 +1077,9 @@ float4 Shade(VOut i, bool front) {
     if (shielded) {  // its personal shield: light of its faction's shield along its outline, breathing slowly
       float3 tint = faction == 1 ? float3(0.35, 1.0, 0.75) : faction == 2 ? float3(1.0, 0.2, 0.12) : faction == 3 ? float3(0.95, 0.85, 0.55) : float3(0.25, 0.5, 1.0);
       float outline = pow(1 - saturate(dot(toCamera, N)), 3);  // (only where the surface turns away from the eye)
-      // ([pshield2] its rest glow halved, Chris 2026-11-08: "only when hit" - a hit lights it as before)
+      // ([pshield2] its rest glow halved, 2026-11-08: "only when hit" - a hit lights it as before)
       float3 glow = tint * ((0.02 + 0.5 * outline) * (0.8 + 0.2 * sin(time * 2.2)));
-      // [shieldhit] (Chris, 2026-11-09, the Dragonite's: "just needs to be off unless hit") a shield that shows only its
+      // [shieldhit] (2026-11-09, the Dragonite's: "just needs to be off unless hit") a shield that shows only its
       // hits: what it shows at rest - the light along its outline, its lattice - is there for the hit alone, twice as
       // strong at the hit (as strong as it was at rest before 2026-11-08) and gone with the square of the second's
       // rest, so that the whole shield is seen taking the hit and goes out again; from the hit a ring runs out over the
@@ -1087,7 +1087,7 @@ float4 Shade(VOut i, bool front) {
       float atRest = hitOnly ? 2 * (1 - hitAge) * (1 - hitAge) : 1;
       glow *= atRest;
       [branch] if (warping) {
-        // [warpin] (Chris, 2026-11-09: "warp-in in faction colours"; the visuals track's section 119, ask 2) a commander
+        // [warpin] (2026-11-09: "warp-in in faction colours"; the visuals track's section 119, ask 2) a commander
         // warping in is no shielded unit: its body is energy of its faction's colour that sets. Her sheet in place of the
         // shields' lattice, painted on the model at rest along the three axes as the lattice is, the sheet two and a half
         // world units across, its v up the upright faces so that the threads stand: they climb slowly (a third of a unit
@@ -1130,7 +1130,7 @@ float4 Shade(VOut i, bool front) {
         // model at rest and seen along the three axes, so it goes with the unit and its bones and shows
         // on every side; faint where the surface faces the eye (the paint must show), stronger toward
         // the outline, a little more where the sheet's patches drift, each cell on its own slow beat
-        // ([pshield2] Chris, 2026-11-08, the Dragonite's: "only when hit, and a finer mesh" - the sheet 2 units across, its
+        // ([pshield2] 2026-11-08, the Dragonite's: "only when hit, and a finer mesh" - the sheet 2 units across, its
         // cells finer, and the lattice at rest faint: a hit lights it as before)
         float3 q = i.rest * (1.0 / 2.0);  // (the sheet some 2 world units across: about 0.27 a cell)
         float3 w = pow(abs(normalize(i.restNormal)), 4);
@@ -1343,8 +1343,8 @@ float4 PS(VOut i, bool front : SV_IsFrontFace) : SV_Target {
       }
       return float4(tint * ((0.4 + 0.9 * rim + 0.4 * shimmer) * veilNight), saturate(0.25 * rim * (0.6 + 0.4 * shimmer) + 0.04 * shimmer));
     }
-    // ([ghostfaint] Chris, 2026-11-06: a queued building's ghost "should be more transparent": 0.22 + 0.5 at the edge before)
-    // ([ghostfaint] its outline softer: a bright rim on thin edges shimmered from frame to frame, Chris's re-test 2026-11-06)
+    // ([ghostfaint] 2026-11-06: a queued building's ghost "should be more transparent": 0.22 + 0.5 at the edge before)
+    // ([ghostfaint] its outline softer: a bright rim on thin edges shimmered from frame to frame, the re-test 2026-11-06)
     // ([ghostnight] its own light, of one strength: faint by day as asked, but in the night's picture, which is shown many
     // times brighter, a queued building's ghost stood as a solid bright green block (measured 2026-11-20: by day 1.3
     // times the grass beside it in the picture, at dusk 4.3, at night 6.5). It is a mark of the interface's, not a thing
@@ -2014,7 +2014,7 @@ void MeshRenderer::BuildRows(Entry* entry, float* rows) {
   const Pose& pose = entry->pose;
   float* out = rows + static_cast<size_t>(entry->rows) * 4;
   const float toModel = 1.0f / entry->model->scale;  // poses are in world units
-  // [upgradeflicker] (Chris's second test, 2026-11-04: "texture flicker on top of t1 factory upgrading to t2") the parts the
+  // [upgradeflicker] (the second test, 2026-11-04: "texture flicker on top of t1 factory upgrading to t2") the parts the
   // remaster adds to the simulation's skeleton (a factory's machinery: bones from MachinerySpec::simBones on) hide with the
   // bone they ride on. The simulation knows nothing of them, so its list of hidden bones never names them: the building a
   // factory is upgraded to stands in the factory's place with all its own bones hidden (StructureUnit.StartUpgradeEffects:
@@ -3076,7 +3076,7 @@ void MeshRenderer::DrawMotion(const View& view, const Mat4& now, const Mat4& bef
 }
 
 // [leftover] What sways, its motion's pipeline (kSwayMotionShader), made the first time it is wanted: by DrawSwayMotion, or
-// ahead of it ([prebuild] PrepareSwayMotion: World::PrepareAhead; the hitch log of Chris's second test had it 76 ms in the
+// ahead of it ([prebuild] PrepareSwayMotion: World::PrepareAhead; the hitch log of the second test had it 76 ms in the
 // game's first frame, as a game's load draws no motion). With the blasts' waves and plants that react in it, each off by
 // its constants. (Once made, CardPipelines asks for its variant for the card's lists too, as before.)
 void MeshRenderer::PrepareSwayMotion() {

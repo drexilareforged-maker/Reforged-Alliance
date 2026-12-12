@@ -1,5 +1,5 @@
 #pragma once
-// Winter water (World::winterWater; Chris, 2026-10-18: the shallows were a bright tropical turquoise beside white
+// Winter water (World::winterWater; 2026-10-18: the shallows were a bright tropical turquoise beside white
 // snow). While snow lies, the modern look's water goes over to a cold palette by how much lies (the view's
 // winterWater.x, World::Begin: from snowLying, smoothly, so a thaw brings the summer water back):
 //   - the water's colour: deep water a dark slate blue-grey, the shallows a muted grey-green; the water murkier

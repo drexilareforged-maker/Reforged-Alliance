@@ -54,7 +54,7 @@ class WorldPicture {
   // Makes an invisible window and a graphics device and loads the map. `vfs` must outlive this.
   // After UseWindow: the device draws into the host's window instead (no invisible window).
   bool Open(const moho::Vfs* vfs, const std::string& mapPath, std::string* error);
-  // [nodxc] (Chris, 2026-11-09; the interface's request 51) Whether the shader compiler is beside the program
+  // [nodxc] (2026-11-09; the interface's request 51) Whether the shader compiler is beside the program
   // (dxcompiler.dll, gfx.h's ShaderCompilerReady): false with one sentence for the player in `message`, naming the full
   // path it must be at. For a host to ask at its start, before it makes its window, and say so in a dialog of its own.
   // Without it Open fails with the same sentence as its error (no device is made: it used to go on with Direct3D's old
@@ -73,7 +73,7 @@ class WorldPicture {
   // REPORT and at the program's end, so that a line the renderer was half-way through printing is in the log.
   static void SetLogSink(void (*sink)(int level, const char* line));
 
-  // --- [devicelost] the graphics device lost, and made again (Chris, 2026-11-09, the review's A4) ---
+  // --- [devicelost] the graphics device lost, and made again (2026-11-09, the review's A4) ---
   // The card's device can go while a game runs: the driver is reset (another program's fault, or the card's: it happened
   // here on 2026-11-06, a bake beside the game), updated, or the card hangs. The game is the simulation's and is not
   // lost; what is, is everything made on the device. From the frame that notices it (the device says it once on stderr
@@ -120,7 +120,7 @@ class WorldPicture {
     int noticeWidth = 0, noticeHeight = 0;
   };
   RecoverNumbers LastRecoverNumbers() const;
-  // [notice] (the interface's request 52; Chris, 2026-11-11: yes) A picture for the player while RecoverDevice opens the map
+  // [notice] (the interface's request 52; 2026-11-11: yes) A picture for the player while RecoverDevice opens the map
   // again: in full screen there is no title bar, and without it the last frame stands still for the seconds the map takes
   // and nothing says why. `pixels`: `width` x `height` of them, row after row with nothing between the rows, each
   // 0xAARRGGBB with the colour already multiplied by its alpha, exactly as SetInterfaceLayer's (alpha 0: the dark ground
@@ -360,7 +360,7 @@ class WorldPicture {
   void SetLifeBarsOnEnemies(bool on);
   // [pausemark2] The game's pause mark (over a unit that is paused or has a toggle off) shows over the focus army's own
   // units and, as the original, over its allies' (ON at first); off: over its own units only. A player's option
-  // (Chris, 2026-11-13). The mark is centred on the unit's icon place, as the original draws it.
+  // (2026-11-13). The mark is centred on the unit's icon place, as the original draws it.
   void SetAlliesPauseMarks(bool on);
   // [wrecksseen] Wrecks appear only once seen (World::wrecksOnceSeen; ui request 53): OFF at first, the original's
   // way (a wreck made out of sight is drawn under the fog at once). On: a wreck made in the game is drawn only from
@@ -377,7 +377,7 @@ class WorldPicture {
   // one bound to the unit's bones does. May be set at any time. A player's option.
   void SetWreckPoses(bool on);
   // [seamirror] The water's mirror of land and rocks WITHOUT ray tracing made stronger (Water::strongMirror): ON at first
-  // (Chris, 2026-11-17). Off: the mirror as this renderer drew it before (seen low over the sea the water mirrors mostly
+  // (2026-11-17). Off: the mirror as this renderer drew it before (seen low over the sea the water mirrors mostly
   // the sky there). With ray tracing on it changes nothing. May be set at any time. A player's option, if one is wanted.
   void SetStrongWaterMirror(bool on);
   // The game's effects remastered (the visuals track's files where it has made some: true, as at
@@ -402,12 +402,12 @@ class WorldPicture {
   // first. A player's option. The other lighting options are the world's own switches (world(); their costs in
   // docs/render-lighting.md, "The options").
   void SetRayReflections(bool on);
-  // The lighting upgrade's options in the four bundles the game's settings show (Chris, 2026-10-17: all of them
+  // The lighting upgrade's options in the four bundles the game's settings show (2026-10-17: all of them
   // in, bundled where they go together); each off as at first, a player's option, the modern look's; set before
   // or after Open, each stays as set. Costs at 1440p on an RTX 4090 (docs/render-lighting.md, "The options"):
   // Atmosphere: light in the air, volumetric clouds, the sky from tables (World::volumetricFog, volumetricClouds,
   //   skyTables); with a time of day (SetDayAndWeather); together about 0.25 ms cheaper than without. Since
-  //   2026-10-18 also the zoom out through the volumetric clouds (World::cloudZoom, a trial; Chris: every new look
+  //   2026-10-18 also the zoom out through the volumetric clouds (World::cloudZoom, a trial; every new look
   //   on): +0.4 to 1.0 ms only with the camera at the clouds' layer or above. And the land far off past the map's
   //   edge with a softer edge (World::beyondLand; where the world beyond the edge is shown): 0.03-0.19 ms.
   void SetAtmosphere(bool on);
@@ -471,7 +471,7 @@ class WorldPicture {
   // Units seen behind trees, cliffs and buildings (World::hiddenOutlines, hidden_outlines.h): where a unit the player
   // may see - his own, an ally's, an enemy's in sight, never one in the fog of war - is hidden behind leaves, props, a
   // hill or a building, a faint thin outline in its strategic icon's colour shows where it is; it gives way to the
-  // strategic icons from afar. ON at first (Chris, 2026-10-17: readability); the modern look's (the original look has
+  // strategic icons from afar. ON at first (2026-10-17: readability); the modern look's (the original look has
   // none). A player's option, set before or after Open. Cost at 1440p: docs/render-lighting.md, item 15.
   void SetHiddenOutlines(bool on);
   // After Open (of any picture, the menu's too): whether this device has ray tracing (Direct3D 12 with DXR 1.1,
@@ -490,7 +490,7 @@ class WorldPicture {
     std::string reason;
   };
   PresetSuggestion SuggestedPreset() const;
-  // [firststart] (the interface's request 58; Chris, 2026-11-20: a first start with an empty shader cache stands for a
+  // [firststart] (the interface's request 58; 2026-11-20: a first start with an empty shader cache stands for a
   // minute and more while shaders are compiled inside the first frames) What the shader compiler has done in this program
   // and whether it is at work NOW: `compiled` shaders compiled so far, `fromCache` read back from the cache instead,
   // `compiling` how many compiles run at this moment. Static, cheap, from any thread, with or without a picture open:
@@ -501,9 +501,9 @@ class WorldPicture {
   // [firststart] A folder of compiled shaders shipped with the build (gfx_vulkan_dxc.h, SetShippedShaderCache): read
   // where the player's own cache has none, never written. For the whole program; before the first Open. "": none.
   static void SetShippedShaderCache(const std::string& folder);
-  // [vram] (the interface's request 57: the Options' "graphics memory" strip; Chris, 2026-11-14) An estimate of the card's
+  // [vram] (the interface's request 57: the Options' "graphics memory" strip; 2026-11-14) An estimate of the card's
   // memory a set of settings takes, by part, without a picture or a map, and the card's own figures now.
-  // CardMemoryChoice: plain values a caller fills (the defaults: the case measured, Chris's full looks at 2560x1440 without
+  // CardMemoryChoice: plain values a caller fills (the defaults: the case measured, the full looks at 2560x1440 without
   // ray tracing). The renderer's own rules hold as they do in a game: with more than one sample (MSAA) FSR 3 is not drawn (FSR 1
   // at the share in its place) and there is no frame generation (SetTemporalUpscale, SetFrameGeneration); the interface's
   // LookSettings::SceneSamples already gives 1 under either.

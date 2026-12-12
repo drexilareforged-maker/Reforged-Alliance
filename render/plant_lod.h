@@ -1,4 +1,4 @@
-// [plantlod] The ground cover's plants by their size on screen (GroundCover::plantsFar, World::plantsFar; Chris's test run
+// [plantlod] The ground cover's plants by their size on screen (GroundCover::plantsFar, World::plantsFar; the test run
 // of 21 October: "at a distance they are low res like units then close up they are higher res so it just doesn't
 // appear", and the ferns gone at the farther of his two zooms).
 //
@@ -52,7 +52,7 @@ struct PlantLodTune {
   // [foliage] how far round each of those changes (and the last level's to its card) a plant is drawn at both, each on its
   // own pixels, so that it dissolves from the one into the other as the camera zooms (the natural log of its pixels: 0.12
   // is from 12 % under the change to 12 % over it; into its card from the change to 25 % over it, the model drawn no
-  // farther than before). Chris's big test (2026-11-01, "these foliage flicker in and out
+  // farther than before). the big test (2026-11-01, "these foliage flicker in and out
   // during zoom"): a fern went from its dark 3D model to its lighter card, or from one level to the next, in one frame.
   // 0: switched at once, as before.
   float modelFade = 0.12f;

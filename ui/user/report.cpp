@@ -1,4 +1,4 @@
-// The report (ours; the report bundle's part (c), Chris's "logs extremely detailed so we don't have to keep coming back
+// The report (ours; the report bundle's part (c), the "logs extremely detailed so we don't have to keep coming back
 // and forth", 2026-11-14): one console command, remaster_report [a note], writes ONE zip that holds what a bug report
 // needs, into the folder "reports" beside the preferences, and says where:
 //   README.txt         what is inside, when, our build, the player's note
@@ -9,7 +9,7 @@
 //   dump_before.dmp    that run's crash dump when it crashed (log_crash.txt + dump_crash.dmp: the newest older crash
 //                      among the kept logs when the run before did not crash): the environment's values, the user's and the PC's names,
 //                      the user's name in paths masked with '_' (same length:
-//                      the dump stays readable; Chris, 2026-11-15, on what a dump carries: "Yes, masked")
+//                      the dump stays readable; 2026-11-15, on what a dump carries: "Yes, masked")
 //   dump_freeze_before.dmp, dump_freeze_now.dmp  the dump of the run before, or of this run, as it stood without a frame
 //                      (user/freeze_dump.h, 2026-11-20), masked the same way
 //   LastGame.SCFAReplay  the game being played or last played, as far as it is written (its own format, untouched)
@@ -189,7 +189,7 @@ std::string ShortenUserFolder(const std::string& text) {
   return now;
 }
 
-// The user's name masked where the user's folder stands in a binary file (a crash dump; Chris, 2026-11-15: "Yes,
+// The user's name masked where the user's folder stands in a binary file (a crash dump; 2026-11-15: "Yes,
 // masked"): wherever the folder occurs, in one of its narrow forms or in UTF-16 at any byte (a string in a dump's
 // memory need not lie on an even byte of the file), letters in any case and with either slash, its last part (the
 // name) is overwritten with '_' of the same length. Every string keeps its length and place, so the dump stays
@@ -460,10 +460,10 @@ class ZipWriter {
 };
 
 // The two ways a run's log is named, and where the runs before it are (the Fable lead's check, 2026-11-17: the first
-// version knew only the first way, so a report made from Chris's launchers held no log before and no crash dump):
+// version knew only the first way, so a report made from the launchers held no log before and no crash dump):
 //   the default  moho64ui_<date>_<time>.log in the folder "logs" beside the preferences, the newest ten kept: the
 //                earlier runs' logs lie beside it, a crashed run's dump beside its log (LogBefore, LastCrashedBefore);
-//   a launcher's a name given with --log (Chris's Play-*.bat: game.log). The launcher copies the log to
+//   a launcher's a name given with --log (the Play-*.bat: game.log). The launcher copies the log to
 //                <name>_prev<.ext> before each start, so that is the run before; a crash's dump lies beside the log
 //                as <log>.dmp and stays there until the next crash writes over it, whichever run it was.
 bool DefaultLogName(const std::filesystem::path& log) {
@@ -686,7 +686,7 @@ std::filesystem::path NewestCrashDump(const std::filesystem::path& now) {
   return crashed.empty() ? std::filesystem::path() : DumpOf(crashed);
 }
 
-// The player's Desktop (the automatic crash report's place: Chris, 2026-11-18, "Yes, on the Desktop"; his plan of
+// The player's Desktop (the automatic crash report's place: 2026-11-18, "Yes, on the Desktop"; his plan of
 // 2026-11-15: "if a crash occurs it post the details on desktop and the user can send it over"). MOHO64UI_REPORT_FOLDER
 // names another folder (the tests': never the lab's own Desktop). Windows: the shell's own answer (the Desktop may
 // lie in OneDrive); elsewhere $HOME/Desktop when there is one. "" when none is found.
@@ -783,7 +783,7 @@ std::string WriteReport(lua_State* L, const std::string& note, std::string* why)
   return WriteReportInto(L, note, {}, "", why);
 }
 
-// THE AUTOMATIC REPORT (the first steps of Chris's debugger, 2026-11-15: "something that auto activates the
+// THE AUTOMATIC REPORT (the first steps of the debugger, 2026-11-15: "something that auto activates the
 // second the app runs and is a background thing that can be disabled in settings but if a crash occurs it post the
 // details on desktop and the user can send it over"; 2026-11-18: "Yes, on the Desktop"). Called once when the main
 // menu is made (the menu's hook, which has read the option Crash Reports): when a kept earlier run crashed (its dump
@@ -1000,7 +1000,7 @@ std::string WriteReportInto(lua_State* L, const std::string& note, const std::fi
 }
 
 // moho64ui_Report([note [, onDesktop]]) -> the zip's file | nil, why. With `onDesktop` true the zip goes onto the
-// Desktop as the automatic reports do (the report by hand: /moho64ui/lua/report.lua, Chris 2026-11-20), into the
+// Desktop as the automatic reports do (the report by hand: /moho64ui/lua/report.lua, 2026-11-20), into the
 // reports folder where there is no Desktop; else into the reports folder (the console's remaster_report).
 int l_Report(lua_State* L) {
   const char* note = lua_isstring(L, 1) ? lua_tostring(L, 1) : "";

@@ -5,7 +5,7 @@
 //  - The game's own debris shells. Every unit's death script throws a handful (defaultexplosions.lua,
 //    CreateScalableUnitExplosion: the DebrisMisc04, 09 and 010 projectiles, more for a bigger unit), which the original
 //    draws as one flat grey plate of its own (/meshes/projectiles/debris_misc_04: from below or against the light they
-//    read as black squares; Chris's pictures, 2026-10-18). Here each is drawn as a torn piece of the unit that threw it
+//    read as black squares; the pictures, 2026-10-18). Here each is drawn as a torn piece of the unit that threw it
 //    (the dying unit nearest where it first shows), fewer of them (`shellsDrawn`) and smaller (`shellSize`); the game
 //    still flies it. When it hits (the engine's `stopped`), touches the water or the game ends it, the piece goes on as
 //    the debris's own: into the water it sinks, on the ground it hops and comes to rest with the rubble.

@@ -107,7 +107,8 @@ Q3Tests['building 1 assist a build'] = function(T)
 end
 
 Q3Tests['building 2 assist a reclaim'] = function(T)
-    -- a healthy builder: its idle assister reclaims with it
+    -- a healthy builder: its idle assister is left to the engine (only repairing assisters are sent by the script);
+    -- the engine's guard takes it to the reclaim in both modes
     local e = Engineer(T, 12, 30)
     local a1 = Engineer(T, 15, 30)
     IssueGuard({ a1 }, e)
@@ -115,16 +116,9 @@ Q3Tests['building 2 assist a reclaim'] = function(T)
     T.check('a wreck to reclaim', rock ~= nil, true)
     IssueReclaim({ e }, rock)
     T.waitFor(function() return Alive(e) and e:IsUnitState('Reclaiming') end, 8)
-    -- (the assister walks to the wreck first)
     local both = T.waitFor(function() return a1:IsUnitState('Reclaiming') end, 8)
-    if T.reforged then
-        T.check('the idle assister reclaims the wreck with the builder within 8 s (its walk included)', both, true)
-        rock:Destroy()
-        local back = T.waitFor(function() return a1:GetGuardedUnit() == e end, 3)
-        T.check('the wreck gone, it assists the builder again', back, true)
-    else
-        T.note('Vanilla: the idle assister reclaims with the builder: ' .. tostring(both))
-    end
+    T.note('the idle assister reclaims with the builder (the engine guard): ' .. tostring(both))
+    T.check('it still assists the builder', a1:GetGuardedUnit() == e, true)
     Done(T, { e, a1 }, { rock })
     -- a damaged builder: its assisters repair it, then it reclaims
     e = Engineer(T, 12, 30, 0.2)
@@ -143,6 +137,9 @@ Q3Tests['building 2 assist a reclaim'] = function(T)
         T.check('the repairing assisters reclaim the wreck within 8 s (their walk included)', joined, true)
         WaitSeconds(2)
         T.near('the reclaiming builder is not repaired meanwhile (health share)', e:GetHealth() / e:GetMaxHealth(), h0 / e:GetMaxHealth(), 0.001)
+        rock:Destroy()
+        local back = T.waitFor(function() return a1:GetGuardedUnit() == e and a2:GetGuardedUnit() == e end, 3)
+        T.check('the wreck gone, they assist the builder again', back, true)
     else
         T.check('Vanilla: the assisters keep repairing the builder', Focus(a1) == e or Focus(a2) == e, true)
     end

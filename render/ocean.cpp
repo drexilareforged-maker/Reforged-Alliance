@@ -61,7 +61,7 @@ constexpr double kGustsMore = 0.018;
 // [foamgrid] Over how long the water's crests go over to the squares read shifted by region, or back, when the foam's
 // field does (seconds: about a fresh foam's life, kFreshLife, so that the crests fade with the foam they lie on).
 constexpr float kGridFade = 0.5f;
-constexpr float kStormStreak = 0.15f;  // ([stormfoam2] 0.4 -> 0.15: Chris, 2026-11-08, all of it streaming one way)
+constexpr float kStormStreak = 0.15f;  // ([stormfoam2] 0.4 -> 0.15: 2026-11-08, all of it streaming one way)
 // [whitecaps] How long foam stays fresh after its crest has broken (seconds to fall to 1/e): bright and solid while the crest
 // breaks and just after, then the residue, greyer and broken.
 constexpr float kFreshLife = 0.45f;
@@ -452,7 +452,7 @@ float2 FoamShift(float2 world, float squareLength) {
   float depth = foamMake.z - GroundAt(world);
   // ([foamseed] a cell the old field does not cover - the field's first frame, the cells a coarser field adds round the old
   // one's square, those a move uncovers - starts with the sea's mean share of white, as the sea beyond the field shows,
-  // not none: none left the old square's foam standing in a plain sea for seconds, the field filling round it. Chris,
+  // not none: none left the old square's foam standing in a plain sea for seconds, the field filling round it. the tester,
   // 2026-11-04: "at first load up close it was a very big cube then it fit properly to the area")
   float2 old = float2(foamMore.w * saturate((depth - 0.3) / 1.5), 0);
   if (foamOld.w < 0.5) {  // (the same cells: the one it drifted from, whole)
@@ -478,7 +478,7 @@ float2 FoamShift(float2 world, float squareLength) {
   float l0 = log2(max(foamNew.z * lengths.x * 256, 1)), l1 = log2(max(foamNew.z * lengths.y * 256, 1)), l2 = log2(max(foamNew.z * lengths.z * 256, 1));
 #if FOAM_GRID
   // ([foamgrid] in a far view's field each square read where its region reads it, FoamShift: seen from far off the crests of
-  // the one square lay their foam in a lattice of its length, 180 units and 41, as a rain began most of all. Chris's test of
+  // the one square lay their foam in a lattice of its length, 180 units and 41, as a rain began most of all. the test of
   // 2026-11-13: "the foam during rain starts up all uniform like a grid". Close in the foam lies on its own waves)
   float2 at0 = world, at1 = world, at2 = world;
   [branch] if (foamGrid.x > 0.5) {
@@ -496,7 +496,7 @@ float2 FoamShift(float2 world, float squareLength) {
 #endif
   float J = (1 + f.x) * (1 + f.y) - f.z * f.z;
   // ([rainfoam] the gusts: the crests break unevenly over the sea, not as much in every one of the squares' repeats.
-  // Chris's test of 2026-11-13, "the foam during rain starts up all uniform like a grid": measured at the farthest zoom
+  // the test of 2026-11-13, "the foam during rain starts up all uniform like a grid": measured at the farthest zoom
   // the lattice of 180 units stays as it was with them - there the crests the water's shader draws (OceanWhitecapsParts)
   // read the same repeating fold without the gusts, and the field's cells are coarse enough that its spread far exceeds
   // the deviation the threshold is set in - so they do not mend that)
@@ -707,7 +707,7 @@ void Ocean::Update(const Camera& camera, const View& view, gfx::Texture heights,
   const float want = std::clamp(pixel * 1.5f, 0.04f, 2.0f);
   while (want > cell * 1.3f && cell < 2.0f) cell *= 2;
   while (want < cell * 0.55f && cell > 0.04f) cell *= 0.5f;
-  // [bigtest] (and never so fine that the square leaves water the picture shows without whitecaps: Chris's big test, 2026-11-01,
+  // [bigtest] (and never so fine that the square leaves water the picture shows without whitecaps: the big test, 2026-11-01,
   // on his 4K screen, "water wakes during rain are at localized squares vs everywhere" - the square, then 1024 cells of about
   // a pixel and a half, ended inside his picture and the sea past it lay plain. It holds where the picture's corners meet the
   // water, out to kFoamReach times the camera's distance, inside the band over which it fades: FoamCover; with kFoamCells
@@ -717,10 +717,10 @@ void Ocean::Update(const Camera& camera, const View& view, gfx::Texture heights,
   const double dt = lastTime_ >= 0 ? std::clamp(time_ - lastTime_, 0.0, 0.25) : 0.0;
   lastTime_ = time_;
   const float r = rough_;
-  // [stormfoam] ([stormfoam2] Chris, 2026-11-08: "far too strong ... we should remove it" - the whole of it at 0.4: a
+  // [stormfoam] ([stormfoam2] 2026-11-08: "far too strong ... we should remove it" - the whole of it at 0.4: a
   // storm's sea in the stand went from 4 % white without it to 29 % with it, all in streaks one way; now about half that)
   const float storm = 0.4f * StormShare(r) * std::clamp(stormFoam, 0.0f, 3.0f);
-  // ([stormfoam2] Chris's 2026-11-08 test: "all of it flows the same way across the whole map" - a storm's foam rides the
+  // ([stormfoam2] the 2026-11-08 test: "all of it flows the same way across the whole map" - a storm's foam rides the
   // waves more than it slides downwind: the drift a third as fast in a storm, 0.12 + 0.25 r -> 0.06 + 0.06 r)
   const float drift = (0.06f + 0.06f * r) * static_cast<float>(dt);
   // [whitecaps] the field drifts with the water: its cells lie from the drift so far on, in whole cells round what the
@@ -732,7 +732,7 @@ void Ocean::Update(const Camera& camera, const View& view, gfx::Texture heights,
             oz = static_cast<int>(std::floor((camera.target.z - driftZ_) / cell)) - kFoamCells / 2;
   const float x0 = static_cast<float>(ox * static_cast<double>(cell) + driftX_), z0 = static_cast<float>(oz * static_cast<double>(cell) + driftZ_),
               side = static_cast<float>(kFoamCells) * cell;
-  // ([stormfoam2] Chris, 2026-11-08: "far too strong" at times - but right just after the look was switched on, before the
+  // ([stormfoam2] 2026-11-08: "far too strong" at times - but right just after the look was switched on, before the
   // residue had built up: a storm's residue no longer lasts 4 s longer, only 1 s, so that it builds up to about what the
   // fresh sea showed)
   const float life = 2.0f + 3.5f * r + 1.0f * storm;  // (seconds to fall to 1/e; [whitecaps] longer, as its residue thins to lace: was 1.5 + 2 r; [stormfoam] a storm's 4 s longer)
@@ -1016,7 +1016,7 @@ void Ocean::Select(float x, float z, int level, const View& view, Vec3 eye, floa
   const float size = kLeaf * static_cast<float>(1 << level);
   // (only over the water: the map and as far beyond it as the world beyond reaches)
   if (x > mapW_ + reach || z > mapH_ + reach || x + size < -reach || z + size < -reach) return;
-  // [cullpad] (Chris's third test, 2026-11-05: a square of the sea missing by the shore, the seabed dark through it, as the
+  // [cullpad] (the third test, 2026-11-05: a square of the sea missing by the shore, the seabed dark through it, as the
   // camera swung low in look mode) a patch's box as high and as wide as its lifted surface can reach: the waves rise and
   // shift sideways (the choppy sea's shift) by up to about twice the significant height, which the half unit given before
   // left out, so that a patch beside the view's edge whose waves showed in it was dropped

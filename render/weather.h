@@ -71,7 +71,7 @@ class Precipitation {
   // late, `trailPixels` of the picture's pixels back from where it is. There FSR 3 holds what it gathered over the frames
   // before to what this frame shows nearby, and makes no lock (its hold on a thin bright feature): without it a share of
   // each flake's light stayed where the flake had been, a faint white line along its path that took a second and more to
-  // go (Chris's test, 2026-11-09: "white trails that follow the snow"; measured over open water at 1080p, 2026-11-10: of
+  // go (the test, 2026-11-09: "white trails that follow the snow"; measured over open water at 1080p, 2026-11-10: of
   // the light left 8 to 32 frames behind a flake, over what a picture without history shows there, a third less at 100 %
   // and a half to two thirds less at 59 %: less, not none). As often as wanted after a Draw, until DrawReactive.
   void DrawComposition(const View& view);
@@ -97,7 +97,7 @@ class Precipitation {
   // [rainover] ... and by the clouds straight above a place, not by where their shadow falls (the world sets it:
   // World::rainUnderClouds); false: by their shadow, as before
   bool underOverhead = true;
-  // [fallsize] (Chris's test, 2026-11-09: with FSR 1 on "white trails that follow the snow", the snow looked faster) how many
+  // [fallsize] (the test, 2026-11-09: with FSR 1 on "white trails that follow the snow", the snow looked faster) how many
   // of this picture's pixels make one of the window's, up and down, when an upscaler brings the picture up (the share it is
   // drawn at; 1 without one, and for whoever wants the widths in the picture's own pixels, as before): a flake's and a
   // drop's width are the WINDOW's pixels, as in a photo's frame (pixelScale), so a flake is as large on the screen with FSR
@@ -105,7 +105,7 @@ class Precipitation {
   // 2026-11-10); never thinner than 0.9 of the picture's own pixels to each side (the rain's width: a streak that thin
   // holds together without anti-aliasing; a flake's light then changes 7 % from frame to frame with FSR 1, 5 % without).
   float windowShare = 1;
-  // [fallpace] (Chris's test, 2026-11-09: "snow seems to speed up as I zoom in") The fall as fast on the SCREEN at every
+  // [fallpace] (the test, 2026-11-09: "snow seems to speed up as I zoom in") The fall as fast on the SCREEN at every
   // zoom: each box on the ladder of sizes ([rainladder]) falls as fast as it is large (the rain's 30 and the snow's 2.5
   // world units a second at the box of 181, the camera 113 away; a box's drops keep that speed, so none changes its pace
   // during a zoom: the faster ones fade in as the camera rises), and a flake sways as wide as its own box asks, not as the
@@ -114,13 +114,13 @@ class Precipitation {
   // 100, 200 and 400 units away (with one speed in the world: 74, 45, 25, 14 and 5). False: one speed in the world at
   // every zoom ([rainpace], 2026-11-06) and the sway by the zoom, as before.
   bool steadyPace = true;
-  // [fallhigh] (Chris, 2026-11-10: "Lets try the fade out as the camera rises") The fall's box grows with the camera's
+  // [fallhigh] (2026-11-10: "Lets try the fade out as the camera rises") The fall's box grows with the camera's
   // distance up to 900 world units and no further, so from the farthest zoom (a view 2,500 wide) the flakes filled a
   // square in the middle of the picture. With `highFade` the fall thins out as the camera rises, from all of it at
   // `highFrom` world units away (where the box stops growing) to none at `highTo`: fewer and fewer flakes, each as
   // it was (the last ones fade as the ladder's do, none pops). The snow lying and the clouds are not the fall's and
   // stay. False: the square, as before.
-  // (Chris's test of 2026-11-13: "you can barely see it snowing make it a bit more visible like 10%": the fade a tenth
+  // (the test of 2026-11-13: "you can barely see it snowing make it a bit more visible like 10%": the fade a tenth
   // farther out, 560 .. 1000 before: at 780 away, where the box no longer fills a 16:9 view, three quarters of the
   // flakes are left and not half; the last tenth of them is gone at 1100)
   bool highFade = true;

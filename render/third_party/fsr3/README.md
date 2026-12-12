@@ -1,6 +1,6 @@
 # AMD FidelityFX Super Resolution 3 upscaler: its compute passes
 
-From AMD's FidelityFX SDK v2.3.0 (the FSR 3.1.5 upscaler, `ffx_fsr3upscaler`), downloaded with Chris's approval
+From AMD's FidelityFX SDK v2.3.0 (the FSR 3.1.5 upscaler, `ffx_fsr3upscaler`), downloaded with the approval
 on 2026-10-16. MIT: `LICENSE.txt` here (the SDK's `Kits/FidelityFX/docs/license.md` lists every file below under
 its MIT part; its other licence, for binaries, does not apply to them). Only what the passes the renderer runs
 need is here: no runtime, no DLL, no backend, no API. `render/fsr3.cpp` does on the processor what AMD's runtime

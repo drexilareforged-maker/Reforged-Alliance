@@ -5,9 +5,7 @@
 --   F-sim-543: the Aeon tech 2 artillery, and the Seraphim and UEF tech 1 mobile artillery, deal their blueprint
 --              damage per shot (the damage a big target loses over the shots fired, against the blueprint's).
 --   F-sim-538: an Aeon tactical missile defence stops the tactical missiles fired at a structure beside it, and a missile
---              its flare turns is gone within 3 s; asked of a flare directly (flares owned by stand-in structures, live
---              missiles): a strategic missile is never turned, a turned missile is never turned again, one owner holds
---              at most 3 turned missiles at once, and those are gone 3.5 s later.
+--              its flare turns is gone within 3 s (the flare's rules: fixes_p5a_sim.lua p5a3).
 do
     local function alive(u) return u and not u.Dead and not u:BeenDestroyed() end
     local function at(T, bp, dx, dz, who)
@@ -173,81 +171,6 @@ do
         T.check('538: every missile a flare turned is gone within 3.5 s', late, 0)
         T.clear({ tmd, goal, tml, pw })
 
-        -- asked of a flare directly (flares owned by stand-in structures), with live missiles: a strategic missile
-        -- launched by a silo, and one tactical missile from each of four launchers at a structure far from any defence
-        local Flare = import('/lua/defaultantiprojectile.lua').Flare
-        local owners, flareOf = {}, {}
-        for i = 1, 3 do
-            owners[i] = at(T, 'uab1101', cx - 20, cz - 10 + 6 * i)
-            flareOf[i] = Flare { Owner = owners[i], Radius = 5 }
-        end
-        local function catch(u, list)
-            local w = u:GetWeapon(1)
-            local before = w.CreateProjectileAtMuzzle
-            w.CreateProjectileAtMuzzle = function(self, muzzle)
-                local p = before(self, muzzle)
-                if p then table.insert(list, p) end
-                return p
-            end
-            return function() w.CreateProjectileAtMuzzle = before end
-        end
-        local silo = at(T, 'ueb2305', lx, lz + 20, 3)
-        local far = at(T, 'uab1101', cx - 30, cz + 30)
-        far:SetMaxHealth(1000000)
-        far:SetHealth(far, 1000000)
-        local tmls, live, undo = {}, {}, {}
-        for i = 1, 4 do
-            tmls[i] = at(T, 'ueb2108', lx - 12 + 6 * i, lz - 10, 3)
-        end
-        local nukes = {}
-        WaitTicks(3)
-        table.insert(undo, catch(silo, nukes))
-        for i = 1, 4 do table.insert(undo, catch(tmls[i], live)) end
-        silo:GiveNukeSiloAmmo(1)
-        local size = ScenarioInfo.size or { 512, 512 }
-        IssueNuke({ silo }, { size[1] - T.origin[1], 0, size[2] - T.origin[3] })
-        for i = 1, 4 do
-            tmls[i]:GiveTacticalSiloAmmo(1)
-            IssueTactical({ tmls[i] }, far)
-        end
-        T.waitFor(function() return table.getn(nukes) >= 1 and table.getn(live) >= 4 end, 60)
-        for _, u in undo do u() end
-        local nuke = nukes[1]
-        T.check('538: the set-up: a strategic missile and four tactical missiles in flight',
-            nuke ~= nil and not nuke:BeenDestroyed() and table.getn(live) >= 4, true)
-        if nuke and not nuke:BeenDestroyed() then
-            flareOf[1]:OnCollisionCheck(nuke)
-            T.check('538: a flare does not turn a strategic missile', nuke:GetTrackingTarget() == owners[1], false)
-            nuke:Destroy()
-        end
-        local n, first = 0, nil
-        for i = 1, 4 do
-            local m = live[i]
-            if m and not m:BeenDestroyed() then
-                flareOf[3]:OnCollisionCheck(m)
-                if m:GetTrackingTarget() == owners[3] then
-                    n = n + 1
-                    first = first or m
-                end
-            end
-        end
-        T.note('538: of 4 missiles one flare met at once, ' .. n .. ' turned')
-        T.check('538: one flare owner holds at most 3 turned missiles', n, 3)
-        if first then
-            flareOf[2]:OnCollisionCheck(first)
-            T.check('538: a turned missile is not turned again', first:GetTrackingTarget() == owners[3], true)
-        end
-        WaitSeconds(3.5)
-        local left = 0
-        for i = 1, 4 do
-            local m = live[i]
-            if m and not m:BeenDestroyed() and m:GetTrackingTarget() == owners[3] then left = left + 1 end
-        end
-        T.check('538: the turned missiles are gone 3.5 s later', left, 0)
-        for _, p in live do if p and not p:BeenDestroyed() then p:Destroy() end end
-        for i = 1, 3 do if not flareOf[i]:BeenDestroyed() then flareOf[i]:Destroy() end end
-        T.clear(owners)
-        T.clear(tmls)
-        T.clear({ silo, far })
+        -- (the rules asked of a flare directly, with live missiles, are fixes_p5a_sim.lua p5a3: a real shell's flares)
     end
 end

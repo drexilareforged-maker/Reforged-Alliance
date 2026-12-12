@@ -1,4 +1,4 @@
-// Plants that react (World::plantsReact; Chris, 2026-10-18, the visuals session's proposal 5): the modern look's grass,
+// Plants that react (World::plantsReact; 2026-10-18, the visuals session's proposal 5): the modern look's grass,
 // ground plants and undergrowth answer what happens on them, to be seen only. Nothing goes back to the simulation, which
 // owns the props: the trees it knocks over, burns and takes away are drawn as it says.
 //  - Pressed: where units drive, the grass and the plants are laid over the way the unit pushes them and rise again over
@@ -60,7 +60,7 @@ class PlantLife {
   // for the same place within half a minute (a wreck drawn frame after frame): once.
   void AddWreck(float x, float z, float radius, double born);
   // [scars] A wreck gone (reclaimed, or shot to pieces) at (x, z) at `when`: what burnt within `radius` of it - its death's
-  // burn, its fires' - goes over the next minute or so (Chris, 2026-10-20: "stuff that has been reclaimed as in those
+  // burn, its fires' - goes over the next minute or so (2026-10-20: "stuff that has been reclaimed as in those
   // black masses should leave after some time"): browner at once, then thinning out by its patches, gone by about
   // a minute and a quarter (`healing` seconds: e to the minus the time over a fifth of it).
   void Heal(float x, float z, float radius, double when);

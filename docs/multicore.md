@@ -1,6 +1,6 @@
 # Multicore: the plan (phase 1, from 2026-10-21)
 
-Chris, 2026-10-21: start multicore now, beside the 4v4 (one or two helpers stay on it); measure single-thread against
+2026-10-21: start multicore now, beside the 4v4 (one or two helpers stay on it); measure single-thread against
 multi-thread at every step (ms per beat, game speed, frames per second); build whatever tools that needs; the whole
 product (simulation, interface, renderer) snappy and smooth with tens of thousands of units, "built on strong
 foundations". The blueprint is [parallelism.md](parallelism.md) (what each stage reads, writes and orders); the numbers
@@ -85,11 +85,11 @@ MP1 runs one at a time in each mode (memory). To save time the 13 small replays 
 MP1 / MP2 / MP3 at n = cores only on commits that touch a parallel stage. twocopies gets `--env-b` for one copy at
 n = 1 and the other at n = cores.
 
-## 4. Beyond the original's limits (Chris's choice, per item)
+## 4. Beyond the original's limits (the choice, per item)
 
 Some limits are the original's rules, not the hardware's. Example: each army's path queue hands out about 57 paths a
 beat (the original's budget), so a 2,000-unit selection gets its last path after 3.5 s (B8). Going past such a
-limit changes the game's outcome against the original. Each is offered to Chris as an option, the original's way kept
+limit changes the game's outcome against the original. Each is offered to the tester as an option, the original's way kept
 (as for the looks), and never mixed into the bit-identical mode the gate checks.
 
 ## 5. Who

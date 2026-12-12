@@ -1,4 +1,4 @@
-// [stream] Streams as real water (Chris, 2026-10-19, of the remastered Seton's stream: "This needs to be real water not
+// [stream] Streams as real water (2026-10-19, of the remastered Seton's stream: "This needs to be real water not
 // just a hard texture").
 //
 // A map's stream is scenery the visuals track makes (its stream_build.py): a ribbon laid a little over the ground (0.04:
@@ -32,12 +32,12 @@
 //   ends     every ribbon thins out over the last of its length at both ends (no square end shows)
 //   outlet   its head (where the mesh begins: on the ground, at a rock face, in a crack) spills out of the stone as white
 //            water widening over its first two units, foam where its drops ease out below; the stone round the outlet
-//            wet: darker, in streaks running down it, with a sheen and trickles' glints (Chris, 2026-10-20: "come out of
+//            wet: darker, in streaks running down it, with a sheen and trickles' glints (2026-10-20: "come out of
 //            the side of the mountain")
 //   cascade  a stretch that drops steeply is white water all along, the pools between its drops too, and from afar the
 //            foam keeps the share of the water it covers near by: from above a cascade reads as one fall, not dashes
 //   mouth    where a stream ends just above the sea (the remastered Seton's ends at the top of the beach, a step over
-//            the water: Chris, 2026-10-19), its water is carried on (StreamWater::Add, each prop as it is placed) down
+//            the water: 2026-10-19), its water is carried on (StreamWater::Add, each prop as it is placed) down
 //            the ground the way it ran, spreading and thinning, white where it pours, until it is under the sea; and a
 //            fan of foam spreads from there over the sea's surface and thins out. [shore] (2026-10-21: its white water
 //            showed hard parallel streaks from mid distance, and its foam dotted rows along the lip) Over its last units

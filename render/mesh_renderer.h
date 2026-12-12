@@ -147,7 +147,7 @@ class MeshRenderer {
   // (range rings) can be laid over the trees and under the units, as the original has it.
   void Draw(const View& view, gfx::Texture environment, bool shadowPass = false, bool glass = false, int part = 0);
   bool addingScenery = false;
-  // [glitches] The UEF quantum gate's field ("UEFQuantumGate", the game's ForceField01) in a remastered look of its own (Chris's big
+  // [glitches] The UEF quantum gate's field ("UEFQuantumGate", the game's ForceField01) in a remastered look of its own (the big
   // test: "Portal effect is too lowres"): the original's streams of small blue blocks, its violet bands and its shimmer made
   // procedurally at any size, sharp at any zoom, in place of its 256-pixel texture stretched over the gate. False: the
   // original's textures, as before. The world sets it (World::remasteredGate) each frame.

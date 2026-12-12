@@ -1,6 +1,6 @@
 # The modern look's lighting, pushed further
 
-Chris, 2026-10-16: start now (renderer only; with the engine on multicore when it needs the renderer):
+2026-10-16: start now (renderer only; with the engine on multicore when it needs the renderer):
 volumetric light and fog; volumetric clouds and a better sky; real reflections (screen space, then ray
 traced); bounce light (probes, ray traced); soft and contact shadows; rain and snow upgrades (with the
 visuals chat's art). No full path tracing. Every piece is a player option, OFF by default, with today's
@@ -41,7 +41,7 @@ Mac", and every ray-traced effect keeps a fallback without it.
      Direct3D 12. Also `Post::KeepOpaque` / `Reactive` (the upscaler's reactive mask) and the finishing
      passes at any picture's size.
    - **Done, first version** (2026-10-16): AMD's FSR 3.1 upscaler (`render/fsr3.h/.cpp`; the FidelityFX SDK
-     v2.3.0's MIT sources in `render/third_party/fsr3`, the download approved by Chris on 2026-10-16), its
+     v2.3.0's MIT sources in `render/third_party/fsr3`, the download approved by the tester on 2026-10-16), its
      passes on gfx's compute shaders (no AMD runtime), its sharpening (RCAS) on the repository's FSR 1.
      `--fsr3-check` tries it on a made-up scene. In the frame: `World::temporalUpscale`
      (`WorldPicture::SetTemporalUpscale`; viewer `--fsr3`, with `--fsr <mode>` for the share drawn and
@@ -74,7 +74,7 @@ Mac", and every ray-traced effect keeps a fallback without it.
        compiler rounds a few of the shaders made for one sample a pixel differently: 1 in 255 on 6 % of the
        pixels, more on a few at the horizon and in the water's mirror of a cloud; the arithmetic is the same.
        The regression script checks MSAA off since.)
-     - Open: Chris to look; the ui to wire the option (it needs the anti-aliasing at one sample). (The light
+     - Open: the tester to look; the ui to wire the option (it needs the anti-aliasing at one sample). (The light
        in the air and the clouds are skipped in the minimap's frame, Air::Skip and Clouds::Skip, their frames
        before kept.)
 1. **Light in the air** (volumetric fog): a volume over the view (froxels, about 160 x 90 x 64), the sun
@@ -121,7 +121,7 @@ Mac", and every ray-traced effect keeps a fallback without it.
      samples four places a cell. The photo mode's Clear shows the new light at once; photos keep their own
      histories. Viewer `--weather-jump frame,hours[,clouds]`, `--no-weather-cut`.
    - Fixed (2026-10-21, airgrid): squares within squares and checkerboards of blocks a column of the volume wide over
-     the sea from far up (Chris's "Weird shapes on map": night, snow lying, the strategic zoom over SETONS_R's sea; at
+     the sea from far up (the "Weird shapes on map": night, snow lying, the strategic zoom over SETONS_R's sea; at
      dusk from a camera at 300 over land and sea alike). Where each column meets the ground (`AirOverGround`, Gather's
      stretch above the ground and Sum's end of the column) was halved down seven times and taken as the middle of the
      last stretch: on steps of a 128th of the cell, about a thousandth of the distance. From column to column it jumped
@@ -136,7 +136,7 @@ Mac", and every ray-traced effect keeps a fallback without it.
      backends, the weather regression). Left as it is: the mist's banks are value noise on a square grid of 17.5
      units at its finest, which from far up shows as soft blocks in the formulas' mist as in the volume's.
    - Open: the lamp shafts' billboards (shafts.cpp) are still drawn with it on; in the fog weather the
-     sky goes pale behind the volume (as real fog would make it), which is Chris's to judge.
+     sky goes pale behind the volume (as real fog would make it), which is the to judge.
 2. **Clouds and the sky**: clouds as volumes (noise volumes made once by compute shaders, marched at a
    quarter of the pixels and filled in over frames), their shadows on the ground from the same clouds; the
    sky from tables of the atmosphere computed when the time of day changes (transmittance, multiple
@@ -156,8 +156,8 @@ Mac", and every ray-traced effect keeps a fallback without it.
      the ground, so at 18:12 they glow red over a dark dusk.
    - Cost (1440p, RTX 4090, half the view sky): shadows 0.06 ms, clouds 0.21 ms, the sky then 0.14 ms;
      today's sky with its own layer 0.63 ms. Off: pictures as before; on, Vulkan as Direct3D 12.
-   - Open: the clouds' shapes are soft at a distance (Chris to judge).
-   - **Lightning inside the clouds** (2026-10-17, Chris: "YES"): a storm's flash lights the volumetric clouds
+   - Open: the clouds' shapes are soft at a distance (the tester to judge).
+   - **Lightning inside the clouds** (2026-10-17, "YES"): a storm's flash lights the volumetric clouds
      from within, round where the bolt leaves them (`Clouds::boltAt`, `boltReach`, `boltLight`, set by the
      world while a bolt shows): in the march a light there, fading through the layer (`exp(-1.5 d) / (1 + d^2)`
      by the distance in reaches), and while it flashes the clouds keep little of the frame before (0.3 against
@@ -194,7 +194,7 @@ Mac", and every ray-traced effect keeps a fallback without it.
        the sky pass saves 0.2. For it the graphics layer has forty texture slots now (t0..t39; Vulkan's images
        at 16-55, space1's buffers moved to 56-57): the ground's shader filled all thirty-two. Off: pictures
        identical on both backends; `--gfx-check` passes on both.
-     - Open: Chris to judge the sunset; the haze far off (`ThroughAir`) is still today's formula.
+     - Open: the tester to judge the sunset; the haze far off (`ThroughAir`) is still today's formula.
 3. **Soft shadows** (the sun's penumbra wider with distance from the caster) and **contact shadows** (a
    short march along the depth toward the light, for the small creases the shadow maps cannot hold).
    - **First version done** (2026-10-16): `World::softShadows` (viewer `--soft-shadows [size]`): what casts a
@@ -308,7 +308,7 @@ Mac", and every ray-traced effect keeps a fallback without it.
      - Open: the probes keep 0.97 of their light each frame, so an explosion's bounced share comes in over
        about half a second and lingers as long (the flash itself lights at once); faster blending where the
        light changes much (as DDGI does) risks flicker from 64 rays a probe: left for when it shows.
-   - **What the rays meet: each triangle's colour and way** (2026-10-17, Chris's list item 6, sharper
+   - **What the rays meet: each triangle's colour and way** (2026-10-17, the list item 6, sharper
      reflections with the models' real textures). Each solid level that enters the ray scene gets, once, a part
      of a triangle table (`kTriangles`, a compute pass over its vertex and index buffers: gfx's `SetShaderBuffer`
      now takes static buffers too, read as `ByteAddressBuffer`): for each triangle its albedo read over it (its
@@ -338,8 +338,8 @@ Mac", and every ray-traced effect keeps a fallback without it.
      camera's distance), and with soft and contact shadows their edges are right. The rays see each model by
      its coarsest solid level and leaves by chance, so their shadows would be blockier and noisier than the
      maps'. Worth it only with the drawn levels in the ray scene and leaves tested against their textures;
-     to take up again if Chris wants it.
-   - **The small lights' shadows by rays: first version** (2026-10-18; the renderer's next looks, item 1, Chris
+     to take up again if the tester wants it.
+   - **The small lights' shadows by rays: first version** (2026-10-18; the renderer's next looks, item 1, the tester
      2026-10-17): `World::rayLightShadows` (viewer `--ray-light-shadows [1..4|all]`; in the "Ray tracing" setting,
      `WorldPicture::SetRayTracing`; modern look, where the device has ray tracing; the surfaces' shaders built for it
      as for reflections, so from the next map opened). Explosions' and muzzle flashes, shots and the units' lamps are
@@ -419,7 +419,7 @@ Mac", and every ray-traced effect keeps a fallback without it.
        flakes) in a flat box 12 units high at the ground round the camera's target; they take only the small
        lights' light and show by how much it outshines the sky's (nothing in the dark). Seen from the game's
        camera a thin drop in a beam stands against the patch of ground that beam lights and would hardly show,
-       so these send on three times as much, as a glint (Chris, 2026-10-17: fine as it is): at night the rain
+       so these send on three times as much, as a glint (2026-10-17: fine as it is): at night the rain
        sparkles white round lit units. Cost with it, at 1440p in a storm: 0.016 -> 0.051 ms. The unlit rain
        is unchanged, pixel for pixel.
    - **Splashes: first version** (2026-10-17): `World::rainSplashes` (viewer `--rain-splashes`; modern look).
@@ -434,9 +434,9 @@ Mac", and every ray-traced effect keeps a fallback without it.
      +0.012 ms. Off: pictures identical; on, Vulkan as Direct3D 12 (mean 0.05).
      - With FSR 3: the rain and the splashes are in its reactive mask (drawn after the picture is kept for
        it, Post::KeepOpaque), so it does not build them up from frames before.
-   - **Winter water: first version** (2026-10-18; Chris's snow still of SETONS_R: the shallows a bright tropical
+   - **Winter water: first version** (2026-10-18; the snow still of SETONS_R: the shallows a bright tropical
      turquoise beside white snow): `World::winterWater` (viewer `--winter-water`; modern look with a time of day, a
-     map with water; NOT in a bundle: Chris, 2026-10-18, prefers the bright blues of today's water beside snow, so
+     map with water; NOT in a bundle: 2026-10-18, prefers the bright blues of today's water beside snow, so
      it stays off by default, a player's choice at most). Most of the turquoise was
      the snow itself: ModernLight laid it on the bed under the water too, and the water's summer colours (red gone
      after 3 of depth, green after 8, blue after 10) turn a white bed turquoise. Now, while snow lies:
@@ -468,7 +468,7 @@ Mac", and every ray-traced effect keeps a fallback without it.
        not at all.
      - Measured on SETONS_R (median sRGB of a patch; before = the snowy bed under summer water): snowing, the game's
        height over the beach at 846,505: deep water (40, 56, 69) -> (44, 47, 53), the shallows by the shore
-       (140, 178, 187) -> (70, 83, 78); the bay of Chris's still from afar (470,480,420,30,30): the shallows
+       (140, 178, 187) -> (70, 83, 78); the bay of the still from afar (470,480,420,30,30): the shallows
        (125, 163, 173) -> (95, 103, 104) with the slush rim in the patch, deeper water (52, 69, 82) -> (56, 59, 64).
        A clear day with the snow lying: deep (26, 48, 69) -> (32, 38, 49), shallows (153, 194, 204) -> (56, 73, 70).
        The snow on land unchanged ((201, 203, 209) snowing, (214, 217, 223) clear).
@@ -483,9 +483,9 @@ Mac", and every ray-traced effect keeps a fallback without it.
        mirror does; no ice on lakes or rivers of other heights (one water level a map); a unit or a ship moving through
        the ice does not break it (ripples could, later).
 
-## The next pieces (Chris, 2026-10-17)
+## The next pieces (2026-10-17)
 
-Asked "anything else?", Chris took six of the renderer's ideas ("I want our project to be legit insanely
+Asked "anything else?", the tester took six of the renderer's ideas ("I want our project to be legit insanely
 beautiful and plays extremely well"; HDR output not, "most hdr monitors are kinda ass"). Each a player's option
 where it changes the look, off by default, measured like the rest. In the order they are taken up:
 
@@ -559,7 +559,7 @@ where it changes the look, off by default, measured like the rest. In the order 
      lowest times: 1.42 ms at the screen's own size, 1.10 ms with FSR 3 Quality (drawn at 1707 x 960); the
      helper's check 0.96 / 1.35 ms on Direct3D 12, 1.13 / 1.55 on Vulkan (its bounds checks, off Direct3D 12, about
      0.1 ms). Off: pictures identical (both backends).
-   - Open: the made-up picture's softness (a light sharpening after it, measured, if Chris finds it soft); the
+   - Open: the made-up picture's softness (a light sharpening after it, measured, if the tester finds it soft); the
      optical flow's search counts on waves of 32 or 64 lanes (AMD's code: Intel's 8- or 16-wide would give wrong
      vectors: to check where it can be, or to leave off there); Vulkan's validation layer is not installed here;
      about 130 MB of the card's memory at 1440p (its luma as R32UI, AMD's R8: later); no Anti-Lag (AMD's own, for
@@ -575,11 +575,11 @@ where it changes the look, off by default, measured like the rest. In the order 
      alpha now says how grassy the ground is by how green each layer's average is), a fifth of them drier toward
      the tip; lit as the ground (ModernLight, its sun shadow at the blade), darker down among them; thinner toward
      the square's edge, none in the water, none at all past 50 units of zoom (a blade is less than a pixel then).
-     **Pressed flat round units and buildings** (Chris's readability rule): before the scene's pass a small pass
+     **Pressed flat round units and buildings** (the readability rule): before the scene's pass a small pass
      marks, over the square, the discs of every model drawn that is not scenery and stands on the ground (its
      footprint from its bounds); blades there lie at a tenth of their height. Cost at 1440p: 0.05 ms at a close
      zoom (12 units), 0.16 ms at 30. Off: pictures identical; on, Vulkan as Direct3D 12 (mean 0.06).
-     - **The plants: first version, on** (2026-10-17; Chris, having seen them: "plants I'm good with"; the
+     - **The plants: first version, on** (2026-10-17; the tester, having seen them: "plants I'm good with"; the
        visuals session's card atlas
        for SETONS_R, her sections 49 and 50: 16 cells re-rendered as patches - tussocks, weeds, flowers, dry
        stalks, a fern - with a density table by the map's nine layers in its JSON). The map's entry in remap.json
@@ -600,7 +600,7 @@ where it changes the look, off by default, measured like the rest. In the order 
      - Open: his playtest's word (he judges them in play); the leafy patches read a little flat from straight
        above; roads, decals and build pads not yet kept clear; one
        shared wind for grass, trees and weather as it is (the trees').
-     - **From Chris's playthrough of 19 October** (2026-10-20, a helper; his pictures: flat 2D cards on the meadow and
+     - **From the playthrough of 19 October** (2026-10-20, a helper; his pictures: flat 2D cards on the meadow and
        on the stream, pop-in, black flickering plants under trees, grass on the trails, grass that looks fake):
        - *Plants in 3D*: the flat cards were the plants' camera-facing cards, leaning back toward the camera: from the
          game's camera (40 to 90 degrees down) a side-on picture of a clump, twice as wide as tall, reads as a strip
@@ -635,7 +635,7 @@ where it changes the look, off by default, measured like the rest. In the order 
        - Cost (2560x1440, RTX 4090 busy with other work, the lowest of three runs, the cover alone): 0.103 -> 0.112 ms
          at a close zoom (8 units), 0.111 -> 0.130 at 16, 0.242 -> 0.324 at 32, 0.17 -> 0.16 low among trees; the bare
          picture once a map (a dispatch over 2048 x 2048). Off: identical (regression 0 px on both backends).
-7. **Battle scars (done, first version, 2026-10-17; Chris: "build it up now"; in the "Ground Detail" setting):**
+7. **Battle scars (done, first version, 2026-10-17; "build it up now"; in the "Ground Detail" setting):**
    `World::battleScars` (viewer `--battle-scars`; `Decals::battleScars`). The game already lays scorches and craters
    where things die and shells land (deaths, blasts, artillery, bombs, beams, nukes, teleports), each for a minute
    or two. With it on, a decal a script lays whose name has "scorch" or "crater" in it (the visuals session's list:
@@ -648,10 +648,10 @@ where it changes the look, off by default, measured like the rest. In the order 
    circle 60 units across (the worst case), 0.56 ms at 1440p by the lowest times; spread over a map, far fewer are
    in view. Off: as the game, pictures identical. Open: craters' relief from the visuals session's batch 2 (the
    same rule covers it); scars under water or on the water are not kept apart (the game lays none there).
-8. **Water that reacts: ripples (first version, 2026-10-17; Chris approved the task):** `World::waterRipples` (viewer
+8. **Water that reacts: ripples (first version, 2026-10-17; the tester approved the task):** `World::waterRipples` (viewer
    `--water-ripples`; modern look, a map with water). Shells landing in the water, ships, hover units and units
    wading in the shallows leave rings and wakes that spread, run through each other and die out; the sea nothing
-   disturbs is drawn exactly as before (Chris: "legit perfect"). Its own option, not part of `waterDetail`: it is
+   disturbs is drawn exactly as before ("legit perfect"). Its own option, not part of `waterDetail`: it is
    another thing (the water answering what the game does, not the shore's look), it has its own costs (a compute
    pass and 24 MB), and a player may want either without the other.
    - **The field** (`render/ripples.h/.cpp`): a square of 1024 x 1024 cells round what the camera looks at, its
@@ -700,7 +700,7 @@ where it changes the look, off by default, measured like the rest. In the order 
    - Open: ships make a Mach-like V (the field has one speed of waves), not the Kelvin wedge's feathered pattern;
      low-flying aircraft's downwash is not put in.
 
-9. **Deep tracks (first version, 2026-10-17/18; Chris: "tracks into mud like actual real looking tracks in snow, mud,
+9. **Deep tracks (first version, 2026-10-17/18; "tracks into mud like actual real looking tracks in snow, mud,
    dirt, sand etc."; proposed for the "Ground Detail" setting):** `World::deepTracks` (viewer `--deep-tracks`;
    `render/deep_tracks.h/.cpp`; modern look). Where units drive and walk the ground is pressed, by the kind of
    ground it is: snow cut into crisp troughs, dirt and mud into dark smooth ruts, sand into soft bands, grass laid
@@ -788,9 +788,9 @@ where it changes the look, off by default, measured like the rest. In the order 
      where a tank turns on the spot it leaves nothing (the game's scripts lay sideways prints there); mud as a map
      layer waits for the visuals session's material.
 
-## The next looks (Chris, 2026-10-17, evening)
+## The next looks (2026-10-17, evening)
 
-The renderer offered seven, and Chris answered "1-7 100% yes", then added three of his own (unit battle scars,
+The renderer offered seven, and the tester answered "1-7 100% yes", then added three of his own (unit battle scars,
 real tracks, snow coming off units in combat). Each is an option of the modern look, off by default, today's
 picture the fallback; helpers build most of them in parallel, the renderer reviews and merges.
 
@@ -820,7 +820,7 @@ picture the fallback; helpers build most of them in parallel, the renderer revie
    impacts are not there to make them). `Debris::fragments` takes the visuals session's real fragments of a unit
    when she delivers them. Costs at 1440p: in a live fight +0.004 ms for units and scenery, the field +0.006, dust
    0.02-0.04; 32 blasts at once among trees +0.08-0.09 ms. Off: pictures identical (regression 0 px on both backends).
-   **Debris that reads as wreckage** (Chris, 2026-10-18 evening, from the showcase stills: "just black cubes"). The black
+   **Debris that reads as wreckage** (2026-10-18 evening, from the showcase stills: "just black cubes"). The black
    squares in his pictures were not the debris's chunks but the game's own debris shells: every death script throws a
    handful (defaultexplosions.lua, CreateScalableUnitExplosion: DebrisMisc04/09/010, Random(1 + 6r, 15r) of them for a
    unit of bounding radius r, land, air and water alike), drawn by the game as one flat grey plate
@@ -888,7 +888,7 @@ picture the fallback; helpers build most of them in parallel, the renderer revie
    (regression 0 px on both backends). The ui's calls: docs/render-answers.md. Open: a small shadow change at the
    end of the hand-back (three cascades again); lamp shadows still chosen round the target.
 7. **A latency limiter** (input read as late as the frame allows; our own, vendor-neutral). In work.
-8. **Battle scars on units** (Chris: marks by the weapon that made them, three tiers, kept as trophies when the unit
+8. **Battle scars on units** (marks by the weapon that made them, three tiers, kept as trophies when the unit
    heals, never so many that the unit stops reading). First version done 2026-10-18 (`World::unitScars`, viewer
    `--unit-scars`, `--wear-test`; `render/unit_wear.h/.cpp`): each unit keeps up to 16 marks in its rest space (they
    move with its bones), placed where the shot's line meets its parts (a per-bone tree of the model's triangles,
@@ -914,7 +914,7 @@ picture the fallback; helpers build most of them in parallel, the renderer revie
    of "The next pieces" above. About +0.05 ms at the game's height, +0.08 close, with 100 tanks; off, pictures
    identical.
 
-Then the renderer offered nine more and Chris answered "100% yes to all of them", 14 as a trial first (he decides
+Then the renderer offered nine more and the tester answered "100% yes to all of them", 14 as a trial first (he decides
 after seeing it). Queued: they start as the helpers above finish (about eight at a time, so the engine session's
 work is not starved of the processor).
 
@@ -950,7 +950,7 @@ work is not starved of the processor).
    see-through stage: about +0.07 to +0.16 ms. Vulkan's picture as Direct3D 12's (mean difference 0.48, the same as
    with it off). Viewer tests: `--fx-shield <unit>` (with `--energy-shield-health h` for the stand's bubble, which
    has no unit in its frame), `--energy-test n`. Tuning: `EnergyShields::bend`, `light`, `rings` (1 each).
-   Since 2026-10-28 (Chris: the modern shields an evolution of the base game's, in its colours, each faction its own
+   Since 2026-10-28 (the modern shields an evolution of the base game's, in its colours, each faction its own
    pattern when shot at): every faction's shell starts from the base game's own look (`original_shield.h`, the game's four
    shield sums written anew, which the original look draws too) and takes the world's light (the computed sky by Fresnel,
    the sun's glint where not shaded, the small lights, the air); the UEF's has a geodesic hex of its own (`hexSize`, 1.2;
@@ -1022,7 +1022,7 @@ work is not starved of the processor).
    out so the map stays readable.
 15. **Units seen behind trees and cliffs (done, first version, 2026-10-18; ON by default):** `World::hiddenOutlines`
    (`hidden_outlines.h`; viewer `--no-hidden-outlines` / `--hidden-outlines`; `WorldPicture::SetHiddenOutlines`).
-   - **First version, for Chris to judge (2026-10-18)**: `World::cloudZoom` (viewer `--cloud-zoom`, with `--clouds-3d`;
+   - **First version, for the tester to judge (2026-10-18)**: `World::cloudZoom` (viewer `--cloud-zoom`, with `--clouds-3d`;
      `render/cloud_zoom.h/.cpp`; the zoom's own march `MarchZoom` in cloud_zoom.cpp, put after the clouds' shader
      source with its numbers in a constant buffer of its own and made the first frame the zoom is on, so the march
      without it and its constants are untouched). The layer (150-290 over the ground's zero, where its shadows
@@ -1047,9 +1047,9 @@ work is not starved of the processor).
      camera); on, Vulkan as Direct3D 12 (mean 0.15, as without it 0.17). Viewer: `--cam-zoom-path "t:zoom;..."` zooms
      the game's camera as the original's does (the lean and the field of view by the zoom), `--cloud-zoom-look` tunes it.
    - Open: at the default cloud cover (0.3) there is little to rise through, the trial is shown at 0.7; a camera
-     stopped inside a cloud sees fog; the clouds just under the eye are still soft; Chris to judge.
+     stopped inside a cloud sees fog; the clouds just under the eye are still soft; the tester to judge.
 15. **Units seen behind trees and cliffs**: a faint outline in the army's colour where a unit is hidden.
-   ON by default (Chris via the interface session, 2026-10-17: readability), and only for what the player may
+   ON by default (the tester via the interface session, 2026-10-17: readability), and only for what the player may
    see: his own, allied units, enemies in sight, never an enemy in the fog. Where such a unit's surface lies behind
    the scene's depth (leaves, props, a hill, a building), a thin line (1.5 pixels at 1080 lines, the same share of
    any screen's height) in its strategic icon's colour runs round its hidden part, and a fainter fill lies inside;
@@ -1137,7 +1137,7 @@ work is not starved of the processor).
      `--wildlife-noise x,z,at[,every]` (a noise of fighting there, to see a flock scatter), `--bird-scale`,
      `--firefly-strength`.
 18. **Textures streamed in** (games start sooner, less memory: the RTX 3060 has room): in the optimisation phase,
-   talked through with Chris first as agreed.
+   talked through with the tester first as agreed.
 19. **Build effects remade (done, first version, 2026-10-18)**: `World::remasteredBuild` (viewer `--remastered-build`;
    `render/build_effects.h/.cpp`, docs/render-build.md; the modern look with the remastered effects; the original
    effects keep the game's build look). Each build beam (the game's 11 build-beam blueprints) lights what it works on
@@ -1190,7 +1190,7 @@ work is not starved of the processor).
 
 ## Beyond the map's edge, part 2: the weather on the horizon (first version, 2026-10-18; a helper's, for review)
 
-Chris, from the snow showcase still: beyond the edge the sea was flat and empty into the fog, "too sharp like nothing is
+the tester, from the snow showcase still: beyond the edge the sea was flat and empty into the fog, "too sharp like nothing is
 there", most of all on the snowy side. `World::horizonWeather` (viewer `--horizon`, `--horizon-parts ice,fog,showers,
 shadows` for one part alone, `--horizon-look floe=16,drift=0.08,fogheight=14,fog=1,showerspeed=1.2,shadow=0.4`;
 `render/horizon.h/.cpp`; modern look, with the world beyond the edge and a time of day; proposed for the "Weather Effects"
@@ -1232,7 +1232,7 @@ showers and icebergs are.
   game's camera's eye beyond the north edge, looking back over the fog: the map's pixels unchanged). A cinematic camera
   sees the world as it is.
 - **Cost** at 1440p (RTX 4090, Direct3D 12, by the lowest times; the card shared with other work), icebergs + floes and
-  shadows + fog and showers: Chris's snow view from the game's camera 0.001 + 0.038 + 0.069 ms; the strategic view in
+  shadows + fog and showers: the snow view from the game's camera 0.001 + 0.038 + 0.069 ms; the strategic view in
   snow (the ice round the whole map) 0.000 + 0.102 + 0.108; low over the sea in snow with two squalls in view 0.001 +
   0.020 + 0.090; in a storm with two rain shafts in view 0.121 for the showers; a cold dawn's fog 0.002 + 0.031 + 0.055.
   The processor under 0.02 ms.
@@ -1242,11 +1242,11 @@ showers and icebergs are.
 - Its hooks: world.h (`horizonWeather`, `horizon`, after `energy`), world.cpp (`Begin` after the movement dust; `Render`
   after the birds and after the water's range rings), main.cpp (`--horizon` ...), world_picture.cpp (the bundle). It binds
   only slots of its own passes (t0 its noise, t2 the scene's depth, t3 the heights), no view-wide slot.
-- Open: Chris to judge (the floes' size, how much fog at dawn, the showers' streaks); the land beyond takes no carried
+- Open: the tester to judge (the floes' size, how much fog at dawn, the showers' streaks); the land beyond takes no carried
   cloud shadows (only the water does); the icebergs are not in the sun's shadow maps or the ray scene (they cast no
   shadow and are not mirrored by rays; the water's own mirror shows them); a shower's foot is cut where land beyond
   stands in front of it, as it should be, but it does not wet that land.
-21. **Surf and sea spray (first version, 2026-10-18; the visuals session's proposal 3, Chris approved it that
+21. **Surf and sea spray (first version, 2026-10-18; the visuals session's proposal 3, the tester approved it that
    evening; a helper's, for review):** `World::surf` (viewer `--surf`; `render/surf.h/.cpp`; modern look, a map with
    water; proposed for the "Weather Effects" setting). Waves run in to the map's shores and break, the white water runs
    up the beaches and drains back, the waves burst on the rocks and throw spray up them, and ships at speed throw spray
@@ -1313,7 +1313,7 @@ showers and icebergs are.
      ships at speed (560,250,45,45,90) the water +0.007, the spray 0.010 ms. Off: pictures identical (the regression,
      both backends, 0 px). On, Vulkan as Direct3D 12 (mean difference 0.31-0.58 in 255 with it on against 0.32-0.62 for
      the same scenes with it off: the rain's own).
-   - **The coast (2026-10-20, a helper's, for review; from Chris's playthrough: "the white coast line seems to run around
+   - **The coast (2026-10-20, a helper's, for review; from the playthrough: "the white coast line seems to run around
      the landmass vs naturally bouncing against it", and a patch of surf that "races around the entirety of a section"
      following the coast, then starts over).** What drew them: the waves' arrival at the shore took its timing from one
      smooth offset over the map (`SurfOffset`, about 250 units across, +-1.1 cycles), so along a shore the moment a wave
@@ -1348,14 +1348,14 @@ showers and icebergs are.
        close up (628,200,30,45,90) 0.279 -> 0.234-0.241 (within the noise); the spray as before (0.002-0.013); the
        processor's spray listing lower (0.03-0.04 -> 0.01-0.02 ms: each spray place's timing is worked out once, with
        the field, not every frame); the field on its thread 330-375 ms (was 125-175 the same runs).
-     - A look change for Chris: `World::surf` is on in the game (Weather Effects). Off: the water's shader without `SURF`
+     - A look change for `World::surf` is on in the game (Weather Effects). Off: the water's shader without `SURF`
        is the same source as before; the regression is identical (both backends, 0 px). On, Vulkan against Direct3D 12
        differs as much as before the change (mean 0.192 against 0.189 in 255, the same scene).
    - Open: the run-up leaves no wet sand behind it beyond what `waterDetail` already darkens; the waves do not refract
      round headlands (their crests follow the distance, which bends round a point); spray on rocks is procedural (the
      visuals session could make flipbooks: see the helper's report); the original game's shoreline wave generators in
      the map file (`scmap.cpp` skips them) are not drawn by either look.
-22. **Plants that react (first version, 2026-10-18, a helper; Chris's yes to the visuals session's proposal 5)**:
+22. **Plants that react (first version, 2026-10-18, a helper; the yes to the visuals session's proposal 5)**:
    `World::plantsReact` (viewer `--plants-react`; `render/plants.h/.cpp`; the modern look; proposed for "Ground Detail",
    and put in that bundle). To be seen only: the simulation owns the props (what it knocks over, burns and takes away is
    drawn as it says), and nothing goes back to it.
@@ -1415,7 +1415,7 @@ showers and icebergs are.
 
 ## Sunlight through gaps: light shafts and drifting cloud shadows (first version, 2026-10-19; a helper's, for review)
 
-The visuals session's proposals 1 and 2 (`visuals\renderer_reply_lod.md` section 56; Chris approved them 2026-10-18):
+The visuals session's proposals 1 and 2 (`visuals\renderer_reply_lod.md` section 56; the tester approved them 2026-10-18):
 "light shafts through the forest canopy and through breaks in the clouds" and "cloud shadows drifting across the land".
 `World::lightShafts` (viewer `--shafts`; needs the light in the air, `--air`) and `World::driftingShadows`
 (`--cloud-drift`); `--sunlight` both; `--sunlight-look name=value,...` their numbers (`Sunlight::Set`).
@@ -1503,14 +1503,14 @@ all (even with ten times the dust).
   winter water; `Render`: the drift picture after the clouds' `Prepare`, bound in place of `clouds.Shadows()` at its
   four uses, the shafts after the horizon's), main.cpp (`--shafts`, `--cloud-drift`, `--sunlight`, `--sunlight-look`),
   world_picture.cpp (the Atmosphere bundle). Its passes bind t0-t4 of their own.
-- Open: Chris to judge (how hazy a dusk with broken clouds may go: the glow lifts the picture by 16 of 255 from the
+- Open: the tester to judge (how hazy a dusk with broken clouds may go: the glow lifts the picture by 16 of 255 from the
   game's height; whether the drift's speed suits, 5.5 units a second is the sky's own); rays that read as rays from the
   game's camera would need a long level line of sight it does not have; the shafts in the woods show from close and
   middle heights (to 350-550 of camera distance) and leave the far views to the light in the air.
 
 ## The ground's relief close by: ground parallax (first version, 2026-10-19; a helper's, for review)
 
-Chris, 2026-10-19: "build the ground parallax for close zoom, as an option like the other looks". `World::groundParallax`
+2026-10-19: "build the ground parallax for close zoom, as an option like the other looks". `World::groundParallax`
 (viewer `--ground-parallax`, `--ground-parallax-tune depth[,reach[,shadows]]`; `Terrain::parallax`, set by World each frame
 in the modern look; render/terrain.cpp, `GroundParallax`); off by default, proposed for the "Ground Detail" setting.
 - **What was there before it**: a remastered layer's third map holds its scan's relief in its blue (0..1, 0.5 the
@@ -1548,14 +1548,14 @@ in the modern look; render/terrain.cpp, `GroundParallax`); off by default, propo
 - **Checked**: off, regress3 all eight 0 px; the base exe against ours off on SETONS_R (close by day, the cinematic camera
   at a low sun, deep tracks with the mud in rain) and SETONS_Q (close): 0 px on both backends; on against off from the
   game's height: 0 px on both backends; on, Vulkan against Direct3D 12: mean 0.21 of 255 (off: 0.06).
-- Open: Chris to judge the depth (`--ground-parallax-tune 0.5` / `1.5` to compare); thin things in a scan (grass blades,
+- Open: the tester to judge the depth (`--ground-parallax-tune 0.5` / `1.5` to compare); thin things in a scan (grass blades,
   twigs) stand as solid ridges with their sides drawn from their edge's picture, the method's limit; from very low and
   near (the cinematic camera under 2 units) the steepest edges alias a little without the temporal upscaler; decals do not
   follow the relief (a scorch lies on the middle, not over the stones' tops).
 
 ## A painted mud layer and a rain-wet ground (first version, 2026-10-19; a helper's, for review)
 
-The visuals session's sections 58 and 59 (Chris: "the grass/soil around it is too green wouldn't it be more muddy"; "We
+The visuals session's sections 58 and 59 ("the grass/soil around it is too green wouldn't it be more muddy"; "We
 might be able to have textures change when it rains"), in the form agreed in render-answers.md. Two options, both off by
 default, the modern look only: `World::mudMask` (viewer `--mud-mask`; `Terrain::mudMask`), in "Ground Detail", and
 `World::rainGround` (viewer `--rain-ground`; `Terrain::rainGround`), in "Weather Effects". The viewer's
@@ -1608,9 +1608,9 @@ default, the modern look only: `World::mudMask` (viewer `--mud-mask`; `Terrain::
   own puddles: the wet ground's roughness step after them takes their still water back to about 0.5 (a change there would
   move today's rain picture, so it is left to be decided).
 
-## Chris's playthrough of 2026-10-20: the clouds from far out, the far edges, the seam, the fireflies (a helper's, for review)
+## the playthrough of 2026-10-20: the clouds from far out, the far edges, the seam, the fireflies (a helper's, for review)
 
-Chris, of the strategic view: "Full zoom clouds pulsate Even zoomed in causes flickering on map ... Far edges of map are
+the tester, of the strategic view: "Full zoom clouds pulsate Even zoomed in causes flickering on map ... Far edges of map are
 clouds have it be the map instead just random landmasses that fit vs white bars we can brainstorm"; item 10: "lift that
 much higher cause I think its too close to the ground and can make things blurry as well on top of the flicking"; item
 12: fireflies "too many ... spread out throughout the map ... near parts similar to how they are irl". Each change lies
@@ -1644,7 +1644,7 @@ inside an option the game's settings turn on (Atmosphere: `cloudZoom`, `lightSha
 - **The far edges** (`beyondLand`): at the strategic view the map's mirrored continuation (0.6 of the map out) ended
   inside the picture at both sides, the far distance past it the horizon's haze: the white bars. (1) The continuation
   now reaches `BeyondLand::reach` = 0.95 of the map's shorter side (its copies end at 1), so the farthest zoom shows the
-  map and its own continuation on windows up to about twice as wide as high (Chris's 3824x2076 included); the trees and
+  map and its own continuation on windows up to about twice as wide as high (the 3824x2076 included); the trees and
   rocks past the edge stay within the band they were. (2) Past it, seen from above, the far sea (view.h `BeyondSea`, the
   view's `beyondSea`, set by `BeyondLand::SetView` on a map with water): the modern water's deep colour in the light that
   falls on it, its mirror of the sky, darker under the drifting shadows, dimmed and greyed as the world beyond is, seen
@@ -1653,7 +1653,7 @@ inside an option the game's settings turn on (Atmosphere: `cloudZoom`, `lightSha
   horizon (the zoom's clouds laid over it again). Ultra-wide windows (2560x1080) see a band of slate-blue sea at their
   sides in place of white. The land far off begins `begin` past the continuation's end, so farther out than before.
   Cost at the strategic view: the ground +0.03 ms, the water +0.02, the frame +0.07-0.1 (lowest, 1440p).
-- **The seam** (Chris's picture of the coast, the island on the map's east edge): the straight dark line through the
+- **The seam** (the picture of the coast, the island on the map's east edge): the straight dark line through the
   island and the sea is the soft shadow along the playable edge (`edgeShadow`, 2.5 pixels at any zoom), which close in
   read as a seam cut through the land. It is now only drawn while the edge's dimming band (10 world units) is under some
   6-24 pixels wide in the picture (from far up, where it keeps the playable edge plain); close in, the band's dimming and
@@ -1681,10 +1681,10 @@ inside an option the game's settings turn on (Atmosphere: `cloudZoom`, `lightSha
   leftovers" below); a lifted layer's clouds look larger from the
   strategic view (nearer the eye); the shower columns of the horizon's weather still reach 150 (horizon.cpp); the far
   sea is greyer than the near one on very wide windows (the land far off's haze: `hazeHeight=300` clears both from
-  above); Chris to judge.
+  above); the tester to judge.
 ## The lying snow from real snow materials, shaded by what is round it (first version, 2026-10-20; a helper's, for review)
 
-The visuals session's section 61 (CC0 snow materials for SETONS_R, the form in render-answers.md) and Chris's item 6 of
+The visuals session's section 61 (CC0 snow materials for SETONS_R, the form in render-answers.md) and the item 6 of
 2026-10-20 ("when it snows the map looks like a blanket when some spots should be darker/lighter cause of the way the
 trees, rocks, mountains, hills are"). One option, off by default, the modern look with the weather: `World::snowGround`
 (viewer `--snow-ground`; `Terrain::snowGround`), in "Weather Effects" beside `rainGround`. `--snow-ground-tune
@@ -1714,7 +1714,7 @@ wind's laying, drifts, depth, its edge) are for tuning.
   deep tracks' troughs and where the snow tracks say it is trodden (read only there), a little smoother, its shapes half
   pressed out (the trough's relief over it as before). The snow's small shapes weaken as fewer of them show in a pixel
   (to about half from the game's height, a quarter for the drift, whose two readings are then taken half and half): from
-  45 open snow reads smooth, the ripples only close by (Chris via the renderer, 2026-10-20: natural, not busy). Where the
+  45 open snow reads smooth, the ripples only close by (the tester via the renderer, 2026-10-20: natural, not busy). Where the
   snow thins it goes over a wider margin, mottled (thinner snow, islands and holes at two scales), so that a large bare
   patch does not read as cut out; close by it also breaks up by the layers' height as laid and its own (the hollows first,
   the ground's stones showing through). Its brightness as before: the visuals session graded "fresh" to the constant (its linear mean 0.496, 0.508,
@@ -1762,9 +1762,9 @@ wind's laying, drifts, depth, its edge) are for tuning.
   "Marks on the ground that looked wrong", the last item). The shelter follows the map's props and heights as the map opened (a felled tree, a flattened building site keep their
   shade). The ray tracing scene's ground colours, the ground cover and units' own snow do not know the materials. Winter has
   no snow of its own yet.
-## Marks on the ground that looked wrong (Chris's playthrough, 2026-10-20; a helper's, for review) [scars]
+## Marks on the ground that looked wrong (the playthrough, 2026-10-20; a helper's, for review) [scars]
 
-What Chris saw, what made it, and what changed. Pictures in the helper's folder `_scratch/render/helpers/scars/pics`
+What the tester saw, what made it, and what changed. Pictures in the helper's folder `_scratch/render/helpers/scars/pics`
 (before on the left, after on the right).
 
 - **Dark see-through squares in snow, white rims and dark doubled rings on old craters at night.** A normal decal (a
@@ -1789,7 +1789,7 @@ What Chris saw, what made it, and what changed. Pictures in the helper's folder 
   `markRelief`, a normal picture with colour in its blue channel (read once from its DDS's colour blocks) is taken as a
   plain normal map at full strength: the trenches show both walls, the old craters their rims. The cleaner fix is the
   visuals track's: red as a mask (0 outside the mark), as the game's own (for the renderer to ask).
-- **Black masses where wrecks and trees were reclaimed, and under walls being built (Chris's items 3 and 7).** Every
+- **Black masses where wrecks and trees were reclaimed, and under walls being built (the items 3 and 7).** Every
   light flash a script made was taken for an explosion (`Blasts::FromFlash`), and plants that react burnt the ground
   round each. The game flashes when a structure is begun (`StructureUnit.OnStartBeingBuilt`, 2 x its size), on every
   prop that structure clears away, and when anything is reclaimed (`PlayReclaimEndEffects`: glow 4, 6 beats); in ten
@@ -1799,7 +1799,7 @@ What Chris saw, what made it, and what changed. Pictures in the helper's folder 
   dying unit's and an effect entity's (a nuke's, a death's) still do. The burnt area of that game: 155,000 square units
   before, 2,100 after. And a unit's wreck that goes (reclaimed, or shot to pieces) takes its burn with it
   (`PlantLife::Heal`): browner at once, thinning out by its patches, gone by about a minute and a quarter.
-- **Black marks too large for small missiles (Chris's item 14: the MML).** A burn took the blast's size, the largest of
+- **Black marks too large for small missiles (the item 14: the MML).** A burn took the blast's size, the largest of
   its flash, scorch and impact, as radius 0.6 + 1.6 x size: a UEF missile's impact flash (glow 4, the same for every
   missile of the kind) made an MML missile (damage radius 1, a scorch under 1 across) burn 6.3 across. Now a blast keeps
   its scorch's size (the scorch or crater the script laid, or the one the game lays for the shot by its damage radius:
@@ -1837,7 +1837,7 @@ with no options 0 px).
 
 ## The water and shore leftovers: the stream's mouth, the sea's glint from far up, the wet beach (2026-10-21; a helper's, for review)
 
-Three look fixes before Chris's test run, each inside an option the game has on; off, each leaves the picture as it was.
+Three look fixes before the test run, each inside an option the game has on; off, each leaves the picture as it was.
 - **The stream's mouth** (`World::streamWater`; stream_water.h/.cpp, `[shore]`). Where the stream pours over the beach's
   lip into the sea, its white water showed hard parallel streaks from mid distance, and its foam dotted rows along the lip.
   Found: the white water ribbon's streak picture is laid by its u, across a 2-unit mouth run, and the run's cross-sections
@@ -1889,12 +1889,12 @@ Three look fixes before Chris's test run, each inside an option the game has on;
   0.02 to 0.09 ms more (a busy PC); the stream water as before (0.10 at the mouth) and its white water 0.016 -> 0.018;
   the ground unchanged.
 - Open: the damp band is matt now where the old band by height was glossy all its width (only the ground's narrow band
-  and the film shine): Chris to judge; from the game's height the mouth's white water is a soft bright spill, not
+  and the film shine): the tester to judge; from the game's height the mouth's white water is a soft bright spill, not
   clumps (they are finer than the pixels there).
 
 ## The plants' motion, a matt ground at grazing light, the cover under snow (2026-10-21; a helper's, for review)
 
-Three leftovers before Chris's test run (the renderer's task of 2026-10-21; the third from the visuals session's snow film).
+Three leftovers before the test run (the renderer's task of 2026-10-21; the third from the visuals session's snow film).
 - **What sways tells the motion how it moves** (`World::plantMotion`, on whenever the motion is drawn: the temporal upscaler,
   frame generation; viewer `--no-plant-motion` to compare). Until now only the keyed models (units) and the falling leaves
   wrote motion; the trees, the bushes and the ground cover moved with the camera's part alone. Now: `MeshRenderer::
@@ -1944,7 +1944,7 @@ Three leftovers before Chris's test run (the renderer's task of 2026-10-21; the 
     are, the renderer's decision.
 - **Checked**: off, regress3 eight of eight 0 px against b197ac4 on both backends, the weather regression four of four 0 px
   against the worktree's base (render 0c81623; the rain scene differs from b197ac4 by design since 76e93bf); SETONS_R with the
-  ground cover and Chris's looks, the base exe against ours with the options off: the same picture (the viewer's own
+  ground cover and the looks, the base exe against ours with the options off: the same picture (the viewer's own
   run-to-run differences aside, which the base shows against itself too). With `--ground-matt` on in the weather
   regression: rain 0 px, snow 1298 px by at most 2 levels, all bare ground between the snow a little darker (as meant).
 - **Open**: the blasts' push on the grass has no motion of its own (its field of the frame before would have to be kept). The
@@ -1953,7 +1953,7 @@ Three leftovers before Chris's test run (the renderer's task of 2026-10-21; the 
 
 ## The map's low plants under lying snow (2026-10-21; a helper's, for review) [undersnow]
 
-After Chris's test run (the renderer's task of 2026-10-21): with the ground cover under the snow (above), what still stood
+After the test run (the renderer's task of 2026-10-21): with the ground cover under the snow (above), what still stood
 green through it on SETONS_R were the map's own low props, placed by the visuals session: ferns (fern_a..d, 0.28 to 0.55
 world units tall at their scales), shrubs (shrub_a..i, 0.36 to 1.22), grass tufts (grass_tuft_a..q, 0.15 to 1.0),
 dandelions and celandines (0.12 to 0.44), moss clumps, periwinkle, marram, bushes (0.65 to 1.04), gorse and the small
@@ -2000,9 +2000,9 @@ the ground's share (lighting.h, `SURFACE_SNOW 0.5` for every model) and nothing 
   cover's own depth (`CoverSnowDepth`) has no mottle with the snow materials, so on the mottled margin the cover and the
   plants may disagree (proposed: the same mottle in the cover); with plants that react off, the variant still multiplies a
   plant's sway by `PlantsUpright` (a plant tilted more than 25 degrees sways a little less under the snow).
-## The ships' wakes on every ship (Chris's test run of 2026-10-21, items 8 and 12; a helper's, for review) [wakes]
+## The ships' wakes on every ship (the test run of 2026-10-21, items 8 and 12; a helper's, for review) [wakes]
 
-Chris: "The wakes on the [mod battleship] aren't the new ones" and, of his two pictures of it from above (two white V
+"The wakes on the [mod battleship] aren't the new ones" and, of his two pictures of it from above (two white V
 streaks circled), "they are like white waves but very low res"; "all uef ships have it ... I know the [mod battleship]
 doesn't". (The mod is his private one: it is named nowhere in the repository.)
 - **What the streaks were**: not the game's emitters but the renderer's own foam (`wakes.h`): with the game's particles
@@ -2012,7 +2012,7 @@ doesn't". (The mod is his private one: it is named nowhere in the repository.)
   wake of `min(1.8 x speed, 14) + half the hull` (18 units at 2.3 a second) laid along twelve places a third of a second
   apart (9 units at that speed), so it stopped square where they ran out. The places were the stern's, which swings
   sideways as a long hull steers, so the pieces kinked and folded into hard-edged shards. On a frigate or cruiser the
-  same code gives the crisp thin V Chris sees as the new wake.
+  same code gives the crisp thin V the tester sees as the new wake.
 - **The remade wake** (`World::wakesRemade`, viewer `--wakes-remade`; modern look; the World's default off, so the regressions
   are unchanged, and in the game ON in the Weather Effects bundle, `WorldPicture::SetWeatherEffects`; off, and in the
   original look, the wake as before pixel for pixel): the same pieces and lighting, a shader of its own (`kRemadeShader`, made the
@@ -2048,11 +2048,11 @@ doesn't". (The mod is his private one: it is named nowhere in the repository.)
   (`--fx-move` of the mod battleship) for the faction: only its churn's texture changes (the HD one).
 - **Open**: the ripples (`waterRipples`) treat a large hull as a small one (at most three bumps of radius 0.5 a side,
   by how far it moved), so a slow large ship's ripple wake is faint; scaling the bumps by the hull's beam is a next
-  step if Chris wants it. The arms' width and the streaks' sizes are judgements.
+  step if the tester wants it. The arms' width and the streaks' sizes are judgements.
 
 ## A real ocean: an FFT sea, then waves that lift the surface (first version, 2026-10-23; a helper's, for review) [ocean] [lift]
 
-Chris, 2026-10-23, of github.com/Noniv/web-ocean (MIT, WebGPU): "real ocean vs heres ground but blue"; today's sea stays
+2026-10-23, of github.com/Noniv/web-ocean (MIT, WebGPU): "real ocean vs heres ground but blue"; today's sea stays
 the fallback ("legit perfect"), and the new one keeps its colours (the depth colours he chose), its refraction and its
 reflections. Ideas from web-ocean's README (its techniques: a Tessendorf FFT sea, JONSWAP with Donelan-Banner spreading
 plus a swell, cascades, LEAN glitter, foam in camera-centred maps that drift and streak, CDLOD); every line written anew.
@@ -2133,7 +2133,7 @@ plus a swell, cascades, LEAN glitter, foam in camera-centred maps that drift and
 
 ## The options
 
-Each is off by default (but `hiddenOutlines`, on: Chris's word, item 15) and, off, leaves the picture as it was, pixel
+Each is off by default (but `hiddenOutlines`, on: the word, item 15) and, off, leaves the picture as it was, pixel
 for pixel. All are the modern look's. A
 host sets them on the world (`WorldPicture::world()`) at any time, except reflections (below). Costs at 1440p
 on an RTX 4090 (Seton's, Direct3D 12; Vulkan about the same), from the sections above:
@@ -2143,7 +2143,7 @@ on an RTX 4090 (Seton's, Direct3D 12; Vulkan about the same), from the sections 
 | `temporalUpscale` | AMD's FSR 3 (in the game's Video tab already) | at Quality the frame 2.7 -> 1.4-1.9 ms | anti-aliasing off |
 | `volumetricFog` | light in the air: the sun's shafts, the lamps' beams, glowing mist | 0.05-0.09 ms | |
 | `volumetricClouds` | heaped clouds lit through, their shadows on the ground | about 0.4 ms, against 0.63 ms for today's sky with its layer: cheaper | a time of day |
-| `cloudZoom` (a trial) | the zoom out rises through the volumetric clouds, which then lie below, thinning; (2026-10-20) the layer lifted to 0.6 of the map's size, its pictures held still | +0.4 to 1.0 ms from the clouds' layer up, nothing below it | `volumetricClouds`; in the Atmosphere setting since 2026-10-18 (Chris: every new look on) |
+| `cloudZoom` (a trial) | the zoom out rises through the volumetric clouds, which then lie below, thinning; (2026-10-20) the layer lifted to 0.6 of the map's size, its pictures held still | +0.4 to 1.0 ms from the clouds' layer up, nothing below it | `volumetricClouds`; in the Atmosphere setting since 2026-10-18 (every new look on) |
 | `remasteredBuild` | build beams light what they work on, sparks bounce off the scene, a better build shimmer per faction | about 0.1 ms with ten engineers building | the remastered effects |
 | `skyTables` | the sky from tables of the atmosphere (the planet's shadow at dusk, many-times scattered light) | about 0.1 ms less | a time of day |
 | `softShadows` | the sun's shadows sharp at the foot, soft farther off | +0.25 ms | |
@@ -2176,8 +2176,8 @@ on an RTX 4090 (Seton's, Direct3D 12; Vulkan about the same), from the sections 
 | `driftingShadows` | the clouds broken into heaps of many sizes: their soft shadows drift over land and sea with the wind, readable from every height; the sky's layer and the volumetric clouds the same heaps | about 0.02 ms (its picture; the ground's pass a little cheaper), with the volumetric clouds 0.015 more in their own pass | a time of day |
 | `lightShafts` | shafts of sunlight through gaps in the woods' crowns in the low haze (strongest on a misty morning, after rain); under broken clouds a low haze, rays toward a low sun on the horizon, a soft warm glow from the game's height | 0.14-0.15 ms from the game's camera (0.08 of it laying the pass with 4x MSAA), 0.2 close among the trees | `volumetricFog`, a time of day |
 | `horizonWeather` | beyond the map's edge: winter ice (floes, pack ice, icebergs) while snow lies, fog banks, showers passing far out, the clouds' shadows over the far sea | about 0.1 ms from the game's camera, 0.21 from the strategic view in snow | a time of day; the world beyond the edge |
-| `beyondLand` | a softer map edge (the ground past it dims over 10 units and a soft shadow replaces the dark line, (2026-10-20) from far up only; the fog of war goes on past it) and land far off: coastlines, hills and snow-capped ranges round the map out to four map sizes, which way land lies read from the map's own edges, coloured by its ground, lit and hazed (beyond_land.h; Chris, 2026-10-18; in the Atmosphere setting); (2026-10-20) the map's continuation out to 0.95 of it, the far sea from above in place of the white haze | 0.03-0.19 ms at 1440p; made once a map (13-21 ms) | the world beyond the edge (the game's edge option two) |
-| `season` (`WorldPicture::SetSeason`) | the season a map is drawn in (Summer as at first, Autumn; Winter reserved): its ground's materials, ground cover, props and mud as its remap.json's "seasons" block lists them (the visuals session's art); in autumn leaves in the wind (off broadleaf trees, blown over the ground where the cover grows; `fallingLeaves`; with motion on, each leaf's own motion drawn for FSR 3 and frame generation, `FallingLeaves::DrawMotion`, +0.004 ms), the autumn climate (showers, more fog, morning fog) (seasons.h; Chris, 2026-10-18: a player's option) | the leaves 0.01 ms; the rest nothing (other textures) | taken in when a map opens; maps with a "seasons" block |
+| `beyondLand` | a softer map edge (the ground past it dims over 10 units and a soft shadow replaces the dark line, (2026-10-20) from far up only; the fog of war goes on past it) and land far off: coastlines, hills and snow-capped ranges round the map out to four map sizes, which way land lies read from the map's own edges, coloured by its ground, lit and hazed (beyond_land.h; 2026-10-18; in the Atmosphere setting); (2026-10-20) the map's continuation out to 0.95 of it, the far sea from above in place of the white haze | 0.03-0.19 ms at 1440p; made once a map (13-21 ms) | the world beyond the edge (the game's edge option two) |
+| `season` (`WorldPicture::SetSeason`) | the season a map is drawn in (Summer as at first, Autumn; Winter reserved): its ground's materials, ground cover, props and mud as its remap.json's "seasons" block lists them (the visuals session's art); in autumn leaves in the wind (off broadleaf trees, blown over the ground where the cover grows; `fallingLeaves`; with motion on, each leaf's own motion drawn for FSR 3 and frame generation, `FallingLeaves::DrawMotion`, +0.004 ms), the autumn climate (showers, more fog, morning fog) (seasons.h; 2026-10-18: a player's option) | the leaves 0.01 ms; the rest nothing (other textures) | taken in when a map opens; maps with a "seasons" block |
 | `plantsReact` | grass and bushes pressed over where units drive and springing back; ground, grass and plants burnt black, then brown, where blasts and fires were, growing back; felled trees still, burnt ones bare; felled trees fall smoothly | about 0.03 ms of its own in a fight (the field 0.010, the burnt ground 0.008, the grass +0.009), and the sun's maps 0.045 ms cheaper (what sways drawn together): the frame a little cheaper (16 MB for the burnt picture on SETONS_R) | |
 | `groundParallax` | close by, the remastered ground's stones stand up and its hollows sink as the eye passes (its materials' scanned relief), a low sun shading the hollows; nothing from the game's height (proposed for the "Ground Detail" setting) | +0.14 to 0.17 ms at zoom 10 to 5, +0.24 the cinematic camera low over the ground, nothing from the game's height | a remastered map (its materials' third maps) |
 | `mudMask` | the map's painted mud (stream banks): its mud material over the ground by the mask, wet and glossy with puddles in rain, paler and cracked dry; deep tracks press into it as mud, no plants on it (in "Ground Detail") | +0.03 ms from the game's height over the mud, +0.08 to 0.10 close by, nothing with no mud in view | a map whose remap.json entry names a "mud_mask" |
@@ -2196,7 +2196,7 @@ commanders, 1440p, 4x MSAA, by the lowest times): the frame 1.83 -> 2.99 ms in c
 in rain; about 300 frames a second, against the 60 aimed for. The sun's shadows by rays are put off (step 4); the
 small lights' are an option (`rayLightShadows`, measured after that sum).
 
-**In the game's settings: four bundles** (Chris, 2026-10-17: all of them in, bundled where they go together,
+**In the game's settings: four bundles** (2026-10-17: all of them in, bundled where they go together,
 so there is less clutter). WorldPicture sets each bundle's options together, before or after Open:
 
 | Setting (`WorldPicture::`) | Options | Cost at 1440p |
@@ -2218,11 +2218,11 @@ fire), the others of items 12 to 19 as they land.
 to grey "Ray tracing" out where it would do nothing (on the Mac always). Viewer: `--picture <file> --settings
 atmosphere,soft-shadows,ray-tracing,weather-effects` draws through them as the game does. Tried from far out
 over a whole map, as the game's camera often is, which the close-up checks had not covered: it found the
-contact shadows' and the far haze's faults fixed above. Which ones go in the game's settings is Chris's word; the ui chat then puts them there.
+contact shadows' and the far haze's faults fixed above. Which ones go in the game's settings is the word; the ui chat then puts them there.
 
 ## Battle grime, visible damage and weather dirt on units (first version, 2026-10-23; a helper's, for review)
 
-Chris's "100% yes" to the visuals session's section 65; the form agreed in render-answers ("To visuals, section 65") and
+the "100% yes" to the visuals session's section 65; the form agreed in render-answers ("To visuals, section 65") and
 her first art in section 66 (UEL0001). Two options, modern look, off by default (proposed for the Battle Effects
 setting): `World::unitGrime` (viewer `--unit-grime`: battle grime and the weather's dirt) and `World::unitDamage`
 (`--unit-damage`: damage shown by health). `render/unit_grime.h/.cpp` (the stand-in layers, the shader's
@@ -2260,7 +2260,7 @@ shader path with them:
 
 ## The snow on SETONS_R fixed up, a thin stage as it builds up, and units' own prints in the deep tracks (2026-10-27; a helper's, for review) [snowfix] [snowthin] [hdprints]
 
-Chris, 2026-10-27: "lets just fix the snow up real quick"; the visuals session's section 69 and 69.1 (her A/B films at the
+2026-10-27: "lets just fix the snow up real quick"; the visuals session's section 69 and 69.1 (her A/B films at the
 cameras 520,560,160,55,200 and 672,346,70,40,35).
 - **The honeycomb under the snow was the map's trenches** (and the sharp rings its craters): SETONS_R lays 40 pieces of
   `trench_normals` (7.9 units square) in zigzag rows, headings alternating 1.90 / 2.82, and 130 `oldcrater_normals`; under snow

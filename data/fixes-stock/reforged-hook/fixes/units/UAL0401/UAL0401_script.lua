@@ -259,3 +259,69 @@ do
         end,
     }
 end
+
+-- [fixes] (2026-12-11, builder bugs2, seventh shift; clean-room sim.md F-sim-611) Reforged games only. A walking
+-- Galactic Colossus kept firing at (or turning toward) a target it had left behind it, out of its weapons' reach. Here,
+-- every 3 ticks while it moves, each of its weapons whose target lies behind it (the direction to the target makes
+-- more than a right angle with the way it is going) drops that target and takes the nearest enemy ahead of it within
+-- its reach that it may target; with none, it looks for a new one as usual. A Colossus standing still keeps its
+-- targets. The claws are left to their own rules (F-sim-610 above: a held unit is pulled in from
+-- wherever it is).
+do
+    local Base = TypeClass
+    local Claws = { RightArmTractor = true, LeftArmTractor = true }
+
+    -- the nearest enemy ahead within the weapon's reach that the weapon may target (not in the air for a weapon that
+    -- cannot fire at the air, nothing its blueprint rules out), or nil
+    local function Ahead(self, w, p, vx, vz)
+        local bp = w:GetBlueprint()
+        local reach = bp.MaxRadius or 0
+        if reach <= 0 then return nil end
+        local cats = categories.ALLUNITS
+        if bp.TargetRestrictDisallow then cats = cats - ParseEntityCategory(bp.TargetRestrictDisallow) end
+        local layers = bp.FireTargetLayerCapsTable and bp.FireTargetLayerCapsTable[self:GetCurrentLayer()] or ''
+        if not string.find(layers, 'Air') then cats = cats - categories.AIR end
+        local best, bestD = nil, nil
+        for _, u in self:GetAIBrain():GetUnitsAroundPoint(cats, p, reach, 'Enemy') or {} do
+            if not u.Dead and not u:BeenDestroyed() then
+                local q = u:GetPosition()
+                local dx, dz = q[1] - p[1], q[3] - p[3]
+                local d = dx * dx + dz * dz
+                if dx * vx + dz * vz > 0 and (not bestD or d < bestD) then best, bestD = u, d end
+            end
+        end
+        return best
+    end
+
+    local function Behind(self)
+        while not self.Dead and not self:BeenDestroyed() do
+            WaitTicks(3)
+            if self.Dead or self:BeenDestroyed() then return end
+            local vx, vy, vz = self:GetVelocity()
+            if math.abs(vx) + math.abs(vz) > 0.0001 then
+                local p = self:GetPosition()
+                for i = 1, self:GetWeaponCount() do
+                    local w = self:GetWeapon(i)
+                    local label = w and w:GetBlueprint().Label
+                    if w and not Claws[label] then
+                        local t = w:GetCurrentTarget()
+                        if t and t.GetPosition and not (t.BeenDestroyed and t:BeenDestroyed()) then
+                            local q = t:GetPosition()
+                            if (q[1] - p[1]) * vx + (q[3] - p[3]) * vz < 0 then
+                                local ahead = Ahead(self, w, p, vx, vz)
+                                if ahead then w:SetTargetEntity(ahead) else w:ResetTarget() end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    TypeClass = Class(Base) {
+        OnStopBeingBuilt = function(self, builder, layer)
+            Base.OnStopBeingBuilt(self, builder, layer)
+            if not self.ReforgedBehindWatch then self.ReforgedBehindWatch = self:ForkThread(Behind) end
+        end,
+    }
+end

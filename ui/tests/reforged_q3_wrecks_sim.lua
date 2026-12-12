@@ -173,7 +173,8 @@ Q3Tests['wrecks 2 which deaths'] = function(T)
             T.check('a finished structure dying on an unlisted layer leaves a wreck', ws[1] ~= nil, true)
             if ws[1] then
                 local p = ws[1]:GetPosition()
-                T.near('its wreck lies on the ground', p[2], GetTerrainHeight(p[1], p[3]) + GetTerrainTypeOffset(p[1], p[3]), 0.05)
+                -- (F-sim-564: only aircraft and ships go to the ground; a structure keeps the game's place, the surface)
+                T.near('its wreck lies on the water surface', p[2], GetSurfaceHeight(p[1], p[3]), 0.05)
             end
         else
             T.check('Vanilla: no wreck on an unlisted layer', ws[1] == nil, true)
@@ -238,15 +239,24 @@ Q3Tests['wrecks 3 value, time, damage and place'] = function(T)
     t:SetMaxHealth(t:GetMaxHealth() * 2)
     t:SetHealth(t, t:GetMaxHealth())
     local mh = t:GetMaxHealth()
+    -- (no wreck in the game holds energy: the tank's EnergyMult is set to 0.5 for this death alone)
+    local em = bp.Wreckage.EnergyMult
+    bp.Wreckage.EnergyMult = 0.5
     t:Kill(nil, 'Normal', 0.5)
     WaitTicks(5)
+    bp.Wreckage.EnergyMult = em
     local w = Wrecks(T.pos(-24, 20), 2, 'uel0201')[1]
     T.check('the overkilled tank left a wreck', w ~= nil, true)
     if w and T.reforged then
         local full = bp.Economy.BuildCostMass * (bp.Wreckage.MassMult or 0) * 0.9
         T.near('half overkilled: half the value', w.MassReclaim / full, 0.5, 0.001)
         T.near('reclaim time multiplier x 2, not cut by the overkill', w.ReclaimTimeMassMult, 2 * (bp.Wreckage.ReclaimTimeMultiplier or 1), 0.001)
-        T.near("wreck max health = the unit's max health x HealthMult", w:GetMaxHealth(), mh * (bp.Wreckage.HealthMult or 1), 0.01)
+        local efull = bp.Economy.BuildCostEnergy * 0.5
+        T.near('energy: no tech share; half overkilled: half', w.EnergyReclaim / efull, 0.5, 0.001)
+        T.near('its most energy: no tech share', w.MaxEnergyReclaim / efull, 1, 0.001)
+        T.note('the tank had its max health doubled to ' .. mh)
+        T.near("wreck max health = the blueprint's max health x HealthMult", w:GetMaxHealth(),
+            (bp.Defense.MaxHealth or bp.Defense.Health) * (bp.Wreckage.HealthMult or 1), 0.01)
         -- damage: the value follows the health share, the cuts kept
         local m0 = w.MassReclaim
         Damage(nil, w:GetPosition(), w, w:GetMaxHealth() * 0.5, 'Normal')

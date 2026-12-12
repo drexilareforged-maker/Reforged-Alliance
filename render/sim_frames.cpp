@@ -589,7 +589,7 @@ void SimFrames::Beat(const moho::Sim& sim) {
       // one none; every other entity's the same where its enabled bit is set (UserEntity::UpdateEntityData 0x8b9450:
       // FAF's VizMarkers, a scout's or a unit's death vision); a circle clears the fog only when the focus army's ally
       // set holds the entity's army (the army itself and its allies). Radar, sonar and omni play no part: ground under
-      // radar or omni alone stays fogged (Chris's big test, 2026-11-01: "omni seems to reveal map").
+      // radar or omni alone stays fogged (the big test, 2026-11-01: "omni seems to reveal map").
       // Each cell keeps how much of it the circles clear, from its centre's distance to each circle's rim, over a soft
       // band one and a half cells wide (the original's fog has a soft edge; a cell's yes or no drew a staircase on the
       // ground): seen now where the centre lies inside a circle.
@@ -1276,7 +1276,7 @@ bool SimFrames::FrameAt(double tick, Frame* out) {
       // [shellstart] one new in this beat: the simulation makes a shell at its muzzle in the weapons' stage and moves it
       // one whole step in the same beat (the engine's answer of 2026-11-14: Sim::Tick's order, as the original's), so
       // the first place the picture gets is the muzzle and one step, 3 units for a tank's shell, and that is where it
-      // first showed, as its muzzle's flash came (Chris's test of 2026-11-13: the Pillar's "projectile starts a tad far
+      // first showed, as its muzzle's flash came (the test of 2026-11-13: the Pillar's "projectile starts a tad far
       // from barrels"). Over this first beat it is drawn from where it was made (the engine's `previous`) to
       // where the next beat has it: it leaves the muzzle with the flash and is where the game has it from the next
       // beat on, its hit as before.
@@ -1296,7 +1296,7 @@ bool SimFrames::FrameAt(double tick, Frame* out) {
       }
     } else if (next && next->stopped) {
       // [shellstop] one that hits within this beat (the next beat has it stopped where it hit) is moved toward its
-      // hit, not on along its velocity past it (Chris's 2026-11-08 test: an ACU's bolt drawn up to two units past the
+      // hit, not on along its velocity past it (the 2026-11-08 test: an ACU's bolt drawn up to two units past the
       // unit it hit, then snapping back)
       for (int k = 0; k < 3; ++k) p.position[k] += (next->position[k] - p.position[k]) * t;
     } else if (next && shellBlend) {
@@ -1329,7 +1329,7 @@ bool SimFrames::FrameAt(double tick, Frame* out) {
     } else if (!p.stopped) {
       // gone by the next beat (or no next beat): on along its velocity. (Not one that has hit: it stands where it hit
       // until its script ends it next beat; moved on with the speed it came with, it was drawn through what it hit,
-      // a tank's shell up to two and a half units: Chris's "some go through the acu")
+      // a tank's shell up to two and a half units: the "some go through the acu")
       for (int k = 0; k < 3; ++k) p.position[k] += p.velocity[k] * ahead;
     }
     for (int k = 0; k < 3; ++k) p.size[k] += p.growth[k] * ahead;

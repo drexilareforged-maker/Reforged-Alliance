@@ -118,7 +118,23 @@ do
         return name
     end
 
+    -- The weapon classes of the weapons rules/11-added-weapons.lua gives units whose scripts have none for them: the
+    -- tactical missile defence the Aeon and Seraphim carriers get is the same faction's cruiser's weapon (flare
+    -- effect and all), so it takes that weapon's class.
+    local MissileDefenseClass = {
+        uas0303 = { '/lua/aeonweapons.lua', 'AAMWillOWisp' },
+        xss0303 = { '/lua/seraphimweapons.lua', 'SAMElectrumMissileDefense' },
+    }
+
     Unit = Class(UnitBeforeBalance) {
+
+        GetWeaponClass = function(self, label)
+            if label == 'AntiMissile' and not (self.Weapons and self.Weapons[label]) then
+                local c = MissileDefenseClass[self:GetBlueprint().BlueprintId]
+                if c then return import(c[1])[c[2]] end
+            end
+            return UnitBeforeBalance.GetWeaponClass(self, label)
+        end,
 
         -- The original's level up by kill counts is not used.
         OnKilledUnit = function(self, unitKilled)

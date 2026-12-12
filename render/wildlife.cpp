@@ -410,7 +410,7 @@ FOut VS(uint id : SV_VertexID) {
   if (FlyRand(h) > glow.x) return o;  // (most places hold none)
   float2 anchor = cellAt + float2(FlyRand(FlyHash(h + 1)), FlyRand(FlyHash(h + 2))) * area.z;
   if (any(anchor < 0) || any(anchor > mapInfo.xy)) return o;
-  // (sky) In loose groups with empty stretches between (Chris, 2026-10-20: "there are too many. Tone it down so they are
+  // (sky) In loose groups with empty stretches between (2026-10-20: "there are too many. Tone it down so they are
   // spread out throughout the map and don't seem like they are on every single inch of it. They should be near parts
   // similar to how they are irl"): only in a group's reach (FlyGroups), and there by where they keep in life.
   float gather = FlyGroups(anchor);

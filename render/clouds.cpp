@@ -102,7 +102,7 @@ cbuffer Clouds : register(b1) {
 
 RWTexture2D<float> coverOut : register(u0);
 
-// [stormcells] (visuals' section 98, Chris: "cover more of the sky with pockets of sunlight coming through") The storm's broken
+// [stormcells] (visuals' section 98, "cover more of the sky with pockets of sunlight coming through") The storm's broken
 // upper deck: where the cells' anvils run together high over the sky (some 1.5 km patches, gaps between them where the sun
 // gets through), 0..1 at a place (world x, z).
 float StormDeckCover(float2 xz) {
@@ -112,7 +112,7 @@ float StormDeckCover(float2 xz) {
   return smoothstep(0.44, 0.62, n);
 }
 
-// [stormcells] (visuals' section 99, Chris: "think of it as dough ... spread it out with a roller cause during a real storm
+// [stormcells] (visuals' section 99, "think of it as dough ... spread it out with a roller cause during a real storm
 // clouds blanket the sky with small pockets of sun that come through") The cells rolled out: a cover over most of the sky,
 // thickest where the cells were, with small gaps (some 200 to 500 units), 0..1 at a place (world x, z).
 float StormBlanket(float2 xz) {
@@ -128,7 +128,7 @@ float StormBlanket(float2 xz) {
   coverOut.GetDimensions(w, h);
   if (id.x >= w || id.y >= h) return;
   float2 q = coverAt.xy + ((id.xy + 0.5) / float2(w, h) - 0.5) / cloudSize.z;
-  // [cloudmix2] (Chris, 2026-11-09: Mixed "a bit more different") the clouds gathered in groups some few hundred units
+  // [cloudmix2] (2026-11-09: Mixed "a bit more different") the clouds gathered in groups some few hundred units
   // across with clearer sky between: the cover thicker in some wide patches and thinner in others (on average about
   // the same), so that their shadows at the game's camera come in groups, in a fair sky too
   float patch = 1;
@@ -166,7 +166,7 @@ float StormBlanket(float2 xz) {
       field = lerp(field, mixed, saturate(coverAt.w));
     }
     float cover = saturate((field - lerp(0.63, 0.37, skyClouds.x)) * 6 + 0.6);
-    // [stormcells] (cloudLight.w: the storm, Clouds::storm; visuals' section 94, Chris: "storm cells") a few wide cells
+    // [stormcells] (cloudLight.w: the storm, Clouds::storm; visuals' section 94, "storm cells") a few wide cells
     // (some 1.5 to 2 km) at full cover, the heaps between them fewer and thinner
     [branch] if (cloudLight.w > 0) {
       float2 p = (q + skyClouds.yz) * 0.004;
@@ -208,7 +208,7 @@ float Phase(float c, float g) {
   return (1 - g2) / pow(max(1 + g2 - 2 * g * c, 1e-4), 1.5);
 }
 
-// [cloudmix] The shapes as the layer has them (Chris, 2026-11-06, after visuals' sheet of the weathers: "make the cloud
+// [cloudmix] The shapes as the layer has them (2026-11-06, after visuals' sheet of the weathers: "make the cloud
 // placement random vs lined up like troops and more varying in sizes"; coverAt.w, Clouds::mix): the shapes' noise turned
 // off the world's axes and shifted a little from place to place (its cube repeats every shapeSize, square and on the axes:
 // its heaps stood in rows toward the horizon), and in wide patches the same noise larger (bigger heaps among the small
@@ -220,7 +220,7 @@ float4 CloudShape(float3 p, float3 wind, float mix, float bigAtLeast = 0) {
   float2 warp = (region.gb - 0.5) * 0.5;
   float2 xz = float2(q.x * 0.82 - q.z * 0.57, q.x * 0.57 + q.z * 0.82) / 1.2 + warp;  // (the heaps 1.2 times larger)
   float4 s = shapeNoise.SampleLevel(samplerLinear, float3(xz.x, q.y / 1.2, xz.y), 0);
-  // ([cloudmix2] Chris, 2026-11-09: Mixed "a bit more different" from Even, by day in fair weather too and as shadows at
+  // ([cloudmix2] 2026-11-09: Mixed "a bit more different" from Even, by day in fair weather too and as shadows at
   // the game's camera: the big heaps in wider patches and in a fair sky as well (was 0.2..0.6 of the region, at 0.35 +
   // the sky's cover), and the shapes denser in some patches and thinner in others, so that the shadows on the ground
   // gather in groups with clear ground between)
@@ -236,7 +236,7 @@ float4 CloudShape(float3 p, float3 wind, float mix, float bigAtLeast = 0) {
 #ifdef RING
 #define Cloud CloudBeforeRing
 #endif
-// [stormcells] (visuals' section 96, Chris: "the cloud shape needs a bit more ... realism") A storm cell's own shape, from
+// [stormcells] (visuals' section 96, "the cloud shape needs a bit more ... realism") A storm cell's own shape, from
 // how strong the cell is at a place (the coverage's cell field, `strength` 0 at its edge .. 1 at its heart): one flat, level
 // base for every cell; a column that widens upward (a place belongs to it once its strength passes a bar that falls with
 // height), bulging where the big shapes heap (`bulge`); its top the higher the stronger the heart (domes); and on the
@@ -253,7 +253,7 @@ float StormCell(float strength, float blanket, float h, float bulge, float big) 
   float sheet = saturate((blanket + bulge * 0.4 - 0.1) * 1.6) * saturate((roof - h) * 6) * saturate(h * 40);
   return max(sheet, tower * smoothstep(0.75, 0.95, strength));
 }
-// [stormcells] (visuals' section 97, Chris: "Spread them from the tops") A strong cell's anvil: from its column's top (some
+// [stormcells] (visuals' section 97, "Spread them from the tops") A strong cell's anvil: from its column's top (some
 // 0.8 of the layer up) to the ceiling, the top flattening and spreading out, the higher the farther downwind (the place is
 // read kStormAnvilReach x how high upwind: a wedge leaning with the wind), thin and lighter, fading at its far edge.
 static const float2 kStormDownwind = float2(0.915, 0.403);  // (the clouds' drift: skyClouds' y and z rates)

@@ -1,4 +1,4 @@
-// The remastered build look (Chris's list of 17 October, look 19; renderer item 19): building made more alive in the
+// The remastered build look (the list of 17 October, look 19; renderer item 19): building made more alive in the
 // modern look, a player's option (World::remasteredBuild, viewer --remastered-build), off by default. The original
 // look, and the modern look with the original effects chosen, keep the build look as it was.
 //

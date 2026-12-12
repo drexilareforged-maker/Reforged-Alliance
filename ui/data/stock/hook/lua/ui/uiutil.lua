@@ -19,3 +19,32 @@ function ReforgedEscapeModalUp()
     end
     return nil
 end
+
+-- [ui3] (ours, 2026-12-12; ui.md F-ui-091) Use Factional Interface Text Colour. The game's own skin gives each faction its text colours
+-- (SetCurrentSkin); with the option Off (a Reforged game) the default skin's text colours are used for every faction.
+-- On (the default) is the game as it is. ReforgedFactionText(value) applies a change of the row at once.
+do
+    local factionText = nil   -- the row's value as the Options last said it; nil: read the profile
+    local function Wanted()
+        if factionText ~= nil then return factionText end
+        local ok, v = pcall(function() return import('/lua/user/prefs.lua').GetOption('reforged_faction_text') end)
+        if ok and (v == 0 or v == false) then return 0 end
+        return 1
+    end
+    local SetCurrentSkinBeforeText = SetCurrentSkin
+    function SetCurrentSkin(skin)
+        SetCurrentSkinBeforeText(skin)
+        pcall(function()
+            if Wanted() ~= 0 or import('/moho64ui/reforged/mode.lua').Vanilla() then return end
+            local d = import('/lua/skins/skins.lua').skins['default']
+            fontColor:Set(d.fontColor)
+            bodyColor:Set(d.bodyColor)
+            fontOverColor:Set(d.fontOverColor)
+            if d.fontDownColor then fontDownColor:Set(d.fontDownColor) end
+        end)
+    end
+    function ReforgedFactionText(value)
+        factionText = value
+        pcall(function() SetCurrentSkin(currentSkin()) end)
+    end
+end

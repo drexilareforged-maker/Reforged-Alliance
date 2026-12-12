@@ -230,7 +230,7 @@ int l_FlattenMapRect(lua_State* L) {
   // made again where it stood, an army handed over), what is made from the heights stays as it is: the cluster data
   // made before the change, the air tiers, the path grids' terrain caps and the data made ahead are left alone (speed
   // only). The units standing there are still warped or marked, as the original does whatever the heights. Seen:
-  // Chris's game 2, 19665: 5094 of 5803 flattenings in the beat change nothing, 34 of their 45 ms.
+  // the game 2, 19665: 5094 of 5803 flattenings in the beat change nothing, 34 of their 45 ms.
   const bool changed = m->WouldChangeHeights(x, z, x + sx, z + sz, h);
   if (changed) {
     LandNavBeforeTerrain(sim, x, z, x + sx, z + sz);  // (cluster data the background paid for: from the old heights)
@@ -681,6 +681,21 @@ int l_SetOrientation(lua_State* L) {
     Unit* u = static_cast<Unit*>(e);
     const Quat& q = e->orientation;
     float h = dmath::Atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
+    u->motion.fx = u->motion.bx = dmath::Sin(h);
+    u->motion.fz = u->motion.bz = dmath::Cos(h);
+  }
+  return 0;
+}
+// [engine] (2026-12-12, builder engine; clean-room clarifications Q26b (e), F-sim-313) Unit:SetRotation(degrees): the
+// unit's heading, 0 facing +z and 90 facing +x (CreateUnitHPR's yaw in degrees; a factory's roll-off spin as its
+// scripts give it: 0 or 180), level; its motion's facing follows, as SetOrientation's. A new call: nothing of the
+// original's scripts asks it.
+int l_SetRotation(lua_State* L) {
+  Entity* e = E(L);
+  const float h = static_cast<float>(luaL_checknumber(L, 2)) * 0.017453292519943295f;
+  e->orientation = HprQuat(h, 0.0f, 0.0f);
+  if (e->kind == Entity::Kind::Unit) {
+    Unit* u = static_cast<Unit*>(e);
     u->motion.fx = u->motion.bx = dmath::Sin(h);
     u->motion.fz = u->motion.bz = dmath::Cos(h);
   }
@@ -1458,6 +1473,7 @@ void RegisterEntityBindings(lua_State* L) {
   SetMethod(L, "Entity", "GetHeading", l_GetHeading);
   SetMethod(L, "Entity", "SetPosition", l_SetPosition);
   SetMethod(L, "Entity", "SetOrientation", l_SetOrientation);
+  SetMethod(L, "Unit", "SetRotation", l_SetRotation);  // [engine]
   SetMethod(L, "Entity", "GetHealth", l_GetHealth);
   SetMethod(L, "Unit", "GetHealth", l_GetHealth);
   SetMethod(L, "Entity", "GetMaxHealth", l_GetMaxHealth);

@@ -137,7 +137,7 @@ void NetBeatExchange::Handle(ConnEvent& e) {
     // (slot 10, CClientBase::Eject 0x53cb10: this program's vote, as EjectSessionClient's), then the interface's
     // NoteDisconnect (slot 0, 0x88b810: "<LOC Engine0002>%s disconnected."). Every other client loses its link too and
     // does the same, so the vote is whole without the dialog. (A client only gone quiet, its link still up, goes
-    // through FAF's disconnect dialog instead.) Chris, 2026-10-30: "Just keep faf behaviour".
+    // through FAF's disconnect dialog instead.) 2026-10-30: "Just keep faf behaviour".
     if (c->lost) return;
     c->lost = true;
     EjectLocked(*c);

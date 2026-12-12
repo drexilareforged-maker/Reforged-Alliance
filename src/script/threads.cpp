@@ -258,7 +258,7 @@ void ThreadScheduler::WaitCurrentOn(int ref, void** box) {
 // has been bound a second time since the thread began to wait (ObjectRebinds), that table's `_c_object` is still the
 // box it had then, and the box holds the object or nullptr once it is destroyed (UnbindLua): read through it, without
 // the registry and the table (WakeSignalled looks at every waiter at every ForkThread: ~35 ns each that way, 23 ms of
-// the 500 ms beat in which a whole army was handed over in Chris's game 2, 10375 forks against ~62 waiters).
+// the 500 ms beat in which a whole army was handed over in the game 2, 10375 forks against ~62 waiters).
 ScriptObject* ThreadScheduler::WaitObject(const Thread& t) {
   if (t.waitBox && t.waitEpoch == ObjectRebinds()) return static_cast<ScriptObject*>(*t.waitBox);
   lua_rawgeti(L_, LUA_REGISTRYINDEX, t.waitRef);

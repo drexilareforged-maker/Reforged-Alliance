@@ -1,6 +1,6 @@
 # Explosions as real volumes, and a nuke worth the name (the next looks, item 13)
 
-Chris, 2026-10-17: "100% yes" (render-lighting.md, "The next looks", item 13). One option of the modern look, off by
+2026-10-17: "100% yes" (render-lighting.md, "The next looks", item 13). One option of the modern look, off by
 default; off, the picture is the same pixel for pixel (the regression, both backends). The code: `render/volume_blasts.*`
 (the volumes, the nuke's flash and ring), with small marked hooks in `render/world.*`, `render/lights.*` (a flash told
 on), `render/clouds.*` (the nuke's ring through the volumetric clouds), `render/particles.*` (`VolumeReplaces`) and the
@@ -34,7 +34,7 @@ said 9.4, and does). Harm of radius 3 or more is a blast of 0.9 of it (artillery
 hits are kept). A flash of 100 or larger is a nuke (the strategic missiles flash 140 to 300 large; the UEF commander's
 tactical nuke 100), 40 world units in radius (25 for a flash under 120); harm of radius 20 or more, told within ten
 seconds of it at its place, sizes it (the Yolona Oss's 60). Only the UEF's strategic missiles are nukes here: each
-faction gets its own effects in its own pass (Chris, 2026-10-21), so another faction's missile keeps the original's
+faction gets its own effects in its own pass (2026-10-21), so another faction's missile keeps the original's
 look: no volume, nor for its own later flashes near it over 30 s or its own harm ('Nuke', NukeDamage.lua's first
 rings); the deaths it causes still make theirs. Whose: as the effects know it (`FlashFrom::faction`), else by the
 flash's ramp (`ramp_nuke_04`, the UEF's nukes' alone).
@@ -218,7 +218,7 @@ Checks:
 - **Which blasts**: by the scripts' flashes and the simulation's harm; tuned on the stand by eye (`smallest` 5,
   `blastPerFlash` 0.32, `largest` 10). In a game the harm adds blasts the stand cannot show (artillery, bombs): to look at
   in a replay with many of them, to see whether four drawn at once is the right number.
-- **The flash at night** still lights the whole picture for a moment, near white at its peak (one or two frames). Chris
+- **The flash at night** still lights the whole picture for a moment, near white at its peak (one or two frames). the tester
   to judge.
 - **Texture slots**: none taken. The volumes' passes bind their own textures at t0-t4 (and u0-u2, b1) in their own draws
   and dispatches only; t41 stays free.

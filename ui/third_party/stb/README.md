@@ -9,4 +9,4 @@ on Linux and Mac (`ui/maui/font.cpp`); Windows draws them with GDI.
 013ac3beddff3dbffafd5177e7972067cd2b5083 (the last change to that file, 2024-05-31; sha256
 594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3), unchanged. Public domain or MIT, as the end of the
 file says. Only its JPEG reader is compiled (`ui/draw/textures.cpp`: mods' .jpg icons in the mods manager); added
-with Chris's OK of 2026-10-19.
+with the OK of 2026-10-19.

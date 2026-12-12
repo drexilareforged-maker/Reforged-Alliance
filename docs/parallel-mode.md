@@ -1,6 +1,6 @@
 # Parallel mode: our own deterministic beat order for new games
 
-Status: APPROVED by Chris 2026-10-31 ("everything looks good to me"); draft 3 (e1). Lives in
+Status: APPROVED by 2026-10-31 ("everything looks good to me"); draft 3 (e1). Lives in
 `docs/parallel-mode.md`. Built so far (section 8's order): step 1, the mode field (`Sim::order`, `MOHO64_SIM_ORDER`);
 step 2a, the keyed draws (4.1); step 2b, the entity grid's canonical buckets (3.4); step 3, the write trap (6.1);
 step 4.0, Aim and a homing shell read their target's beat-start transform without writing it (6.1); step 4.1, the
@@ -63,7 +63,7 @@ turns' order, before the commit, their deferred calls keyed after the turn's own
 B1 36000 beats at 16 threads, reversed and shuffled turns with the Lua check, and three write traps (0 writes);
 the lead's seven runs on main's build; gate 165. The timing of items 2-5 is being taken.
 
-## For Chris: the short version
+## For the short version
 
 **What it is.** Today our simulation copies the original game's order of work exactly: one unit after another, each
 seeing what the units before it already did in the same tenth of a second. That is how the original works, and it is
@@ -98,7 +98,7 @@ the replay).
 
 ---
 
-Decision behind it: Chris, 2026-10-31, option 2. New games run a beat order of our own, designed for parallel work:
+Decision behind it: 2026-10-31, option 2. New games run a beat order of our own, designed for parallel work:
 the same game rules, but not the original's tie-breaking order, and the same result at any thread count (so
 multiplayer stays in sync). Replays of the original keep the original's order bit for bit (the "compatibility
 mode"), gated exactly as today. Target: 3-6x on 16 cores; tens of thousands of units comfortable.
@@ -588,7 +588,7 @@ Gauss today. A keyed Gauss, when one is needed, makes both values from one key a
   is refused at launch with a message (the original's scripts' repairs are part of what parallel mode assumes, and it
   keeps the matrix to two cases: original order + no fixes for the original's replays, parallel order + fixes for new
   games; original order + fixes stays available, as today's new games).
-- **Player-visible** (Chris): advanced lobby / settings: "Simulation order: Parallel (faster) / Original (compatible)".
+- **Player-visible** (the tester): advanced lobby / settings: "Simulation order: Parallel (faster) / Original (compatible)".
   Default Parallel for new games. ui implements the launch, network and replay parts (the field is in the launch table,
   the same on every client; a client whose engine lacks parallel order refuses to join).
 - **Network:** all clients run the same order (the field is part of the launch); the beat checksum (BeatExchange)
@@ -705,7 +705,7 @@ Script methods the engine calls inside the pass (b8 / B3): `OnMotionHorzEventCha
   and weapons' acquire as turns on the pool; grid spans); a version-1 game starts with a warning and may play
   differently. ui's launch writes the version number itself (game_session.cpp): it must follow.
 - Expectations: 3-6x for unit-heavy games; AI-heavy games also need the AI's Lua work to move (native helpers, our
-  own AI); noted for Chris.
+  own AI); noted for the tester.
 - Callbacks: the audit is section 3.6 (deferred in key order, with phase C after phase B; group B in serial commits).
   The mods' group-A handlers are checked (3.6): nothing needs another unit's turn.
 - ui implements the field's launch, network and replay parts (`Options.RemasterSimOrder`, section 5).

@@ -226,7 +226,7 @@ void Wakes::AddPath(const Vec3* places, int count, float length, float halfWidth
 void Wakes::AddPathRemade(const Vec3* places, int count, float skip, Vec3 back, float length, float halfWidth, float strength,
                           float odometer) {  // [wakes]
   if (length <= 0 || strength <= 0) return;
-  // [wakeway] (Chris's test of 18 November: the wake's arms kept one heading while the ship turned, and lay where the ship
+  // [wakeway] (the test of 18 November: the wake's arms kept one heading while the ship turned, and lay where the ship
   // had not been) The wake is as long as the way kept behind where it begins, and no longer: before, where the way kept
   // was shorter than the wake - a ship that had only begun to move, and for the first thirteen seconds of every wake -
   // the rest was laid straight on the way the OLDEST piece went, so most of a young wake pointed where the ship had

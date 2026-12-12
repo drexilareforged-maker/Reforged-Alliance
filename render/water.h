@@ -39,19 +39,19 @@ class Water {
   // ripples' field or without it, and the winter ones while winter water is on); the spray by `surf` itself.
   Surf surf;
   // [bigtest] With World::waterDetail: the bed under the shallows drawn soaked as the wet beach just above the water (dark at
-  // the waterline, as before by some 0.8 units of depth: kSoakDepth; Chris's big test, 2026-11-01: past the dark wet band the
+  // the waterline, as before by some 0.8 units of depth: kSoakDepth; the big test, 2026-11-01: past the dark wet band the
   // shallows came up bright again and the water looked lifted off the beach). False: the bed as before (viewer
   // --no-shore-soak).
   bool shoreSoak = true;
   // [seamirror] The mirror WITHOUT ray tracing made stronger (a card like the GTX 1080: seen low over the sea the water
-  // barely mirrors cliffs and rocks; water.cpp says how, at marchAlone). ON by default (Chris, 2026-11-17: "Yes, default
+  // barely mirrors cliffs and rocks; water.cpp says how, at marchAlone). ON by default (2026-11-17: "Yes, default
   // on", on the picture of it beside the old mirror and the rays'): from a low eye its level and its flicker match the
   // rays' mirror (two rays a pixel, read softly), softer patches of sky remain, and it costs about half a millisecond
   // of a fast card with the water filling the picture (_scratch/render/t1117/seamirror/NOTES.md). False: the mirror
   // as before (viewer --sea-mirror-plain; WorldPicture::SetStrongWaterMirror). With ray tracing on it changes nothing;
   // from the game's height the picture looks the same either way.
   bool strongMirror = true;
-  // [soakfix] (Chris's second test, 2026-11-04: the soak "better, still weird at times", as he turns the camera "it looks like
+  // [soakfix] (the second test, 2026-11-04: the soak "better, still weird at times", as he turns the camera "it looks like
   // it all shifts at once") With it: the soak and the ground's wet band by the map's own heights (its ground at its finest,
   // between the grid points), not by the ground as drawn. That is drawn at a level of detail by the camera's distance
   // (terrain.h, CDLOD), its points sliding onto a coarser grid as the camera moves off, by tenths of a unit: on a flat beach
@@ -71,7 +71,7 @@ class Water {
   // surroundEdgeBandWater > 0 (true, as its default is, so that the pipelines made at the load are not made again at
   // the first frame). False: over the land's band, the very shader of before.
   bool ownEdgeBand = true;
-  // [mirrorgrain] (Chris's game test of 2026-11-13: the shore's mirror image in the sea, seen low over it in the rain, "looks
+  // [mirrorgrain] (the game test of 2026-11-13: the shore's mirror image in the sea, seen low over it in the rain, "looks
   // a bit low res": a stipple of bright and dark pixels where the water round it is smooth.) Trials, each a bit, none on by
   // default; built into the modern pipelines as mirrorFine is (RAIN_FADE, MIRROR_FRESNEL, MIRROR_TRUE_SLOPES: KeepVariants):
   //  1 (viewer --rain-tilt-fade): the rain's rings and roughening of the water left out where they are finer than about two
@@ -123,7 +123,7 @@ class Water {
   // next to nothing); more: looked down on, the image of what glows as if the water never mirrored less than that many
   // fiftieths (8: a tracer's image shows from the game's height; from a low eye nothing changes).
   gfx::Texture fxMirror;
-  // (Chris, 2026-11-10, shown the game's pitch at 1 and at 8: "Stronger (8)". 8 is the default; from a low eye, and for
+  // (2026-11-10, shown the game's pitch at 1 and at 8: "Stronger (8)". 8 is the default; from a low eye, and for
   // smoke, 8 draws what 1 draws - it is a floor, not a multiplier. 1: as light mirrors, viewer --fx-mirror-strength 1.)
   float fxMirrorReach = 4.0f, fxMirrorStrength = 8.0f;
   bool fxMirrorView = false;  // (for checking: the mirrored picture itself in place of the water; viewer --fx-mirror-view)

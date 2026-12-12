@@ -81,7 +81,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     else if ((w->buttonsHeld &= ~bit) == 0) ReleaseCapture();
     if (w->callbacks.mouseButton) w->callbacks.mouseButton(e, pressed, dbl);
   };
-  // Mouse buttons 4 and 5 (ours, Chris 2026-11-13; the original's window library hands neither on): keys, as the
+  // Mouse buttons 4 and 5 (ours, 2026-11-13; the original's window library hands neither on): keys, as the
   // game's own key names have them (/lua/keymap/keynames.lua: Windows' codes 05 "XButton1" and 06 "XButton2"), so the
   // key bindings dialog can give them an action. No character, no mouse capture.
   auto extraButton = [&](EventType type) {

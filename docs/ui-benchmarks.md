@@ -46,7 +46,7 @@ taken out (the table above) the selection costs 6 ms a beat. The test measures t
 idle scene, game paused, takes 21 to 28 ms, of which "the picture's scene: Draw" in the binding profile is 16.3 ms.
 The renderer's answer the same day: that is the read-back way's wait, not drawing work (Draw waits there for the
 card to finish the frame and for the pixels to come back, on the slower cores); in a live window (his viewer,
-SETONS_R, Chris's looks with ray tracing, 1920x1080, no vertical sync) the same 5,000 tanks cost about 4.3 ms a frame
+SETONS_R, the looks with ray tracing, 1920x1080, no vertical sync) the same 5,000 tanks cost about 4.3 ms a frame
 over one tank, nearly all of it the card (2,995,000 triangles), under 1 ms of processor.
 
 **The simulation with this crowd (the engine's, told to him as numbers):** ONE move order for all 5,000 tanks made
@@ -56,9 +56,9 @@ beats. LIKELY the formation and the tanks' way through each other; not read.
 
 ## 2026-11-07: a skirmish's first beats inside the load (helper "startfreeze", on adf1c5d4 + its patch)
 
-Chris's start as he plays it, measured in a window: SETONS_R, his game 18's table (his mods: Antares, Wyvern, our
+the start as he plays it, measured in a window: SETONS_R, his game 18's table (his mods: Antares, Wyvern, our
 reworks, our M28 variant) with its seven AIs made M28AI cheat, seed 7, 1920x1080, `--session`. The program pinned to
-CPUs 16-31 (the half without the big cache: about 40% slower than Chris's), two other helpers' programs running
+CPUs 16-31 (the half without the big cache: about 40% slower than the tester's), two other helpers' programs running
 meanwhile; BASE and the patch one after the other, four pairs (the shader caches warm). Seconds from the launch call;
 the hold and the screen from the long-frame log's stamps for BASE, the host's own line for the patch.
 
@@ -115,7 +115,7 @@ take ~0.6 s after the loading thread, not the 2-3 s measured this morning). A sh
   water (shore waves, whitecaps) and the ground's wind-blown scatter, whose phase is the PC's clock since the map
   opened; nothing on units, wrecks, scars or decals.
 
-Chris's third test: "skipping BACK reloads the whole replay". There is no snapshot of the simulation yet (the engine,
+the third test: "skipping BACK reloads the whole replay". There is no snapshot of the simulation yet (the engine,
 2026-11-06), so a jump back still starts the replay over and runs ahead to the beat; what changed is what the player
 sees (GameSession::Rewind): the picture at the click held, dimmed, with "Rewinding to m:ss ... n%" over it, no
 loading screen and no front end made anew, nothing of the world or the interface drawn while the replay runs ahead,
@@ -154,7 +154,7 @@ before (the renderer's R1 below). A jump forward is as before (only the held jum
   and the engine's snapshot of the simulation (a jump back without the run ahead).
 
 ## 2026-11-04 morning: the window's frame thread pinned to the big-cache half? No (main 751e6f3 + the switch)
-In the engine's quiet window (its helpers' timing held, renderer and visuals light). Chris's big-test game (his 95-minute
+In the engine's quiet window (its helpers' timing held, renderer and visuals light). the big-test game (his 95-minute
 8-AI game on SETONS_R of 2026-11-01, `_scratch/ui/measure_1104/bigtest_game_20261101.SCFAReplay`) played back in a 4K
 window, every look at its default, `--fast-forward 18000`, then measured to beat 24000 (game minutes 30-40, ~10 min of
 the PC's clock each); script `_scratch/ui/measure_1104/pin_run.sh`. The sim's beat thread pinned itself to the
@@ -168,7 +168,7 @@ big-cache processors in both runs (the engine's MOHO64_PLACE=sim default).
 Pinned, the frame thread shares the big-cache half with the beat thread and loses 46% (one round each, off first). So
 the switch stays OFF by default and is kept for later trials (e.g. once the renderer's threads move). Also seen: this
 late game now plays at 89 fps with no frame showing the world standing still (before the no-wait and fingerprint
-changes Chris saw it choppy from 30 min; his own play has hovers and clicks a replay does not).
+changes the tester saw it choppy from 30 min; his own play has hovers and clicks a replay does not).
 
 **Scenario L (late eight-army game):** the renderer's set-up `_scratch/render/config_m28_setons_r.lua` (one player
 and seven M28 AIx armies on the rebuilt Seton's Clutch), `--seed 7 --fast-forward 6000` (ten game-minutes in), a
@@ -227,11 +227,11 @@ morning's until beat 21695 (the fingerprints), then the engine's batches make it
   helper played late.fp back exactly headless, and batches 22, 23 and the old collector settings all play the same
   game with the same spikes. The fix goes into our M28 variant.
 
-## 2026-10-28: a live 45-minute game at native 4K, as Chris plays now (the engine's item 20 follow-up)
+## 2026-10-28: a live 45-minute game at native 4K, as the tester plays now (the engine's item 20 follow-up)
 
 Build: main 9f12685 (engine batch 21: the collector's spikes gone) + the first beats behind the loading screen
-(36d43a0). Scenario: a live game from Chris's snapshot game 2's table (Seton's Clutch Remastered, 10 armies: 8 M28AI
-variant AIx, Chris's army idle, no orders), full screen 3840x2160, D3D12, the simulation on all cores, the record and
+(36d43a0). Scenario: a live game from the snapshot game 2's table (Seton's Clutch Remastered, 10 armies: 8 M28AI
+variant AIx, the army idle, no orders), full screen 3840x2160, D3D12, the simulation on all cores, the record and
 its fingerprint on the beats' thread (`--replay-out`), `MOHO64UI_LONG_FRAMES=33 MOHO64UI_BEAT_LOG=1`, the PC quiet
 (the engine's slot). Script: `_scratch/ui/measure_1028/run_live.sh` + `perf_live.lua`; read with `longframes.py` and
 `phases.py` there. Ran to 45:01 of game time (tick 27012, 4,772 units) in 2728.5 s.
@@ -476,7 +476,7 @@ Early game for comparison (2026-10-15, before the change, the rebuilt Seton's at
 
 ## The photo key (Ctrl-Alt-F12, `remaster_photo`): how long the world's picture stands still (2026-11-14)
 
-Why: Chris's test of 2026-11-13, "Game freezes for a second". The renderer shows the world as it was while a photo's
+Why: the test of 2026-11-13, "Game freezes for a second". The renderer shows the world as it was while a photo's
 frames are drawn (`WorldPicture::StartPhoto`: its settling frames, then the photo's), so the photo's draw time is the
 time the game's picture stands still. In his game (4K full screen, upscale 0.59, a late game) the photo of twice the
 view's size took ten frames of 75 to 146 ms, 0.93 s (`_scratch\bigtest\game_prev.log`, frames 546548-546557).

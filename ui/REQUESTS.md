@@ -290,7 +290,7 @@ over (EndGameThread and EndGame()). `ui/tests/defeat.lua` keeps it so. Thank you
 ### 12. A unit's own build restrictions in its view (the build menu offers what the unit may not build)
 
 **ANSWERED** (engine; `docs\engine-answers.md`, its entry "ui 12: a unit's own build restrictions — two functions in 'sim_view.h'"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-Chris, 2026-10-13, in a live game: "is it normal I can't build tech 2 pgen". His log shows three
+2026-10-13, in a live game: "is it normal I can't build tech 2 pgen". His log shows three
 T2 power generators (ueb1201) ordered and none begun. Most likely the builder was the commander
 (not seen, but checked: the category I give the script for it holds ueb1201): its build menu
 offered the T2 buildings, he placed one, and the simulation rightly did nothing.
@@ -323,7 +323,7 @@ category holds ueb1101 and not ueb1201 (`ui/tests/game.lua`). Thank you.
 ### 13. A factory that is still being built starts on the units ordered from it
 
 **ANSWERED** (engine; `docs\engine-answers.md`, its entry "ui 13: a unit that is still being built carries out no order — fixed in the simulation"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-Chris, 2026-10-13, in a live game (his words): "units being built despite the factory not being
+2026-10-13, in a live game (his words): "units being built despite the factory not being
 done ... its been an issue". His picture: a UEF land factory still inside its build box, and a
 unit's wire frame being built on its pad.
 
@@ -347,7 +347,7 @@ engineer is begun in that beat. Thank you.
 ### 14. What the original's interface sends with a group's order so that it moves in formation
 
 **ANSWERED** (engine; `docs\engine-answers.md`, its entry "ui 14: what the original's interface sends with a group's order — from about 1,250 orders of the 13 replays"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-Chris, 2026-10-13: "unit commands when its a group in the og game they went into formations
+2026-10-13: "unit commands when its a group in the og game they went into formations
 here its just a jumble of units".
 
 Read on your side (formation.cpp): `GenerateFormation` does nothing unless the command holds more
@@ -377,7 +377,7 @@ decide it: what Ctrl changes; an order given through an order button for one uni
 ### 15. Which unit blueprint fields lie at +0x458, +0x460 and +0x468 (the range rings read them)
 
 **ANSWERED** (engine; `docs\engine-answers.md`, its entry "ui 15: the unit blueprint's fields at +0x458, +0x460, +0x468"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-A question, not blocking. Chris, 2026-10-13, wants the range rings to be exactly the original's
+A question, not blocking. 2026-10-13, wants the range rings to be exactly the original's
 ("the rings are based on the stats of the unit ... if not ask so you can get the right stuff") and
 sent a picture of the original with a commander selected (`original_range_rings_commander.png`
 in the interface's scratch folder `chris_20261013`, ours beside it as
@@ -417,7 +417,7 @@ weapons' 22. (MaxBuildDistance at +0x564 is read by the world view's own drawing
 a plain circle round each selected builder in the "buildanchored" mode.) Still not explained in
 the picture: the two thin rings (yellow at 15.4, dark red at 28.6 on that scale: each 1.28 times
 a thick one) and the wide green one at 62. Thank you.
-LATER THE SAME DAY, all explained, by Chris's next three pictures (one with the unit's stats
+LATER THE SAME DAY, all explained, by the next three pictures (one with the unit's stats
 open): the commander in his pictures is the mod's (BlackOps, EEL0001), not the stock one. Its
 torpedo launcher reaches 60 (the green ring: AntiNavy), its omni is 28 (the thin dark red one:
 Omni; intel rings are thin by the game's filter list) and its cluster missiles have a MinRadius
@@ -427,7 +427,7 @@ the same sizes for that unit. Nothing more is asked.
 ### 16. A factory told to Stop keeps its work progress (the orange bar stays under it)
 
 **ANSWERED** (engine; `docs\engine-answers.md`, its entry "ui 16: a factory told to Stop keeps its work progress — fixed"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-From Chris's game on main 6767629 (2026-10-13; his words): "The orange bar stays instead of
+From the game on main 6767629 (2026-10-13; his words): "The orange bar stays instead of
 leaving if I stop a unit being built. For upgrading the bar moves normally. But when I press the
 stop button here it goes away without issue the orange." (So: Stop while UPGRADING clears it;
 Stop while a factory BUILDS A UNIT does not.) His picture: `stop_orange_bar_stays.webp` in the
@@ -460,7 +460,7 @@ build: 0.499 before the Stop, 0.000 one second and four seconds after; the bar i
 ### 17. A building can be set INSIDE another building's skirt (and is built there)
 
 **ANSWERED** (engine; `docs\engine-answers.md`, its entry "ui 17: a building can be set inside another building's skirt — fixed"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-From Chris's game on main da2e9c5 (2026-10-13), now that the interface draws the skirts of the
+From the game on main da2e9c5 (2026-10-13), now that the interface draws the skirts of the
 buildings that stand while one is being placed (his words): "Building sizing error it seems like
 the pgen can be within the land factory structure size when it shouldn't ... the square around
 the factory is where nothing can be build as in nothing can go inside the square." His picture:
@@ -477,12 +477,12 @@ Reproduced in my build (session `session_ai_daynight.lua`, seed 7), all by the p
   factory's skirt, clear of its footprint.
 
 So both the preview's answer and the build itself test against footprints only. Asked: what the
-original tests a new building's ground against (Chris: the whole square, which is the skirt; he
+original tests a new building's ground against (the whole square, which is the skirt; he
 knows the original well, and its adjacency works from skirt to skirt), and ours the same, in
 `BuildSiteOf` and in the order itself. The interface draws the outline from the blueprint's skirt
 size centred on the unit (the offsets of the stock buildings centre it); if the original's
 rectangle is another, tell me and I draw that.
-Not blocking, but Chris met it in his first minutes with the outlines.
+Not blocking, but the tester met it in his first minutes with the outlines.
 
 **Status:** fixed by the engine track within the half hour (`docs/engine-answers.md`, "ui 17";
 main 8c5f0e7): the original tests the new building's skirt against the skirt of every standing
@@ -496,7 +496,7 @@ skirt's offset) is not drawn yet and matters only for a mod's building with an o
 ### 18. The user side's GameTick(), and the beat in which the commander can be selected again
 
 **ANSWERED** (engine; `docs\engine-answers.md`, its entry "ui 18: GameTick() and the beat the commander can be selected again — neither side is off by one"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-A question, not blocking. From Chris (2026-10-13): at a game's start "the uef build menu on the
+A question, not blocking. From (2026-10-13): at a game's start "the uef build menu on the
 bottom ... doesn't appear until I reclick on acu". What happens: the game's own start
 (/lua/ui/game/gamemain.lua, StartupSequence) waits, zooms, then calls SelectUnits(avatars) every
 tenth of a second `until not table.empty(selected) or GameTick() > 50`. In ours those calls fall
@@ -517,7 +517,7 @@ USER side's GameTick() answer in the original: N, or N - 1 (the beat last synced
 0)? (b) in which beat does the commander's WarpInEffectThread reach SetUnSelectable(false) in the
 original: is ours a beat late? If the original's interface reads 51 where ours reads 52, the
 script's last try takes there and the commander is selected as the warp ends, which is what
-Chris knows from the original. Whichever side is off by one, tell me and I set GameTick() or
+the tester knows from the original. Whichever side is off by one, tell me and I set GameTick() or
 you the thread's waking.
 
 **Status:** answered by the engine track within the hour (`docs/engine-answers.md`, "ui 18";
@@ -527,14 +527,14 @@ original's SelectUnits (0x8bd8f0) does pass over a unit in the state UnSelectabl
 UserUnit vt+0x30), so my change stands and is no longer an inference. In the original the
 script's loop takes the commander only when a try happens to step over tick 51, a race by the
 frame rate; its bound of 50 against a warp that ends at 52 looks like a slip in FAF's script.
-Chris, asked the same evening: with one click on the commander giving the full menu, "For build
+the tester, asked the same evening: with one click on the commander giving the full menu, "For build
 menu that is fixed". Left so; selecting the commander by itself as the warp ends would be a
 deviation and is his to ask for.
 
 ### 19. Reclaim: which prop or wreck is at a place (the interface cannot name one)
 
 **ANSWERED** (engine; `docs\engine-answers.md`, its entry "ui 19 (2), corrected: a Reclaim order without a live entity does nothing (engine 1dded52)"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-From Chris's game on main c1d2466 (2026-10-13; his words): "Reclaim doesn't work at all for
+From the game on main c1d2466 (2026-10-13; his words): "Reclaim doesn't work at all for
 commander. The animation appears but he doesn't move and nothing happen." His picture:
 `zoom_where_hums_may_be_just_heard_and_reclaim_does_nothing.webp` in the folder of his others
 (`_scratch\ui\chris_20261013\`): the commander, a reclaim beam leaving it toward a bush some
@@ -569,14 +569,14 @@ least one map unit), a right click one within 4 pixels when the selection can re
 send Reclaim on the entity. Tried in my build, same game as before: by the button the commander
 walks 8.9 to a pine and takes its 2.0 mass and 10 energy; by a right click the next one; the
 button on bare ground gives no order. Not tried: a wreck (none stands in an idle game), and
-the fog (the lookup does not ask what the army sees; not filtered yet). On the beam Chris saw:
+the fog (the lookup does not ask what the army sees; not filtered yet). On the beam the tester saw:
 the interface never sent an entity-less Reclaim (my IssueOrder refuses it), so what he clicked
 went out as something else or not at all; if he sees it again I send you unit, prop and beat.
 
-### 20. From Chris's game: reclaim of one's own buildings, the speed of reclaim, the engineer's arm, a shield's ratio
+### 20. From the game: reclaim of one's own buildings, the speed of reclaim, the engineer's arm, a shield's ratio
 
 **ANSWERED** (engine; `docs\engine-answers.md`, its entry "ui 20 d, corrected: the shield ratio was always 0 — fixed"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-Chris, 2026-10-13, about 18:40, a game on main 2f6bdad (`Open-Game-DayNight.bat`; his words).
+2026-10-13, about 18:40, a game on main 2f6bdad (`Open-Game-DayNight.bat`; his words).
 Reclaim of trees and rocks works for him now ("it now works"). What is left, all on the
 simulation's side as far as I can tell:
 
@@ -615,12 +615,12 @@ build cost / the builder's build rate seconds (15 s for a T1 engineer on a 750 e
 building), the unit loses health over that time and leaves its wreck. a: the reach is
 MaxBuildDistance + the larger footprint side of each of the two (the commander up to 13 from a
 two-cell building), as the original; inside it no walk is right. c: the order's task aims the
-arm now. All three wait for Chris's look.
+arm now. All three wait for the look.
 d STAYS OPEN, and goes back to him: tried in my build. A T2 shield generator (ueb4202, made
 with FAF's cheat callback beside a T2 power generator, energy +320) has its bubble up at 43
 game seconds, and `UnitStateView::shieldRatio` reads 0 for the whole 25 seconds I watched
 (`GetShieldRatio()` and `GetRolloverInfo().shieldRatio` both 0; picture
-`ui_shield_up_ratio_zero.png` in the folder of Chris's pictures). So the panel's bar is not my
+`ui_shield_up_ratio_zero.png` in the folder of the pictures). So the panel's bar is not my
 fault: the number is not there. (Without energy the bubble was down and 0 was right; that was
 my first try.)
 d FIXED the same hour (`docs/engine-answers.md`, "ui 20 d, corrected"; main d45c1e3): the
@@ -634,8 +634,8 @@ CHRIS'S LOOK, about 20:15: "For reclaiming own base/structures acu speed and mov
 correct. For engineer I think its correct the speed and the arm moves now." All of 20 is
 closed.
 
-### 21. From Chris: a factory's infinite build (the repeat queue)
-Chris, 2026-10-13, about 23:10 (his words, with a picture of the construction panel's
+### 21. From a factory's infinite build (the repeat queue)
+2026-10-13, about 23:10 (his words, with a picture of the construction panel's
 "Infinite Build" button and a land factory's queue): "infinite build for factories doesn't
 work when I click it then click on a unit to infinite build it turns off".
 
@@ -649,7 +649,7 @@ The other half is yours, as your own note says (`src/sim/units.h` 144: "kept for
 panels; not acted on yet"; engine-answers "a factory does not repeat its queue"): with the
 switch on, a factory in the original builds its queue again and again (a unit that is
 finished goes back to the end of the queue) until the switch is taken off. Wanted: that the
-simulation does so. Not blocking anything else; Chris plays with it, so it is worth doing
+simulation does so. Not blocking anything else; the tester plays with it, so it is worth doing
 before he tries factories at length. I can check it in my driver when it is in (a factory,
 the switch on, two kinds queued, and the queue after the first is finished).
 
@@ -658,12 +658,12 @@ count has run out gets its count back and goes to the end of the queue while the
 Repeated in my build: a land factory, the panel's button on, ONE tank ordered: a second tank
 is built and the order is still in the queue (`ui/tests/templates.lua`, two checks). Not done
 and not asked: an assisting factory taking over the switch of the factory it assists. Waiting
-for Chris's look.
+for the look.
 
 ### 22. Camera shake: Entity:ShakeCamera's events for the host; and the AI's stubs, for your list
 
 **ANSWERED** (engine; `docs\engine-answers.md`, its entry "ui 22 a: camera shakes for the host — done"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-Found in Chris's game logs of 2026-10-14 (`_scratch\ui\game_newcommander.log`, `game_fight_*`),
+Found in the game logs of 2026-10-14 (`_scratch\ui\game_newcommander.log`, `game_fight_*`),
 not reported by him; not blocking.
 
 a. `Entity:ShakeCamera(radius, maxShakeEpicenter, minShakeAtRadius, interval)` is a stub in the
@@ -687,17 +687,17 @@ in those games: `CAiBrain:GetCurrentEnemy`, `GetHighestThreatPosition`, `GetThre
 state's own, the user state's are built). Two script errors that may come from them, once per
 game: `medium-ai.lua:1005: bad argument #2 to 'VDist3' (table expected, got nil)` in
 PickEnemyLogic, and `threatbuildconditions.lua:66: attempt to call a table value`. So the AI
-may play weaker than the original's; Chris has not said so.
+may play weaker than the original's; the tester has not said so.
 
 a DONE (`docs/engine-answers.md`, top entry; main 320a73a): `Sim::collectShakes` and
 `ShakeEvents(sim, &out)` after each beat. In the host: every beat's shakes go to the world's
 cameras (`PostCameraShake`), shaken the original's way (README, "CAMERA SHAKE"). Checked: the
 Monkeylord dying in the walker fight shakes the camera for a second (5 at its middle, reaching
 50); with the game's "Shake intensity" at 0 the view stays still (`ui/tests/templates.lua`).
-Waiting for Chris's look. b: noted by the engine, for the stock-AI work after the replays.
+Waiting for the look. b: noted by the engine, for the stock-AI work after the replays.
 
 ### 23. Replays of our own games: played with the script fixes on, as they were recorded
-Mine, 2026-10-15; not blocking, but a replay of one of Chris's games may drift without it.
+Mine, 2026-10-15; not blocking, but a replay of one of the games may drift without it.
 
 The host now writes every game as a real .SCFAReplay (main 454e76d: `replays/<profile>/
 LastGame.SCFAReplay` beside the preferences, your header format, then the command stream) and
@@ -721,7 +721,7 @@ rule, so the original's recordings play as before). Checked: the kept test repla
 "with the engine's script fixes, as it was played" (the host's log line at the launch).
 
 ### 24. A crash (segmentation fault) when the stock AI meets a big threat, since d7e3624
-From the interface chat, 2026-10-15. BLOCKING for Chris's games against the stock AI: his build
+From the interface chat, 2026-10-15. BLOCKING for the games against the stock AI: his build
 stays on the one before d7e3624 until it is fixed. The ui suite's victory test crashes every
 time with main at d756565 (merged into ui as 199ba5c) and passes with main before d7e3624 (the
 classic AI's threat map and platoons). The same game without the threat (templates.lua, 6900
@@ -733,17 +733,17 @@ It exits with 139 (segmentation fault). The log stops in the Cybran AI's AIExecu
 lines (its last ~900 lines; before d7e3624 the whole log was ~400 lines: the AI was quieter). I have
 no debugger here for a stack. Logs: `<my scratchpad>/v_merged.log` (crash), `v_before.log` (passes).
 LATER THE SAME HOUR: with main at 83b2250 the same game passes (b51d742 or 83b2250 fixed or hides
-it). NOT BLOCKING any more; Chris's build is on 83b2250. Whether the cause needs a look is the
+it). NOT BLOCKING any more; the build is on 83b2250. Whether the cause needs a look is the
 engine's call (the d756565 repro holds).
 MASKED, NOT FIXED: with main at 3b62705 it crashes again (same command). BLOCKING again for
-Chris's build, which stays on 83b2250 (passes the whole ui suite). The engine has a helper on
+the build, which stays on 83b2250 (passes the whole ui suite). The engine has a helper on
 it (his message): the cause, and a crash handler that logs a stack.
 DONE (main f1e7f57, the engine's answer): a bug in our Lua VM, not the AI nor the host. luaV_execute
 set a frame's pc only at callentry, not again at retentry as Lua 5.0.2 does; a coroutine
 resumed after WaitSeconds kept a pointer to a dead C stack slot, read only by error messages
 and tracebacks (the stock AI's platoon.lua:1555 error after its commander dies), so it crashed
 about 1 run in 3. Checked here: victory 12 of 12 (three side by side), the whole suite green.
-The host installs his crash handler (d97c6c2). Chris's build is current again. Closed.
+The host installs his crash handler (d97c6c2). the build is current again. Closed.
 
 ### 25. TerrainMap: the raw heights and a change counter (for a per-beat copy)
 
@@ -869,7 +869,7 @@ Also for the campaign, so you know: the sim's dialogue waits for the interface t
 without the interface moves on only if the replay holds that callback.
 
 ### 31. The campaign: a session from the single-player launch table, and what an operation's scripts need
-From the interface chat, 2026-10-16. Chris's call: the campaign next ("the biggest pain first"), started the
+From the interface chat, 2026-10-16. the call: the campaign next ("the biggest pain first"), started the
 ORIGINAL's way: Campaign button -> operation select -> briefing -> Launch (FAF had switched that launch off;
 our own small hook turns it back on and keeps the progress). The interface will call your side through
 LaunchSinglePlayerSession (the original's 0x88d3c0: WLD_SetupSessionInfo 0x88cbc0, WLD_BeginSession
@@ -904,7 +904,7 @@ playable rect everywhere the exe reads it, the X1CA sim functions, the original'
 From the interface chat, 2026-10-16, on your message about 31 ("your call where they're fixed"). Both are
 in the simulation's Lua, so not in my hooks: `/moho64ui/hook` reaches the simulation only in the
 interface's host, and moho64 headless (your gate, an operation's replay) would then play it differently.
-Chris's rule for broken scripts is the one with `Sim::fixes`, docs/deviations.md, and telling him.
+the rule for broken scripts is the one with `Sim::fixes`, docs/deviations.md, and telling him.
 1. ScenarioInfo.HumanPlayers is never set. FAF's cinematics.lua:49/53 (SetInvincible, which IntroNISPart2
    calls) iterates it and stops the intro. FAF's coop maps set it; the stock X1CA scripts do not. What the
    callers need: a list of army indices, as ScenarioFramework.FlagUnkillableSelect(army, units) (2118) and
@@ -944,7 +944,7 @@ interface host hands it over before the screen (TakeSetupSync); the objectives p
 
 ### 34. What the simulation's scripts trip over in X1CA_002..006 (seen from the interface)
 From the interface chat, 2026-10-16. Each operation started by the original's command line in the
-interface host (`-- /map X1CA_00n /diff 2 /faction 1`, Chris's build-ui, fixes on), 140 s of game: all
+interface host (`-- /map X1CA_00n /diff 2 /faction 1`, the build-ui, fixes on), 140 s of game: all
 five end their opening cinematic and show their first objectives (002 at 10 s, 003 47, 004 45, 005 32
 with 3 by 63 s, 006 51); nothing on the interface's side. The simulation's log, for your list (some you
 named already):
@@ -1059,7 +1059,7 @@ DONE (engine 3c13915, answer "ui 39" in engine-answers.md): carried out the orig
 the unit, or the unit drives under a landed transport within its GuardScanRadius); the beacon case needed nothing.
 Used: ui/tests/transport.lua now checks the third tank on board (3, in 7 s).
 
-### 40. The rules read Chris's real FAF Game.prefs (PreGameData): a map's own blueprints never load
+### 40. The rules read the real FAF Game.prefs (PreGameData): a map's own blueprints never load
 From the interface chat, 2026-10-17. NOT blocking for the interface; for you to decide for moho64 (and to know).
 FAF's /lua/system/Blueprints.lua (LoadPreGameData, line 126; used at 1233) reads `/preferences/Game.prefs`,
 takes its `PreGameData.CurrentMapDir` and loads every *.bp of that folder ("Blueprints from current map"). The
@@ -1067,11 +1067,11 @@ lobby writes it (lobby.lua: `preGameData.CurrentMapDir = Dirname(gameInfo.GameOp
 `SetPreference('PreGameData', ...)`) and the original saves the preferences file at launch (DoPreload 0x88bee0 ->
 USER_SavePreferences 0x8c91a0) before the rules load, so the chain holds in the original. In the lab,
 offline/bin/init_lab.lua line 684 mounts `SHGetFolderPath('LOCAL_APPDATA')/Gas Powered Games/Supreme Commander
-Forged Alliance` at /preferences: Chris's REAL FAF file, whose PreGameData today says `/maps/scmp_009`. So:
+Forged Alliance` at /preferences: the REAL FAF file, whose PreGameData today says `/maps/scmp_009`. So:
 (a) every rules load in moho64 and moho64ui reads an outside file that the FAF client rewrites (its
-CurrentMapDir is the map of Chris's last FAF lobby; it was written 14:33 today): an outside input to the
+CurrentMapDir is the map of the last FAF lobby; it was written 14:33 today): an outside input to the
 blueprint set, so to determinism. Harmless while that folder holds no .bp, but a map with its own blueprints
-(FAF's custom-prop maps, our SETONS_R) loads them or not depending on what Chris last played.
+(FAF's custom-prop maps, our SETONS_R) loads them or not depending on what the tester last played.
 (b) SETONS_R: its 83 prop blueprints (visuals/maps/SETONS_R/env/props, env/trees) never load; the sim logs
 "46150 map props have no blueprint" (of 46,612), so in our games its trees, rocks and hulks are not in the
 simulation at all (no reclaim, no building blocked), while the renderer draws them. visuals' PLAN 6d has them
@@ -1193,10 +1193,10 @@ Entity::Kill sets it too (0x679ad8). Ours is a stub. FAF's scripts call it when 
 construction panel is remade (today it stays as it was until something else refreshes it). Could UnitView carry
 `bool refreshUI` for the beat it was set in? (The interface's reaction to it is ours to read.)
 
-### 48. A replay timeline: the moments of a game, and seeking (Chris, 2026-10-23)
+### 48. A replay timeline: the moments of a game, and seeking (2026-10-23)
 
 **ANSWERED** (engine; `docs\engine-answers.md`, its entry "ui 48: the replay timeline (moments and seeking) — answered, the scan function to follow"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-From the interface chat, 2026-10-23. Not blocking; the quiet hour first. Chris approved a timeline for the replay
+From the interface chat, 2026-10-23. Not blocking; the quiet hour first. the tester approved a timeline for the replay
 screen ("severely lacking in the original and could help people who cast gameplay"): a scrub bar along the bottom
 with markers for a game's moments, a click jumps there; an on/off button so only the game shows, and it can be
 brought back and moved. What I need from you, smallest form first:
@@ -1231,16 +1231,16 @@ per direction). Ours sends uncompressed for now (setting 0, which the original a
 (1.3.1) holds only the inflate half (adler32, crc32, inffast, inflate, inftrees, zutil). Request: add zlib 1.3.1's
 own deflate.c, deflate.h and trees.c, unchanged, from the same release you took the others from. Then I switch on
 MOHO64_NET_DEFLATE in ui/build_ui.py. It matters for the 2048 B/s per-peer rate: your beat batches would compress.
-If it needs a download, that is Chris's OK, not mine.
-DONE (engine, 2026-10-29, with Chris's OK): zlib 1.3.1's deflate.c / deflate.h / trees.c / trees.h added unchanged
+If it needs a download, that is the OK, not mine.
+DONE (engine, 2026-10-29, with the OK): zlib 1.3.1's deflate.c / deflate.h / trees.c / trees.h added unchanged
 (SHA-256 of the release checked), landing in the batch after 33. ui/build_ui.py compiles them and switches
 MOHO64_NET_DEFLATE on by itself once deflate.c is in the tree.
 
 ### 51. The desync detail: the state line from LockstepDigest, and WriteDetail public (2026-10-30, not blocking)
 
-**DROPPED** (2026-11-11: multiplayer is dropped, Chris 2026-11-09, and its code frozen; the interface's own desync detail of 2026-10-30 stays as built).
+**DROPPED** (2026-11-11: multiplayer is dropped, 2026-11-09, and its code frozen; the interface's own desync detail of 2026-10-30 stays as built).
 
-Chris approved the desync detail: when a network game desyncs, each player's console names WHICH part of the state
+the tester approved the desync detail: when a network game desyncs, each player's console names WHICH part of the state
 differs (an army's units, its economy, the projectiles, the random numbers...). It is built on the ui side, in helper
 desync's patch, which lands after its full test run. It works with today's engine, but two small things would make it
 cleaner:
@@ -1274,7 +1274,7 @@ From the interface chat. Request 1 is in use: moho64ui mounts through `MountFrom
   answers (ui/app/main.cpp `SystemFolder`).
 
 ### 53. A unit's script bits in UnitView, for the original's pause mark on switched-off units (2026-11-03, not blocking)
-From the interface chat. Chris's big test: a switched-off mass extractor has no pause mark. FAF's on/off is the
+From the interface chat. the big test: a switched-off mass extractor has no pause mark. FAF's on/off is the
 production toggle (script bit 4), not SetPaused, so UnitView.paused stays false. The original's icon pass
 (0x85be34..0x85befa) marks an allied unit that is paused OR has a toggle switched off (UserUnit::HasScriptBit 0x85b0b0
 on the synced bits +0x3a8). Ask: `uint32_t scriptBits` in UnitView (src/sim/sim_view.h:97), filled in sim_view.cpp
@@ -1285,7 +1285,7 @@ Detail: _scratch\ui\bigtest_misc_report.md section 2.
 ### 54. RequestRefreshUI when an Upgrade is queued and when such an order leaves the head (2026-11-04, not blocking)
 DONE (engine batch 84, main ccf0504, 2026-11-04; docs/engine-answers.md "ui request 54"): the flag at every point
 listed, plus the head types NeedsUIRefresh names (silo builds, Reclaim, Repair, Capture, the transport orders, Dock).
-From the interface chat, Chris's second test (picture "Two t2 factory hq queued instead of just one"; ui notes
+From the interface chat, the second test (picture "Two t2 factory hq queued instead of just one"; ui notes
 _scratch/ui/SECOND_TEST_UI_2026-11-04.md). The original sets the unit's refresh flag (unit+0xa2 = entity+0x9a, the
 one Entity:RequestRefreshUI sets, 0x68bbec) when ProcessUnitCommand accepts an Upgrade (0x6f010c, READ), and
 CUnitCommandQueue::NeedsUIRefresh (0x6ee260: its table holds Upgrade 0x1b and BuildFactory 7) sets it when the head
@@ -1294,7 +1294,7 @@ order leaves the queue (RemoveFirstCommandFromQueue 0x6ede8e, RemoveCommandFromQ
 rebuilds the build menu (GetUnitCommandData already leaves out queued upgrades: user_units.cpp 911-929). Ours calls
 RequestRefreshUI only in damage.cpp 392/453 and entities.cpp 806 (helper's grep), nowhere in commands.cpp, so a
 factory's build menu stays as it was until it is selected again: the T2 HQ button stays live after the upgrade is
-queued, the way Chris got the second one (with FAF's IssueUpgradeOrders chain: your stream reading). May also be
+queued, the way the tester got the second one (with FAF's IssueUpgradeOrders chain: your stream reading). May also be
 why the units queued behind the upgrade showed late (item 6: the panel is rebuilt by the same refresh, INFERRED).
 Asked: the flag at those places (commands.cpp near the accepted Upgrade, ~1856, and the head removals). Gate as
 yours (the flag is read by the interface between beats).
@@ -1307,12 +1307,12 @@ beat 1099 and was still T1 at 3401 with only T1 units queued in between; he clic
 RequestRefreshUI in those two (and at the Stop dispatch, commands.cpp ~895, where our comment notes the original's).
 
 ### 55. The game's start without the M28 freeze: its start-of-game work inside the load (2026-11-07, not blocking)
-From the interface chat. Chris decided this on 2026-10-28 (memory supcomlab-m28-start-into-load: "Move M28's work into
+From the interface chat. the tester decided this on 2026-10-28 (memory supcomlab-m28-start-into-load: "Move M28's work into
 load") and asked for it again on 2026-11-07 as one of four solo-player items. Today the world stands still for about
 3.5 s at beats 10-21 (FAF's nav mesh generation for M28 at beat 10, M28's SetupMap at beats 16 / 17 / 21), freezing the
 commander's warp-in mid-way. Ask: that work done during the load (the nav mesh and SetupMap's decisions bit for bit the
 same, our variant only, M28's licence kept), so the first beats run at their normal pace. The ui does NOT hold the
-loading screen past the load (Chris's rule); if the load gets longer, the loading screen shows it as usual. Tell me what
+loading screen past the load (the rule); if the load gets longer, the loading screen shows it as usual. Tell me what
 you need from the interface (a progress note in the loading screen, a hook), if anything.
 DONE 2026-11-07: engine batch 100 (the nav mesh built in BeginSession; answer in docs/engine-answers.md) + ui 2fd8011e
 (beats 1-29 run in the load) + 0f92b45b (the map handed the session at tick 0). Launch to screen 9.8 / 11.3 s (was
@@ -1321,7 +1321,7 @@ DONE 2026-11-07: engine batch 100 (the nav mesh built in BeginSession; answer in
 ### 56. The menu's live battle: a sandbox session with no AI and no commands (2026-11-08, not blocking)
 
 **ANSWERED** (engine; `docs\engine-answers.md`, its entry "ui request 56 E1: the menu's live battle as a sandbox session (2026-11-09) - yes on all three"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-From the interface chat. Chris approved (2026-11-08) a live menu background: a staged, deterministic battle on
+From the interface chat. the tester approved (2026-11-08) a live menu background: a staged, deterministic battle on
 SETONS_R behind the main menu (docs/ui-menuflight.md). The ui runs its own scenario (script under /moho64ui, two
 Human armies, focusArmy -1, Victory "sandbox", an empty command stream; a tick storyboard with CreateUnitHPR, orders,
 GiveNukeSiloAmmo + IssueNuke). No change to src/sim. Asked (E1): (1) does such a session run as a normal one, (2) does a
@@ -1371,7 +1371,7 @@ code (0x128xxxx) was not read, apart from the sim-side SetFocusArmy. BUILT on ui
 `RequestFocusArmyChecked`'s last case from the armies' real command sources (`UserState::armySourcesCopy`),
 `SessionIsObservingAllowed` from the option, nothing automatic; `ui/tests/watch_defeat.lua`.
 
-Chris, 2026-11-09: "watching after defeat do what the original does". What I read: FAF's sim
+2026-11-09: "watching after defeat do what the original does". What I read: FAF's sim
 (`AbstractVictoryCondition.lua` 308-344, `ToObserver`) calls `SetArmyOutOfGame`, and where `Options.AllowObservers`
 is true and no allied human is still in the game, takes the defeated player's command source off every army
 (`SetCommandSource(army - 1, source, false)`). No FAF Lua sets the focus army at that moment: `uimain.lua`'s
@@ -1426,7 +1426,7 @@ The simulation keeps both as script attributes (src/sim/entities.cpp kAttrs: Set
 SetStunned / IsStunned). Asked: two booleans in `UnitStateView` (as autoMode, autoSurfaceMode, repeatQueue are), filled
 where the others are. The ui then binds them with l_UnitSwitch and adds a check to its toggles test.
 
-### 61. Which armies have seen a prop made after the start (for the option "wrecks appear only once seen") (2026-11-13, Chris: "lets add them"; not blocking)
+### 61. Which armies have seen a prop made after the start (for the option "wrecks appear only once seen") (2026-11-13, "lets add them"; not blocking)
 
 **ANSWERED (engine, 2026-11-13 15:46, batch 162, main 27c17022; the top entry of `docs/engine-answers.md`).** `Sim::collectPropsSeen`, `PropSeenBy`, `ReclaimableAt`'s `armyMask` (live and snapshot); wreckage only, allies' vision counted at that beat. The ui's half is built on it (the option's row, the reclaim cursor, the reclaim labels; `ui/tests/wrecks_seen.lua`).
 
@@ -1436,7 +1436,7 @@ them at beat 1200 in his test game) counts as seen by everyone from its making, 
 counts as the army's own, so the viewer is one bit, the focus army's. Read "a prop made after the start" below
 as "a wreck".
 
-Who: ui (with the renderer: his request 53 below is the picture's half). Why: Chris said yes on 2026-11-13 to the
+Who: ui (with the renderer: his request 53 below is the picture's half). Why: the tester said yes on 2026-11-13 to the
 ideas I had listed for him, among them a player option "Wrecks appear only once seen", OFF by default (off = the
 original's and FAF's way: a wreck made out of sight shows under the fog at once, and the reclaim cursor and the
 reclaim labels answer over it; the review of 2026-11-09, row L: FAF's wreckage.lua leaves wrecks visible to every army
@@ -1534,7 +1534,7 @@ hard to see, so wider or always-on-top lines would help when you get to it.
 ### 3. The map's border: the machinery the map lies in
 
 **ANSWERED** (renderer; `docs\render-answers.md`, its entry "ui, to the renderer 3: the map's border — done (first form)"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-Seen by Chris on a screenshot of the original from its farthest zoom: the map lies in a dark field
+Seen by the tester on a screenshot of the original from its farthest zoom: the map lies in a dark field
 of machinery with a frame around it. Ours shows the map on an empty ground. It is part of the
 world, not of the interface's controls: a mesh, drawn by the engine around the map.
 
@@ -1567,12 +1567,12 @@ at every game's start.
 the frame around it, as on the screenshot of the original. Thank you. Seen beside that
 screenshot: the original's machinery is darker and more even (its tops are not lit brighter
 than the rest); yours to judge with the looks. The time of day and the weather you offer there
-are noted: a game option for them is the interface's to add when Chris wants it.
+are noted: a game option for them is the interface's to add when the tester wants it.
 
 ### 4. The mark on the unit under the mouse, and the original's brackets
 
 **ANSWERED** (renderer; `docs\render-answers.md`, its entry "ui, to the renderer 4: the mark on the unit under the mouse, and the original's brackets — both done (first form)"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-Seen by Chris in a live game: with the mouse on the enemy commander the unit panel comes up, but
+Seen by the tester in a live game: with the mouse on the enemy commander the unit panel comes up, but
 nothing in the world marks the unit; and our own selected commander has a white ring where the
 original has brackets. Both are one piece of the original (read from its code, FA exe):
 
@@ -1678,14 +1678,14 @@ found on the interface's side, so that neither of us looks in the wrong place:
   interface does not give the statistic `Camera / Cursor / Elevation` at all (`__EngineStats` is
   an empty tree), so `/lua/ui/game/cursor/depth.lua` takes its "hide everything" branch every
   frame; and both options (`cursor_depth_scanning`, `cursor_hover_scanning`) are off in the
-  profile Chris plays with.
+  profile the tester plays with.
 - In scripted games on the same build (a UEF land factory, idle and building, the mouse over it
   and beside it, with and without build mode, from above and with the camera leaned at the
   nearest zoom) the interface hands `SetWorldMeshes` NO mesh over the factory.
 - The one moment the depth script's seven spheres are handed over is the first frame after the
   script makes them: they are not hidden yet and stand at 0, 0, 0 (the map's corner), not in a
   column.
-So I cannot say what the eight shapes in Chris's picture were; they were not placed by a rule of
+So I cannot say what the eight shapes in the picture were; they were not placed by a rule of
 mine that I can find. The host now logs every change of the list it hands you (`moho64ui: world
 meshes shown: N` and a line for each with shader, mesh, texture and place, in the game's log),
 so the next sighting names them. If they turn out not to be in that list, they are the
@@ -1695,10 +1695,10 @@ Still to do on my side, for when a player switches the depth option on: give the
 (the ground's height under the cursor, the sea bed under water) so the column shows over water
 as in the original.
 
-### 8. From Chris: the UEF build box's purple, toned down
+### 8. From the UEF build box's purple, toned down
 
 **ANSWERED** (renderer; `docs\render-answers.md`, its entry "ui, to the renderer 8: the UEF build box's violet toned down — done"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-Chris, 2026-10-13, after a live game on main 2cd926a (his words): the box is as described, "the
+2026-10-13, after a live game on main 2cd926a (his words): the box is as described, "the
 only purple is as it builds. I think we should make the purple a bit more toned down just cause
 the blue wiring as it builds is super cool." His picture shows the upper two thirds of the box
 filled with a strong violet that covers the light-blue wire frame behind it, while the lower third
@@ -1710,12 +1710,12 @@ for the colour pass; he has now answered it. Not blocking.
 
 **Status:** done by the renderer track within the hour (`docs/render-answers.md`, "ui, to the
 renderer 8": the slices at 0.28 of their texture's alpha and their lilac half way to a pale blue)
-and in the program Chris plays since main 3d312b7. Thank you. Waiting for his look.
+and in the program the tester plays since main 3d312b7. Thank you. Waiting for his look.
 
-### 9. From Chris: the water from far up is too sparkly; and what he chose for day and weather
+### 9. From the water from far up is too sparkly; and what he chose for day and weather
 
 **ANSWERED** (renderer; `docs\render-answers.md`, its entry "ui, to the renderer 9: the sea's white points from far up, and the standing hours (2026-10-13)"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-Chris, 2026-10-13, after a game with the day and the weather on (stock Seton's Clutch, the
+2026-10-13, after a game with the day and the weather on (stock Seton's Clutch, the
 farthest zoom, the whole map in view, evening light). His picture shows the open sea covered
 evenly with small white points, like stars or salt, over all of the deep water; he circled the
 north-west sea. His words: "for the ocean/water I think it looks too sparkly at any time of day we
@@ -1734,7 +1734,7 @@ Asked for, not blocking:
 If the points are the sun's or the moon's glints on the wave normals, sampled too coarsely from
 far: that is what he sees. The interface only gives you the camera; nothing of this is mine.
 
-**What Chris chose for day and weather** (you asked): all of it is to be the players' choice,
+**What the tester chose for day and weather** (you asked): all of it is to be the players' choice,
 "that way people get exactly what they want". So it is three game options in the lobby now
 (`ui/data/hook/lua/ui/lobby/lobbyOptions.lua`, read in `ui/app/game_session.cpp`):
 - Time of Day: the map's own light (no day, no weather), dawn 6, morning 9 (the default), noon,
@@ -1753,7 +1753,7 @@ at for a whole game.
 
 Also done on your request of today: `--remasters <folder>` (your `MountRemasters`, before the
 menu's background and before a game's picture; 88 units mounted here) and `--maps <folder>` (more
-map folders at `/maps`, as your viewer's), both in every launcher Chris uses. The rebuilt
+map folders at `/maps`, as your viewer's), both in every launcher the tester uses. The rebuilt
 Seton's is in the lobby's map list and has a launcher of its own.
 
 **Status:** answered by the renderer track the same day (`docs/render-answers.md`, "ui, to the
@@ -1763,12 +1763,12 @@ open-water foam is soft wisps from near. Nothing to do on this side but rebuild 
 Kinds of weather that stay: done as written above, by its word. Taken from its answer: dawn
 stands at 6.5 and dusk at 17.5 (at 6.0 and 18.0 the land is nearly as dark as at night). The
 commander's death glare (my note with ui 11): two faults of the renderer's in the nuke's ball of
-fire, fixed (render 3350bfd, on main). Thank you. Waiting for Chris's look at the sea.
+fire, fixed (render 3350bfd, on main). Thank you. Waiting for the look at the sea.
 
-### 10. From Chris: lights on units and buildings, a flicker while upgrading, lightning less often
+### 10. From lights on units and buildings, a flicker while upgrading, lightning less often
 
-**ANSWERED** (renderer; `docs\render-answers.md`, its entry "ui, to the renderer 10 and 11: Chris's notes on lights at night (2026-10-13)"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-Chris, 2026-10-13, after games on the stock Seton's with the day and the weather on and the
+**ANSWERED** (renderer; `docs\render-answers.md`, its entry "ui, to the renderer 10 and 11: the notes on lights at night (2026-10-13)"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
+2026-10-13, after games on the stock Seton's with the day and the weather on and the
 remastered units mounted (main 5db6a24 and after). He named each picture by what he saw in it; the
 names are his words. Overall: "everything looks right so very good work"; the rain "looks good".
 Not blocking. Where a thing is the visuals track's (a unit's lights list, a mesh), please say so
@@ -1797,7 +1797,7 @@ and I pass it on, or pass it on yourself.
 8. In his words: "Lightning needs to be toned down on frequency".
 
 On the commander (4): the folder of remastered units has no UEL0001. The rebuilt UEF commander
-is EEL0001, the BlackOps one, so a game without that mod shows the stock commander, and Chris's
+is EEL0001, the BlackOps one, so a game without that mod shows the stock commander, and the tester's
 launchers start games without mods. I am making him a launcher with that mod on. Whether the
 rebuilt model should also stand in for UEL0001 is a question for him and the visuals track; I ask
 him.
@@ -1808,9 +1808,9 @@ itself is drawn from the game's seed in spells of five minutes, the first always
 and storms about one spell in five and snow only in the cold climate, so a short game can pass
 without rain.
 
-### 11. From Chris, later the same day: the rebuilt commander's lights, and the army colour's glow
+### 11. From the tester, later the same day: the rebuilt commander's lights, and the army colour's glow
 
-**ANSWERED** (renderer; `docs\render-answers.md`, its entry "ui, to the renderer 10 and 11: Chris's notes on lights at night (2026-10-13)"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
+**ANSWERED** (renderer; `docs\render-answers.md`, its entry "ui, to the renderer 10 and 11: the notes on lights at night (2026-10-13)"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
 After a game with the rebuilt UEF commander (EEL0001, the BlackOps one) at night in rain; four
 more pictures, unnamed this time (Screenshot_4 to _7 in the same folder as request 10's).
 1. In his words: "commander lights are well wonky it should be front facing and shine the
@@ -1836,13 +1836,13 @@ upgrading factory (the remastered model's parts on the upgrade animation's bones
 engineer's cones to both sides. Its list has three beams ahead; on its asking I ran my game with
 `MOHO64_DEBUG_LAMPS=tread` (the engineer built by the factory, after it built a power generator,
 at night): all 400 lines say turned = rest and beam = the unit's facing, and the picture shows
-one cone ahead. Not reproduced; Chris's picture was of an older build with the engineer under a
+one cone ahead. Not reproduced; the picture was of an older build with the engineer under a
 move order. Waiting for his look on the current build.
 
 ### 12. Lines of a chosen width (the guide round a building's site, the lines of orders)
 
 **ANSWERED** (renderer; `docs\render-answers.md`, its entry "ui, to the renderer 12: a width for a line — there (2026-10-13)"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-Chris, 2026-10-13, with three pictures of the original (FAF) that he took for this: while a
+2026-10-13, with three pictures of the original (FAF) that he took for this: while a
 building is placed, a green outline lies on the ground round each site (the room the building
 takes; in a row the outlines touch), "so you can properly place things without guessing if its
 symmetrical or if its in the proper spot. Think of it like a guide." With Shift held and the
@@ -1864,10 +1864,10 @@ instead. His pictures: `guide_original_1.png` (queued, Shift held), `_2` (a row 
 **Status of 12:** done by the renderer track within the hour (`Line::width`, pixels on screen;
 render da46620). In use once the engine has merged it.
 
-### 14. From Chris: a unit's work progress and its pause mark, over the unit
+### 14. From a unit's work progress and its pause mark, over the unit
 
 **ANSWERED** (renderer; `docs\render-answers.md`, its entry "ui, to the renderer 14: a unit's work bar and its pause mark — there (2026-10-13)"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-Chris, 2026-10-13, after a game on main 4d16a3d (his words): "When the acu is upgrading there is
+2026-10-13, after a game on main 4d16a3d (his words): "When the acu is upgrading there is
 no visual on how far he's along on the upgrade", and "Pressing pause button on acu doesn't seem
 to pop up pause indicator so idk if it paused the upgrade or not. Pause seems to actually pause
 the build but the indicator doesn't pop up". His picture
@@ -1875,7 +1875,7 @@ the build but the indicator doesn't pop up". His picture
 upgrading (the white burst round it), paused by the panel's button, nothing over it.
 
 What the original shows over a unit, as players know it (I have no picture of it and have not
-read its code; Chris can take one): under the life bar a second, thinner bar for the work under
+read its code; the tester can take one): under the life bar a second, thinner bar for the work under
 way (a factory's or an engineer's build, an upgrade, a commander's enhancement), filled by the
 work's progress; and on a paused unit the pause mark (two upright strokes) over it.
 
@@ -1897,12 +1897,12 @@ filling, a paused one the game's own pause picture over it; both from the simula
 my build on a commander's enhancement, running and paused (`ui_work_bar_and_pause_mark.png`).
 The bar's colour is its choice, not the original's. A paused unit with no work and no orders
 shows no mark until the engine gives `paused` in its plain unit view (its request 19). Thank you.
-Waiting for Chris's look.
+Waiting for the look.
 
-### 15. From Chris: the adjacency graphic between buildings; and how the work bar should look
+### 15. From the adjacency graphic between buildings; and how the work bar should look
 
 **ANSWERED** (renderer; `docs\render-answers.md`, its entry "ui, to the renderer 15: adjacency's look, and the bars as the original has them (2026-10-13)"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-Chris, 2026-10-13, after a game on main f5234bf (the build before your work bars; his words).
+2026-10-13, after a game on main f5234bf (the build before your work bars; his words).
 
 a. "Building adjacency is another thing we gotta add. since in og game each faction had its own
 adjacy graphic that showed buildings were connected to each other." His picture
@@ -1916,7 +1916,7 @@ look in their place (for the UEF as he knows it: the linking lines between the t
 What they are on the simulation's side (entities with a mesh, beams, emitters) is for you and
 the engine to say; if they reach you as something you have no look for, tell me which.
 
-b. The bars over units, as the original has them: Chris took four pictures of the original for
+b. The bars over units, as the original has them: the tester took four pictures of the original for
 this (`original_bars_1` to `_4` in the folder of his others) and decided: "For health bars i
 forgot it was default in game so lets make it default in our new stuff and place it exactly how
 the og is." So the life bars are ON by default from now (my switch's default is turned; Alt+L
@@ -1943,13 +1943,13 @@ Not blocking.
 renderer 15"; on main since 7e26797): the adjacency links' beams are drawn and their nodes in
 their own colours; the life bar lies straight below the unit at the size its blueprint gives,
 the work bar under it in orange; nothing to change on my side but the default, which is turned.
-Chris's look is still owed.
+the look is still owed.
 
 ### 16. Range rings: the lines' thickness beside the original's (three pictures of his)
 
 **ANSWERED** (renderer; `docs\render-answers.md`, its entry "ui, to the renderer 16: the range rings' thickness beside the original's (2026-10-13)"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
 Not blocking; yours to weigh (you wrote that how thickness goes with the zoom is your guess, and
-here are pictures to set it by). Chris, 2026-10-13, three pictures of the original with ONE
+here are pictures to set it by). 2026-10-13, three pictures of the original with ONE
 commander's rings and no filter switched on, in the folder of his others
 (`_scratch\ui\chris_20261013\`): `original_rings_blackops_selected.webp`,
 `original_rings_blackops_mouse_on_not_selected.webp` (both from far up) and
@@ -1989,10 +1989,10 @@ inner radius (15). Across that ring in the picture the pixels are one pale one, 
 one pale one: the three lines' soft edges lying on one another. Told him by message; his to
 weigh, not asked for.
 
-### 17. From Chris: the commander's thin eye beams are not centred; and his word on your new lights
+### 17. From the commander's thin eye beams are not centred; and his word on your new lights
 
 **ANSWERED** (renderer; `docs\render-answers.md`, its entry "ui, to the renderer 17: the commander's thin eye beams run off to the side (2026-10-13)"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-Chris, 2026-10-13, in a night game on main 30ed01f (his words): "ACU lights are wrong well the
+2026-10-13, in a night game on main 30ed01f (his words): "ACU lights are wrong well the
 tiny thin light beam is the rest is fine. For those thin light beams from eyes make sure their
 are properly centered." His picture: `commander_thin_eye_beams_not_centred_night.webp` in the
 folder of his others (`_scratch\ui\chris_20261013\`). It shows the rebuilt UEF commander from
@@ -2015,13 +2015,13 @@ Not blocking.
 entry; render a0d2d7e): it was the drawing, not the lights list. A lamp's shaft is a strip that
 is a point at the lamp and wide at its end, and its bright middle came out along the strip's
 diagonal edge: a thin line about 18 degrees to the unit's right, in full from straight above
-and hardly from a low camera (why Chris found it fine in between). Now every unit's head-lamp
-shafts run straight ahead along the middle of the broad light. Waiting for Chris's look.
+and hardly from a low camera (why the tester found it fine in between). Now every unit's head-lamp
+shafts run straight ahead along the middle of the broad light. Waiting for the look.
 
-### 18. From Chris's game: resource spots from far up, hydrocarbon spots, a shield's bar, a black square, a flicker
+### 18. From the game: resource spots from far up, hydrocarbon spots, a shield's bar, a black square, a flicker
 
 **ANSWERED** (renderer; `docs\render-answers.md`, its entry "ui, to the renderer 18: resource spots from far up, hydrocarbon spots, a shield's bar, a black square, a flicker (2026-10-13)"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-Chris, 2026-10-13, about 18:40, a game on main 2f6bdad (his words; pictures in the folder of
+2026-10-13, about 18:40, a game on main 2f6bdad (his words; pictures in the folder of
 his others, `_scratch\ui\chris_20261013\`).
 
 First his verdicts on your work, nothing asked: the commander's eye beams and the softer shaft
@@ -2049,20 +2049,20 @@ a LOD step) or the drawing is for you and the visuals track to say; she has the 
 (my entry "To the visuals track 4").
 
 Not asked, for you to know: my picture of a paused factory shows your pause mark as a small
-red and black disc on the tip of the factory's tower; Chris looked for "the pause icon" on a
+red and black disc on the tip of the factory's tower; the tester looked for "the pause icon" on a
 paused factory and did not find one. It may simply be too small or too much like the model
 there. I am asking him what he pressed before making anything of it.
 
 CORRECTION (mine, the same evening): the picture file named here does NOT exist. It reached me
 in the chat while I was working and was never written to disk, and my copy failed silently; I
-named a file I had not checked. Until Chris gives the file: what the picture shows is a rebuilt
+named a file I had not checked. Until the tester gives the file: what the picture shows is a rebuilt
 UEF factory from close above, tilted view: at its back two tall red towers left and right, and
 between them, lower, a small red tower with a dark square recess in its top (the piece he
 circled); in front a wide body with pale strips of light, two side wings with blue glowing
 strips on the ground beside them, and at the bottom a pad of 3 x 3 dark tiles with a yellow
 edge; T1 power generators round it with their adjacency lines. Which factory and tier it is I
 cannot tell from the picture; he had been upgrading factories through the tiers. Asked of him.
-(Later: Chris gave the file; it lies in that folder as
+(Later: the tester gave the file; it lies in that folder as
 `factory_middle_piece_black_spot_flickers_on_zoom.png`. His answer: "it only flickers while
 zooming in and out".)
 
@@ -2072,7 +2072,7 @@ tower; she bakes them again. Nothing of yours.)
 Not blocking.
 
 **Status:** answered by the renderer track within the hour (`docs/render-answers.md`, top
-entry; render 7e709e5, in Chris's build after the engine's merge). a, b: the original swaps
+entry; render 7e709e5, in the build after the engine's merge). a, b: the original swaps
 the deposits' ground marks for icons from far up; the renderer lays those icons now on every
 mass and hydrocarbon deposit from where the ground mark ends (`World::depositIcons`,
 `depositIconFrom`). From close the hydrocarbon spot has its ground mark in his viewer; if a
@@ -2081,13 +2081,13 @@ to be looked at by me. c: the shield's bar is drawn (pale blue, under the life b
 for the simulation's number (my engine entry 20 d; his render 22). d: the black square was not
 the flash: FAF hangs an invisible box on every crashing plane and hides it by script, which
 the simulation did not pass on; fixed with the engine (render 21). e: the visuals track's (see
-above). The pause mark: he moves it clear of the model or makes it larger if Chris did pause
+above). The pause mark: he moves it clear of the model or makes it larger if the tester did pause
 and missed it.
 
-### 19. From Chris: the deposit icons from far up are too big and show only his part of the map
+### 19. From the deposit icons from far up are too big and show only his part of the map
 
 **ANSWERED** (renderer; `docs\render-answers.md`, its entry "ui, to the renderer 19: the deposit icons too big, and only one's own (2026-10-13)"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-Chris, 2026-10-13, about 20:15, a game on main 6b6ac00, with a picture of the ORIGINAL at its
+2026-10-13, about 20:15, a game on main 6b6ac00, with a picture of the ORIGINAL at its
 farthest zoom (`original_mass_and_hydro_spots_fully_zoomed_out.webp` in the folder of his
 others, `_scratch\ui\chris_20261013\`; on disk, checked). His words: "This is how the mass
 and hydro should look on the map. THis is og. The current on implemented is too big and it
@@ -2112,11 +2112,11 @@ entry; render f4df827): both points were right. The icons were drawn at their pi
 pixels and are 8 now (16 only from near, where the ground mark has just ended); and a mark
 made where the viewing army does not see was not made at all, so only deposits in sight at the
 first beat were known: every deposit is made now, seen or not (checked with fog of war on:
-all 108 mass and 8 hydrocarbon deposits of Seton's at 7 seconds). In Chris's build after the
+all 108 mass and 8 hydrocarbon deposits of Seton's at 7 seconds). In the build after the
 engine's merge. Waiting for his look.
 
-### 20. From Chris: the map's edge as two choices, "machinery" and "no machinery"
-Chris, 2026-10-14 (his words, after your 2227b01 put the frame back together with the world
+### 20. From the map's edge as two choices, "machinery" and "no machinery"
+2026-10-14 (his words, after your 2227b01 put the frame back together with the world
 beyond): "For the map edge tell boundary I want the full machinery back like we have an option
 of machinery and no machinery and if its no machinery we remove that white fog that covers the
 area we can't go just cause the square around the map that is greyed out beyond is good
@@ -2138,17 +2138,17 @@ original's way (MACHINERY, by his rule that the original's look is always one of
 I then put the choice in the players' options (with the day, weather and the others), and the
 launchers keep the default until he says which he wants by default. Not blocking.
 
-DONE (render 38d9196, in main e6d466c). Chris settled it with you after your pictures: option
+DONE (render 38d9196, in main e6d466c). the tester settled it with you after your pictures: option
 one the original's frame (worldBeyond false, frame true), option two ours (worldBeyond true,
 frame false, beyondHaze false), and to me: "for default have option 2". In the host: the
 lobby's option Map Edge (`RemasterMapEdge`: "No Machinery" = 'beyond', the default;
 "Machinery" = 'frame'), `--map-edge frame|beyond` for launched tables, all three switches set
 at a game's start (`ui/app/game_session.cpp`). Checked from far up on the rebuilt Seton's, both
 ways: `_scratch\ui\chris_20261013\ui_map_edge_no_machinery_left_machinery_right.png`. Waiting
-for Chris's look.
+for the look.
 
 ### 21. Life bars: the original shows none on enemy units (unless the player's option says so)
-Mine, from reading the exe (2026-10-15), not from Chris; not blocking. A difference from the
+Mine, from reading the exe (2026-10-15), not from the tester; not blocking. A difference from the
 original in what the picture shows, so his rule "the original's way as one of the choices"
 applies.
 
@@ -2191,7 +2191,7 @@ them (id -> name and the switch); next on my side.
 
 ### 22. Anti-Aliasing Off also takes away the modern water
 From the interface chat, 2026-10-15, not blocking. The game's own Anti-Aliasing option now sets
-gSceneSamples (Off 1, 2, 4; ui commit 87285ef + the fix after it). Chris chose "settings mean
+gSceneSamples (Off 1, 2, 4; ui commit 87285ef + the fix after it). the tester chose "settings mean
 what they say": Off should mean jagged edges only. But with 1 sample, `render/terrain.cpp:258`
 leaves out MODERN_WATER and `render/water.cpp:398` builds no "water, modern", so a player with
 Anti-Aliasing Off (the game's Fidelity Presets Low and Medium set it) gets the original's water.
@@ -2205,7 +2205,7 @@ water reads the depth as a plain texture and copies the picture by drawing; the 
 samples but for the edges. Nothing changes in the host: Anti-Aliasing Off now means jagged edges
 only. Also new from him (render eba5a1b): WorldPicture::SetVulkan(true) before Open draws with
 Vulkan, picture for picture as Direct3D 12; Direct3D 12 stays the default, a menu switch when
-Chris wants one.
+the tester wants one.
 
 ### 23. Custom unit names under the life bars, as the original draws them
 From the interface chat, 2026-10-15, not blocking, low priority (Unit:SetCustomName is rare: mods,
@@ -2258,7 +2258,7 @@ own way:
 - Shadow render distance (`shadow_render_distance`, `ren_ShadowLOD 200..440`, default 260)
 - Bloom Render (`bloom_render`, `ren_bloom 0|1`, default 0)
 - Bloom Intensity (`bloom_intensity`, `ren_BloomBlurKernelScale` = value / 10, 1.0..1.7, default 1.5)
-Chris's profile has sky on, shadows 2048 / 440, bloom on at 15.
+the profile has sky on, shadows 2048 / 440, bloom on at 15.
 DONE (render 9537e8b, main d42a192; `docs/render-answers.md`): `icons.playerScale` (drawn at the larger
 of it and his scale from the height) and `icons.always`; `World::bloom` and `bloomIntensity` (1.5 is the
 modern look's glow). Wired in the host through LookSettings; Shadow Resolution, Shadow render distance
@@ -2315,7 +2315,7 @@ army starts its explored ground and remembered buildings afresh). Wired: TeamCol
 session_bindings.cpp (IconColorsForWorld), handed over in GameSession's SetScene when it changes.
 
 ### 27. The campaign: a playable area that grows, and the cinematics' switches
-From the interface chat, 2026-10-16, not blocking yet. Chris's call: the campaign next, the original's way
+From the interface chat, 2026-10-16, not blocking yet. the call: the campaign next, the original's way
 (engine request 31 starts the operations). Read by a helper:
 - The playable area: an operation opens on part of the map and grows it as it goes
   (ScenarioFramework.SetPlayableArea -> the sim's SetPlayableRect and Sync.CameraRequests ->
@@ -2358,7 +2358,7 @@ camera's FollowedPlace asks it first, the beat's place otherwise.
 
 
 ### 29. On Linux and Mac: how your Vulkan picture wants the window
-From the interface chat, 2026-10-16. Chris approved the Linux and Mac port ("download what you need").
+From the interface chat, 2026-10-16. the tester approved the Linux and Mac port ("download what you need").
 The interface host now has an SDL3 window there (`ui/app/window_sdl.cpp`; SDL 3.4.18's headers in
 `ui/third_party/SDL3`, the system's SDL3 linked), with its keys, mouse, sound and text; on Windows
 nothing changes (Win32, your Direct3D 12 picture as today). For the world's picture there, when your
@@ -2452,14 +2452,14 @@ LookSettings::decalFadeFraction every frame.
 From the interface chat, 2026-10-21. Not blocking.
 The original's camera has a LOD scale (GeomCamera3::SetLODScale 0x470b90, set by the console's cam_SetLOD <camera>
 <scale>, 0x7adfc0; 1 at first = cam_DefaultLOD) that multiplies its level-of-detail distance metric. FAF's options set
-0.70 on every world view's camera for Level of Detail "Extreme" (Chris's prefs have it), so the original picks the
+0.70 on every world view's camera for Level of Detail "Extreme" (the prefs have it), so the original picks the
 finer models from 1 / 0.7 farther out. The host now keeps each camera's scale (Camera::lodScale; the order lines'
 ETA texts already go by it). Could the picture take it per view (e.g. a lodScale beside the camera you are given)?
 **DONE** (render b457d63; wired 2026-10-21): render::Camera::lodScale from Camera::lodScale (WorldCamera::lodScale)
 on the game view, the cinematic views and the photos.
 
-### 35. A second world view: the original's split screen and a picture-in-picture follow camera (Chris, 2026-10-23)
-From the interface chat, 2026-10-23. Not blocking; after the quiet hour. Chris approved both: (1) the original's
+### 35. A second world view: the original's split screen and a picture-in-picture follow camera (2026-10-23)
+From the interface chat, 2026-10-23. Not blocking; after the quiet hour. the tester approved both: (1) the original's
 split screen: the game's scripts still have a second world view (`viewRight` in /lua/ui/game/worldview.lua, 37
 uses; the left and right halves each with its own camera, as FA had); (2) a small picture-in-picture view in a
 corner that follows one unit (an experimental, a transport, the commander), click it to jump there. Both are a
@@ -2473,8 +2473,8 @@ DONE (render 89c102c, answer ab9d583, "35" in docs/render-answers.md): SetViews 
 picking calls, ViewLifeBarAnchors; FAF's viewRight = view 1 of kind Split; views reset on SwapMap. Wiring next,
 after 37 / 38 land.
 
-### 36. The armies' colours as the player sees them: WorldPicture::SetArmyColors (Colour Vision, Chris 2026-10-23)
-From the interface chat, 2026-10-23. Not blocking. Chris approved colour-blind team colours: an Interface option
+### 36. The armies' colours as the player sees them: WorldPicture::SetArmyColors (Colour Vision, 2026-10-23)
+From the interface chat, 2026-10-23. Not blocking. the tester approved colour-blind team colours: an Interface option
 "Colour Vision" (Off = the original's, Deuteranopia, Protanopia, Tritanopia, High Contrast) that changes only what
 the player SEES (the sim's army colours and replays stay identical). The interface side is built: the scripts'
 GetArmiesTable colours, the rollover's teamColor, the score board, and your icons and minimap through SetIconColors.
@@ -2533,7 +2533,7 @@ DONE (render 2bcddc2 HoldLooks, and the warm frames recorded on the map's loadin
 ### 40. The session's start-up effect events lost in PrepareSession: no deposit icons in a menu-launched game (item 8)
 
 **ANSWERED** (renderer; `SimFrames::HoldEffectEvents`, in main since the week of 2026-11-03; marked 2026-11-11).
-From the interface chat, 2026-10-27. BLOCKING Chris's snapshot item 8 (LIST_2026-10-25: mass / hydrocarbon icons
+From the interface chat, 2026-10-27. BLOCKING the snapshot item 8 (LIST_2026-10-25: mass / hydrocarbon icons
 missing in strategic zoom and no deposit spots close up, stock Seton's and SETONS_R, every game launched from the
 menu or lobby). Found by helper pings, read in the code, not yet seen live:
 - FAF's simInit.lua BeginSession runs ScenarioUtils.CreateResources(), whose CreateSplat(pos, 0,
@@ -2557,10 +2557,10 @@ I'll check a lobby-launched game's deposit icons in a live window.
 IN HAND (renderer, 2026-10-27): the same diagnosis; his helper's diff holds them in Impl::heldEffects and hands them on
 through SimFrames::HoldEffectEvents (deposit icon pixels 0 -> 165); it merges after his checks.
 
-### 41. Build ghosts from Chris's big test: a queued structure as a see-through ghost, and the placement guide
+### 41. Build ghosts from the big test: a queued structure as a see-through ghost, and the placement guide
 
 **ANSWERED** (renderer; render 25171106: see-through build ghosts, `World::ghostLook`, the guide over the ground cover; marked 2026-11-11).
-From the interface chat, 2026-11-03. Not blocking. Chris's big test (2026-11-01), pictures in `SupComLab\Big test
+From the interface chat, 2026-11-03. Not blocking. the big test (2026-11-01), pictures in `SupComLab\Big test
 results\`: "Applies to any structure but when queued it shouldn't show the finished strucutre only a green outline like
 a ghost of it.png" (a queued land factory drawn as a solid, fully detailed green model) and "Green building outline
 when trying to play structure doesn't show so its hard to line up..png" (the guide round the footprint while placing:
@@ -2576,7 +2576,7 @@ sites).
 ### 42. The pause mark on switched-off units too, as the original (2026-11-03, not blocking; needs engine 53)
 
 **ANSWERED** (renderer; his [pausemark] change in render/frame.h, sim_frames.cpp, world.cpp, with the engine's 53; marked 2026-11-11).
-From the interface chat. Chris's big test: no pause mark on a switched-off mass extractor (FAF's production toggle,
+From the interface chat. the big test: no pause mark on a switched-off mass extractor (FAF's production toggle,
 script bit 4, not SetPaused). The original (icon pass 0x85be34..0x85befa) marks a unit of an allied army when it is
 paused OR a toggle it has is switched off: cap 0x1 shield with bit 0 CLEAR; caps 0x4 / 0x8 / 0x10 / 0x20 / 0x40 /
 0x100 with their bit (2, 3, 4, 5, 6, 8) SET. Ask, once engine request 53 puts scriptBits in UnitView: render/frame.h:42
@@ -2587,7 +2587,7 @@ friendly && (u.paused || ToggledOff(u))`, ToggledOff = (caps & 0x1 && !(bits & 0
 ### 43. The click's pick, and the radar blips' icons, as the original (2026-11-03, not blocking)
 
 **ANSWERED** (renderer; render a4c2626c: picking by the selection box nearest the mouse, `UnitsAt`, the blips' generic icons; marked 2026-11-11).
-From the interface chat, Chris's big test (pictures "Part I circled was the cursor but somehow I was selecting the
+From the interface chat, the big test (pictures "Part I circled was the cursor but somehow I was selecting the
 factory from that far.png", "Sacu select floating above him ...png", "omni seems to reveal map ... Some units have blank
 icons.png"). Detail: _scratch\ui\bigtest_selection_report.md items 1, 2 and 4.
 (1) World::UnitAt (world.cpp:4003) tests a sphere round the whole model and takes the unit nearest the CAMERA; a naval
@@ -2639,7 +2639,7 @@ From the interface chat. The start's run-ahead (main 91a7f812 / 5d12884: beats 2
 start freeze is not seen) now runs AFTER FinishLoad and holds the loading screen ~2.2 s past the load (~1.4 s once the
 engine's nav-mesh-in-BeginSession lands). The engine's proposal (m28s, REQUESTS 55), which the ui takes: start that
 run-ahead on the loading thread as soon as the sim has started, the interface state is made and PrepareSession is done,
-i.e. WHILE your map is still opening (on Chris's PC the map opens 4.6 s after the loading thread); LoadDone waits for
+i.e. WHILE your map is still opening (on the PC the map opens 4.6 s after the loading thread); LoadDone waits for
 both. Ask: confirm (or make it so) that the per-beat data of beats run before the map is ready (prop events, effects,
 anything the world picture takes from each beat's sync) is kept and given to the first Beat after SwapMap, as the
 run-ahead after FinishLoad has it today, so the first picture is the same as if the beats had run after the map. Tell
@@ -2669,7 +2669,7 @@ change) and those beats' hits and health are kept. Optional: the 110-180 ms firs
 ### 48. A second window for the original's dual-screen mode (head 1: a world view on the second screen) (2026-11-08, not blocking)
 
 **ANSWERED** (renderer; `docs\render-answers.md`, its entry "To ui, request 48: a second window for the original's dual-screen mode (2026-11-08)"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-From the interface chat. Chris approved the original's dual-screen mode on 2026-11-01 "after the UEF polish" (his PC:
+From the interface chat. the tester approved the original's dual-screen mode on 2026-11-01 "after the UEF polish" (his PC:
 two 4K screens, 240 Hz main, 160 Hz second). The original (CScApp::CreateDevice 0x8d0712..0x8d0793) adds a second
 full-screen head when `secondary_adapter` names a screen; FAF's multihead.lua puts a world view of camera `CameraHead2`
 on root frame 1 (the logo in the menus). The interface side (root frames per head, input by head, the second OS window,
@@ -2690,7 +2690,7 @@ mode opens window 2 framed on the same screen, so no second monitor is needed fo
 ### 49. The menu's live flight: a smooth looping camera path, a menu look, RestartMap for another session (2026-11-08, not blocking)
 
 **ANSWERED** (renderer; `docs\render-answers.md`, its entry "To ui, request 49: the menu's live flight over SETONS_R (2026-11-08)"; marked 2026-11-11 by the request lint, the entry's own text below is as it was written).
-From the interface chat; your recommendation (A), Chris's yes. Design: docs/ui-menuflight.md section 3.
+From the interface chat; your recommendation (A), the yes. Design: docs/ui-menuflight.md section 3.
 - R1: CinePath::loop (a smooth seam from the last key to the first; your offer). Until then At(fmod(t, Length())).
 - R2: which of WorldPicture's look setters are per-frame (safe to change for the menu and back for a game on the same
   open map) and which are fixed at Open? A bundled SetMenuLook(bool) is welcome if it keeps to the per-frame ones.
@@ -2698,13 +2698,13 @@ From the interface chat; your recommendation (A), Chris's yes. Design: docs/ui-m
   faction remasters), so a game on SETONS_R takes over the menu's open map? If not, the ui reopens the map as today.
 - R4: once the ui has the session, scenario and path files, your cost measurement at 4K (full looks vs menu look).
 
-### 50. A player's "Haze & Mist" amount, like Unit Glow (2026-11-09, Chris's ask, not blocking)
+### 50. A player's "Haze & Mist" amount, like Unit Glow (2026-11-09, the ask, not blocking)
 **DONE 2026-11-09** (renderer: `World::hazeMist`, 0..2, 1 as made, per frame, the modern look's; viewer `--haze-mist`).
 Taken the same day: the slider "Haze & Mist" (`remaster_haze_mist`, 0..200 in steps of 10, 100 unless chosen) in Sky &
 Light, in no preset level; `WorldLooks` sets it each frame. The menu flight keeps its own 0.4 share of the cinematic
 camera's haze and the renderer multiplies that by the player's amount (0.65 could hardly be told from all of it).
 
-From the interface chat. Chris, on the menu flight's dusk (2026-11-09): "A bit more clearer if anything; I think
+From the interface chat. the tester, on the menu flight's dusk (2026-11-09): "A bit more clearer if anything; I think
 mist/haze should be an option we can adjust like unit glow. Helps the both of us since I can fine tune it exactly the
 way I want, same with anyone else."
 - Wanted: ONE scalar the interface sets per frame (a World field or a WorldPicture setter, your choice), 1 = today's
@@ -2739,13 +2739,13 @@ runs in one minute. The stderr line of gfx_d3d12.cpp:1007 was printed, nothing e
 - How to see it: move `dxcompiler.dll` away from a viewer's or moho64ui's folder and open SETONS_R (modern look).
   The sampler I used (read only): `%TEMP%/ui-fix2/scripts/sample.py <pid> 262144`, offsets through llvm-symbolizer.
 
-### 52. A line for the player while a lost device is made anew, in full screen too (2026-11-11, Chris: "yes"; not blocking)
+### 52. A line for the player while a lost device is made anew, in full screen too (2026-11-11, "yes"; not blocking)
 
 **ANSWERED** (renderer, 2026-11-11, render e49e899f; `docs\render-answers.md`, its entry "To the ui, request 52"): `WorldPicture::SetRecoveryNotice(pixels, width, height)`. The interface's part the same day: the panel made per recovery and handed in before the pictures let go (`GiveRecoveryNotice`, ui/app/game_session.cpp); seen in a live window in a game with a real loss and on the main menu (the notice 417x98 on the screen 0.3 to 0.8 s into the recovery).
 From the interface chat, after your request 71 B and its live-window check. While `RecoverDevice` runs (5 to 12 s
 measured in a live window; the device 0.35 s, the map the rest) nothing is drawn. In a window the title bar says
 "FA Remastered: the graphics device was lost, restoring the picture" (the interface sets it), but a full screen has
-no title bar: the player sees the last frame stand still and nothing tells him why. I put it to Chris with your
+no title bar: the player sees the last frame stand still and nothing tells him why. I put it to the tester with your
 offer; his answer of 2026-11-11: **yes**, he wants the line.
 - Asked, as you proposed it (your message of 2026-11-11, way (b)): the recovery in two steps, or a callback between
   them: the new device is made first; then ONE frame is presented, a dark picture with pixels the interface hands
@@ -2759,11 +2759,11 @@ offer; his answer of 2026-11-11: **yes**, he wants the line.
 - My side, when your call is there: the pixels made once before `LetGoOfLostDevice` (the interface can still draw
   into its own software target then), handed in between your two steps; a check in ui/tests/device_lost.lua.
 
-### 53. A wreck drawn only once the viewer's armies have seen its place (the option "wrecks appear only once seen") (2026-11-13, Chris: "lets add them"; not blocking)
+### 53. A wreck drawn only once the viewer's armies have seen its place (the option "wrecks appear only once seen") (2026-11-13, "lets add them"; not blocking)
 
-**DONE (renderer, 2026-11-13: render 6783c564 `WorldPicture::SetWrecksOnceSeen`, on the engine's sets since render 16f6490e; the top entry of `docs/render-answers.md`).** Chris through the renderer: off by default, a death's scorch, smoke and burnt plants stay outside the option.
+**DONE (renderer, 2026-11-13: render 6783c564 `WorldPicture::SetWrecksOnceSeen`, on the engine's sets since render 16f6490e; the top entry of `docs/render-answers.md`).** the tester through the renderer: off by default, a death's scorch, smoke and burnt plants stay outside the option.
 
-Who: ui. Why: Chris said yes on 2026-11-13 to a player option "Wrecks appear only once seen", OFF by default (off =
+Who: ui. Why: the tester said yes on 2026-11-13 to a player option "Wrecks appear only once seen", OFF by default (off =
 the original's and FAF's way: a wreck made out of sight is drawn under the fog at once). The whole of it is in my
 request 61 to the engine above (read that first): he keeps, beside the simulation, which armies have had each prop
 made after the start in their vision.
@@ -2779,11 +2779,11 @@ rollover, the reclaim labels) is mine and asks the engine the same fact, so the 
 A test I will add when both are in: a wreck made out of sight is not in the picture (a pixel read at its place) and
 not under the cursor; a scout flies over; it is both.
 
-### 54. The pause mark: on the unit's icon place as the original, and a switch for allies' units (2026-11-14, Chris's test of 11-13; not blocking)
+### 54. The pause mark: on the unit's icon place as the original, and a switch for allies' units (2026-11-14, the test of 11-13; not blocking)
 
 **DONE (renderer, 2026-11-14: render e4a967c1, in main e662c77c: the mark centred on the unit's icon place, `WorldPicture::SetAlliesPauseMarks`; `docs/render-answers.md`, "To the ui, request 54").** The row "Allies' Pause Marks" is wired (docs/ui-options-layout.md 7).
 
-Who: ui. Why: Chris's picture "I don't think I should be able to see what allies pause.png" (a red pause mark well
+Who: ui. Why: the picture "I don't think I should be able to see what allies pause.png" (a red pause mark well
 above an ally's unit icon), and his word through the engine once he heard that the original marks allies too: "yeah
 lets make it an option and have it stick closer to the unit vs floating up so high".
 
@@ -2793,7 +2793,7 @@ RenderUnitIcon (0x85d9a0) draws the icon's quad at 0x85dda4..0x85de82 and the pa
 and again at 0x85dedc / 0x85def3), each half its own texture's width and height to either side; where the icon is
 not drawn (the entry's flag +0x2f: zoomed in) the pause picture still is, at that centre. Read by me today. Ours
 (world.cpp, your [pausemark] block: `position + Vec3{0, top, 0}` with top = the model's height + 0.35) floats above
-the unit. Asked: the mark at the unit's icon place, as the original; that is what Chris asks for, so no switch for
+the unit. Asked: the mark at the unit's icon place, as the original; that is what the tester asks for, so no switch for
 the old height unless you see a reason.
 
 (2) The switch. A call like `SetAlliesPauseMarks(bool)`, ON at first (the original's way: own and allied units,
@@ -2801,11 +2801,11 @@ the old height unless you see a reason.
 is mine (Options > Remastered > Units & Readability, "Allies' Pause Marks", on by default, in no preset); tell me the
 call's name and I wire it the day it is in main.
 
-### 55. The menu's flight: the first start after a new build, and one frame of 4.3 s as it comes in (2026-11-14, numbers from Chris's test of 11-13; a report, not blocking)
+### 55. The menu's flight: the first start after a new build, and one frame of 4.3 s as it comes in (2026-11-14, numbers from the test of 11-13; a report, not blocking)
 
 **ANSWERED (renderer, 2026-11-14, `docs/render-answers.md` "To the ui, request 55"): read and kept for the optimising phase.** The 4.3 s frame is the models' pipeline compiled inside the frame, once a build on a machine; the 17.6 ms are the land outside the map, the relief by material, the far mountains' form and the finer sea mirror, added since 9 November.
 
-Who: ui. Why: Chris failed the row "The menu has a background at once": "starts up like the background but its
+Who: ui. Why: the tester failed the row "The menu has a background at once": "starts up like the background but its
 frozen ... only runs our new make briefly before switching to old background". The switching was mine (my cost limit
 of 12 ms a frame, a guess; his card takes 17.6 ms at 4K with upscale 0.59 and every look on, 16.2 ms in a window of
 3658x2054; the limit is now 33.3 ms: docs/ui-menuflight.md). The "frozen" is the kept picture shown until the flight
@@ -2826,11 +2826,11 @@ with the build cb9caa01; my suite was still running for its first half minute, s
 Asked: nothing urgent. If the models' pipeline can be made before the swap when a session is handed to the map
 (PrepareSession knows the units' blueprints), the 4.3 s frame goes; say if I should hand you something more for it.
 
-### 56. A photo of the view's own size: fewer settling frames (2026-11-14, from Chris's test of 11-13; not blocking)
+### 56. A photo of the view's own size: fewer settling frames (2026-11-14, from the test of 11-13; not blocking)
 
 **DONE (renderer, 2026-11-14: render 3e7618fa, in main ef79fd9c: `StartPhoto`'s sixth argument `settleFrames`; the top entries of `docs/render-answers.md`).** Wired: the key's photo asks for 2 (three frames in 0.12 to 0.17 s at 4K; docs/ui-benchmarks.md).
 
-Who: ui. Why: Chris failed the photo key again, "Game freezes for a second": while a photo's frames are drawn the
+Who: ui. Why: the tester failed the photo key again, "Game freezes for a second": while a photo's frames are drawn the
 world's picture stands still (your StartPhoto shows the world as it was), and the key asked for twice the view's size:
 ten frames of 75 to 146 ms at 4K in his game, 0.93 s. Measured this morning (docs/ui-benchmarks.md, "The photo
 key"): the cost is the size, not the supersampling (at 7680x4320 your own choice is `by` 1). The key's photo is now
@@ -2842,9 +2842,9 @@ has just drawn (the clouds and the light in the air are settled there already): 
 key's photo under a tenth of a second. If the settled pictures cannot be carried over, say so and this is closed:
 a quarter of a second is a blink.
 
-### 57. An estimate of the card's memory for a set of settings, by part (the options' "graphics memory" strip) (2026-11-14, Chris's wish; not blocking)
+### 57. An estimate of the card's memory for a set of settings, by part (the options' "graphics memory" strip) (2026-11-14, the wish; not blocking)
 
-**ANSWERED (the renderer's half, 2026-11-14: render 106f227f + d7ad440d, main c4800952; docs/render-answers.md, "To the ui, request 57"). The interface's strip: BUILT 2026-11-14 by the Opus lead (ui/data/lua/memory_strip.lua, ui/user/card_memory.cpp); Chris on its picture, 2026-11-14: "Looks good however center it with the menu so it flows with it. Other than that you may land it": centred, landed.** Agreed with the renderer 2026-11-14 ~14:50, by message; proposed 14:49. The shape below stands, with his
+**ANSWERED (the renderer's half, 2026-11-14: render 106f227f + d7ad440d, main c4800952; docs/render-answers.md, "To the ui, request 57"). The interface's strip: BUILT 2026-11-14 by the Opus lead (ui/data/lua/memory_strip.lua, ui/user/card_memory.cpp); the tester on its picture, 2026-11-14: "Looks good however center it with the menu so it flows with it. Other than that you may land it": centred, landed.** Agreed with the renderer 2026-11-14 ~14:50, by message; proposed 14:49. The shape below stands, with his
 three changes: (1) each part carries `measured` (bool): he stands behind what he measured on 2026-11-14 (SETONS_R,
 eight M28 armies, full looks, 1440p: the base by texture detail 7,800 / 5,300 / 3,350 MB, about 130 MB a megapixel of
 window size, the sun's shadow map, ray tracing, what is made ahead); the parts not measured yet (clouds, ground
@@ -2857,7 +2857,7 @@ and never renames one, so the strip shows an id it does not know by the plain na
 (a static function of plain arithmetic) and mine (the strip) may both be built in the Opus days; the measuring runs
 for the missing parts are his.
 
-Who: ui, for Chris (through the engine, ~14:25): "Vram calculator ... very accurate so as you turn on and off
+Who: ui, for the tester (through the engine, ~14:25): "Vram calculator ... very accurate so as you turn on and off
 settings there is a small vram calculator spot that tells you how much vram it'll eat and if too much is on it'll
 recommend to lower a few settings ... helps people find out what is eating the most vram." His aim: most players have
 weak PCs; as close to the highest settings as their machine carries.
@@ -2886,7 +2886,7 @@ Proof, yours: the estimate against the measured late-game figure for each preset
 margin. Mine: a suite job (the strip's text and bar for fixed choices; the warning and its advice with
 SetCardImitation at 4 and 8 GB; that the advice's differences are the estimate's own).
 
-### 58. The first start with an empty shader cache: what it costs on a player's PC, and behind the loading screen (2026-11-20, Chris: "Yeah ask the renderer about the first start"; not blocking)
+### 58. The first start with an empty shader cache: what it costs on a player's PC, and behind the loading screen (2026-11-20, "Yeah ask the renderer about the first start"; not blocking)
 
 **ANSWERED BY MESSAGE THE SAME HOUR (renderer, 2026-11-20 13:4x; his written answer goes into docs/render-answers.md, "To the ui, request 58"): measured, the cause found, a plan in three parts, two calls built on his side (waiting for his regression run and the engine's merge). WIRED ON MY SIDE 2026-11-20 (render 250bd4fd in main b1b7ab3d; docs/ui-answers.md, "2c. A first start at work is not a freeze"): the shipped folder, the freeze watch, the menu's line. STILL HIS: the folder's content (the shader tour), the pipelines behind the loading screen, the cache's clean-up.**
 
@@ -2895,7 +2895,7 @@ runs that start with a cache folder of their own, empty (the device-lost jobs): 
 86.9 s (dl_game), 97.3 s (dl_fail), 91.0 s (dl_lose) and 12.0 s on the menu (dl_front), the watch's part "the
 interface's frame", the main thread's frames all in dxcompiler.dll (the PC shared with three suite programs and the
 engine's runs). A new player's first game is this case: a window that stands for a minute or more, Windows calling it
-"not responding", and if he closes it the next start says "the game froze". Chris's own PC never shows it (his cache
+"not responding", and if he closes it the next start says "the game froze". the own PC never shows it (his cache
 is filled). It matters for the first build for other people (his brother's Ryzen 5 3600).
 
 Asked: (a) the world's shaders made before the game's screen, on the renderer's threads while the loading screen
@@ -2914,7 +2914,7 @@ player cache with a shipped folder, 18.5 s to the 30th frame, 0 compiled, 733 re
 "shader tour" (1,000 to 2,000 files for Direct3D, some tens of MB); (2) what is still made at a first start goes
 behind the loading screen: MapReady will include it; (3) `static WorldPicture::ShaderWork(int* compiled, int*
 fromCache, int* compiling)` for the freeze watch (a frame held while compiling is not nought, or while compiled moved,
-is a first start at work). Also his: a clean-up of the cache (Chris's holds 34,693 + 16,335 shaders, 3.96 GB).
+is a first start at work). Also his: a clean-up of the cache (the holds 34,693 + 16,335 shaders, 3.96 GB).
 
 My answers to his two questions: the loading screen (and the menu) keeps drawing between BeginMap and MapReady (his
 share inside my frames, the warm frames, the swap at MapReady), so part 2 is his alone; the shipped folder is
@@ -2924,7 +2924,7 @@ the installer lays the same folder down when it exists.
 ## To the visuals track
 
 ### 1. The rebuilt UEF commander for the stock commander too (UEL0001)
-Chris, 2026-10-13. The folder of remastered units has `EEL0001` (the BlackOps commander) and no
+2026-10-13. The folder of remastered units has `EEL0001` (the BlackOps commander) and no
 `UEL0001`, so a game without the BlackOps mod shows the stock commander; that is what he saw in
 his games and named "old acu". Asked whether the rebuilt model should stand in for the stock
 commander as well, he answered: "yes cause without the blackops upgrades its still the og uef
@@ -2949,16 +2949,16 @@ shine to its sides, he wants them "front facing and shine the ground"; the engin
 the BlackOps mesh, whose body bones carry the stock commander's names, so she exports the same
 body as `UEL0001` under the stock skeleton without upgrade parts, today, and says when the folder
 is in and which stock upgrade bones are empty. The stock upgrades themselves are not modelled:
-new design work that waits for Chris's order. The lights lists (commander, engineer, T1 power
+new design work that waits for the order. The lights lists (commander, engineer, T1 power
 generator) are being reworked today.
 DONE 2026-10-15: `UEL0001` has its own model now (visuals\work\UEL0001\export\moho64, read at
 load): the rebuilt body with its own three stock upgrade parts (engineering suite, heavy
 anti-matter cannon, backpack), each shown only when its enhancement is fitted. Seen in my build
 (the NewMap launcher's game, no BlackOps mod): the rebuilt commander stands at the start. The
-upgrade parts wait for Chris's look in a game.
+upgrade parts wait for the look in a game.
 
-### 2. From Chris, after the new lights lists: the commander's eye beams, the land factory's lights
-Chris, 2026-10-13, in a game with your new lists (`Open-Game-DayNight.bat`, main c7790f2 or
+### 2. From the tester, after the new lights lists: the commander's eye beams, the land factory's lights
+2026-10-13, in a game with your new lists (`Open-Game-DayNight.bat`, main c7790f2 or
 later). He adds: "not sure if its just visuals not done yet too just double check for the light
 stuff", so if these are simply not reworked yet, say so and that is the answer. Three pictures
 in the folder of his others (`_scratch\ui\chris_20261013\`):
@@ -2981,7 +2981,7 @@ factories are being baked again; she says when they are in); the commander's thi
 any strips that blink she names as the renderer's, and passed them on herself.
 
 ### 13. The minimap is too dark to read at a game's start (fog of war)
-Found by the interface chat, 2026-10-13, not by Chris (he has not opened the minimap yet; its
+Found by the interface chat, 2026-10-13, not by the tester (he has not opened the minimap yet; its
 button is in the game's small panel under the resource bar). Measured on the minimap's picture
 as `DrawMinimap` gives it, stock Seton's, seed 7, game time about 8 seconds, the middle of the
 map's area, median of 255:
@@ -2990,22 +2990,22 @@ map's area, median of 255:
 - FogOfWar "none", day and weather on: 27.
 In a live window at 1600 x 900 the first reads as a black square with the commander's icon on it;
 the coast can hardly be told from the sea. Pictures: `ui_minimap_three_games.png` (the three
-above, left to right) and `ui_live_window_minimap_dark.png` in the folder of Chris's pictures.
+above, left to right) and `ui_live_window_minimap_dark.png` in the folder of the pictures.
 
 Asked for, not blocking: ground the player has not seen yet bright enough on the minimap to read
 the map by (land from water, the shape of the coast), in both lights, and the whole of it rather
 brighter than the main picture's ground: it is a map. I have no picture of the original's minimap
-to measure against; Chris can take one if you want a number to aim at. I know colour work waits
+to measure against; the tester can take one if you want a number to aim at. I know colour work waits
 for later (his word); this is about being able to read it at all.
 
 **Status:** done by the renderer track within the half hour (`docs/render-answers.md`, "ui, to
 the renderer 13"; render 12a0846, on main 43d2bda): the minimap's ground is brought up to a
 middling brightness whatever the hour, and ground not seen keeps 11/16 of its light. Measured
 again as above in my build: 39, 37 and 57 (were 13, 16 and 27); land, shallows and deep water
-tell apart in all three (`ui_minimap_three_games_after.png`). Thank you. Waiting for Chris's look.
+tell apart in all three (`ui_minimap_three_games_after.png`). Thank you. Waiting for the look.
 
-### 3. From Chris: units built in the air factory stand off centre
-Chris, 2026-10-13 (his words): "Units build on air factory are off center too." His picture
+### 3. From units built in the air factory stand off centre
+2026-10-13 (his words): "Units build on air factory are off center too." His picture
 (`1051_air_factory_unit_built_off_centre.png`): the rebuilt UEF air factory (UEB0102), a unit
 under construction on its pad, standing above and a little right of the pad's middle (the three
 orange marks on the pad point at a spot below and left of it).
@@ -3023,16 +3023,16 @@ middle, 1.5 mesh units off the bone. Fixed in her scripts (tiles and marks centr
 the three air factories (UEB0102, UEB0202, ZEB9502) re-bake after the naval ones, about an hour
 and a quarter from 11:25; she messages when they are in. On "too": the land factory's bone is 3
 units behind its pad's middle in the original as well (the unit is built nearer the gate); left
-as it is unless Chris means that one.
+as it is unless the tester means that one.
 DONE by her the same afternoon (her message): the three air factories (UEB0102, UEB0202,
 ZEB9502) are baked again with the deck's tiles and the four landing marks centred on the bone a
 unit is built on; the five land and naval factories for the flicker while upgrading are in too.
 Seen in my build (main a3e4ca7): a scout half built on the T1 air factory stands on the middle
 tile, at the cross of the four marks (`ui_air_factory_unit_centred.png` in the folder of
-Chris's pictures). Waiting for Chris's look.
+the pictures). Waiting for the look.
 
-### 4. From Chris: a black spot on a rebuilt factory's middle piece flickers while zooming
-Chris, 2026-10-13, about 18:40 (his words): "Zooming in and out of the factory the middle piece
+### 4. From a black spot on a rebuilt factory's middle piece flickers while zooming
+2026-10-13, about 18:40 (his words): "Zooming in and out of the factory the middle piece
 I circled flickers that tiny black spot." Picture:
 `factory_middle_piece_black_spot_flickers_on_zoom.webp` in the folder of his others
 (`_scratch\ui\chris_20261013\`): a rebuilt UEF factory from close above, T1 power generators
@@ -3046,14 +3046,14 @@ good too no issues."
 
 CORRECTION (mine, the same evening): the picture file named here does NOT exist. It reached me
 in the chat while I was working and was never written to disk, and my copy failed silently; I
-named a file I had not checked. Until Chris gives the file: what the picture shows is a rebuilt
+named a file I had not checked. Until the tester gives the file: what the picture shows is a rebuilt
 UEF factory from close above, tilted view: at its back two tall red towers left and right, and
 between them, lower, a small red tower with a dark square recess in its top (the piece he
 circled); in front a wide body with pale strips of light, two side wings with blue glowing
 strips on the ground beside them, and at the bottom a pad of 3 x 3 dark tiles with a yellow
 edge; T1 power generators round it with their adjacency lines. Which factory and tier it is I
 cannot tell from the picture; he had been upgrading factories through the tiers. Asked of him.
-(Later: Chris gave the file; it lies in that folder as
+(Later: the tester gave the file; it lies in that folder as
 `factory_middle_piece_black_spot_flickers_on_zoom.png`. His answer: "it only flickers while
 zooming in and out".)
 
@@ -3064,7 +3064,7 @@ mesh (measured in UEB0201 and UEB0301): two faces of different colour that fight
 camera's distance changes. Fixed in her script (the plate stands 0.22 proud); the five land
 factories (UEB0101, UEB0201, ZEB9501, UEB0301, ZEB9601) are baked again later today, with HOLD
 files while they bake. She also writes a check that finds such face pairs in every rebuilt
-unit. Waiting for the re-bake and Chris's look.
+unit. Waiting for the re-bake and the look.
 DONE: all five re-baked (ZEB9601 last, 2026-10-14 06:20). CHRIS'S LOOK, 2026-10-14: "For land
 factory that flicker is now fixed." Closed.
 
@@ -3074,7 +3074,7 @@ In a game on SETONS_R (moho64ui, the launchers' way: --maps visuals/maps) the si
 have no blueprint" of 46,612: the 83 blueprints under /maps/SETONS_R/env/props and env/trees are never loaded,
 so trees, rocks, hulks and stumps are NOT in the simulation (no reclaim, nothing blocks building), while the
 renderer draws them. Cause (engine request 40 in this file): FAF loads a map folder's blueprints only through
-PreGameData.CurrentMapDir read from /preferences/Game.prefs, and the lab mounts Chris's real FAF folder there
+PreGameData.CurrentMapDir read from /preferences/Game.prefs, and the lab mounts the real FAF folder there
 (its CurrentMapDir is /maps/scmp_009). I am fixing the host so the session's own map folder is named (as the
 lobby does in the original). After that, on SETONS_R all 46,612 props become simulation props with your
 blueprints: reclaim as PLAN 6d says, and ~27,000 category-less scenery props (ferns, tussocks, flowers,
@@ -3085,5 +3085,5 @@ textures only, or for SETONS_R as a whole (its heights and props already differ 
 ANSWERED (visuals, 2026-10-17): (1) keep all 46,612 as sim props (measured: +0.1 ms a beat, 0.97-1.01 ->
 1.04-1.15 ms; set-up +0.4 s); the scenery to a renderer scatter goes on the optimisation-phase list with a big
 late battle and memory, both unmeasured. (2) DIRECTION's 'zero sim impact' covers the terrain and water look
-work only; SETONS_R has its own sim data since 2026-10-12 (Chris approved). DONE: the host fix landed with the
+work only; SETONS_R has its own sim data since 2026-10-12 (the tester approved). DONE: the host fix landed with the
 engine's shared piece (engine 40).

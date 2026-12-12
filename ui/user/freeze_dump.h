@@ -1,4 +1,4 @@
-// THE FREEZE'S DUMP (ours; Chris's debugger, 2026-11-20: "I'll let you decide what is the best as in most convenient
+// THE FREEZE'S DUMP (ours; the debugger, 2026-11-20: "I'll let you decide what is the best as in most convenient
 // and gets us the best info"). The freeze watch (user/events.h) says in the log THAT the program stands and in which
 // part of the main loop; this says WHERE: when the main loop has stood for twice the watch's time (10 s), the log
 // keeper's thread starts this same program once more in a small mode,

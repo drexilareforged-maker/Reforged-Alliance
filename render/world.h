@@ -177,7 +177,7 @@ class World {
   uint32_t hover = 0xffffffffu;
   int hoverKind = 0;
   // Life bars over the units that are selected or pointed at, and over damaged ones while they are
-  // near enough to be seen as models. Off unless switched on (Chris: off by default; the original's
+  // near enough to be seen as models. Off unless switched on (off by default; the original's
   // way of reading a unit's life is the panel at the bottom left).
   bool lifeBars = false;
   // Of the frame last begun: every unit with a life bar, and the point under its bars (life, shield,
@@ -189,7 +189,7 @@ class World {
   };
   std::vector<BarAnchor> barAnchors;
   // The game's effects as the original has them, or remastered (the visuals track's files where it
-  // has made some, effect_files.h): a player's choice, remastered at first (Chris, 2026-10-15).
+  // has made some, effect_files.h): a player's choice, remastered at first (2026-10-15).
   enum class EffectsLook { Original, Remastered };
   EffectsLook effectsLook = EffectsLook::Remastered;
   // The effects quality setting: the share of their particles effects throw out (1 all, 0.5 for a
@@ -263,7 +263,7 @@ class World {
   int hitsTaken = 0, impactsTaken = 0;  // since the map was opened (AddCombat)
   int hitsShown = 0, impactsShown = 0;  // ... and of those, handed to the looks (their beat reached by AddFrame)
   int propsChanged = 0, propsGone = 0;  // since the map was opened
-  // [wrecksseen] Wrecks appear only once seen (ui request 53; Chris, 2026-11-13: a player's option, OFF at first = the
+  // [wrecksseen] Wrecks appear only once seen (ui request 53; 2026-11-13: a player's option, OFF at first = the
   // original's way, a wreck made out of sight is drawn under the fog at once). On: a wreck made in the game is drawn
   // only from the moment the army the picture is for (or an ally) has had its place in sight, with all that hangs on
   // it (its heat and smoke, its shadow, its pile); one destroyed before that is never drawn. For no one army
@@ -339,17 +339,17 @@ class World {
     Vec3 tint{0.3f, 1.0f, 0.4f};
   };
   std::vector<Ghost> ghosts;
-  // [glitches] How a ghost is drawn (Chris's big test, ui's request 41: "when queued it shouldn't show the finished structure
+  // [glitches] How a ghost is drawn (the big test, ui's request 41: "when queued it shouldn't show the finished structure
   // only a green outline like a ghost of it"): 1 see-through, as the original's UnitPlace (MeshRenderer::SeeThroughGhost:
   // its tint lit by its shape, the ground showing through, its outline brighter); 0 the solid model in one colour, its
   // textures' light and dark kept, as before. A player's option.
   int ghostLook = 1;
-  // [detail] (Chris, 2026-11-06: close up, a factory's side "feels too low res"; with the visuals track's 4K re-bakes) A
+  // [detail] (2026-11-06: close up, a factory's side "feels too low res"; with the visuals track's 4K re-bakes) A
   // remastered unit's surface gains a fine grain of its own where its textures are magnified (a texel over more than about
   // two pixels: only at the nearest zoom), in the paint's light and dark and in its relief, fading in with the magnification,
   // none at play zoom. 0: none (as before); 1 the default; the viewer's --unit-detail.
   float unitDetail = 1.0f;
-  // [stealthlook] (Chris's big test: "Stealth on and off works though we have no effect for when a unit is stealthed ... in game
+  // [stealthlook] (the big test: "Stealth on and off works though we have no effect for when a unit is stealthed ... in game
   // cybran has all units look a specific way") cloakLook: a cloaked unit (its script set FAF's cloak mesh, '<mesh>_cloak', the
   // shield shader of its faction: Blueprints.lua ExtractCloakMeshBlueprint) drawn as the original draws it, its body a
   // see-through shimmer in its faction's shield colour, no lamps; false: as an ordinary unit, as before. stealthLook (ours: the
@@ -413,7 +413,7 @@ class World {
   // The lamps' shadows (lights.h): what stands in a headlight's beam shadows the ground and the
   // units behind it. `lampShadowsDrawn`: how many lamps had a shadow map in the last frame.
   bool lampShadows = true;
-  // [nightlight] Lamps that do not pop (Chris's snapshot test of 2026-10-25, items 3 and 7: lights near factories flickering
+  // [nightlight] Lamps that do not pop (the snapshot test of 2026-10-25, items 3 and 7: lights near factories flickering
   // at night and in fog): a unit's lamps fade in and out over a quarter of a second where they were switched on or off at
   // once (the crowded squares' rule, the most a unit lights, the reach round what the camera looks at), the crowded
   // squares' rule no longer by the order the units come in (buildings first, then lamps lit the frame before, then by the
@@ -467,7 +467,7 @@ class World {
   // is out there for the game: no unit goes there. `borders` (the original's frame of machinery)
   // are not drawn then. false: the map ends at its edge, with its frame, as the original.
   bool worldBeyond = true;
-  // The two looks of the map's edge Chris chose between (2026-10-14): MACHINERY, the original's
+  // The two looks of the map's edge the tester chose between (2026-10-14): MACHINERY, the original's
   // way: worldBeyond false, frame true (the frame whole, nothing past it). NO MACHINERY: worldBeyond
   // true, frame false, beyondHaze false: the land beyond, greyed, with no haze over it but at the
   // very end of what is drawn, where it meets the horizon. `frame`: the original's frame of
@@ -480,7 +480,7 @@ class World {
   bool beyondLand = false;
   // (surround) With the world beyond the edge, on a map that brings a sculpted surround (x_surround.json beside its
   // x.scmap; surround.h): that land is drawn past the map's edges, not the map laid out again mirrored. Read the first
-  // time it is wanted. Modern look. Chris, 2026-11-10: on by default (a map that brings no surround draws exactly as
+  // time it is wanted. Modern look. 2026-11-10: on by default (a map that brings no surround draws exactly as
   // before: the map laid out again mirrored); false: that for every map (viewer --no-surround).
   bool mapSurround = true;
   // (surround) The detail look (surround.h; the visuals session's detail pass of 2026-11-10), where the map's surround
@@ -535,7 +535,7 @@ class World {
   float surroundSceneryLod = 2.0f;
   float surroundSceneryFrom = 500, surroundSceneryTo = 1100;
   int surroundForestFloor = -1;
-  // [edgeband] (Chris, 2026-11-10, shown the game's picture over the edge with the surround on, the edge not to be
+  // [edgeband] (2026-11-10, shown the game's picture over the edge with the surround on, the edge not to be
   // found: "Faint dimming".) The land past the edge is a quarter dimmer and a little greyer (lighting.h BeyondFar, as
   // all that lies beyond the edge), but over the soft edge's 60 world units, which on ground this alike told nobody
   // where units cannot go. With a sculpted surround the dimming comes in over this many world units instead (12: a
@@ -557,7 +557,7 @@ class World {
   // beyondMore.y; lighting.h's BeyondFar): its light and shade stay in the haze's tone, so that a far ridge is a hill
   // in haze, not a flat outline. 0 (the viewer's --surround-far-form 0): none, as before.
   float surroundFarForm = 0.7f;
-  // [snowsur] The surround under lying snow (Chris, 2026-11-10: from far up the land past the edge lay under a flat
+  // [snowsur] The surround under lying snow (2026-11-10: from far up the land past the edge lay under a flat
   // grey snow beside the map's own white, and the far sea's floes stood as hard-edged cells right beside the map):
   //   - its ground holds the snow as the map's ground does (surround.h: the ground's own snow rule, materials and
   //     shading, Terrain::BindSnow), where the ground lays its snow by its own pipeline (snowGround);
@@ -596,11 +596,11 @@ class World {
   // itself brings (fog, a storm's and a snowfall's murk, the low fog's layer): the weather is the game's own choice.
   // The sky's own horizon haze and the clouds are the sky's. At 1 every number is what it was.
   float hazeMist = 1;
-  // [weather] Fog as a low layer (World::Begin; Chris's snapshot test, 2026-10-25): fog past a quarter lies on the ground and
+  // [weather] Fog as a low layer (World::Begin; the snapshot test, 2026-10-25): fog past a quarter lies on the ground and
   // the water in the mist's layer, deeper than the mist, and only a little of it thickens the air all over. Off (the
   // viewer's --fog-old): all of it in the air all over, as before.
   bool lowFog = true;
-  // [mistpatch] With the low fog (Chris's second test, 2026-11-04: "Fog has gotten better but its still too grey it should be
+  // [mistpatch] With the low fog (the second test, 2026-11-04: "Fog has gotten better but its still too grey it should be
   // more like a mist like not every single inch of the map needs it"): in a fog the mist's layer (the fog's and a morning's
   // mist with it, as much as the fog is thick) lies in wide patches with clear air between them (view.h, MistPatches; `mistClear`: where their field begins to hold it, 0.5: some
   // two fifths of the ground in a patch, more: fewer and smaller), and of the quarter of it the air all over took and of
@@ -608,7 +608,7 @@ class World {
   // 2026-11-03.
   bool mistPatches = true;
   float mistClear = 0.5f;
-  // [snowshade] (Chris, 2026-11-04: "in snowy conditions I feel like the snow lacks shadows", and "everything else is good its
+  // [snowshade] (2026-11-04: "in snowy conditions I feel like the snow lacks shadows", and "everything else is good its
   // just shadows on the snow a bit") Under a snowfall's overcast the clouds' shadow takes four fifths of the sun wherever a
   // heap of them lies (sunlight.h), so that the light on snow there was nearly all the sky's even grey light, and the white
   // snow's bounce lifted what shade there was: slopes toward and away from the sun alike, the trees' and the rocks' shadows
@@ -623,7 +623,7 @@ class World {
   //  - the snow's cut of the sky's light deeper (`[3]`: its power 1 + that), the shelter's (valleys, beside what stands round
   //    it) with the hollows and folds of the ground under it (`[4]`: up to six tenths of that taken in a fold whose sides
   //    rise a fifth of `[5]` world units over it; read on rings of `[5]` and two and a half times that).
-  // Measured on SETONS_R's west hill under a snowfall from Chris's camera (_scratch/render/snowshade/REPORT.md): the snow's
+  // Measured on SETONS_R's west hill under a snowfall from the camera (_scratch/render/snowshade/REPORT.md): the snow's
   // luminance spread (RMS contrast) half as much again, the new shade some 4 % bluer, the face (turned from the sun) 14 %
   // darker, open level snow as bright as it was; under the woods' overcast the trees' shadows show softly. Off (the viewer's
   // --snow-shade 0): the snow lit as before, every picture the same.
@@ -673,7 +673,7 @@ class World {
   SunMask sunMask;
   // Light in the air (air.h; the lighting upgrade, docs/render-lighting.md): a volume of the air's light
   // over the view, in place of the haze and mist formulas, the sun's shafts and the lamps' beams in it
-  // with their shadows. Modern look only. Off by default (Chris, 2026-10-16: each new look a player's
+  // with their shadows. Modern look only. Off by default (2026-10-16: each new look a player's
   // option, off until it is measured).
   bool volumetricFog = false;
   Air air;
@@ -721,14 +721,14 @@ class World {
   // [fallpace] The fall as fast on the screen at every zoom, and a flake's sway by its own box on the ladder (weather.h,
   // Precipitation::steadyPace). False: one speed in the world and the sway by the zoom, as before.
   bool fallSteadyPace = true;
-  // [fallhigh] (Chris, 2026-11-10) the falling rain and snow thin out to nothing as the camera rises past where their
+  // [fallhigh] (2026-11-10) the falling rain and snow thin out to nothing as the camera rises past where their
   // box can still fill the view (Precipitation::highFade, 620 to 1100 world units away); the snow lying and the
   // clouds stay. False: from the farthest zoom the fall fills a square in the middle of the picture, as before.
   bool fallFadeHigh = true;
   // [falltrail] With FSR 3, what falls marked in its transparency and composition mask too (Fsr3::Inputs::composition): no
   // lock on a flake, so no trail of its light where it was. False: the reactive mask alone, as before.
   bool fallNoLocks = true;
-  // [fsrthin] With FSR 3: still thin features held steady (Fsr3::Inputs::steady; Chris's test of 2026-11-13, the
+  // [fsrthin] With FSR 3: still thin features held steady (Fsr3::Inputs::steady; the test of 2026-11-13, the
   // flickering light strip in the UEF land factory's bay): edges and slivers of what stands up off the ground keep their
   // gathered picture instead of jumping with the jitter. Never on the water, on dust and smoke, or on the ground itself
   // (Post::Animated). Off: AMD's upscaler as it came (the viewer's --fsr3-plain).
@@ -756,7 +756,7 @@ class World {
   // look, a map with water, the eye above it, and only while there is something to mirror (else nothing of it runs). On
   // by default; false: the water as before, to the pixel (viewer --no-fx-mirror). The streams' water takes none of it.
   bool waterFxMirror = true;
-  // [wakes] The ships' wakes remade (wakes.h; Chris's test run of 21 October): the foam behind every ship drawn so that it
+  // [wakes] The ships' wakes remade (wakes.h; the test run of 21 October): the foam behind every ship drawn so that it
   // holds for a ship of any size and speed - arms that are lines of foam, streaks that keep their place on the water at
   // the screen's resolution, a wake that runs out softly (the way kept behind a ship spaced by its wake's length, so a
   // large slow ship's covers it). Modern look; off by default (then, and in the original look, the wake as before).
@@ -773,7 +773,7 @@ class World {
   // sea is, 0 (still) .. 1 (a storm), for a host that sets it itself; -1: by the weather. Modern look, a map with water;
   // off by default (proposed for the game's "Weather Effects").
   bool surf = false;
-  // [ocean] A real ocean (ocean.h, water.ocean; Chris, 2026-10-23): the modern water's waves worked out on the card from a
+  // [ocean] A real ocean (ocean.h, water.ocean; 2026-10-23): the modern water's waves worked out on the card from a
   // wind sea's spectrum with a little long swell (an FFT ocean: three squares of waves from long to short), in place of the
   // four scrolling wave pictures: the waves' slopes, their whitecaps where crests fold (foam that drifts downwind and draws
   // out into streaks), the sun's glitter clean at every distance, a glow through the crests lit from behind. As rough as
@@ -791,7 +791,7 @@ class World {
   // Ground cover near the camera (grass.h): grass blades on grassy ground, coloured from it, swaying in the wind,
   // low and gone with the distance (nothing when the camera is far). Modern look; off by default.
   bool groundCover = false;
-  // [plantlod] With the ground cover (plant_lod.h; Chris's test run of 21 October): its plants by their size on screen over
+  // [plantlod] With the ground cover (plant_lod.h; the test run of 21 October): its plants by their size on screen over
   // all the ground in view, no longer gone beyond the cover's square (each down to a few pixels across, a clump drawn as
   // fewer plants once small, and the ground taking their colour where they are no longer drawn: GroundCover::plantsFar);
   // their cards fanned out and rounded, to read with volume from the game's high camera (plantsRound); the visuals
@@ -799,7 +799,7 @@ class World {
   // Off by default (proposed for the game's Ground Detail).
   bool plantsFar = false, plantsRound = false, plantModels = false;
   // [underfoot] The map's render-only props (its decor: plants, small rocks, branches; scmap.h, LoadDecor) taken away where
-  // a structure stands or is being built, and back once it is gone (ClearUnderStructure). Chris's second test (2026-11-04):
+  // a structure stands or is being built, and back once it is gone (ClearUnderStructure). the second test (2026-11-04):
   // "foliage shouldn't be glitching into a structure. If a structure is built the foliage below should be removed". On by
   // default; viewer --keep-decor-under-structures: off (they stand on inside the buildings, as before).
   bool clearUnderStructures = true;
@@ -813,7 +813,7 @@ class World {
   // a layer). A lost graphics device loses none of them (Keep). With battle scars; a scene none of whose scars has
   // settled is to the last pixel as before. On by default; false (the viewer's --scars-unsettled): as before.
   bool settledScars = true;
-  // [scars] The marks' relief lit as the ground (decals.h, Decals::modernRelief; Chris, 2026-10-20): the normal decals
+  // [scars] The marks' relief lit as the ground (decals.h, Decals::modernRelief; 2026-10-20): the normal decals
   // (craters' dents, the remastered map's trenches and old craters) lit by the modern light, so that they keep their
   // look by night (no dark squares, white rims, doubled rings), soften under lying snow, and the map's plain normal maps
   // apply as such (no dark strip beside every trench). Modern look; off by default (the ground detail's).
@@ -834,7 +834,7 @@ class World {
   // blades and the plants comes through, deeper in colour, and glows toward an eye that looks toward the sun through
   // them (without it leaves let some through, plainly, and grass and plants none). Modern look; off by default.
   bool leafLight = false;
-  // Lit smoke (particles.h, smoke.h; Chris, 2026-10-17): smoke and dust lit as volumes in the modern look: by the sun
+  // Lit smoke (particles.h, smoke.h; 2026-10-17): smoke and dust lit as volumes in the modern look: by the sun
   // through the shadows of what stands in its way (hills, trees, the clouds, the plume itself: dark deep inside a
   // column, bright on its sunny side), by the small lights (explosions' flashes; and lasting fires, which with it
   // are small lights too, flickering, in the remastered effects' look: `fireLight` how bright), thinner and brighter
@@ -842,7 +842,7 @@ class World {
   bool litSmoke = false;
   float fireLight = 1.0f;
   // [smoke air light] Lit smoke in fog and at night lit by the air's own light too (particles.h, Particles::airLight;
-  // Chris's snapshot test of 25 October, item 9: an anti-nuke's exhaust smoke rising in fog at night read as a dark line
+  // the snapshot test of 25 October, item 9: an anti-nuke's exhaust smoke rising in fog at night read as a dark line
   // drawn up off the map): smoke never reads darker than the air it hangs in, unless it is dark smoke. Only with litSmoke
   // (its pipelines); -1 (the default): with litSmoke, as the game's battle effects turn it on; 0 off; 1 on. By day in
   // clear air nothing changes.
@@ -854,7 +854,7 @@ class World {
   // Heat shimmer (particles.h): the air bends what is behind it over fires, engines' exhausts and fresh explosions,
   // a few pixels at most. Modern look; off by default.
   bool heatShimmer = false;
-  // Blasts (blasts.h, debris.h; Chris, 2026-10-17): what the game's explosions do round them, to be seen only.
+  // Blasts (blasts.h, debris.h; 2026-10-17): what the game's explosions do round them, to be seen only.
   // `blastWaves`: a ring runs out from each blast over the ground, pressing the grass and plants flat away from it and
   // bending the trees, which then spring back; `blastDust`: a bigger blast kicks a low ring of dust off the ground;
   // `blastDebris`: a dying unit throws a handful of small chunks that tumble, bounce and stay as rubble (up to a most,
@@ -862,7 +862,7 @@ class World {
   bool blastWaves = false, blastDust = false, blastDebris = false;
   Blasts blasts;  // the blasts of the last half minute (blasts.Recent(): for the water's ripples), their waves and dust
   Debris debris;  // the chunks and the rubble
-  // [rockhits] Rocks that answer fire (rock_hits.h; Chris, 2026-11-07): a shot or blast that lands on or beside one of the
+  // [rockhits] Rocks that answer fire (rock_hits.h; 2026-11-07): a shot or blast that lands on or beside one of the
   // map's rocks chips it (small pieces of its stone fly off, some stay lying at its foot for minutes) and throws a puff of
   // rock dust; each rock keeps how much it was hit, its soot darkening it in patches, cracks opening over it, a fresh
   // coat of dust fading; the soot eases back a little over minutes. To be seen only: the props stay where the game has
@@ -877,19 +877,19 @@ class World {
   // by their own shapes instead of laid as pictures. [dents] Shots that strike the ground leave shell holes in it
   // (DentGround), deepest in snow and mud. Modern look; off by default.
   bool deepTracks = false;
-  // [churn] Shell holes one over another (deep_tracks.h, DeepTracks::churnedHoles; Chris's test of 2026-11-09): where many
+  // [churn] Shell holes one over another (deep_tracks.h, DeepTracks::churnedHoles; the test of 2026-11-09): where many
   // shots strike one spot each new hole is dug into what is there - whole within its lip, its earth thrown over the
   // older holes beside it, none deeper than a hole can be - so the spot reads as one churned field of bowls; and the
   // flat marks the game lays (the shots' scorches, kept as battle scars) give way where the ground shows a hole
   // (decals.h, Decals::holes), so that none lies over a hole like a sheet of mud. False: every hole added to what is
   // there and the marks over them, as before (the middle of such a spot one flat dark sheet; the viewer's --holes-added).
   bool churnedHoles = true;
-  // [parallax] The ground's relief close by (terrain.h, Terrain::parallax; Chris, 2026-10-19): on a remastered map, the
+  // [parallax] The ground's relief close by (terrain.h, Terrain::parallax; 2026-10-19): on a remastered map, the
   // ground's stones, pebbles and clods stand up out of it and its hollows sink as the eye passes, from the height its
   // materials' scans hold; with a low sun its high places shade the hollows. Only near the eye at close zoom (nothing
   // from the game's usual height). Modern look; off by default (proposed for the "Ground Detail" setting).
   bool groundParallax = false;
-  // [tarmac] Remastered tarmacs (tarmacs.h, Decals::remasteredTarmacs; Chris, 2026-10-19): the pads under buildings whose
+  // [tarmac] Remastered tarmacs (tarmacs.h, Decals::remasteredTarmacs; 2026-10-19): the pads under buildings whose
   // picture the visuals track has remade (remap.json's "tarmacs": the UEF pads first) drawn in its material: lit with the
   // modern light, wet and glossy in rain with puddles in their joints, their relief close by with groundParallax, scuffed
   // by deep tracks, scorches and tread marks on them as on the ground, the ground cover cleared under them; faded as the
@@ -897,20 +897,20 @@ class World {
   // original effects keep the game's pads, as do pads not remade yet. Modern look with the remastered effects; off by
   // default (proposed for the "Ground Detail" setting).
   bool remasteredTarmacs = false;
-  // [hitches] What a game will want later made ahead, so that no frame waits for it (Chris, 2026-10-19: "upgrading to t2 on
+  // [hitches] What a game will want later made ahead, so that no frame waits for it (2026-10-19: "upgrading to t2 on
   // uef factory causes momentary lag spike", "sometimes zooming in suddenly causes lag spikes"): the next tier of each
   // structure kind as the kind appears (ModelCache::ReadAheadUpgrade: its files read on a thread, its textures and model
   // made a little each frame), the remastered pads' materials as soon as a pad in them is laid anywhere (Tarmacs::Want),
   // and the pipelines first wanted later in a game made the first frame their looks are on (the build sparks, the pads,
   // the ground cover left out of the ambient occlusion, the surf's spray, lit rain and rain's splashes, the wet ground:
   // PrepareAhead). What is made ahead is what its first use would have made, so the pictures are the same. On unless
-  // switched off (the viewer's --no-read-ahead). [snowhitch] (Chris, 2026-10-21: "froze for around 5-10 seconds right before
+  // switched off (the viewer's --no-read-ahead). [snowhitch] (2026-10-21: "froze for around 5-10 seconds right before
   // it began to snow"): while the game's weather can snow (SnowAhead), the snow's too, the first frame (PrepareSnow: the
   // ground's snow materials read with the wet ground's, the snow's pipelines, the shelter's props on a thread of their own);
   // the pipelines not wanted yet (the snow's, the wet ground's, the low plants' under snow) made on the device's own thread
   // (gfx.h, BeginBackgroundPipelines), so that neither the first frame nor the snow's waits for the driver.
   bool readAhead = true;
-  // [ground mud] The map's painted mud (terrain.h, Terrain::mudMask; Chris and the visuals session, 2026-10-19): where the map's
+  // [ground mud] The map's painted mud (terrain.h, Terrain::mudMask; the tester and the visuals session, 2026-10-19): where the map's
   // remap.json entry names a mud mask (SETONS_R's stream banks), its mud material laid over the ground by it, wet and glossy in
   // rain with puddles in it, drying paler and cracked; deep tracks press into it as mud, no plants grow on it. Modern look;
   // off by default here, in the game's "Ground Detail" (world_picture.h).
@@ -920,14 +920,14 @@ class World {
   // the weather; off by default here, in the game's "Weather Effects" (world_picture.h).
   bool rainGround = false;
   // [snow ground] The lying snow from the map's snow materials, shaded by what is round it (terrain.h, Terrain::snowGround;
-  // Chris, 2026-10-19 and 2026-10-20: "the map looks like a blanket"): where the map's entry names snow materials, the snow's
+  // 2026-10-19 and 2026-10-20: "the map looks like a blanket"): where the map's entry names snow materials, the snow's
   // colour, small shapes, creases and relief are theirs, drifted on slopes away from the wind and ridges, packed where it is
   // trodden, breaking up by the ground's height where it thins, slushy at the thaw; on any map, the snow darker in valleys,
   // hollows, under and beside trees and rocks (its shelter: the map's heights and props, made once the first time snow lies),
   // deeper in the wind's lee and hollows, thinner and patchier under trees and on steep slopes. Modern look with the weather;
   // off by default here, in the game's "Weather Effects" (world_picture.h).
   bool snowGround = false;
-  // [undersnow] The map's low plants under lying snow (under_snow.h, MeshRenderer::underSnow; Chris, 2026-10-21): its ferns,
+  // [undersnow] The map's low plants under lying snow (under_snow.h, MeshRenderer::underSnow; 2026-10-21): its ferns,
   // bushes, weeds and tufts placed as props stand in the same snow as the ground cover (GroundCover::snowDepth, with the
   // snow ground's shelter where it is on): sunk by its depth, pressed and bowed by it, the lowest buried first, what stands
   // out white where the ground round it is; the trees and rocks keep their snow. Modern look with the weather; off by default
@@ -960,7 +960,7 @@ class World {
   // them. It changes the fine relief of the whole map (sand and scree paler and cleaner, less dark mottling): on by
   // default since the look was judged (2026-11-11); false (the viewer's --layer-normals-raw): as before.
   bool layerNormalsOwn = true;
-  // [plants] Plants that react (plants.h, `plantLife`; Chris, 2026-10-18): grass and the plants laid over where units drive,
+  // [plants] Plants that react (plants.h, `plantLife`; 2026-10-18): grass and the plants laid over where units drive,
   // rising again over seconds; bushes, ferns, saplings and the like bending under them and springing back; the grass, the
   // plants and the undergrowth burnt black, then brown and lower where explosions and fires were, growing back over
   // minutes; the trees the game fells no longer swaying, the ones it burns charred skeletons. Modern look; off by default.
@@ -975,7 +975,7 @@ class World {
   // none, up to 2. Handed each frame to the model renderer (MeshRenderer::shieldOpacity) and the energy shields
   // (EnergyShields::opacity); the flash where a shield is hit is not touched.
   float shieldOpacity = 1;
-  // [shieldhit] Personal shields at rest (Chris, 2026-11-09, of the Dragonite's after its lattice was made finer: "just
+  // [shieldhit] Personal shields at rest (2026-11-09, of the Dragonite's after its lattice was made finer: "just
   // needs to be off unless hit"). A unit whose script has put its personal shield's mesh on it (a commander's upgrade, an
   // Obsidian, a Harbinger, a mod's Dragonite) is drawn in the modern look with its faction's shield light along its
   // outline and its lattice over its hull for as long as the shield is up, as the original draws its shield mesh
@@ -983,7 +983,7 @@ class World {
   // lattice at twice their rest strength, the cells round the hit bright, a ring running out from it - and it goes out
   // again. All personal shields drawn along the unit's outline, the game's and the mods'; a mod's own capsule shell
   // (Display.PersonalShield) showed only its hits already. True: as before. The original look keeps its glow always.
-  // (The renderer chat, the same day: Chris spoke of the Dragonite, and a commander's shield upgrade is something
+  // (The renderer chat, the same day: the tester spoke of the Dragonite, and a commander's shield upgrade is something
   // players read off the unit at rest, as in the original. So three values: 0 no personal shield shows at rest; 1 (the
   // default) the game's own units keep their rest light - ids the game and FAF give, UnitFaction - and a mod's unit
   // shows only its hits; 2 all at rest, as before. ShieldOnlyHits says which holds for a unit.)
@@ -992,7 +992,7 @@ class World {
     if (look != Look::Modern || personalShieldsAtRest >= 2) return false;
     return personalShieldsAtRest <= 0 || UnitFaction(unit).empty();
   }
-  // [warpin] The commanders' warp-in in their faction's colours (Chris, 2026-11-09: "warp-in in faction colours"; the
+  // [warpin] The commanders' warp-in in their faction's colours (2026-11-09: "warp-in in faction colours"; the
   // visuals track's section 119). The modern look with the remastered effects: (1) a commander warping in - the script
   // has set its phase mesh on it (CommandUnit.lua WarpInEffectThread: Display.WarpInEffect.PhaseShieldMesh for six
   // seconds) and no shield hangs on it - is drawn as energy of its faction's colour, by the visuals track's warp-in
@@ -1016,10 +1016,10 @@ class World {
   bool unitEmitters = true;
   // (how long the script keeps the phase mesh on: the warp-in's look is drawn no longer, whatever a script does)
   static constexpr double kWarpInSeconds = 6.0;
-  // [lampcolour] (Chris, 2026-10-28) a unit's own faint glow (its lamps of kind 'hull') in its army's colour (true, as
+  // [lampcolour] (2026-10-28) a unit's own faint glow (its lamps of kind 'hull') in its army's colour (true, as
   // before), or in its faction's own, the colour its lamps' file gives (UEF blue whatever its army's colour)
   bool lampsTeamColour = true;
-  // [headcolour] (Chris's test of 2026-11-13, on the redone units' head lamps: "option for either or follow the color of
+  // [headcolour] (the test of 2026-11-13, on the redone units' head lamps: "option for either or follow the color of
   // your team color is best") The colour of a unit's head lamps (its lights of Kind 'head': their beams, glows and
   // shafts): 0 as its file has them (a flashlight's warm white on the redone units), 1 its faction's (the colour of its
   // own 'hull' glow in the file, as light; a unit without one keeps its file's), 2 its army's (a fifth of the file's
@@ -1027,7 +1027,7 @@ class World {
   // The lamps' lit faces on the model are its texture's and keep their colour. A player's option (the viewer's
   // --head-lamp-colour file|faction|team).
   int headLampColour = 0;
-  // [hullglow] (Chris's big test of 2026-11-01: "lights being too bright at night", "a very bright red glow ... stacking on
+  // [hullglow] (the big test of 2026-11-01: "lights being too bright at night", "a very bright red glow ... stacking on
   // top of other structures", "unit glow is a bit bright ... for battleship") a unit's own glow (its lamps of kind 'hull')
   // toned down: `hullGlow` times as strong and `hullReach` times as far as its lamps' file says (0.75 and 0.85, about half
   // the light in all; 1 and 1 as before), an army's colour as bright to the eye whatever its hue (`hullEvenColours`: a
@@ -1038,7 +1038,7 @@ class World {
   // crowded base glows more than one building, never without bound). Viewer --hull-glow old: all as before.
   float hullGlow = 0.75f, hullReach = 0.85f, hullAir = 0.5f;
   bool hullEvenColours = true, hullShare = true;
-  // [buildingglow] (Chris's second test of 2026-11-04: the glow at night "too dull now on structures, factories mainly", "a
+  // [buildingglow] (the second test of 2026-11-04: the glow at night "too dull now on structures, factories mainly", "a
   // glow vs actual lights on them", small units fine; "the naval factory's glow a bit too strong") with the glow toned down
   // (hullShare on), a structure's own glow and lamps apart from the units': its glow `hullBuildingGlow` times hullGlow
   // (1.33: at the slider's 0.75 as strong as before the big test, never stronger than hullGlow 1 makes it), reaching at
@@ -1051,7 +1051,7 @@ class World {
   // old) a structure's as a unit's, as before.
   bool hullBuildings = true;
   float hullBuildingGlow = 1.33f, hullBuildingMost = 20, hullBuildingShare = 0.5f, hullBuildingLamps = 1.3f;
-  // [lampbudget] (Chris's big test: "top circle is no light but at zoom a light pops", one lamp lit of a naval factory's
+  // [lampbudget] (the big test: "top circle is no light but at zoom a light pops", one lamp lit of a naval factory's
   // three alike) where many units are lit, the units near what the camera looks at keep all their lamps (the most a unit
   // lights, 6,000 lamps over the units in reach, given in full within a sixth of the lamps' reach round it, falling to the
   // even share by two fifths of it), so that the building one looks at does not light more of its lamps as one zooms in.
@@ -1099,7 +1099,7 @@ class World {
   // Units seen behind trees and cliffs (hidden_outlines.h; docs/render-lighting.md, item 15): where a unit the player
   // may see (his own, an ally's, an enemy's in sight; never one in the fog of war, nor a building only remembered) is
   // hidden behind leaves, props, a hill or a building, a faint thin outline in its strategic icon's colour shows
-  // where it is. Modern look; ON by default (Chris via the interface session, 2026-10-17: readability); the
+  // where it is. Modern look; ON by default (the tester via the interface session, 2026-10-17: readability); the
   // original look has none, as the original game had none.
   bool hiddenOutlines = true;
   // [fgquery] (the interface's ask, 2026-11-05: its frame counter counts the real frames only) whether frame generation
@@ -1115,18 +1115,18 @@ class World {
   // `key` its own number, the same every frame (its age counts from the first frame it is asked for). Null when hot
   // metal is off or the wreck has cooled. Between Begin and Render.
   const Vec3* WreckHeat(uint32_t key, const Model* model, const Mat4& world);
-  // (movement dust) Dust, spray and contrails of what moves (movement_dust.h; Chris, 2026-10-17): vehicles raise dust on
+  // (movement dust) Dust, spray and contrails of what moves (movement_dust.h; 2026-10-17): vehicles raise dust on
   // dry ground (none on grass, wet ground or in rain), hover units throw spray over water, high aircraft draw contrails.
   // Modern look; off by default.
   bool movementDust = false;
   MovementDust dust;
-  // Explosions as real volumes (volume_blasts.h; Chris, 2026-10-17, the next looks' item 13): big blasts drawn as lit
+  // Explosions as real volumes (volume_blasts.h; 2026-10-17, the next looks' item 13): big blasts drawn as lit
   // volumes played back from the visuals session's simulations, glowing while hot; a nuke's flash lighting the sky and
   // the map, its shock ring through the volumetric clouds, the ground's glow under it, its mushroom cloud rising and
   // lingering. Modern look; off by default.
   bool volumeExplosions = false;
   VolumeBlasts volumes;
-  // The remastered build look (build_effects.h; Chris's list of 17 October, look 19): build beams light what they work on,
+  // The remastered build look (build_effects.h; the list of 17 October, look 19): build beams light what they work on,
   // sparks fly from where they meet it and bounce off what the picture shows, and units under construction take a better
   // build shimmer of their faction's. Modern look with the remastered effects (the original effects keep the game's build
   // look); off by default.
@@ -1135,13 +1135,13 @@ class World {
   // [glitches] The UEF's glow slab laid over a structure as its build begins (the game's UEFBuildEffect02, an AlphaFade
   // slab a twentieth wider than the structure; its script leaves it to its blueprint's six-second lifetime, in no effects
   // bag) fades out over this many seconds once no unit under construction stands under it: a structure finished (or given
-  // up) within those six seconds no longer keeps a blue square over it (Chris's big test, "When building is finished too
+  // up) within those six seconds no longer keeps a blue square over it (the big test, "When building is finished too
   // quickly a blue square is left for a few seconds"). 0: it lasts its lifetime, as the original's does.
   float finishedSlabFade = 0.4f;
   // [glitches] The quantum gate's field remastered (MeshRenderer::remasteredGate), with the modern look and the remastered effects
   // (EffectsLook::Remastered); false, or the original look or effects: the original's texture, as before. A player's option.
   bool remasteredGate = true;
-  // (unitsfx) Real exhausts (exhausts.h; Chris's playthrough of 20 October, item 8): engines' beams drawn as soft plumes
+  // (unitsfx) Real exhausts (exhausts.h; the playthrough of 20 October, item 8): engines' beams drawn as soft plumes
   // of a white-hot core, a sheath of their colour and a deeper fringe, with shock diamonds on large drives at full burn,
   // a light on the hull and the ground, heat haze behind, the throttle followed smoothly. Modern look; off by default
   // (each exhaust the game's band, as before).
@@ -1268,7 +1268,7 @@ class World {
   // Seton's at 1080p from 720p it moves the picture further from today's at the screen's size and flickers
   // a third more where nothing moves (2026-10-16), so 0.
   float temporalMipBias = 0;
-  // [uplod] (Chris's test, 2026-11-09: "units seem to lack a lot of details ... Up close the details are there but it seems
+  // [uplod] (the test, 2026-11-09: "units seem to lack a lot of details ... Up close the details are there but it seems
   // like at normal view they lose that sharpness") With an upscaler at a share under 1 (FSR 1 or FSR 3) a model's level of
   // detail is chosen by its size in the WINDOW's pixels (View::lodPixels), as the comment at the choice always said ("its
   // size on the SCREEN"): by its size in the smaller picture a unit went to its coarser level at 59 % of the distance (at
@@ -1349,7 +1349,7 @@ class World {
     // [debrispile] a unit's wreck whose kind has a baked set (baked_debris.h): drawn as its pile with the debris on, else as
     // its model; on its own either way, never in its square's group (pileProps_)
     bool pile = false;
-    // [fogglow] (Chris, 2026-11-08: a wreck's glow "should be hidden in fog of war. Unless you've seen that unit then it
+    // [fogglow] (2026-11-08: a wreck's glow "should be hidden in fog of war. Unless you've seen that unit then it
     // stays") whether the army the picture is for ever saw the unit it is the wreck of; if not, it glows only in sight
     bool glowKnown = true;
     // [wreckpose] it has a pose (wreckPoses_) its model can wear: drawn on its own with its bones, never in its square's
@@ -1358,7 +1358,7 @@ class World {
     // [wreckpose] its model is a remastered unit's OWN wreck (ModelCache::RemasteredWreck) made in ONE piece: every vertex
     // on one bone, though it lists the unit's bones. It never wears a pose (a walker's fallen pose moved the whole piece
     // into the ground: URL0303, 2026-11-17). A remastered wreck bound to several of the unit's bones is not one of these
-    // and takes the pose (Chris, 2026-11-17: the wrecks are redone that way after Cybran).
+    // and takes the pose (2026-11-17: the wrecks are redone that way after Cybran).
     bool ownWreck = false;
   };
   struct Pickable {  // a unit of the frame, for UnitAt, UnitsAt and UnitsIn
@@ -1813,7 +1813,7 @@ class World {
   std::unordered_map<int64_t, PropBeat> propBeats_;  // [plants] (by its index in the map's list, or -1 - its id)
  public:
   EnergyShields energy;  // [energy shields] (last: the other members keep their places)
-  // (photolook) A photographic look (photo_look.h; the visuals session's proposal 6, Chris 2026-10-18): the eye adapts
+  // (photolook) A photographic look (photo_look.h; the visuals session's proposal 6, 2026-10-18): the eye adapts
   // to the scene's brightness, a film-like colour grade (named: film, warm, coldwar, plain) and lens touches (vignette,
   // grain, colour fringe), at the end of the finishing in place of the plain tone curve. Modern look; off by default.
   PhotoLook photoLook;
@@ -1825,7 +1825,7 @@ class World {
   bool starryNight = true;  // [starry] the night sky deep, starry, the band and the moon's halo (sky.h, Sky::starry); off: as before
   float stormSunNow_ = 0;  // [stormcells] this frame's storm, for the sun pockets (World::Begin)
   PhotoFinish photoFinish;
-  // [horizon] The weather on the horizon (horizon.h; Chris, 2026-10-18, "beyond the map's edge, part 2"): on the sea
+  // [horizon] The weather on the horizon (horizon.h; 2026-10-18, "beyond the map's edge, part 2"): on the sea
   // beyond the map's edge, winter ice while snow lies (floes thickening into pack ice, a few icebergs far out), low
   // fog banks drifting, showers (rain curtains, snow squalls) passing far out, and the clouds' shadows carried over the
   // far sea. Modern look, with the world beyond the edge (worldBeyond) and a time of day; off by default.
@@ -1863,7 +1863,7 @@ class World {
   void ReadSurroundScenery();
   void ForgetSurroundScenery();
 
-  // [seasons] The season the map is drawn in (seasons.h; Chris, 2026-10-18: a player's option): taken in when a map is
+  // [seasons] The season the map is drawn in (seasons.h; 2026-10-18: a player's option): taken in when a map is
   // opened (Open: its ground's materials, its ground cover and its props, where the map's remap.json lists them), so a
   // change shows from the next map. The picture's alone: the simulation keeps the map's blueprints. In autumn the
   // weather that changes by itself (weatherAuto) draws from the autumn climate where `climate` is Temperate (weather.h).
@@ -1875,7 +1875,7 @@ class World {
   // the ground where its cover grows. On (with the season); false: none.
   bool fallingLeaves = true;
   FallingLeaves leaves;
-  // [sunlight] Sunlight through gaps (sunlight.h; the visuals session's proposals 1 and 2, Chris 2026-10-18). `lightShafts`:
+  // [sunlight] Sunlight through gaps (sunlight.h; the visuals session's proposals 1 and 2, 2026-10-18). `lightShafts`:
   // shafts of sunlight through gaps in the woods' crowns in the low haze over the ground (strongest on a misty morning and
   // after rain), and rays under breaks in the clouds; needs the light in the air (volumetricFog). `driftingShadows`: the
   // clouds broken into heaps of many sizes, their shadows drifting over land and sea with the wind, readable from every
@@ -1883,7 +1883,7 @@ class World {
   // game's "Atmosphere" setting).
   bool lightShafts = false, driftingShadows = false;
   Sunlight sunlight;
-  // [stream] Streams as real water (stream_water.h; Chris, 2026-10-19): a map's stream props (the visuals track's ribbons
+  // [stream] Streams as real water (stream_water.h; 2026-10-19): a map's stream props (the visuals track's ribbons
   // laid over the ground) drawn as water instead of as models: deeper and darker in the middle with the bed showing at
   // the edges, a soft wet shore, ripples and foam carried downstream (faster where it drops, white round rocks and
   // behind them), the sky mirrored, the sun's glint, rings in rain; their white water flowing. Modern look; off by
@@ -1891,7 +1891,7 @@ class World {
   bool streamWater = false;
   StreamWater streams;
 
-  // [devicelost] (Chris, 2026-11-09, the review's A4) What of a game this world keeps when its graphics device is lost and
+  // [devicelost] (2026-11-09, the review's A4) What of a game this world keeps when its graphics device is lost and
   // it is made anew on another: the game itself is the simulation's and is not lost, but the simulation tells a world
   // of some things once only, and those the world has to carry over itself. Keep reads this world's own memory alone
   // (nothing of the device: right also when that is lost); Give lays it on a world of the same map just opened, before

@@ -323,7 +323,7 @@
 //           spacing, world units (1.2; 0: the texture's pattern)
 //           [clearshell] --energy-look 1028: the look of 2026-10-28 (the UEF's dome hazier, its far side and lines at full,
 //           rain's sparks lighting its cells, the bending at full, units bent too; EnergyShields::Classic1028); default the
-//           clearer look of 2026-11-03 (Chris's big test); --energy-bend b: how much what is behind bends (0.35; 1 as of
+//           clearer look of 2026-11-03 (the big test); --energy-bend b: how much what is behind bends (0.35; 1 as of
 //           2026-10-28; 0 none); --energy-steady on|off: what stands off the ground (units) is never bent (on);
 //           --energy-light l, --energy-veil v, --energy-lines l, --energy-far f: EnergyShields' light, veil, restLines, farSide
 //           [shellglint] --energy-glint old|<strength>: the sun's mirror image on the lit shell as before (old: at full, and
@@ -535,7 +535,7 @@
 //           water softened by how much water a pixel covers (a calm sheen from far up), and with --surf the wet beach
 //           following the surf (wider and darker on exposed beaches, narrow in calm bays, a film after each wave);
 //           [seamirror] --sea-mirror-plain: without ray tracing the water's mirror of land and rocks as it was before
-//           (Water::strongMirror off; by default the stronger mirror: Chris, 2026-11-17; see water.h);
+//           (Water::strongMirror off; by default the stronger mirror: 2026-11-17; see water.h);
 //           [bigtest] the bed under the shallows soaked as that wet beach (Water::shoreSoak; --no-shore-soak: as before);
 //           [soakfix] the band and the soak by the map's own heights, not by the ground as drawn at its level of detail
 //           (Water::soakFixed; --soak-old: by the drawn ground, as before)
@@ -591,7 +591,7 @@
 //           same waves; none over the shallows; ships and hover units ride them in the picture alone; the wakes too).
 //           Tuning: --ocean-height n (the waves' height times n, 1), --ocean-tilt n (the slopes drawn n times as steep, 1.5;
 //           from above twice that), --ocean-glint n (0.8), --ocean-foam n, --ocean-glow n (1), --ocean-sparkle n ([sparkle]
-//           the steep wave faces looked down on catching the sky; 0, off, by default: Chris 2026-11-06; 0.3 the option's
+//           the steep wave faces looked down on catching the sky; 0, off, by default: 2026-11-06; 0.3 the option's
 //           on); --ocean-view n: in place of the
 //           water 1 the slopes, 2 the foam's field, 3 the slopes' spread, 4 the height, 5 the Jacobian (red: it foams),
 //           6 [whitecaps] the whitecaps' parts (red the crest breaking now, green the fresh foam, blue the residue), 7
@@ -848,7 +848,7 @@
 //           name=value,... tunes it (BeyondLand's numbers: band, edgeShadow, edgeWidth, edgeGrey, haze, hazeHeight, begin,
 //           end, hills, mountains, islands, farLand, snowline, softness, reach)
 // --no-surround  (surround) with the world beyond the map's edge, a map that brings a sculpted surround (x_surround.json
-//           beside its x.scmap) has that land drawn past its edges (World::mapSurround, surround.h; modern look; Chris,
+//           beside its x.scmap) has that land drawn past its edges (World::mapSurround, surround.h; modern look; the tester,
 //           2026-11-10: on by default; --surround is still taken and changes nothing). --no-surround: the map laid out
 //           again mirrored there, as on every map without a surround. Where the surround brings its ground's masks, its forest and
 //           its scenery (the detail look), its ground is drawn in the map's own ground layers and its scenery stands on it;
@@ -1373,7 +1373,7 @@ struct Options {
   int textureDetail = 0;                // --texture-detail
   bool frame = true;                    // --no-frame
   bool beyondHaze = true;               // --no-beyond-haze
-  bool surround = true;   // --no-surround (Chris, 2026-11-10: on by default; --surround is taken and changes nothing)
+  bool surround = true;   // --no-surround (2026-11-10: on by default; --surround is taken and changes nothing)
   bool surroundBlockOut = false;        // --surround-blockout (the detail look)
   bool surroundEdgeMirror = false;      // --surround-edge-mirror [edgehand]
   bool surroundAhead = true;            // --no-surround-ahead [surahead]
@@ -2526,7 +2526,7 @@ int main(int argc, char** argv) {
   const bool automatic = opt.frames > 0;
   // (and a run that only writes a picture shows no window at all: it would lie over whatever the
   // person is doing, a game of their own included; --show brings it back)
-  // [nodxc] (Chris, 2026-11-09; the interface's request 51) The shader compiler first, before any window or device: without
+  // [nodxc] (2026-11-09; the interface's request 51) The shader compiler first, before any window or device: without
   // dxcompiler.dll beside the program nothing can be drawn, and going on with Direct3D's old compiler hung at the first map
   // frame with no word why. Said on stderr and in the log; a run a person watches also gets the system's dialog (it has
   // no window yet to say it in); then exit code 4. --fxc (the old compiler asked for by name) goes on without it.

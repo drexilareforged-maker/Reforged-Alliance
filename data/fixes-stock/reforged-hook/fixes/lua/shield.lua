@@ -148,3 +148,97 @@ do
     AntiArtilleryShield = Bubble(AntiArtilleryShield)
     UnitShield = Personal(UnitShield)
 end
+
+-- F-sim-562 (fifth shift): when a shield generator's bubble is hit, the units guarding the generator with nothing else
+-- queued go to restore it on the next beat (a repair order, then their guard again) instead of 7 to 11 beats later.
+-- A guard with more orders queued is left alone, and so is everyone while the generator upgrades. What they pay is
+-- the game's own repair cost, while the bubble is below full.
+do
+    local REPAIR = categories.REPAIR
+
+    local function GuardsToWork(shield)
+        local owner = shield.Owner
+        if not owner or owner.Dead or owner:BeenDestroyed() or owner:IsUnitState('Upgrading') then return end
+        local tick = GetGameTick()
+        if owner.FixesGuardsCalled == tick then return end
+        owner.FixesGuardsCalled = tick
+        local list = {}
+        for _, g in owner:GetGuards() or {} do
+            if not g.Dead and not g:BeenDestroyed() and g:GetGuardedUnit() == owner
+                and EntityCategoryContains(REPAIR, g) and not g:IsUnitState('Repairing')
+                and table.getn(g:GetCommandQueue() or {}) <= 1 then
+                table.insert(list, g)
+            end
+        end
+        if table.getn(list) == 0 then return end
+        IssueClearCommands(list)
+        IssueRepair(list, owner)
+        IssueGuard(list, owner)
+    end
+
+    local function Called(base)
+        return Class(base) {
+            OnDamage = function(self, instigator, amount, vector, type)
+                local r = base.OnDamage(self, instigator, amount, vector, type)
+                GuardsToWork(self)
+                return r
+            end,
+        }
+    end
+
+    Shield = Called(Shield)
+    AntiArtilleryShield = Called(AntiArtilleryShield)
+end
+
+-- F-sim-229, the personal bubble (ninth shift): a bubble shield whose blueprint has Defense.Shield.ReforgedPersonalBubble
+-- (the Harbinger, ual0303, rules/63-fixes.lua) covers only its owner. While it is up, the shield itself has no collision;
+-- the owner's own collision becomes a sphere of the bubble's size, so shells and beams stop at the bubble's edge and
+-- strike the owner, and the damage is then handled as a personal shield's (lua/sim/Unit.lua of this package: the shield
+-- first, the overkill to the unit). A unit standing inside the bubble is not covered. When the bubble goes down (shot
+-- down, drained, switched off) the owner gets its blueprint's collision back. The bubble keeps its look. Being personal,
+-- it has no part in the overspill between bubbles (F-sim-226).
+do
+    local function PersonalBubble(base)
+        return Class(base) {
+            OnCreate = function(self, spec)
+                local o = spec and spec.Owner
+                local bp = o and o.GetBlueprint and o:GetBlueprint()
+                local sh = bp and bp.Defense and bp.Defense.Shield
+                if sh and sh.ReforgedPersonalBubble then
+                    self.ReforgedPersonal = true
+                    self.ReforgedPersonalBubble = true
+                end
+                local r = base.OnCreate(self, spec)
+                -- (a personal shield neither gives nor takes the balance's overspill, F-sim-226: the balance's
+                -- bubble list leaves out a shield it marks gone)
+                if self.ReforgedPersonalBubble then self.ReforgedGone = true end
+                return r
+            end,
+
+            CreateShieldMesh = function(self)
+                base.CreateShieldMesh(self)
+                if not self.ReforgedPersonalBubble then return end
+                self:SetCollisionShape('None')
+                local o = self.Owner
+                if o and not o.Dead and not o:BeenDestroyed() then
+                    -- (centred on the owner's place, raised by the shield's vertical offset; weapons still aim at the
+                    -- blueprint's centre, which lies inside it)
+                    o:SetCollisionShape('Sphere', 0, self.ShieldVerticalOffset or 0, 0, (self.Size or 2) / 2)
+                    o.ReforgedBubbleSphere = true
+                end
+            end,
+
+            RemoveShield = function(self)
+                base.RemoveShield(self)
+                if not self.ReforgedPersonalBubble then return end
+                local o = self.Owner
+                if o and o.ReforgedBubbleSphere then
+                    o.ReforgedBubbleSphere = nil
+                    if not o:BeenDestroyed() then o:RevertCollisionShape() end
+                end
+            end,
+        }
+    end
+
+    Shield = PersonalBubble(Shield)
+end

@@ -98,13 +98,68 @@ do
         return bg
     end
 
-    -- the engine's own list of idle factories, without the orbital units
+    -- the engine's own list of idle factories, without the orbital units. In a Reforged game it is asked with the mobile
+    -- factories too (GetIdleFactories(true), engine 2026-12-12): the engine then lists the factory module that a Fatboy, an
+    -- Atlantis, a Tempest, a CZAR or a carrier carries, and the list takes the mobile unit itself in its place (the
+    -- units the script of the idle button knows: an experimental one gives the button its experimental picture).
     local GetIdleFactoriesBeforeOrbital = GetIdleFactories
     function GetIdleFactories()
-        local list = GetIdleFactoriesBeforeOrbital()
-        if list and Reforged() then
-            return EntityCategoryFilterDown(categories.ALLUNITS - categories.ORBITALSYSTEM - categories.SATELLITE, list)
+        if not Reforged() then return GetIdleFactoriesBeforeOrbital() end
+        local list = GetIdleFactoriesBeforeOrbital(true)
+        if not list then return list end
+        local parentOf = import('/moho64ui/reforged/mobilefactories.lua').ParentOf
+        local seen, out = {}, {}
+        for _, u in list do
+            local unit = parentOf(u) or u
+            local key = unit:GetEntityId()
+            if not seen[key] then
+                seen[key] = true
+                table.insert(out, unit)
+            end
         end
-        return list
+        return EntityCategoryFilterDown(categories.ALLUNITS - categories.ORBITALSYSTEM - categories.SATELLITE, out)
+    end
+end
+
+-- [ui3] (ours, 2026-12-11 night; Q3-ui3, ui.md F-ui-066, the experimental fallback) When no land, air or naval factory of
+-- tech 1 to 3 is idle, but an idle experimental factory unit (the Fatboy, the Atlantis) is on the idle list, the idle
+-- factory button shows that unit's own picture (/textures/ui/common/icons/units/<id>_icon.dds, the generic default_icon.dds
+-- when there is none) instead of the empty square. The experimental units count in the button's number but are not in the
+-- list that a left click goes through. The Novax Center (an orbital unit) is kept off the list above, so alone it shows no
+-- button. Reforged games only. (The engine's GetIdleFactories lists structures only, so today these units are not on
+-- the list; the code works for whichever list it is handed.)
+do
+    local function Reforged()
+        local ok, vanilla = pcall(function() return import('/moho64ui/reforged/mode.lua').Vanilla() end)
+        return ok and not vanilla
+    end
+
+    -- the picture file of an idle experimental factory unit; the generic one if the unit has none
+    function ReforgedExperimentalIcon(unit)
+        local id = unit:GetBlueprint().BlueprintId
+        local path = '/textures/ui/common/icons/units/' .. id .. '_icon.dds'
+        if DiskGetFileInfo(path) then return path end
+        return UIUtil.UIFile('/icons/units/default_icon.dds')
+    end
+
+    local CreateIdleTabBeforeExperimental = CreateIdleTab
+    function CreateIdleTab(unitData, id, expandFunc)
+        local bg = CreateIdleTabBeforeExperimental(unitData, id, expandFunc)
+        if id ~= 'factory' or not Reforged() then return bg end
+        local UpdateBefore = bg.Update
+        bg.Update = function(self, units)
+            UpdateBefore(self, units)
+            self.ReforgedExperimentalId = nil
+            if table.getn(self.units) > 0 then return end   -- (a factory of tech 1 to 3 is idle: its picture and its list)
+            local ok, why = pcall(function()
+                local experimental = EntityCategoryFilterDown(categories.EXPERIMENTAL, self.allunits)
+                if experimental[1] then
+                    self.ReforgedExperimentalId = experimental[1]:GetBlueprint().BlueprintId
+                    self.icon:SetTexture(ReforgedExperimentalIcon(experimental[1]))
+                end
+            end)
+            if not ok then WARN("Reforged avatars: " .. tostring(why)) end
+        end
+        return bg
     end
 end

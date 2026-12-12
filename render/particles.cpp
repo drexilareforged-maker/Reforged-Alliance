@@ -358,7 +358,7 @@ float3 LitSmoke(VOut i, float3 day, float3 own, float4 c) {
 }
 
 // [smoke air light] Smoke in thick air or at night lit by the air's own light too (Particles::airLight; the renderer's
-// choice for Chris's snapshot test of 25 October, item 9: an anti-nuke's exhaust smoke rising in fog at night read as a
+// choice for the snapshot test of 25 October, item 9: an anti-nuke's exhaust smoke rising in fog at night read as a
 // dark line drawn up off the map). By day smoke is lit by the sun and the sky; in fog, and at night, the air round it is
 // lit too and lights it from every side, so smoke never reads darker than the air it hangs in - unless it is dark smoke
 // itself. `c` its colour lit so far (linear; with `premultiplied`, carrying its alpha `alpha`), `own` its colour as the

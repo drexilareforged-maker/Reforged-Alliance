@@ -1,4 +1,4 @@
-// (unitsfx) Exhausts that look real (Chris's playthrough of 20 October, item 8: "thrusters on [a private mod's
+// (unitsfx) Exhausts that look real (the playthrough of 20 October, item 8: "thrusters on [a private mod's
 // flagship] need to be more integrated and look much more realistic"; the visuals session's look for its drives, her
 // visuals\renderer_reply_lod.md section 62). A player's option of the modern look (World::realExhausts, viewer
 // --exhausts), off by default; off, every exhaust is the game's flat band as before.
@@ -90,7 +90,7 @@ class Exhausts {
   bool PrepareHaze(const View& view);
   void DrawHaze(const View& view, gfx::Texture behind, gfx::Texture sceneDepth, float zNear);
   // [prebuild] The plumes' and the haze's pipelines made now, before the first drive is drawn (World::PrepareAhead, while
-  // the look is on: Chris's second test had them 96 + 33 ms at the first aircraft's). What Draw made at its first use;
+  // the look is on: the second test had them 96 + 33 ms at the first aircraft's). What Draw made at its first use;
   // once made, a check alone.
   void Prepare() { Ready(); }
 

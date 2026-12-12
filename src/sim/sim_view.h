@@ -318,7 +318,7 @@ struct ProjectileView {
   // OnImpact runs at the start of the next beat and (usually) destroys it. `velocity` is still the speed it
   // arrived with (scripts read it), so a host that moves shells on along their velocity between two beats must
   // NOT do so for a stopped one: it would draw the shell flying through what it hit, up to a tenth of a second
-  // of flight beyond (Chris, 2026-10-13: "some go through the acu").
+  // of flight beyond (2026-10-13: "some go through the acu").
   bool stopped = false;
 };
 

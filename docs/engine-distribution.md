@@ -1,7 +1,7 @@
 # How FA Remastered ships (the end goal)
 
-Decided by Chris on 2026-10-18. Packaging itself comes later; from now on file paths and asset loading are designed
-around this. Anything in today's code that conflicts is listed in section 3 and goes to Chris; it is not changed
+Decided by the tester on 2026-10-18. Packaging itself comes later; from now on file paths and asset loading are designed
+around this. Anything in today's code that conflicts is listed in section 3 and goes to the tester; it is not changed
 quietly.
 
 ## 1. The model
@@ -38,15 +38,15 @@ Today all three programs (moho64, moho64ui, moho64view) learn where the game is 
 `offline\bin\init_lab.lua` is built around the lab and FAF. That is right for testing against the original, and is
 the part a shipped build replaces.
 
-### 3.1 Decisions for Chris
-**Chris's answers (2026-10-18):**
+### 3.1 Decisions for the tester
+**the answers (2026-10-18):**
 1. Scripts: (b) if FAF's terms allow it, otherwise (c); the replay tests keep running against FAF either way.
    Checked the same day: FAForever/fa has NO licence (GitHub reports none, no LICENSE file in the repository). Only
    some newer FAF-written files say "Shared under the MIT license" in their header (e.g. `lua/shared/MapUtilities.lua`,
    `engine/Library.lua`); the bulk is GPG's original Lua with FAF's changes, and the repository itself carries GPG /
    THQ's EULA (`lua/ui/help/eula.lua`), which forbids redistribution. So nothing grants us the right to ship FAF's
    scripts, and the answer is **(c)**: read FAF's game data from the player's own FAF install when there is one (read
-   only), stock Steam scripts otherwise. (Asking FAF's maintainers for permission would be Chris's step, not ours.)
+   only), stock Steam scripts otherwise. (Asking FAF's maintainers for permission would be the step, not ours.)
 2. Assets with GPG data: ship them (Seton's Clutch Remastered included); they are useless without the original game.
 3. The one-time profile import (read only): keep it.
 
@@ -79,7 +79,7 @@ The questions as they were put:
 4. **First-run prefs import.** moho64ui reads the shared `Game.prefs` once, read only, to take over the player's
    profiles (`ui\app\main.cpp:381`). Keep it (read only, nothing written), or never touch the shared file at all?
 
-5. **FAF's own extra units** (2026-10-21, Chris: "Just have the units only appear when its connected to faf like the
+5. **FAF's own extra units** (2026-10-21, "Just have the units only appear when its connected to faf like the
    remodels and anything we do to them"). Units that exist only in FAF's gamedata (e.g. DELK002 Cougar, the support
    factories ZEB9501-9503 / ZEB9601-9603) and everything of ours about them appear only when the player's FAF install
    is found: their remasters live in visuals/work_mods/faf_base/<ID> and are mounted by the interface only then; any
@@ -136,7 +136,7 @@ The questions as they were put:
 - **visuals**: shipped art as our own assets in the override layer (LabVisuals included).
 
 ### 3.6 Release gates (open)
-- **Fab / Megascans assets** (visuals chat, 2026-10-19): Chris bought about 79 Megascans on Fab under the Fab Standard
+- **Fab / Megascans assets** (visuals chat, 2026-10-19): the tester bought about 79 Megascans on Fab under the Fab Standard
   Licence, Personal tier (`_fab/INVENTORY.md` in the lab). Epic's summary allows them in a game on any engine, free or
   paid, but never as standalone redistribution; whether loose files in an install folder count as standalone is for
   the binding EULA (not reachable from here). Until that is settled, Fab-derived files (`setonsr_fab_*`, the
@@ -153,7 +153,7 @@ The questions as they were put:
     before the first release: the bundled M28AI (CC BY-NC-SA, its own component), and anything GPL that ships.
   - 6(b)(iii): Fab content may not be exposed in map or mod editing tools or templates that let players build their
     own maps with it (affects the planned built-in map editor).
-  - Chris (2026-10-19, via the renderer chat): "we'll see if we even keep quixel ... if it is we keep it as a personal
+  - (2026-10-19, via the renderer chat): "we'll see if we even keep quixel ... if it is we keep it as a personal
     copy and call it a day." So the Quixel twin `SETONS_Q` does not ship; the shipped remastered map is `SETONS_R`
     (CC0). An optional separate download of it in its own packed archive (under the Fab rules above) was asked about
     and is undecided: no installer work for it now.

@@ -205,7 +205,7 @@ int l_GameMoments(lua_State* L) {
   return 1;
 }
 
-// moho64ui_WatchMoment(tick [, name]) -> true, or false and the reason (ours; Chris's pick of 2026-11-09): the game is
+// moho64ui_WatchMoment(tick [, name]) -> true, or false and the reason (ours; the pick of 2026-11-09): the game is
 // left for its own replay, opened at that beat with a bookmark of that name (the score screen's graphs: a click on a
 // moment; /lua/ui/dialogs/hotstats.lua's hook). GameSession::AskWatchMoment.
 int l_WatchMoment(lua_State* L) {
@@ -223,7 +223,7 @@ int l_WatchMoment(lua_State* L) {
 }
 
 // moho64ui_GameMomentsCaptureForTests(path): the next frame the window shows saved as a PNG at `path` while there are
-// game moments (the score screen's pictures for Chris; the host's --window-capture way, nothing without a window).
+// game moments (the score screen's pictures for the tester; the host's --window-capture way, nothing without a window).
 int l_GameMomentsCaptureForTests(lua_State* L) {
   const auto& ask = UserState::From(L)->config().gameMoments;
   ReplayTimelineSource* source = ask ? ask(false) : nullptr;

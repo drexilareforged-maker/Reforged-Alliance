@@ -1676,7 +1676,7 @@ int RunSim(const Options& o, Vfs& vfs, const std::vector<std::string>& hookDirs,
 // The session's own mods that the init file's folders do not hold: a GameMods entry names its folder in the game's
 // file system (`location`, e.g. "/mods/m28-variant"), and the sim takes the mod's hooks from there. moho64ui mounts
 // the engine's own mods (the repository's mods/, today m28-variant) before a game starts, so a game played there names
-// a location no init file mounts, and its playback here ran without that mod (its hooks missing: Chris's big-test game
+// a location no init file mounts, and its playback here ran without that mod (its hooks missing: the big-test game
 // of 2026-11-01, the M28 variant). Each such location whose last part is a folder of the engine's own mods (--our-mods,
 // else beside the program or one folder up, as moho64ui looks) with a mod_info.lua is mounted there, before the
 // session starts. A location the file system already holds is left as it is (the vault's mods, the original's).

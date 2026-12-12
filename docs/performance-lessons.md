@@ -2,8 +2,8 @@
 
 **For:** all four tracks (engine, renderer, interface, visuals).
 **Status:** guidance, not a task list to do all at once. Each track picks up its section when its current work
-allows. Written by Chris (2026-10-16); committed by the engine track with three corrections (B7, section 7's
-texture tiers, the request flow). Chris, 2026-10-16: the engine's part starts after the 13 tick-matched replays
+allows. Written by (2026-10-16); committed by the engine track with three corrections (B7, section 7's
+texture tiers, the request flow). 2026-10-16: the engine's part starts after the 13 tick-matched replays
 are identical, as part of the talk on what comes next (multiplayer replays and a two-copies lockstep harness,
 then multithreading).
 **Read by:** each track reads sections 2, 3 and 8 and its own (renderer 5, interface 6, visuals 7) and tells the
@@ -65,7 +65,7 @@ baseline first, then re-record after any performance work.
 | B5 | 10,000 vs 10,000 air fight | Combat plus particles and projectiles |
 | B6 | Large naval engagement (e.g. 2,000 ships) | Naval and torpedo paths |
 | B7 | Late-game skirmish save (30+ minutes, 1,500+ units) loaded and run 3,000 ticks | Realistic late game. **Needs save / load, which is not built yet** (it comes after the known gaps and the classic AIs); until then, a long AI game played up to that point stands in |
-| B8 | Order latency: select 50, 100, 500, 2,000 units, issue a move, measure ticks and milliseconds until every unit has a path and is moving | Chris's goal: big selections must respond fast |
+| B8 | Order latency: select 50, 100, 500, 2,000 units, issue a move, measure ticks and milliseconds until every unit has a path and is moving | the goal: big selections must respond fast |
 
 **Metrics for every run:**
 - Sim: ms per tick (mean, p50, p95, p99), ticks per second, game-speed multiple, peak RAM.
@@ -74,7 +74,7 @@ baseline first, then re-record after any performance work.
 - Render (windowed runs): FPS, CPU frame ms, GPU frame ms, VRAM, draw calls, triangles, particle count.
 - B8: latency per selection size.
 
-The built-in debugger/profiler (Chris's requirement: how long every function and system takes, pinpointing hiccups)
+The built-in debugger/profiler (the requirement: how long every function and system takes, pinpointing hiccups)
 is the measuring tool. Add a toggleable **stats overlay** (FPS, CPU/GPU ms, RAM, VRAM, sim ms/tick, Lua share) for
 windowed runs.
 
@@ -192,7 +192,7 @@ The pattern that keeps determinism: **compute in parallel, commit serially in a 
 ### 4.5 Large selections (B8)
 - Measure command-to-movement latency for 50 to 2,000 units.
 - Formation layout, path requests and the path queue are the likely costs. Fix inside exactness first; anything that
-  would change order or timing versus the original goes to Chris as a decision.
+  would change order or timing versus the original goes to the tester as a decision.
 
 ### 4.6 Networking (later, after local play)
 Noted from their design, for when multiplayer comes back into scope:
@@ -265,11 +265,11 @@ to be evaluated at the very end (section 8) without touching the other two.
 Huge battles depend on asset budgets as much as code:
 - **LODs are mandatory** for every remastered model: LOD0 to LOD3 (or more), with triangle budgets per unit class
   (e.g. T1 small, T3 medium, experimentals large). Record the budgets in the visuals docs.
-- **Textures: a question for Chris, not a rule yet.** The proposal: a 4K main set and 8K as an optional "ultra" tier,
+- **Textures: a question for the tester, not a rule yet.** The proposal: a 4K main set and 8K as an optional "ultra" tier,
   every texture mipmapped and block-compressed (BC7 for colour, BC5 for normal maps). Today's sets are 2K to 4K
   (DXT1 / DXT5); the renderer reads BC7 (DX10 header) and BC5 normal maps (units, decals, ground layers; render
   a922379, docs/render-answers.md). The
-  tiers and formats are decided by Chris with the visuals track, ideally in the refinement phase where texture
+  tiers and formats are decided by the tester with the visuals track, ideally in the refinement phase where texture
   upgrades are already on the list.
 - **Materials:** reuse shared materials per faction so instancing can batch units together.
 - **Effects designed for GPU particles (5.3):** texture atlases, sensible particle counts, and minimal large
@@ -300,7 +300,7 @@ Not now. Once the game is complete and D3D12 and Vulkan are finished:
 | Engine | Build benchmarks B1-B8 and record baselines; instrument the Lua vs C++ split; start `docs/parallelism.md`; then the cheap Lua steps from 4.2a (dispatch, fast paths, binding crossings) |
 | Renderer | Stats overlay; GPU particles; parallel command recording; instancing and icon cutover |
 | Interface | Measure UI cost at 2,000+ selected; batch minimap and icons; selection and input latency |
-| Visuals | LOD budgets; the texture question (section 7) to Chris; `--crowd` scale test per unit |
+| Visuals | LOD budgets; the texture question (section 7) to the tester; `--crowd` scale test per unit |
 
-Anything that would change sim results, or trade exactness for speed, goes to Chris as a decision. It is never done
+Anything that would change sim results, or trade exactness for speed, goes to the tester as a decision. It is never done
 silently.

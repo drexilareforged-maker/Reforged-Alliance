@@ -352,6 +352,12 @@ bool UserState::BuildSite(const std::string& blueprint, const float at[3], float
   return sim && moho::BuildSiteOf(*sim, blueprint, at, site, canBuild);
 }
 
+bool UserState::TerrainHeights(float x, float z, float* terrain, float* surface) {  // [engine]
+  if (!config_.liveSim) return false;
+  auto snap = config_.liveSim->snapshots().Placement();
+  return snap && moho::TerrainHeightsAt(*snap, x, z, terrain, surface);
+}
+
 bool UserState::Reclaimable(const float at[3], float within, ReclaimableView* out, uint32_t armyMask) {
   if (!config_.liveSim) return false;
   if (auto snap = config_.liveSim->snapshots().Reclaim()) return moho::ReclaimableAt(*snap, at, within, out, armyMask);
@@ -568,7 +574,7 @@ void UserState::Frame(double seconds) {
   // at 0x8d1c2e). So a control a script thread makes has had its first OnFrame before it is first drawn. FAF's ping
   // arrow (offscreenmarkerindicator.lua: a button laid over the whole world view until its first OnFrame places it
   // at the view's edge or hides it) flashed over the whole screen for a frame when the threads ran after the frame
-  // updates (Chris's snapshot test, 2026-10-25, item 15). Our beats and their OnSync come after the frame is drawn
+  // updates (the snapshot test, 2026-10-25, item 15). Our beats and their OnSync come after the frame is drawn
   // (GameSession::Advance), which is the same cycle. INFERRED: the chat and the console's lines where the session's
   // frame hands them over, before the threads.
   AdvanceCameras(state_->L(), static_cast<float>(seconds));

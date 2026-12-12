@@ -300,7 +300,7 @@ void Characterise(UnitRating& r, float ref) {
   const float rangeF = std::clamp(dmath::Pow(std::max(mr, 1.0f) / 18.0f, 0.25f), 0.7f, 1.8f);
   const float speedF = r.move == kMoveStatic ? 0.8f : std::clamp(dmath::Pow(std::max(r.speed, 0.1f) / 3.4f, 0.15f), 0.8f, 1.25f);
   // versatility: a quarter of what it can do against air (a surface unit) or against the ground (an aircraft whose
-  // main target is air) (Chris: the Ythotha, a more versatile GC, rates above it)
+  // main target is air) (the Ythotha, a more versatile GC, rates above it)
   const int other = r.move == kMoveAir ? (t == kVsAir ? kVsGround : kVsAir) : kVsAir;
   r.threat = hi > 0 ? (0.75f * hi + 0.25f * lo) * rangeF * speedF + (other != t ? 0.25f * r.value[other] : 0.0f) : 0;
   // (single / group of the old list columns: value[t] and valueGroup[t] stay for the per-target-type tables)
@@ -337,7 +337,7 @@ struct RatingsState {
   std::vector<UnitRating> byEntity;  // by entity index (invalid for non-units)
   float ref = std::sqrt(kRefDps * kRefHealth);
   bool refFromRules = false;
-  // Chris's "A beats B" (Remastered.AISetBeats): A's dps against B in the battle estimate x the factor; by entity
+  // the "A beats B" (Remastered.AISetBeats): A's dps against B in the battle estimate x the factor; by entity
   // indices (an ordered map: never walked to decide anything, only looked up)
   std::map<std::pair<int, int>, float> beats;
 };
@@ -491,7 +491,7 @@ struct Memo {
   bool diedSeen = false;  // (2026-11-14) the unit died while the army saw it (SeenDead below)
 };
 
-// (2026-11-14, Chris's test of 13 November: "when a greater threat is killed there is a minor lag before it attacks")
+// (2026-11-14, the test of 13 November: "when a greater threat is killed there is a minor lag before it attacks")
 // What an army saw die: a mobile enemy unit in its sight (vision or omni) at one index build and dead or gone at the
 // next. The memory above kept such a unit for kMemoryMobile beats, fading, as if it had only walked out of sight. The
 // counts below sum, from the session's start, what was so seen to die (its rating against ground as the index counted
@@ -775,7 +775,7 @@ void IndexBeat(Sim& sim) {
 
 namespace {
 
-// The two reference enemies of the lists' build-value columns (Chris, decision 11): a group of 3 Galactic Colossi and
+// The two reference enemies of the lists' build-value columns (the tester, decision 11): a group of 3 Galactic Colossi and
 // a spam of 60 UEF T1 tanks (empty when the rules lack them)
 struct BuildRefs {
   std::vector<ForceStack> gc, t1;
@@ -800,7 +800,7 @@ bool WriteRatingList(const RatingsState& st, const std::string& path, const std:
   std::fprintf(f, "#   fights 3 Galactic Colossi / 60 UEF T1 tanks (battle estimate from the longer range; 20 = a clean win)\n");
   std::fprintf(f, "# label = tier + domain + threat: T1 T2 T3, T4 experimental, C commander; G ground, A air, N naval, S structure,\n");
   std::fprintf(f, "#   X experimental; a '*': the tier was guessed from the mass (the last column says why)\n");
-  std::fprintf(f, "# range class short < 30, medium < 60, long < 150, strategic; fix = Chris's multiplier (1.0 until corrected)\n");
+  std::fprintf(f, "# range class short < 30, medium < 60, long < 150, strategic; fix = the multiplier (1.0 until corrected)\n");
   std::fprintf(f, "%-11s %-11s %-8s %-26s %6s %6s %5s | %3s %7s %5s %5s | %5s %5s %5s %5s %5s %5s %5s | %7s | %6s %6s %6s | %-11s %-9s %-22s | %4s | %s\n",
                "label", "id", "faction", "name", "mass", "health", "shld", "tgt", "dps", "range", "speed", "gT1", "gT2",
                "gT3", "sT1", "sT2", "sT3", "sX", "THREAT", "perMas", "bv GC", "bv T1", "anti", "range", "roles", "fix",
@@ -828,7 +828,7 @@ int FactionOrder(const std::string& f) {
 }  // namespace
 
 // MOHO64_AI_RATINGS=<file>: <file> lists every unit (mods too) by domain, tier, rating; <file> with "_stock" before
-// its extension lists the game's own units only (no mod's), by faction, tier, domain, rating: the list Chris tunes first.
+// its extension lists the game's own units only (no mod's), by faction, tier, domain, rating: the list the tester tunes first.
 bool WriteRatings(Sim& sim, const std::string& path) {
   RatingsState& st = Ratings(sim);
   std::vector<const UnitRating*> all, stock;
@@ -969,7 +969,7 @@ BattleResult EstimateBattle(const std::vector<ForceStack>& ours, const std::vect
     return v;
   };
   // One weapon's dps on one enemy unit kind: HitShare on its real health and shield (grouped below 3,000), indirect
-  // fire at half against a mobile target (shells in flight miss what moves: kIndirectVsMobile), x Chris's fix^2 and
+  // fire at half against a mobile target (shells in flight miss what moves: kIndirectVsMobile), x the fix^2 and
   // his "A beats B" factor
   constexpr float kIndirectVsMobile = 0.5f;
   auto dpsOn = [&](const Stack& s, const UnitRating::Weapon& w, const Stack& e) {
@@ -999,7 +999,7 @@ BattleResult EstimateBattle(const std::vector<ForceStack>& ours, const std::vect
   // - a stack that cannot hurt the other side (anti-air against land, engineers, structures) stays where it is;
   // - indirect fire counts at kIndirectVsMobile only against a stack that moved in the last step: shells in flight
   //   miss what walks, and hit what stands (the bench's artillery against standing armies).
-  // The rest (what fights first, the front's room, shields, reinforcements, Chris's corrections) is as before.
+  // The rest (what fights first, the front's room, shields, reinforcements, the corrections) is as before.
   const float d0 = startDistance >= 0 ? startDistance : std::max(reach(0), reach(1));
   std::vector<float> pos[2];
   std::vector<char> moved[2];
@@ -1199,7 +1199,7 @@ void PushRating(lua_State* L, const UnitRating& r) {
                        : !std::strcmp(what, "range")    ? r.range
                        : !std::strcmp(what, "rating")   ? r.value
                                                         : r.valueGroup;
-    const float k = (src == r.value || src == r.valueGroup) ? r.fix : 1.0f;  // (Chris's correction on the ratings)
+    const float k = (src == r.value || src == r.valueGroup) ? r.fix : 1.0f;  // (the correction on the ratings)
     for (int t = 0; t < kTargets; ++t) SetNum(L, kTargetNames[t], src[t] * k);
     if (src == r.value) {  // rating.group = {t1, t2, t3}, rating.single = {t1, t2, t3, x} (decision 12; main target)
       for (int g = 0; g < 2; ++g) {
@@ -1311,7 +1311,7 @@ int l_AIZoneForces(lua_State* L) {
 // Remastered.AIZoneTargets(army, zone) -> {{x, z, mass, structure [, unknown]}, ...}: the enemy units the army knows in
 // the zone (as the index counts them: held blips of units it has seen, then its memory; since 2026-11-04 the contacts of
 // unknown type too, with mass 0 and unknown = true, in the order the index met them),
-// in the index's order. Where an attack aims (2026-11-03, Chris's big test: an attack-move to the zone's centre left
+// in the index's order. Where an attack aims (2026-11-03, the big test: an attack-move to the zone's centre left
 // the army standing there while the enemy's structures stood beyond its weapons' reach).
 int l_AIZoneTargets(lua_State* L) {
   Sim& sim = *Sim::From(L);
@@ -1340,7 +1340,7 @@ int l_AIZoneTargets(lua_State* L) {
 
 // Remastered.AIZoneSummary(army) -> {name = {v per zone, ...}, ...}: the numbers of AIZoneForces that the operations'
 // front reads, for every zone at once, as arrays by zone id (2026-11-03, perf: AIZoneForces made ~17 Lua tables a
-// zone, and the front asked it for every zone each think - 12% of our AI's Lua time in Chris's 4v4). The same sums in
+// zone, and the front asked it for every zone each think - 12% of our AI's Lua time in the 4v4). The same sums in
 // the same order as AIZoneForces (land = land + hover + amphibious), so the same numbers. Names: <side><Domain><What>,
 // side own / ally / enemy, domain Land / Air / Naval / Structure, what Ground (rating against ground), Count, Mass,
 // MaxRange; and ownEconomyMass, enemyEconomyMass.
@@ -1677,7 +1677,7 @@ int l_AIRandom(lua_State* L) {
   return 1;
 }
 
-// Remastered.AISetRatingFix(blueprintId, multiplier): Chris's correction of a unit's rating (sets, does not multiply:
+// Remastered.AISetRatingFix(blueprintId, multiplier): the correction of a unit's rating (sets, does not multiply:
 // calling it twice with the same number changes nothing)
 int l_AISetRatingFix(lua_State* L) {
   Sim& sim = *Sim::From(L);
@@ -1694,7 +1694,7 @@ int l_AISetRatingFix(lua_State* L) {
   return 0;
 }
 
-// Remastered.AISetBeats(idA, idB, factor): Chris's "A beats B": A's dps against B in the battle estimate x factor
+// Remastered.AISetBeats(idA, idB, factor): the "A beats B": A's dps against B in the battle estimate x factor
 int l_AISetBeats(lua_State* L) {
   Sim& sim = *Sim::From(L);
   const BlueprintInfo* a = sim.blueprints().Find(luaL_checkstring(L, 1));

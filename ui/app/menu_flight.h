@@ -1,4 +1,4 @@
-// The main menu's flight (ours, not the original's: Chris approved it on 2026-11-08; docs/ui-menuflight.md): behind
+// The main menu's flight (ours, not the original's: the tester approved it on 2026-11-08; docs/ui-menuflight.md): behind
 // the main menu a camera flies over Seton's Clutch Remastered while a staged battle plays there, UEF against Cybran,
 // experimentals and then a nuke, and starts over. The battle is an ordinary simulation of the engine's, run here beside
 // the front end and apart from the game's session (GameSession's sim_ never sees it): its own scenario and script

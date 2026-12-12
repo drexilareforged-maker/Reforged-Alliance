@@ -455,7 +455,7 @@ float CloudFieldBroken(float2 q) {
 float CloudFrom(float field) { return saturate((field - lerp(0.75, 0.2, skyClouds.x)) * 5); }
 // [sunlight] How much of a place on the clouds' underside lies under a heap (0..1, soft over cloudDrift.z of the broken
 // field either side of the value that leaves the cover's share of the ground in shadow).
-// ([cloudmix2] Chris, 2026-11-09: with the clouds' Mixed layout - cloudDrift.x above 1 - the field raised in some wide patches
+// ([cloudmix2] 2026-11-09: with the clouds' Mixed layout - cloudDrift.x above 1 - the field raised in some wide patches
 // and lowered in others, as the volumetric clouds' cover is (clouds.cpp, Coverage): the shadows come in groups with clear
 // ground between, in a fair sky too)
 float DriftHeaps(float2 q) {
@@ -524,9 +524,9 @@ float3 MistColor() { return AirColor() * 0.75; }
 // 48 and 17 world units). [weather] `footprint`: how wide a place it is read for (world units; 0 a point). A size of noise
 // much smaller than the place read is taken at its mean, eased out from a quarter of its size up to three fifths: the
 // light in the air reads them once a cell of its volume (some 24 pixels at 4K, 9 world units from the strategic zoom),
-// and the smallest, read at a single point of each cell and blended between cells, showed as a pattern of blocks (Chris's
+// and the smallest, read at a single point of each cell and blended between cells, showed as a pattern of blocks (the tester's
 // snapshot test, 2026-10-25: "pixelated clouds" over the sea in the morning's mist). Read for a point: as before.
-// [mistpatch] (World::mistPatches; Chris's second test, 2026-11-04: "Fog has gotten better but its still too grey it should be
+// [mistpatch] (World::mistPatches; the second test, 2026-11-04: "Fog has gotten better but its still too grey it should be
 // more like a mist like not every single inch of the map needs it") Where the low fog lies: wide patches (two sizes of slow
 // noise, some 250 and 110 world units, drifting a twentieth as fast as the clouds), clear air between them: 1 inside a
 // patch, 0 between, soft over some tens of units at its edge. Its field's edge at mistMore.z: at 0.5 some two fifths of the
@@ -608,7 +608,7 @@ float4 AirBetween(float4 from, float4 into, float share) {
 // [weather] The volume read across the picture by a cubic B-spline over the four by four columns round the place (in four
 // filtered reads, each weighted between two columns as the spline's weights split), along its depth as before. Read
 // straight between the columns, the light in the air changed its slope at every column, and the mist and fog seen from
-// far up showed the cells as soft blocks (some 24 pixels at 4K; Chris's "pixelated clouds", 2026-10-25). Not for the
+// far up showed the cells as soft blocks (some 24 pixels at 4K; the "pixelated clouds", 2026-10-25). Not for the
 // air's own haze alone (`smooth` off: clear air, as before), where nothing changes fast across the picture; only in the
 // passes that ask for it (AIR_SMOOTH: the ground's and the water's).
 float4 AirVolumeRead(float2 uv, float layer, float2 cells, bool smooth) {
@@ -697,7 +697,7 @@ float3 HorizonHaze(float3 d) {
   return c;
 }
 // What the world beyond the map's edge goes over into far out: the far distance's colour greyed
-// and dimmed (Chris, 2026-10-14: "instead of bright white clouds maybe like its just greyed out").
+// and dimmed (2026-10-14: "instead of bright white clouds maybe like its just greyed out").
 float3 BeyondGrey(float3 c) {
   if (skyExtra.w > 0.5) return c;  // (cinecam: a cinematic camera's far distance is the horizon's own haze, World::Begin)
   return dot(c, float3(0.3, 0.6, 0.1)) * float3(0.50, 0.52, 0.55);
@@ -706,7 +706,7 @@ float3 BeyondGrey(float3 c) {
 float3 SkyAmbient(float3 n) {
   return lerp(skyHorizon.rgb * 0.3, skyZenith.rgb * 0.8 + skyHorizon.rgb * 0.2, saturate(n.y * 0.5 + 0.5));
 }
-// (sky) The far sea (the view's beyondSea; Chris, 2026-10-20, of the strategic view's far edges: "have it be the map
+// (sky) The far sea (the view's beyondSea; 2026-10-20, of the strategic view's far edges: "have it be the map
 // instead ... vs white bars"): along `d` (unit length, down), where the line of sight meets the sea past the world beyond
 // the edge, the sea as the map's deep water looks (water.cpp's modern water: its own deep navy in the light that falls on
 // it, its mirror of the sky, darker under the drifting clouds' shadows), dimmed and greyed as the world beyond the edge

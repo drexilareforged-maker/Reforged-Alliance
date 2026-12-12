@@ -281,3 +281,52 @@ do
         return HandleEventBeforeTurn(self, event)
     end
 end
+
+-- [ui3] (ours, 2026-12-12; ui.md F-ui-086) The bomber's flying height under the cursor, in a Reforged game
+-- (/moho64ui/reforged/planeheight.lua; the Options' Plane Height Indication): with one bomber selected, a ring on the
+-- ground, a sphere at its flying height and small spheres between. Pictures only.
+do
+    local OnUpdateCursorBeforeHeight = WorldView.OnUpdateCursor
+    WorldView.OnUpdateCursor = function(self)
+        OnUpdateCursorBeforeHeight(self)
+        if self._cameraName == 'MiniMap' then return end
+        local ok, err = pcall(function() import('/moho64ui/reforged/planeheight.lua').Update(self) end)
+        if not ok then WARN("plane height: " .. tostring(err)) end
+    end
+
+    local HandleEventBeforeHeight = WorldView.HandleEvent
+    WorldView.HandleEvent = function(self, event)
+        if event.Type == 'MouseExit' then pcall(function() import('/moho64ui/reforged/planeheight.lua').Hide() end) end
+        return HandleEventBeforeHeight(self, event)
+    end
+
+    local OnDestroyBeforeHeight = WorldView.OnDestroy
+    WorldView.OnDestroy = function(self)
+        pcall(function() import('/moho64ui/reforged/planeheight.lua').Hide() end)
+        return OnDestroyBeforeHeight(self)
+    end
+end
+
+-- [wireup] (ours, 2026-12-12; ui.md F-ui-085) The water depth under the cursor, in a Reforged game (/moho64ui/reforged/waterdepth.lua;
+-- the Options' Water Depth Indication): a mark on the sea floor and small spheres between it and the surface. Pictures only.
+do
+    local OnUpdateCursorBeforeDepth = WorldView.OnUpdateCursor
+    WorldView.OnUpdateCursor = function(self)
+        OnUpdateCursorBeforeDepth(self)
+        if self._cameraName == 'MiniMap' then return end
+        local ok, err = pcall(function() import('/moho64ui/reforged/waterdepth.lua').Update(self) end)
+        if not ok then WARN("water depth: " .. tostring(err)) end
+    end
+
+    local HandleEventBeforeDepth = WorldView.HandleEvent
+    WorldView.HandleEvent = function(self, event)
+        if event.Type == 'MouseExit' then pcall(function() import('/moho64ui/reforged/waterdepth.lua').Hide() end) end
+        return HandleEventBeforeDepth(self, event)
+    end
+
+    local OnDestroyBeforeDepth = WorldView.OnDestroy
+    WorldView.OnDestroy = function(self)
+        pcall(function() import('/moho64ui/reforged/waterdepth.lua').Hide() end)
+        return OnDestroyBeforeDepth(self)
+    end
+end

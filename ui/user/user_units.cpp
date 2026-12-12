@@ -38,6 +38,7 @@
 #include "user/events.h"
 #include "user/keymap.h"
 #include "user/user_state.h"
+#include "maui/clipboard.h"  // [engine] (moho64ui_CopyToClipboard)
 
 namespace moho::ui {
 namespace {
@@ -432,7 +433,7 @@ int l_GetSelectedUnits(lua_State* L) {
 // IsMobile, 0x8c053b) set the flag (0x8c0569); in "POD" (0x8c0562) clears it again (0x8c056f), not
 // in it keeps it (0x8c056d); a set flag is false (0x8c059c). (Until 2026-11-03 ours had the POD test
 // the other way round: no docked drone of a commander, support commander or Kennel could be
-// selected, not by the drone buttons either, and cargo could; Chris's big test of 2026-11-01.) The
+// selected, not by the drone buttons either, and cargo could; the big test of 2026-11-01.) The
 // original asks only +0x1a2, the unit's parent pointer: UnitView::attached. Used by the scripts'
 // SelectUnits and AddSelectUnits, and through CanSelectUnit by the mouse.
 bool Moves(lua_State* L, const UserUnit* u);  // (below: its blueprint's motion type one of the eight of moving)
@@ -903,13 +904,70 @@ int l_GetIdleEngineers(lua_State* L) {
   PushUnitList(L, list, true);
   return 1;
 }
+// GetIdleFactories([withMobileFactories]): the idle factories that are structures. [engine] (2026-12-12, builder engine;
+// F-ui-066) With a true argument, also the idle mobile factories, in the same focus order: a Vanilla game's mobile
+// experimental factories themselves (FACTORY and EXPERIMENTAL: the Fatboy, the Atlantis), and a Reforged game's
+// factories carried by their mobile factory (the mobile-factories package's <id>f, attached to the unit, which the
+// plain call leaves out as attached). Without an argument, as before (the stock interface's call).
 int l_GetIdleFactories(lua_State* L) {
+  const bool mobileToo = lua_toboolean(L, 1) != 0;
   std::vector<UserUnit*> list, structures;
-  IdleFocusUnits(L, "FACTORY", {}, &list);
-  for (UserUnit* u : list)
-    if (InCategory(L, u, "STRUCTURE")) structures.push_back(u);
+  if (!mobileToo) {
+    IdleFocusUnits(L, "FACTORY", {}, &list);
+    for (UserUnit* u : list)
+      if (InCategory(L, u, "STRUCTURE")) structures.push_back(u);
+  } else {
+    FocusUnits(L, "FACTORY", [](const UserUnit& u) { return !u.view.beingBuilt && u.view.queueLength == 0; }, &list);
+    for (UserUnit* u : list)
+      if ((!u->view.attached && InCategory(L, u, "STRUCTURE")) || u->view.attached || InCategory(L, u, "EXPERIMENTAL"))
+        structures.push_back(u);
+  }
   PushUnitList(L, structures, true);
   return 1;
+}
+
+// [engine] (2026-12-12, builder engine) Calls for the interface's own scripts (new: the stock interface asks none).
+// moho64ui_TerrainHeightAt(x, z): the ground's and the surface's height there, as the sim's GetTerrainHeight /
+// GetSurfaceHeight answered at the last sync point; nil off the map or before the first copy (F-ui-085: water depth =
+// surface - ground).
+int l_TerrainHeightAt(lua_State* L) {
+  float t = 0, s = 0;
+  if (!UserState::From(L)->TerrainHeights(static_cast<float>(luaL_checknumber(L, 1)), static_cast<float>(luaL_checknumber(L, 2)), &t, &s)) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lua_pushnumber(L, t);
+  lua_pushnumber(L, s);
+  return 2;
+}
+// moho64ui_BuildSiteAt(blueprintId, {x, y, z}): where a structure ordered there would stand and whether it may: the
+// cursor's own placement test (UserState::BuildSite) -> x, y, z, mayBuild; nil for a blueprint that is no unit.
+int l_BuildSiteAt(lua_State* L) {
+  const std::string id = luaL_checkstring(L, 1);
+  luaL_checktype(L, 2, LUA_TTABLE);
+  float at[3];
+  for (int i = 0; i < 3; ++i) {
+    lua_rawgeti(L, 2, i + 1);
+    at[i] = static_cast<float>(lua_tonumber(L, -1));
+    lua_pop(L, 1);
+  }
+  float site[3];
+  bool free = false;
+  if (!UserState::From(L)->BuildSite(id, at, site, &free)) {
+    lua_pushnil(L);
+    return 1;
+  }
+  for (int i = 0; i < 3; ++i) lua_pushnumber(L, site[i]);
+  lua_pushboolean(L, free);
+  return 4;
+}
+// moho64ui_CopyToClipboard(text): the text to the system clipboard (F-ui-143: a chat line copied). Nothing is read
+// back: the scripts get no way to read the clipboard.
+int l_CopyToClipboard(lua_State* L) {
+  size_t n = 0;
+  const char* t = luaL_checklstring(L, 1, &n);
+  moho::ui::CopyToClipboard(std::string(t, n));
+  return 0;
 }
 
 // GetUnitCommandData(units): what the selected units can do, as the orders and construction panels
@@ -1455,7 +1513,7 @@ void NoteIssued(lua_State* L, const std::vector<uint32_t>& ids, const StreamIssu
   // first (SyncsOwed). It was "a beat running now: 2, else 1" until 2026-11-03, which came short whenever the beat
   // had finished on its thread but its sync was not given yet, as after every wait for it (this order's own OwnIds
   // waited so until it read the sync's copies): the change went with the beat before the order's, whose queue lacks
-  // it, so a factory's new entry showed, went for a beat and came back (Chris's big test 2026-11-01, item 7: the
+  // it, so a factory's new entry showed, went for a beat and came back (the big test 2026-11-01, item 7: the
   // queue's icon flickered).
   const int owed = user->config().syncsOwed ? user->config().syncsOwed() : 0;
   const uint64_t firstSync = user->syncCount + static_cast<uint64_t>(owed) + 1;
@@ -1747,7 +1805,7 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
   // With Shift, the original decides for the whole selection (0x81e050, called at 0x820bd7 and 0x820ced): ONE unit
   // whose queue ends in a Patrol (0x10) or a FormPatrol (0x12) and every unit gets the new point alone; a patrol's
   // first point is otherwise the place of the last queued order of the last unit that has one, the mean of the
-  // units' places only when none has. (OURS, Chris 2026-11-09: decided PER UNIT. The units whose queue ends in a
+  // units' places only when none has. (OURS, 2026-11-09: decided PER UNIT. The units whose queue ends in a
   // patrol (patrolEnds) get the new point alone; the others get a first point too, by the same rule among
   // themselves (startEnd, else startMean). In the original a unit without a patrol, selected beside one that has
   // one, got a single patrol point: a patrol of one place. A selection of one kind behaves as the original's.)
@@ -2563,7 +2621,7 @@ bool IssuePlain(lua_State* L, const std::vector<UserUnit*>& list, const std::str
   std::vector<uint32_t> ids;
   std::vector<UserUnit*> units;
   OwnIds(L, list, &ids, &units);
-  // Ours (an improvement on the original and FAF, Chris's second test 2026-11-04: two T2 HQ upgrades queued in one
+  // Ours (an improvement on the original and FAF, the second test 2026-11-04: two T2 HQ upgrades queued in one
   // factory): an upgrade behind the queue goes only to the units whose queue holds no upgrade to that blueprint yet.
   // FAF's IssueUpgradeOrders (construction.lua) issues the whole chain from the unit's own blueprint (T3 HQ: the T2
   // step too), and the simulation refuses a repeat only when the queue's last order is that upgrade (0x6f0126, ours
@@ -2790,7 +2848,7 @@ void InfoPair(lua_State* L, int listIdx, const char* key, const std::string& val
 }
 // unit:ProcessInfo(key, value): the same for one unit, with the key and value the script names
 // (the construction panel's infinite-build button: 'SetRepeatQueue', 'true' | 'false'; FAF's
-// external factories: 'SetPaused'). It was a placeholder that did nothing until Chris,
+// external factories: 'SetPaused'). It was a placeholder that did nothing until the tester,
 // 2026-10-13: "infinite build for factories doesn't work when I click it then click on a unit
 // to infinite build it turns off": the simulation never heard of the switch, so the panel read
 // it back as off when it was next laid out.
@@ -2938,7 +2996,7 @@ int l_IssueDockCommand(lua_State* L) {
     IssueToUnits(L, ids, d, clear);
     // The script hears of it as of every order issued for the player (OnCommandIssued, 0x8b0599): FAF's commandmode
     // has no mesh of its own for a Dock order and flashes its default blips at the target's place, the platform's:
-    // one flash at each platform the aircraft go to. (Left out until 2026-11-14; Chris's test of 11-13: "yellow icon
+    // one flash at each platform the aircraft go to. (Left out until 2026-11-14; the test of 11-13: "yellow icon
     // that shows where the units are docking doesn't appear ... it flashes briefly to let you know where the air units
     // are landing. Shift doesn't need to be held".)
     std::vector<UserUnit*> units;
@@ -3309,7 +3367,7 @@ const UserUnit::StatCopy& StatOf(lua_State* L, const UserUnit* u, const std::str
 // the simulation for the interface to read), so the panels see what the simulation set last: FAF's unit view shows
 // HitpointsRegeneration, which Unit.lua's OnCreate sets to the
 // blueprint's Defense.RegenRate and SetRegen to what veterancy or an aura makes of it; VetLevel, VetExperience,
-// ReclaimedMass the same way. (Until 2026-10-20 this gave the default for every name: "+0/s" for every unit, Chris's
+// ReclaimedMass the same way. (Until 2026-10-20 this gave the default for every name: "+0/s" for every unit, the tester's
 // playthrough of 2026-10-19.) The answer: {Value = v} (STAT_GetLuaTable 0x41b390 fills more, by the item's own slot 1,
 // and `Children`; the scripts read Value). A name the simulation keeps nothing under: {Value = default}, 0 without
 // one, as before. NOT as the original: without a default it finds no item and gives nil (0x8bf080: GetItem(name,
@@ -3431,7 +3489,7 @@ int RolloverInfoNow(lua_State* L) {
     // maxHealth), and whose entity id is a blip's (+0x44 & 0xf0000000 == 0x30000000, 0x842287): every number is 0
     // (0x842556 .. 0x842631: kills, the economy, the silos, fuelRatio, shieldRatio, workProgress), and neither
     // userUnit nor entityId is set; armyIndex, teamColor and a custom name follow as for a unit. Nothing live: the
-    // game's panel shows its name, its owner and its type line (Chris's reference picture). INFERRED: the blip's focus
+    // game's panel shows its name, its owner and its type line (the reference picture). INFERRED: the blip's focus
     // (+0x218 / +0x210 at 0x8429eb, 0x842a44) is none, so no `focus` / `focusUpgrade`.
     lua_newtable(L);
     auto num = [&](const char* key, lua_Number v) {
@@ -4256,7 +4314,7 @@ int l_ClearSessionExtraSelectList(lua_State* L) {
 // for every unit without a focus army (Unit::UpdateVisibility 0x6abc30); every other army's units reach the interface
 // as recon blips, whose unit data never carries a queue. So: the focus army's build orders (an observer's: every
 // army's), never an ally's or an enemy's. (Ours before drew the outline round every standing building of any army,
-// fog or not: Chris, 2026-10-25, "the outline (blue construction box) of what enemies are building is visible".)
+// fog or not: 2026-10-25, "the outline (blue construction box) of what enemies are building is visible".)
 // The order's units walked here are the interface's units with orders; at most 600 sites (ours, for the cost).
 void BuildOrderSitesForWorld(lua_State* L, std::vector<WorldGhost>* out) {
   UserState* user = UserState::From(L);
@@ -4330,7 +4388,7 @@ bool AdjacencyBonus(lua_State* L, uint32_t unit, const std::string& blueprint) {
 
 // A building's site against the buildings ordered and not begun. The simulation refuses a site
 // that meets a standing building's ground (skirt against skirt); what is only ordered it does
-// not know as ground taken, so two buildings could be ordered into one another (Chris,
+// not know as ground taken, so two buildings could be ordered into one another (the tester,
 // 2026-10-13: two queued power generators half over each other). The original's preview is
 // red there. INFERRED where the original tests it (its interface, by the build orders it
 // shows); the rectangles are those of the guide (BuildSpacingOf), edges may touch.
@@ -4391,7 +4449,7 @@ void SelectionForWorld(lua_State* L, std::vector<uint32_t>* ids, std::vector<Wor
     }
   }
   // A building ordered and not begun shows where it will stand, whether its builder is selected
-  // or not (Chris, 2026-10-13: as the original game shows them; the original's own rule is not
+  // or not (2026-10-13: as the original game shows them; the original's own rule is not
   // read). The one being built is there itself: the first order of a unit that has something it
   // works on. Worked out once a beat, over all of the player's units that have orders, and again when an order is
   // given or taken out (NoteIssued, the removals).
@@ -4525,7 +4583,7 @@ void BuildOrderGraph(lua_State* L, Sim& sim, UnitStore& store, OrderGraph& g) {
   // there is none); an ally's or an enemy's unit reaches the interface as a recon blip (ReconBlip::UpdateVisibility
   // 0x5bee40), whose unit data (blip+0x298) is refreshed by 0x5bf810 (its place, layer, a few flags), never its queue;
   // and the commands themselves are published only while one of their units is so visible (0x6e8dc0). (Ours before
-  // held its allies' too: Chris, 2026-10-25, "Pressing shift I can see all the actions of allies vs just my own".)
+  // held its allies' too: 2026-10-25, "Pressing shift I can see all the actions of allies vs just my own".)
   const int focus = sim.focusArmy + 1;
   std::map<int, bool> known;
   for (const ArmyView& a : ArmyViews(sim)) known[a.index] = focus < 1 || a.index == focus;
@@ -4900,7 +4958,7 @@ OrderGraph& HoldOrderGraph(lua_State* L, bool held) {
 // --- the path preview ---
 //
 // Read from the FA exe by a helper of the ui chat (2026-10-23; UICommandGraph.cpp). The original has it and never
-// turns it on; here it is the Interface tab's Path Preview (ours, off unless chosen; Chris, 2026-10-23: "try it
+// turns it on; here it is the Interface tab's Path Preview (ours, off unless chosen; 2026-10-23: "try it
 // first ... I want to see it in action first").
 // - When: the command graph's drawing (0x829190, only while Shift is held: the world view's 0x86ed00 -> 0x85af40)
 //   calls 0x82a380 after the legs, the waypoints' icons and the queued buildings' ghosts, before the ETA texts, when
@@ -6551,6 +6609,9 @@ void RegisterUserUnitBindings(lua_State* L) {
   SetGlobal(L, "GetArmyAvatars", l_GetArmyAvatars);
   SetGlobal(L, "GetIdleEngineers", l_GetIdleEngineers);
   SetGlobal(L, "GetIdleFactories", l_GetIdleFactories);
+  SetGlobal(L, "moho64ui_TerrainHeightAt", l_TerrainHeightAt);  // [engine]
+  SetGlobal(L, "moho64ui_BuildSiteAt", l_BuildSiteAt);          // [engine]
+  SetGlobal(L, "moho64ui_CopyToClipboard", l_CopyToClipboard);  // [engine]
   SetGlobal(L, "GetUnitCommandData", l_GetUnitCommandData);
   SetGlobal(L, "GetFireState", l_ListZero);
   SetGlobal(L, "IssueCommand", l_IssueCommand);

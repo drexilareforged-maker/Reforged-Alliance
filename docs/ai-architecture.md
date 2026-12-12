@@ -1,6 +1,6 @@
 # Our own AI: architecture and build plan
 
-Engine docs. Written 2026-10-28 by the engine chat's helper "aicore", from Chris's goals and the design talk's
+Engine docs. Written 2026-10-28 by the engine chat's helper "aicore", from the goals and the design talk's
 decisions ([ai-design-goals.md](ai-design-goals.md)) and the study of how M28 plays ([ai-study-m28.md](ai-study-m28.md),
 section 7). This page says how FA Remastered's own AI is built: its layers, which parts are native C++ and which
 are Lua, how it plugs into the simulation, how it stays deterministic, how it is tested, and the order of the work.
@@ -69,7 +69,7 @@ Runs every 3-5 seconds of game time per brain (team brains share one result, 2.5
   layer chooses a long plan: turtle and build up, plus one or more of nukes, hit-and-run on shields, a staged breach
   (2.2), or game-ender structures. **OPEN:** how long it waits before such a plan, per personality.
 
-**Built in phase 5, first form** (`data/ai/lua/remastered/ai/strategy.lua`; Chris's decision 15): every minute the
+**Built in phase 5, first form** (`data/ai/lua/remastered/ai/strategy.lua`; the decision 15): every minute the
 brain reads the enemy from what its army knows (`Remastered.AIEnemyMix(army, true)`: fair intel and the memory of lost
 contacts, so scouting feeds it) and compares it with itself:
 - **The read:** extractors and their tiers, power, the highest factory tier, the highest unit tier seen, the mobile
@@ -213,7 +213,7 @@ by the battle estimate of that zone (`Remastered.AIZoneEstimate`, 3.2), with our
   - **The enemy's zones** are kept for the engineers (they take no mass point where the enemy is known) and for the
     defences (raided expansions, chokes the enemy was seen beyond).
   - The status line says how many zones the enemy is known in and how many scouts we have.
-- **2026-11-03, armies that sat (Chris's big test: 4v4 on SETONS_R, all seven AIs ours).** His pictures: armies of
+- **2026-11-03, armies that sat (the big test: 4v4 on SETONS_R, all seven AIs ours).** His pictures: armies of
   hundreds piled up at home, no push, a far smaller enemy army not fought, an ally not defended. The game's log: 89
   gathers dropped ("only 23 of 743 reached the staging zone", "nobody reached"), and the probe of the same game
   re-played (all eight ours) found every combat unit carrying 9-21 orders on average (up to 160) by minute 10-20.
@@ -241,7 +241,7 @@ by the battle estimate of that zone (`Remastered.AIZoneEstimate`, 3.2), with our
   - **Unit spam:** land combat units past 25% of the unit cap are no longer made by T1 land factories, past 50% by
     none (`personality.lua` landSoftShare / landHardShare): 500-800 land units an army by minute 25, mostly T1.
   - A new guard already at its post drops the order it had (it had walked on with it).
-  Judge (duels, see section 6): M28 recruit x8 median 23.5 minutes (90% of medians 19.4-25.1; main 22.0, 17.9-25.5), lost per killed 16.7 (10.7-31.9; main 12.6, 8.5-22.4); FAF veteran 40.7 / 38.0 (main 38.1 / 41.2) - even within the spread: the 1v1 duels did not need this, the 4v4 did. The 4v4 (all eight ours, Chris's session and seed, 25 minutes): gathers dropped 16 -> 0, orders queued per unit 21-42 -> 0.8-0.9, land units at minute 25 3,687 -> 2,271 and the share of them near their start 47% -> 26%, mass lost by all armies 58,000 -> 82,000 (more fighting).
+  Judge (duels, see section 6): M28 recruit x8 median 23.5 minutes (90% of medians 19.4-25.1; main 22.0, 17.9-25.5), lost per killed 16.7 (10.7-31.9; main 12.6, 8.5-22.4); FAF veteran 40.7 / 38.0 (main 38.1 / 41.2) - even within the spread: the 1v1 duels did not need this, the 4v4 did. The 4v4 (all eight ours, the session and seed, 25 minutes): gathers dropped 16 -> 0, orders queued per unit 21-42 -> 0.8-0.9, land units at minute 25 3,687 -> 2,271 and the share of them near their start 47% -> 26%, mass lost by all armies 58,000 -> 82,000 (more fighting).
 - **2026-11-04, fog: contacts of unknown type (the coordinator's round, item 2: "fix what fog breaks").** The duels
   already played with fog (see section 6, phase 5's note). A kill probe of the judge set (every death of both armies:
   victim, killer, distance, the killer's shields, whether we saw it; M28 seeds 1001-4004) found 62% of our lost mass
@@ -287,7 +287,7 @@ by the battle estimate of that zone (`Remastered.AIZoneEstimate`, 3.2), with our
 
 ### 2.4 Economy and building
 
-**Built in phase 5** (`brain.lua`, `choices.lua`; Chris's decisions 13 and 14). The economy runs at the same time as
+**Built in phase 5** (`brain.lua`, `choices.lua`; the decisions 13 and 14). The economy runs at the same time as
 scouting, the army and expansion, not one after the other.
 - **Builders**, when idle or after 20 s of assisting (an assist is looked at again so new work is taken), in order:
   1. the first land factory (the commander), then its own zone's mass points in the opening;
@@ -498,18 +498,18 @@ a base and an army.
   not from per-unit special cases, so mod units and our remastered units work without code changes.
 - **Build spots** from the map analysis (3.1) plus the live structure occupancy (the engine's own grids).
 
-- **2026-11-03, the base (Chris's big test: "builds too spread out, should use adjacency and build at the starting
+- **2026-11-03, the base (the big test: "builds too spread out, should use adjacency and build at the starting
   point; sometimes builds too many things at once"):** base sites were taken in each zone's grid order (the zone's
   first row first), so factories and generators stood in rows 30-50 world units from the start's extractors. Now the
   spots of all base zones go nearest first from an anchor - the start, and for power our first factory, so the
   generators ring it (adjacency) - kept per size and anchor (the spots are terrain only). A new base structure other
   than power (and extractors) waits while 2 + one per 20 mass a second of them are being built, unless mass piles up
   (30% of the bar). The 4v4 at minute 6: the structures' mean distance from the start 24-32 world units (main 30-54),
-  the same income. Tried and dropped: the commander's start-zone extractors before its 2 generators (Chris's "factory,
+  the same income. Tried and dropped: the commander's start-zone extractors before its 2 generators (the "factory,
   then extractors"): the energy stalled, 23 mass a second for the 8 armies at minute 2 instead of 62.
   Judge: a+b against item a: M28 recruit x8 median 24.6 minutes (90% of medians 22.6-27.2; item a 23.5, 19.4-25.1), lost per killed 13.9 (item a 16.7); FAF veteran 40.0 / 32.4 (40.7 / 38.0) - even within the spread.
 
-- **2026-11-03, the commander (Chris's big test: "too focused on repairing instead of trying to fight back"; "sent
+- **2026-11-03, the commander (the big test: "too focused on repairing instead of trying to fight back"; "sent
   out despite ~10 battleships in range"):** each economy step (`brain.lua` RemasterCommander): enemy ships whose reach
   covers its zone (`AIZoneThreat` against ground from the navy, 4 or more) send it to the base zone they reach least,
   inland first; a new job whose place they reach is dropped for reclaim around it (`aiacu ... job refused`). Known enemy
@@ -523,7 +523,7 @@ a base and an army.
   stays the army's rule. `aiacu <army> <tick> fight|work|back|naval`.
   Judge: a+b+c+d against a+b+d: M28 recruit x8 median 24.4 minutes (21.6-26.6) against 25.9 (21.9-27.2), lost per killed 13.1 (16.4); FAF veteran 41.4 / 23.3 (27.9 / 36.1) - even within the spread (one FAF game swings 10 minutes and more).
 
-- **2026-11-03, the navy where the map calls for it (Chris's big test: "the players at the water should be building
+- **2026-11-03, the navy where the map calls for it (the big test: "the players at the water should be building
   navy and expanding into the water"; "against my battleships it builds T1 bombers, not T2 torpedo bombers"):**
   (`navy.lua`) a NAVAL MAP for an army: its home water's pond has water within 250 world units of an enemy's start.
   Then 1 naval factory from minute 5, 2 from minute 12, and ships kept up to 600 + 150 mass a minute after minute 5
@@ -535,7 +535,7 @@ a base and an army.
   upgrade never came.
   Judge: a+b+d against a+b: M28 recruit x8 median 25.9 minutes (21.9-27.2) against 24.6 (22.6-27.2), lost per killed 16.4 (13.9); FAF veteran 27.9 / 36.1 (40.0 / 32.4) - even within the spread for M28; the two FAF games are single seeds.
 
-- **2026-11-03, the think's cost (perf's measurement of Chris's game: our AI's thread ~10 ms a beat at minutes 35-50,
+- **2026-11-03, the think's cost (perf's measurement of the game: our AI's thread ~10 ms a beat at minutes 35-50,
   spikes of 40-55 ms among the heaviest beats):** a Lua function profile of the 4v4 of all our AI (first 35 minutes)
   put the reclaim map's reads first (29% of our AI's Lua time: each of the 8 armies read its own row of props every
   step), the front's zone forces next (12%: ~17 Lua tables a zone, every zone, each think), then posts, the
@@ -545,7 +545,7 @@ a base and an army.
   front reads every zone's numbers in one call (`AIZoneSummary`, the same sums); the defence sorts natively
   (`AISortIndex`); a post keeps only the units it can take (the nearest kGuardMax - its count, as the full sort
   ordered them); the zone estimates are kept per index build; and the army's think runs as three parts (strategy,
-  operations, navy) on three of its economy steps instead of all on one beat. The 4v4 of all our AI (Chris's session, the profile's hitch report, beats of 30 ms or more at minutes 25-35): our AI's Lua a beat, mean 6.1 -> 4.1 ms, p95 19.2 -> 10.5, p99 27.3 -> 20.5, max 101 -> 54, beats where it took over 20 ms 230 -> 59; summed over the first 35 minutes (sampled) its Lua time fell by about 40% (89 -> 53 s), the reclaim reads from 28.3 to 3.6 s, the operations' think from 27.5 to 13.1 s.
+  operations, navy) on three of its economy steps instead of all on one beat. The 4v4 of all our AI (the session, the profile's hitch report, beats of 30 ms or more at minutes 25-35): our AI's Lua a beat, mean 6.1 -> 4.1 ms, p95 19.2 -> 10.5, p99 27.3 -> 20.5, max 101 -> 54, beats where it took over 20 ms 230 -> 59; summed over the first 35 minutes (sampled) its Lua time fell by about 40% (89 -> 53 s), the reclaim reads from 28.3 to 3.6 s, the operations' think from 27.5 to 13.1 s.
   The parts that keep the game as it was (the summary, the native sort, the posts' selection, the estimate's cache)
   left the 4v4 identical over 15,000 beats; the shared reclaim map and the split think change the game (deterministic
   on every thread count). The first form of the shared map skipped a read when one was made in the last 10 ticks; an
@@ -554,14 +554,14 @@ a base and an army.
   field). Fixed as above: the duel with the shared map alone is identical to the old over 9,000 beats, and copies with
   different heap layouts (MOHO64_LAYOUT_SHIFT) play the same duel and the same 4v4. Judge: M28 recruit x8 median 25.7 minutes (90% of medians 22.0-27.6; before 24.4, 21.6-26.6), lost per killed 11.3 (13.1); FAF veteran 40.5 / 38.2 (41.4 / 23.3) - even within the spread.
 
-- **2026-11-03, fewer units, an experimental when mass piles up (the coordinator's next item after Chris's big
+- **2026-11-03, fewer units, an experimental when mass piles up (the coordinator's next item after the big
   test):** with the caps at 25% / 50% of the unit cap the 4v4's armies still kept 300-450 land units each, and no army
   ever built an experimental. Now T1 land factories stop at 12% of the unit cap and all land factories at 25%
   (`landSoftShare` / `landHardShare`), and a T3 engineer at the base starts a land experimental (the faction's
   l0401 / l0402 with the best build value against the enemy's known army) from minute 14, with 50 mass a second or
   more and the mass bar at 30% or more, one ordered per 90 seconds of walk, at most one more every 6 minutes; the
   base's builders assist it first (`aiexp ...`). The first form also started one whenever the land army was at its
-  cap, with the bar empty: one order every step, eight engineers sent to eight sites in 2 minutes. The 4v4 (Chris's session, minute 30): land units of all eight armies 1,967 -> 1,392 (108-258 an army); two experimentals ordered in 35 minutes - the bar seldom reaches 30%, the mass goes into T2 / T3 units and upgrades. Judge: M28 recruit x8 median 24.0 minutes (90% of medians 21.1-26.4; before 25.1, 21.5-27.7), lost per killed 10.0 (12.7); FAF veteran 24.2 / 44.4 (24.2 / 42.9) - even within the spread.
+  cap, with the bar empty: one order every step, eight engineers sent to eight sites in 2 minutes. The 4v4 (the session, minute 30): land units of all eight armies 1,967 -> 1,392 (108-258 an army); two experimentals ordered in 35 minutes - the bar seldom reaches 30%, the mass goes into T2 / T3 units and upgrades. Judge: M28 recruit x8 median 24.0 minutes (90% of medians 21.1-26.4; before 25.1, 21.5-27.7), lost per killed 10.0 (12.7); FAF veteran 24.2 / 44.4 (24.2 / 42.9) - even within the spread.
 
 - **2026-11-03, the economy's think costs (the next of perf's list: NextMassPoint, DefenceJob, Unsafe, Reclaim):**
   the same results, cheaper - a mass point no nearer than the best so far is not tested further; the scan without a
@@ -571,7 +571,7 @@ a base and an army.
   lists, the mix, the build values) is worked out once a step per tech, only the sites per builder. The 4v4 plays identically over 21,000 beats with and without it; the economy step's Lua over those 35 minutes 35.6 -> 31.2 s (NextMassPoint 9.1 -> 6.2, the claim lookups 1.8 -> 0, DefenceJob 3.7 -> 2.7; Unsafe 2.6 -> 2.2 and Reclaim 3.2 -> 3.1 stay: the engine's prop lists and the zones' memory), all our AI's Lua 55.2 -> 50.7 s.
 
 - **2026-11-04, the mass sinks (the coordinator's round after the big test, item 1: "experimentals are rare; spend
-  the surplus well"):** a probe of the 4v4 of all our AI (Chris's session, every army every 30 s: income, the bar,
+  the surplus well"):** a probe of the 4v4 of all our AI (the session, every army every 30 s: income, the bar,
   extractors / power / land factories by tier, experimentals) found no surplus to wait for: the mass bar at 0-4% in
   every army from minute 6, the income all in units. Five of the eight armies sat on 10-13 T2 extractors from minute 15
   to 35 at 60-80 mass a second: the T3 upgrade (4,600 mass, payback 383 s) was over the investment budget in 79
@@ -593,11 +593,11 @@ a base and an army.
     at most 1 + one per 80 mass a second of income at once and a quarter of the land factories, from minute 10, with
     half the energy bar, and while the army is short only with half the mass bar (`aiup ...`). A support upgrade does
     not hold the next HQ's.
-  The 4v4 (Chris's session and seed, minute 25, all eight armies): income 726 -> 1,317 mass a second; extractors
+  The 4v4 (the session and seed, minute 25, all eight armies): income 726 -> 1,317 mass a second; extractors
   T1/T2/T3 3/81/11 -> 0/47/48; land factories T1/T2/T3 66/44/14 -> 46/87/18; experimentals ordered 2 -> 4 in 35
   minutes. Judge: M28 recruit x8 median 25.2 minutes (90% of medians 23.3-28.6; before 24.0, 21.1-26.4), lost per killed 14.1 (8.0-20.2; before 10.0, 7.8-16.9); FAF veteran 35.5 / 22.8 (24.2 / 44.4) - even within the spread.
 
-- **2026-11-04, every unit of the army has a job (Chris's second test: "anything I spawn should be treated as their
+- **2026-11-04, every unit of the army has a job (the second test: "anything I spawn should be treated as their
   own unit").** The AI reads its whole unit list every economy step (`GetListOfUnits`), so whatever the army owns -
   built, spawned by a cheat or `CreateUnit`, given by an ally, captured - is in it, and land units, ships, engineers,
   sub-commanders and factories were used whatever their origin. The bombers and gunships had a job only against ships
@@ -659,7 +659,7 @@ favourite openings. No personality has its own code path.
 needed): balanced 1.2 / 2.0, rusher 0.9 / 1.6, turtle 1.6 / 3.0. Air and naval players come with air and naval
 operations. The personality is printed at the start (`aiop ... personality`).
 
-**The knobs, in one place (Chris's decision 16; `data/ai/lua/remastered/ai/personality.lua`):**
+**The knobs, in one place (the decision 16; `data/ai/lua/remastered/ai/personality.lua`):**
 - **What they are:** every weight that makes the AI bolder or more careful is a named knob:
   - attack and push ratios, and the launch and commit margins;
   - the defend margin;
@@ -691,7 +691,7 @@ operations. The personality is printed at the start (`aiop ... personality`).
   `reclaimPush`, `reclaimEngineersMax`, `upgradeEnergy`, `t1FactoriesWithHQ`, `t1FactoryFloat`, `techEngineersHQ`,
   `investFloat` (what each does and why: 2.4).
 - **Ranges for a tuning harness:** `kRanges` (`Ranges()`) gives every knob of `kBase` and `kEconomy` a sane range, for
-  the automatic harness Chris approved (after multicore's parallel mode) that tries the knobs over seeded games
+  the automatic harness the tester approved (after multicore's parallel mode) that tries the knobs over seeded games
   against M28 and FAF's AI; what it keeps is reviewed and its reasons written into ai-design-goals.md. The judge set's
   tools (the aicore helper's `judge.sh`, `judgesum.py --json`, `techcurve.py --json`; into `tools/` with the
   harness) print what it reads. Moving the
@@ -868,9 +868,9 @@ travel or shoot into it, fought out by the battle estimate (3.3).
 **Cost:** measured with the proofs (see the aicore notes). Each build is a pass over the units with a zone lookup per
 unit, plus an array clear. The zone x zone sums of `AIZoneThreat` are made per query.
 
-### 3.3 Unit ratings, threat, build value and the battle estimate (phase 2, reworked in phase 3 by Chris's decisions 10-12)
+### 3.3 Unit ratings, threat, build value and the battle estimate (phase 2, reworked in phase 3 by the decisions 10-12)
 
-Chris's notes are in `SupComLab\AI\rating_notes_from_chris_2026-10-28.md` and his decisions 10-12 in
+the notes are in `SupComLab\AI\rating_notes_from_chris_2026-10-28.md` and his decisions 10-12 in
 [ai-design-goals.md](ai-design-goals.md). In short:
 - **threat** is raw: damage, health, shields, range, splash and speed, never cost. It answers "how dangerous is this".
 - **build value** is the counter-pick: what a unit gives for its mass against what the enemy actually fields.
@@ -959,7 +959,7 @@ tank uel0201's (24 dps x 300 health = 1.0).
 - **Closing in (until 2026-11-04):** a side whose main weapons (75% of its dps, longest range first) cannot all fire yet closes in, under
   fire, at its slowest unit's speed. It holds instead when those weapons already outrange everything the other side
   has: a Fatboy waits for the Percivals, while a Loyalist walks in to its cannon's range.
-- **Chris's corrections:** a unit's `fix` scales its dps by fix^2 (its rating by fix), and his "A beats B" factor
+- **the corrections:** a unit's `fix` scales its dps by fix^2 (its rating by fix), and his "A beats B" factor
   scales A's dps against B.
 - It returns the margin (0.5 even, 1 a clean win), each side's share of health left, and the time.
 - `Remastered.AISquareLaw(ours, theirs)` stays for summed ratings, such as `AIZoneThreat`'s, where no unit lists are at
@@ -988,11 +988,11 @@ recruit x8 median 22.3 minutes, 90% of medians 21.0-26.6, lost per killed 9.0, 6
 M28 24.0 (20.5-28.3), lost per killed 5.7 (4.4-8.7); FAF veteran 45.1 / 41.0. The scoreboard at minute 20: our
 extractors 24 (18 before) against M28's 62, our income 223 mass a second (158).
 
-**Chris's corrections** (`data/ai/lua/remastered/ai/rating_fixes.lua`): `Fix = { id = multiplier }` and
+**the corrections** (`data/ai/lua/remastered/ai/rating_fixes.lua`): `Fix = { id = multiplier }` and
 `Beats = { { idA, idB, factor } }`. The brain hands them to the engine once per game, before any rating is read
 (`AISetRatingFix`, `AISetBeats`). The lists print the `fix` in use. The file is empty until he tunes the list.
 
-**Chris's tuning lists:** `MOHO64_AI_RATINGS=<file>` writes two files.
+**the tuning lists:** `MOHO64_AI_RATINGS=<file>` writes two files.
 - `<file>`: every unit, mods included.
 - `<file>_stock`: the game's own playable units only, made from a session without mods (mods change stock units). It
   has the four factions; no mod, civilian, campaign operation unit, dummy, effect, unit without mass cost or unit
@@ -1005,7 +1005,7 @@ extractors 24 (18 before) against M28's 62, our income 223 mass a second (158).
   - perMass, `bv GC`, `bv T1`;
   - anti tag, range class, roles, `fix` and a tier note.
 
-**Chris's examples, checked** (the game's own units; the margin is ours):
+**the examples, checked** (the game's own units; the margin is ours):
 
 | | Result |
 |---|---|
@@ -1020,7 +1020,7 @@ extractors 24 (18 before) against M28's 62, our income 223 mass a second (158).
 | Build value against 3 GCs | Titan 6.7, Harbinger 6.5, Loyalist 5.7, Percival 5.7, Brick 5.3, Othuum 5.3, T2 tank 4.5, T1 tank 2.0 |
 | Build value against 60 T1 tanks | Harbinger 2.4, Titan 1.8, Loyalist 1.4, T2 tank 1.4, Brick 0.6, Percival 0.1 |
 
-**What the blueprints say against Chris's view (for his tuning):**
+**What the blueprints say against the view (for his tuning):**
 - The Percival and the Brick come out even in threat: 337 dps x 7,200 health against 295 x 7,500, with similar range
   and speed. The model does not make the Percival "much higher" without a `fix`.
 - Against 3,000-health T3 units the Percival's 1,450 shots need three hits, so its own-tier group score (15.2) is below
@@ -1128,7 +1128,7 @@ native core for numbers and spends its own time only on decisions.
   | `AIBuildValue(blueprintId, enemy)` | `value, killed, lost`: enemy mass killed per own mass lost (3.3) |
   | `AIEnemyMix(army [, all [, enemy]])` | `{{id, count, mass}, ...}`: the enemy's mobile army as known (the counter-pick's enemy), or with `all` every known enemy unit and structure (phase 5, 3.2); with `enemy` (an army index, phase 6) only that army's units |
   | `AIRandom(army [, n])` | the army's own random stream: a float in [0, 1), or an integer 1..n (phase 3) |
-  | `AISetRatingFix(blueprintId, multiplier)`, `AISetBeats(idA, idB, factor)` | Chris's corrections (3.3) |
+  | `AISetRatingFix(blueprintId, multiplier)`, `AISetBeats(idA, idB, factor)` | the corrections (3.3) |
   | `AISetVision(army, on)` | the "AI vision" cheat option for that army (3.2) |
   | `AISeenDead(army [, forget])` | `{ground, mass, count, ghostGround, ghostLandMass}`: what the army saw die (mobile enemy units in its sight at one index build, dead at the next) since the start - their rating against ground, mass, units - and what its memory still counts of them; with `forget` true such a unit leaves the memory at once instead of fading for 60 s (2026-11-14) |
 - **Randomness:** the AI never calls the sim's `Random` for its own choices (that stream is shared with the game and
@@ -1283,7 +1283,7 @@ both-modes check, multicore.md 1).
     times by minute 15 and trades 9-20 of our mass for one of its. Next: the fights themselves (why our groups trade
     so badly against M28: piecemeal arrival, air and artillery the land ratio does not count), the extractor
     expansion speed (FAF has 35 at minute 10, we 20-25), and scouting the enemy's army before a push.
-  - The ms per beat is the whole game's (both AIs and the simulation), measured before Chris's gaming hold.
+  - The ms per beat is the whole game's (both AIs and the simulation), measured before the gaming hold.
 - **The phase-7 duels (2026-10-30), with fog of war,** same sessions and seeds. Phase 7 is phase 6 plus the expansion
   and safety changes of 2.4 and the full-domain ratio of 2.2. Two probes found the targets: the engineers' command
   queues and a kill count by killer class (both are debug orders files in the aicore notes, not part of the AI).
@@ -1485,7 +1485,7 @@ both-modes check, multicore.md 1).
     minutes 10-12 and 11,000 mass overflowed: many factory orders never become factories, and the T1 factories are
     our only mass sink), spending overflowing mass on extractor upgrades (income up 10-20%, survival the same), T2
     by support factories after one HQ upgrade (even with main; with T1 factories held at 6, mass overflowed again).
-- **Then Chris plays it** and judges the feel (decision 8), in the one big check after the UEF polish unless he asks
+- **Then the tester plays it** and judges the feel (decision 8), in the one big check after the UEF polish unless he asks
   sooner.
 
 ## 7. Phased plan
@@ -1493,8 +1493,8 @@ both-modes check, multicore.md 1).
 | Phase | Delivers | Tested by |
 |---|---|---|
 | 1 (built 2026-10-28) | Map analysis native (`src/ai/`), its Lua calls, the `MOHO64_AI_MAPDUMP` dump; computed and its calls made only in a session with our AI | The 16 + B1 / b8 identical to main; SETONS_R's dump looked at (zones around the mass, ponds, chokepoints at the passes); 250-300 ms; an AI-key session identical at 1 / 32 threads, shuffle, reverse |
-| 2 (built 2026-10-28) | Unit / threat index per observing army with fair intel and "can it reach"; blueprint ratings with Chris's labels and list (`MOHO64_AI_RATINGS`); the square-law estimate; their Lua calls | Scripted sessions (a navy in a closed pond does not threaten distant land; with fog only blips count, unseen contacts are unknown); the 16 + B1 / b8 identical; our-key sessions identical at 1 / 32 threads, shuffle, reverse |
-| 3 (built 2026-10-28) | The brain in `data/ai/` (2.4 below): own random stream, a think thread per brain, the slot's options, Chris's rating corrections; a first economy from the map analysis (factory, power when short, mass by travel distance, more factories while mass piles up, engineers, a land mix) and base defence; the index's memory and the AI-vision option; ratings reworked by Chris's decisions 10-12 (threat, the seven scores, build value) and the estimate fired per weapon | The 16 + B1 / b8 identical; our-key sessions identical at 1 / 32 threads, shuffle, reverse; on SETONS_R alone after 10 minutes: 21 extractors, 5 factories, 12 engineers, ~100 land units, 43 mass / s. Not yet run against FAF's AI for 60 minutes (phase 4, with the operations) |
+| 2 (built 2026-10-28) | Unit / threat index per observing army with fair intel and "can it reach"; blueprint ratings with the labels and list (`MOHO64_AI_RATINGS`); the square-law estimate; their Lua calls | Scripted sessions (a navy in a closed pond does not threaten distant land; with fog only blips count, unseen contacts are unknown); the 16 + B1 / b8 identical; our-key sessions identical at 1 / 32 threads, shuffle, reverse |
+| 3 (built 2026-10-28) | The brain in `data/ai/` (2.4 below): own random stream, a think thread per brain, the slot's options, the rating corrections; a first economy from the map analysis (factory, power when short, mass by travel distance, more factories while mass piles up, engineers, a land mix) and base defence; the index's memory and the AI-vision option; ratings reworked by the decisions 10-12 (threat, the seven scores, build value) and the estimate fired per weapon | The 16 + B1 / b8 identical; our-key sessions identical at 1 / 32 threads, shuffle, reverse; on SETONS_R alone after 10 minutes: 21 extractors, 5 factories, 12 engineers, ~100 land units, 43 mass / s. Not yet run against FAF's AI for 60 minutes (phase 4, with the operations) |
 | 4 (first form built 2026-10-29) | Strategic and operation layers: aggression with hysteresis, objectives, gathering, push, retreat by estimate, raids, navy and air domains, combined arms timing. Built: the zone estimate from the index (fair intel, memory, reinforcements on the way, kiting), defend / attack / push / raid with commit rules and logged decisions, tech upgrades. Not yet: gathering, navy and air, combined arms | Ours vs M28 and FAF's AI, several seeds: the fight scores of section 6; "never fled a weaker force" at zero faults. First duels: 0 faults, 3 losses and one 60-minute game without a result (section 6) |
 | 5 (first form built 2026-10-29) | Economy in parallel with scouting, army and expansion (power ahead but not wasted, factory floor, engineers by distance and away from enemies, reclaim, storage, timed assists); counters by build value; defences as build candidates; investments by payback and danger with a planned dip; the strategy layer's read of the enemy and stances; attacks on armies and expansions with gathering and reinforcements via the staging zone; guard posts; the knobs in one place (decisions 13-16) | The five duels of section 6 (mass / s at 5 / 15 / 30 minutes, mass lost per enemy mass killed); the 16 + B1 / b8 identical; our-key sessions identical at 1 / 32 threads, shuffle, reverse |
 | 6a (first form built 2026-10-30) | Map control: the army kept against the enemy's known army, guard posts sized by the threat and lost zones taken back, reclaim fields; each enemy read on its own (the focus enemy); the player's two sliders (aggression, economy) with bounds; the duels with fog of war | The duels of section 6 with fog; the 16 + B1 / b8 identical; our-key fogged sessions identical at 1 / 32 threads, shuffle, reverse |
@@ -1508,7 +1508,7 @@ both-modes check, multicore.md 1).
 | 14d (first form built 2026-11-03) | Navy on naval maps (factories and a ship floor by the minute, sea control at the enemy's coast); torpedo bombers instead of T1 bombers against T2+ ships, the air factory to T2 when ships are seen | The 4v4 (ainavy / ainaval lines); the judge set; our-key sessions identical at 1 / 32 threads, shuffle, reverse |
 | 14c (first form built 2026-11-03) | The commander stands and fights what reaches it at its base when the estimate lets it (auto-overcharge), never walks at the enemy, keeps out of enemy ships' reach | The 4v4 (aiacu lines); the judge set; our-key sessions identical at 1 / 32 threads, shuffle, reverse |
 | 14b (first form built 2026-11-03) | A compact base: spots nearest the start, power nearest our first factory (adjacency); base structures under construction at once limited by income | The 4v4 base-layout probe (structures' distance from the start, income at minutes 2-6); our-key sessions identical at 1 / 32 threads, shuffle, reverse |
-| 14a (first form built 2026-11-03) | Armies that sat (Chris's big test): orders replace the queue and are given once; staging zones on our side of the target, on the way, a gather radius that grows with the army, the share of the units it started with; attacks and defences aim at the known enemies (`AIZoneTargets`); allies' zones defended; the trade check on the operation's own units; land units capped by shares of the unit cap | The 4v4 of all our AI on SETONS_R (Chris's game's session, seed 3136757056, the army probe: queues, gathers, pushes); the judge set; our-key sessions (and the 4v4) identical at 1 / 32 threads, shuffle, reverse; the 16 + B1 / b8 identical |
+| 14a (first form built 2026-11-03) | Armies that sat (the big test): orders replace the queue and are given once; staging zones on our side of the target, on the way, a gather radius that grows with the army, the share of the units it started with; attacks and defences aim at the known enemies (`AIZoneTargets`); allies' zones defended; the trade check on the operation's own units; land units capped by shares of the unit cap | The 4v4 of all our AI on SETONS_R (the game's session, seed 3136757056, the army probe: queues, gathers, pushes); the judge set; our-key sessions (and the 4v4) identical at 1 / 32 threads, shuffle, reverse; the 16 + B1 / b8 identical |
 | 13c (first form built 2026-11-01) | Piling mass goes into extractor upgrades first (payback, distance, id order; the whole share above 80% of the mass bar), T1 factories only when no upgrade can start | The judge set and the income probe (income ratio at minutes 10 / 15 / 20); our-key fogged sessions identical at 1 / 32 threads, shuffle, reverse |
 | 13b (first form built 2026-11-01) | T2 through new factories: upgrades chosen before the production orders, land factories upgraded only for the next HQ, support factories by T2+ builders, T1 factories held at 6 with an HQ unless mass piles up, more T2 engineers | The judge set and the income probe (income ratio and factory tiers at minutes 10 / 15 / 20); our-key fogged sessions identical at 1 / 32 threads, shuffle, reverse |
 | 13a (first form built 2026-11-01) | The reclaim push: engineers for the reclaim near the start built and reclaiming whatever the army's state (one per 250 mass, at most 40) | The judge set (M28 recruit seeds 1001-4004, FAF veteran 2002 / 3003, medians), the income probe; our-key fogged sessions identical at 1 / 32 threads, shuffle, reverse |
@@ -1520,7 +1520,7 @@ both-modes check, multicore.md 1).
 | 7b (first form built 2026-10-30) | The base first (recall), scouting before a push, T2 engineers kept, the opening's reclaim share | As 7a; the duels of section 6 with fog (about even with 7a) |
 | 7a (first form built 2026-10-30) | Expansion speed (base jobs at the base, claims that last the walk, the army floor from minute 5), the builders' and the commander's safety, anti-missile, the overall ratio over every domain | The duels of section 6 with fog; our-key fogged sessions identical at 1 / 32 threads, shuffle, reverse; the 16 + B1 / b8 identical |
 | 5b | Cracking fortified lines and staged breaches; the small fight simulation; group micro (focus fire, kiting in even fights); difficulty knobs and the four levels | Scripted fortified-line scenarios (a session that starts with T2 PD + artillery lines); level-vs-level matches (each level beats the one below most of the time) |
-| 6 | Team play, pings (with the ui's radial menu), allied announcements, personalities, teacher mode; hot Lua parts moved native. First form of personalities (balanced / rusher / turtle) and teacher mode built in phase 4 (2.7, 2.8) | 2v2 / 4v4 with a human-ally stand-in (scripted pings); Chris's playtest |
+| 6 | Team play, pings (with the ui's radial menu), allied announcements, personalities, teacher mode; hot Lua parts moved native. First form of personalities (balanced / rusher / turtle) and teacher mode built in phase 4 (2.7, 2.8) | 2v2 / 4v4 with a human-ally stand-in (scripted pings); the playtest |
 
 ## 8. Open points (collected)
 

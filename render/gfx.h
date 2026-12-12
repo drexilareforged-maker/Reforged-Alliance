@@ -251,7 +251,7 @@ struct DeviceDesc {
   // DXC is not made at all (ShaderCompilerReady below says why). For checks of single shaders: the old compiler does
   // not finish the horizon's pixel shader (the interface's request 51), so a map in the modern look hangs with it.
   bool oldShaderCompiler = false;
-  // [gtx1080] (checks: the viewer's --no-ray-tracing and --card-memory; the first outside machine, Chris 2026-11-14, has a
+  // [gtx1080] (checks: the viewer's --no-ray-tracing and --card-memory; the first outside machine, 2026-11-14, has a
   // GTX 1080 of 8 GB without ray tracing) A smaller card imitated on this one. `noRayTracing`: the device made as on a card
   // without ray tracing (RayTracing false, nothing of it asked of the driver: Direct3D 12 asks no ID3D12Device5, Vulkan
   // enables no ray tracing extension), and its report says it was switched off so. `cardMemoryMB` (0: the card's own): the
@@ -263,7 +263,7 @@ struct DeviceDesc {
   int cardMemoryMB = 0;
 };
 
-// [nodxc] (Chris, 2026-11-09, the review's A4; the interface's request 51) Whether the shader compiler every device needs
+// [nodxc] (2026-11-09, the review's A4; the interface's request 51) Whether the shader compiler every device needs
 // is there: Microsoft's DXC, dxcompiler.dll, loaded from beside the program and from nowhere else (Linux and macOS: the
 // system's search for libdxcompiler). It is loaded here, so that a file that is there and cannot be loaded (the wrong
 // build, a broken copy) is found now and not at the first shader. False with one sentence for the player in `message`
@@ -395,7 +395,7 @@ class Device {
 
   // Ray tracing (above). False: the card or its driver cannot; the calls below then do nothing.
   virtual bool RayTracing() const { return false; }
-  // [cardlog] (Chris, 2026-11-14: "any logs produced are extremely detailed so we don't have to keep coming back and forth")
+  // [cardlog] (2026-11-14: "any logs produced are extremely detailed so we don't have to keep coming back and forth")
   // Why RayTracing is false, in words a log can be read by (which tier, extension or feature the card lacks, or that it was
   // switched off: DeviceDesc::noRayTracing); empty where it is true.
   virtual std::string RayTracingWhyNot() const { return RayTracing() ? std::string() : std::string("this backend has no ray tracing"); }
@@ -405,7 +405,7 @@ class Device {
   // folder, what it holds, what this start compiled), the window's output (size, format, vsync, tearing) and the system.
   // A fact that cannot be read says so; nothing is guessed. Hosts print each line after "render: card: " (PrintReport).
   virtual std::vector<std::string> Report() { return {std::string(BackendName()) + " on " + AdapterName() + " (no report of its own)"}; }
-  // [devicelost] (Chris, 2026-11-09, the review's A4: a driver reset - one happened here on 2026-11-06, a bake beside the
+  // [devicelost] (2026-11-09, the review's A4: a driver reset - one happened here on 2026-11-06, a bake beside the
   // game - left a frozen window and an error line a frame) The card's device is gone: the driver was reset or updated, the
   // card hung or was taken out (Direct3D 12: Present, a failed call or a frame's end found the device removed,
   // GetDeviceRemovedReason; Vulkan: VK_ERROR_DEVICE_LOST from a queue's submit, a present, an acquire or a fence's wait).

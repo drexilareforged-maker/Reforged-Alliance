@@ -1,7 +1,7 @@
 // [ogshield] The original game's shields, each faction's bubble as its own shaders draw it (medium detail): the sums the
 // game makes over its own textures, read from the game and written anew here. Shared by the original look's shields
 // (mesh_renderer.cpp) and the modern look's energy shields (energy_shields.cpp), which start from this look and add the
-// world's light to it (Chris, 2026-10-28: the modern shields an evolution of the base game's, in its colours).
+// world's light to it (2026-10-28: the modern shields an evolution of the base game's, in its colours).
 //
 // OriginalShieldLook(whose, uv, N, T, B, view, s, health, computedSky, back, cover, ...): whose 0 UEF, 1 Aeon, 2 Cybran,
 // 3 Seraphim; `uv` the sphere's coordinates (the game's shields read their first set in all four places); N the sphere's

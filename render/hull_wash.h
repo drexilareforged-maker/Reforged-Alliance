@@ -1,4 +1,4 @@
-// [hulls] Where the sea meets a ship's hull (World::oceanLift; Chris, 2026-10-23: a frigate in a storm looked "floating on the
+// [hulls] Where the sea meets a ship's hull (World::oceanLift; 2026-10-23: a frigate in a storm looked "floating on the
 // water vs in the water since the waves aren't hitting the ship and its above the water a bit vs a tad in it"). With the
 // ships sunk a little into the lifted sea (World::RideWaves) and the water's own part (water.cpp: the white wash round the
 // waterline, the hull under the surface hidden by the sea), this draws what the waves leave on the hull's side above the
@@ -31,7 +31,7 @@ class HullWash {
             float mapHeight, float level);
   int Drawn() const { return drawn_; }  // (hulls drawn the last frame)
   // [prebuild] Its pipeline (and its cube) made now, before the first ship rides the lifted sea (World::PrepareAhead, while
-  // the ocean lifts it: Chris's second test had it 195 ms at the first ship's). What Draw made at its first use; once
+  // the ocean lifts it: the second test had it 195 ms at the first ship's). What Draw made at its first use; once
   // made, a check alone.
   void Prepare() { Ready(); }
 

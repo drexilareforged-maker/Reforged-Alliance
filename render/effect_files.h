@@ -30,7 +30,7 @@ inline std::string EffectFile(const moho::Vfs& vfs, const std::string& path, boo
 // [alias] Remaster aliases (the engine's request, 2026-11-04): paths no game file has, which the engine's fixes hook gives to
 // ONE use each of a stock emitter (moho::EffectAliases, src/sim/effect_aliases.h: the one list the simulation reads too),
 // so that the remastered look can replace that use alone (the visuals track's UEF fires: ExplosionSmall's land deaths,
-// ExplosionSmallAir, FireCloudMed01, ... each its own; Chris: "a quick new death explosion for the ones that have
+// ExplosionSmallAir, FireCloudMed01, ... each its own; "a quick new death explosion for the ones that have
 // duplicates so it fits the unit"). Read as any path - the faction's own file, then the remastered one - and where the
 // visuals track has made neither, as the stock emitter it stands for (Particles::Blueprint).
 inline const char* EffectAlias(const std::string& normalized) {

@@ -63,13 +63,13 @@ class EnergyShields {
   bool MirrorReady();
 
   // How much of each (1: as made): the bending of what is behind, the light on what is inside, the rings.
-  // ([clearshell] the bending 0.35 since 2026-11-03: at 1 the units under a shield's rim smeared, Chris's big test)
+  // ([clearshell] the bending 0.35 since 2026-11-03: at 1 the units under a shield's rim smeared, the big test)
   float bend = 0.35f, light = 1, rings = 1;
-  // [litshell] (Chris, 2026-10-28) the shell taking the world's light (false: as before); a UEF shield's hex cells' spacing,
+  // [litshell] (2026-10-28) the shell taking the world's light (false: as before); a UEF shield's hex cells' spacing,
   // world units (0: its texture's pattern); how strong its hex lines are; its glow where it meets the ground
   bool litShell = true;
   float hexSize = 1.2f, hexLines = 1, contactGlow = 0.4f;  // ([clearshell] contactGlow 1 as of 2026-10-28)
-  // [clearshell] (Chris's big test, 2026-11-01/03: the UEF's dome "hard to see" through, its hex lines too strong, a second
+  // [clearshell] (the big test, 2026-11-01/03: the UEF's dome "hard to see" through, its hex lines too strong, a second
   // layer inside it, rain on it "a light show", units under its rim smeared.) Each 1 (and rainShimmer 0, steadyUnits and
   // softHorizon false, the flicker 0.85 and 9 a second) is the look of 2026-10-28 (Classic1028 sets them all back):
   //  - veil: how much of the hex shell's haze at rest (the sky and small lights it mirrors, its tint toward the rim);
@@ -85,7 +85,7 @@ class EnergyShields {
   float veil = 0.25f, restLines = 0.45f, farSide = 0.2f, restShimmer = 0, weakFlicker = 0.35f, weakFlickerRate = 3;
   float rainSparks = 0, rainShimmer = 1;
   bool steadyUnits = true, softHorizon = true;
-  // [shellglint] (Chris's second test of 2026-11-04: "a random orange glow on shields", read as floating lights, at 37:44 as
+  // [shellglint] (the second test of 2026-11-04: "a random orange glow on shields", read as floating lights, at 37:44 as
   // the sun went down) the sun's mirror image on the hex shell (LitShell's glint): `sunGlint` times as strong as glass gives
   // it (0.35: with the haze round it at a quarter since 2026-11-03 it was the brightest thing on the dome, a blooming disc),
   // and with `lowSunGlint` false gone while the sun is low (fading out from 33 degrees up to 17; held at 11 for the light,
@@ -93,7 +93,7 @@ class EnergyShields {
   // true: as before (Classic1028; viewer --energy-glint old).
   float sunGlint = 0.35f;
   bool lowSunGlint = false;
-  // [rainhits] (Chris's second test of 2026-11-04: the rain's shimmer "very good, exactly what I want", but from where the
+  // [rainhits] (the second test of 2026-11-04: the rain's shimmer "very good, exactly what I want", but from where the
   // rain hits, not all over) rainShimmer's faint light along the lines from where the drops meet the shell's upper side:
   // a ring running out from each, more of them the harder it rains (energy_shields.cpp, RainHits). False: the shimmer all
   // over the upper side, as on 2026-11-03 (viewer --energy-rain all). (With rainShimmer 0, as Classic1028, neither.)

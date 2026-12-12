@@ -2234,3 +2234,121 @@ do
         for i, row in rows do table.insert(items, at + i - 1, row) end
     end
 end
+
+-- [ui3] (ours, 2026-12-12; ui.md F-ui-073) Show Factory Queue On Hover: the first seven entries of the build queue of the factory
+-- under the mouse, over the unit panel. Not offered in a Vanilla game.
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local items = options.ui.items
+        local at = table.getn(items) + 1
+        for i, item in items do
+            if item.key == 'reforged_single_unit_info' then at = i + 1 break end
+        end
+        table.insert(items, at, {
+            title = "Show Factory Queue On Hover", key = 'reforged_factory_queue', type = 'toggle', default = 1,
+            tip = "With the mouse over a factory, the first seven entries of its build queue are shown over the unit panel. Only When Observing: when you watch or your army is out of the game. Always: also your own and your allies' factories while you play (an enemy's queue is never shown to a player).",
+            set = function(key, value, startup) end,
+            custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "Only When Observing", key = 1 }, { text = "Always", key = 2 } } },
+        })
+    end
+end
+
+-- [ui3] (ours, 2026-12-12; ui.md F-ui-074) Show Weapon Detail In The Build Menu: the armour, the weapons (with their damage a second) and the
+-- builder's orders over the large tooltip of a unit in the build menu. Not offered in a Vanilla game.
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local items = options.ui.items
+        local at = table.getn(items) + 1
+        for i, item in items do
+            if item.key == 'reforged_factory_queue' then at = i + 1 break end
+        end
+        table.insert(items, at, {
+            title = "Show Weapon Detail In The Build Menu", key = 'reforged_weapon_detail', type = 'toggle', default = 1,
+            tip = "The large tooltip of a unit in the build menu also shows its armour, its weapons (damage, splash, range, reload and damage a second) and the sums by kind. It follows the Construction Tooltip Information setting: nothing is added when that is not Full.",
+            set = function(key, value, startup) end,
+            custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
+        })
+    end
+end
+
+-- [ui3] (ours, 2026-12-12; ui.md F-ui-086) Plane Height Indication, on the Gameplay tab after the splash row: with one bomber selected, a
+-- ring on the ground under the cursor, a sphere at the height it flies at and small spheres between. Off at first. Not
+-- offered in a Vanilla game.
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local items = options.gameplay.items
+        local at = table.getn(items) + 1
+        for i, item in items do
+            if item.key == 'reforged_splash_always' then at = i + 1 break end
+        end
+        table.insert(items, at, {
+            title = "Plane Height Indication", key = 'reforged_plane_height', type = 'toggle', default = 0,
+            tip = "With one bomber selected: a ring on the ground under the cursor, a sphere at the height the bomber flies at above that point and small spheres between them.",
+            set = function(key, value, startup) end,
+            custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
+        })
+    end
+end
+
+-- [ui3] (ours, 2026-12-12; ui.md F-ui-091) Use Factional Interface Text Colour, on the Interface tab after Always Show Custom Names. On (the
+-- default) is the game as it is: the text takes the colours of the player's faction skin. Off: the default colours for every
+-- faction. Not offered in a Vanilla game.
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local items = options.ui.items
+        local at = table.getn(items) + 1
+        for i, item in items do
+            if item.key == 'reforged_custom_names' then at = i + 1 break end
+        end
+        table.insert(items, at, {
+            title = "Use Factional Interface Text Colour", key = 'reforged_faction_text', type = 'toggle', default = 1,
+            tip = "On: the interface text takes the colour of your faction. Off: the default colour for every faction.",
+            set = function(key, value, startup)
+                if not startup then pcall(function() import('/lua/ui/uiutil.lua').ReforgedFactionText(value) end) end
+            end,
+            custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
+        })
+    end
+end
+
+-- [ui3] (ours, 2026-12-12; ui.md F-ui-075) Draggable Build Queue: a factory's queued entries move by pressing one and dragging it
+-- onto another. Not offered in a Vanilla game.
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local items = options.ui.items
+        local at = table.getn(items) + 1
+        for i, item in items do
+            if item.key == 'reforged_factory_queue' then at = i + 1 break end
+        end
+        table.insert(items, at, {
+            title = "Draggable Build Queue", key = 'reforged_queue_drag', type = 'toggle', default = 0,
+            tip = "Press an entry of a factory's build queue and drag it onto another to move it there (the unit being built stays first). A click without moving still adds one (Shift or Ctrl: five), a right click removes one. Alt and a left click on a build icon first clears the queue but the unit under way. A tech 3 support factory upgrade cannot be taken out of the queue by a right click.",
+            set = function(key, value, startup) end,
+            custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
+        })
+    end
+end
+
+-- [wireup] (ours, 2026-12-12; ui.md F-ui-085) Water Depth Indication, on the Gameplay tab after the plane height row: over water, a mark on
+-- the sea floor under the cursor and small spheres between it and the surface; the mark is red where the water is too
+-- shallow for ships. Off at first. Not offered in a Vanilla game.
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local items = options.gameplay.items
+        local at = table.getn(items) + 1
+        for i, item in items do
+            if item.key == 'reforged_plane_height' then at = i + 1 break end
+        end
+        table.insert(items, at, {
+            title = "Water Depth Indication", key = 'reforged_water_depth', type = 'toggle', default = 0,
+            tip = "Over water: a mark on the sea floor under the cursor and small spheres up to the surface show the depth. The mark is red where ships cannot sail (shallower than 1.5). Only when building, when you issue commands, or always.",
+            set = function(key, value, startup) end,
+            custom = { states = {
+                { text = "<LOC _Off>", key = 0 },
+                { text = "Only when building", key = 1 },
+                { text = "When you issue commands", key = 2 },
+                { text = "<LOC _On>", key = 3 },
+            } },
+        })
+    end
+end

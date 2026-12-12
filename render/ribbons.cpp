@@ -368,7 +368,7 @@ uint32_t Ribbons::StartTrail(const std::string& blueprint, Vec3 position, const 
 
 // [zoomhitch] The trails are kept in the order of their numbers (each new one is given the next and goes on the end; Update
 // takes the ended ones out keeping the order), so a trail is found by halving: each trail moved or stopped in a frame was
-// looked for from the start of all of them (a late game's effects, Chris's snapshot item 20).
+// looked for from the start of all of them (a late game's effects, the snapshot item 20).
 Ribbons::Trail* Ribbons::Find(uint32_t id) {
   auto it = std::lower_bound(trails_.begin(), trails_.end(), id, [](const Trail& t, uint32_t want) { return t.id < want; });
   return it != trails_.end() && it->id == id ? &*it : nullptr;

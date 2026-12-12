@@ -1,4 +1,4 @@
-// [ocean] A real ocean (World::oceanWaves; Chris, 2026-10-23: "real ocean vs heres ground but blue"). The modern look's
+// [ocean] A real ocean (World::oceanWaves; 2026-10-23: "real ocean vs heres ground but blue"). The modern look's
 // water takes its waves from a field of wind waves worked out on the card each frame, in place of the four scrolling wave
 // pictures of the game's: to be seen only, nothing of it goes back to the game.
 //
@@ -278,7 +278,7 @@ OceanHullNear OceanHullAt(float2 xz) {
   return o;
 }
 
-// [foamwake] (Chris, 2026-11-04, request 53 part 3) A hull's own wake near it, from the visuals track's wake sheet: the bow
+// [foamwake] (2026-11-04, request 53 part 3) A hull's own wake near it, from the visuals track's wake sheet: the bow
 // wave, the foam along the hull and the first beams of churn behind the stern, laid in the hull's own frame (it turns with
 // the ship, as a bow wave does; farther behind, the remade wake laid along the ship's path takes over, wakes.cpp). The
 // sheet: 1024 x 2048, the bow at the top, the axis down its middle, 128 pixels a beam; the bow at row 70 and the stern at
@@ -350,7 +350,7 @@ struct OceanCaps {
   float young;    // how fresh the foam is (0 old .. 1 breaking now)
   float thick;    // how far inside its patch the pixel lies (0 at its torn edge .. 1 its thick middle)
 };
-// [foampatch] (Chris, 2026-11-04: "make the wakes on top of the ocean more realistic and random with the use of manta like a
+// [foampatch] (2026-11-04: "make the wakes on top of the ocean more realistic and random with the use of manta like a
 // overlay"; the visuals track's request 53: eight tileable patches from Blender's ocean foam and around it, by freshness:
 // 0 a fresh crest's, 1 a crest spreading, 2 a fresh patch, 3 one breaking up, 4 and 5 streaks, 6 and 7 lace) How much foam
 // the patches give at a place (0..1), for foam of this freshness: laid in cells of kPatchTile world units, each cell's patch
@@ -596,15 +596,15 @@ class Ocean {
   // Tuning (viewer --ocean-*): the waves' height times (1), how rough the sea is whatever the weather (-1: by it), the
   // glint's (0.8: the glitter a little under a sea's own, nearer today's water), the foam's and the glow's strength (1).
   float heightScale = 1, roughness = -1, glint = 0.8f, foamStrength = 1, glow = 1;
-  // [sparkle] (Chris's third test, 2026-11-05: the white flecks on the sea showed far off, never where the camera looked;
+  // [sparkle] (the third test, 2026-11-05: the white flecks on the sea showed far off, never where the camera looked;
   // they are the sky mirrored on the wave faces, strong at a low angle and weak looking down. Of three trials, 2026-11-06,
   // he chose this one at 1.0) The steepest wave faces looked down on catch the sky as at a lower angle: a scattering of
   // small glints where the camera looks. 0: as before (viewer --ocean-sparkle 0).
-  float nearSparkle = 0;  // ([sparkle] off by default, Chris 2026-11-06: "the ocean without sparkle seems to be better"; 0.3 when a player turns it on)
+  float nearSparkle = 0;  // ([sparkle] off by default, 2026-11-06: "the ocean without sparkle seems to be better"; 0.3 when a player turns it on)
   // How much steeper the slopes are drawn than they are (seen from above twice that again: there the slopes are all that
   // shows of the waves).
   float tilt = 1.5f;
-  // [bigtest] The sun's glitter (Chris's big test, 2026-11-01: "the glitter in water far too much", "like a light show", most of
+  // [bigtest] The sun's glitter (the big test, 2026-11-01: "the glitter in water far too much", "like a light show", most of
   // all from above at some zooms): 1 (the default) the glint worked out from the waves' true slopes, not from the steeper ones
   // drawn for the eye (`tilt`: from above three times as steep, so that facets turned far off mirrored the sun and the whole
   // sea glittered as a field of single bright pixels wherever one looked), and widened by how much the surface's slopes
@@ -612,7 +612,7 @@ class Ocean {
   // turns within a pixel lit it fully or not at all), the light it throws on the whole kept: a soft path of light round the
   // sun's mirror image, the water elsewhere calm. 0: the glitter as before (viewer --ocean-glitter 0).
   int glitter = 1;
-  // [relief] (Chris's second test, 2026-11-04: "Can't even tell its water gotta fix it its extremely dull now", "water lost its
+  // [relief] (the second test, 2026-11-04: "Can't even tell its water gotta fix it its extremely dull now", "water lost its
   // luster") The water's own colour lit by the waves' faces: those turned toward the sun (by night the moon) take more of its
   // light and those turned away less, as the ground's slopes do, and of the sky's light a little more on the side the light
   // comes from; `relief` of it (0..1; on the whole as bright as before). From above the waves showed by nothing but their
@@ -631,7 +631,7 @@ class Ocean {
   // slopes' spread, 4 the height (red up, blue down), 5 the Jacobian, 6 [whitecaps] the whitecaps' parts, 7 [foamgrid] the
   // regions of FoamShift; 0 off.
   int view = 0;
-  // [stormfoam] (Chris's second test, 2026-11-04: "storm foam looks normal but it is a bit too tame"; his picture's sea
+  // [stormfoam] (the second test, 2026-11-04: "storm foam looks normal but it is a bit too tame"; his picture's sea
   // about 0.05% white, a real storm's some 5-10%) How much more a storm's sea foams: by how rough it is (none up to 0.6, a
   // rain's 0.58 and every calmer sea as before; all of it at 1, a storm's), more crests break (the fold's threshold
   // 0.45 deviations lower: some one place in eight against one in eighteen), they lay their foam faster and it stays
@@ -639,26 +639,26 @@ class Ocean {
   // streaks (StormStreak), the far sea's mean share of white two and a half times, and in the water's shader the foam
   // thicker (its strength 1.6 times), its streaks 2.5 times as long along the wind and dimmed less far off. 0: as
   // before (viewer --storm-foam 0); more than 1 more of all of it (up to 3).
-  // [rainfoam] (Chris's test of 2026-11-13: "the foam from the rain is a bit much tone it down by like 20%" and "the foam
+  // [rainfoam] (the test of 2026-11-13: "the foam from the rain is a bit much tone it down by like 20%" and "the foam
   // during rain starts up all uniform like a grid") `rainFoam`: what a sea that is no storm keeps of its whitecaps (a
   // rain's, showers', snow's: roughness up to 0.6; a storm's own stay as they are; 1: all, as before; viewer --rain-foam):
   // measured 19-20 % less white near and far.
   // `foamGusts`: the wind in gusts, a soft pattern of patches going with it in which the crests break a little sooner,
   // later between them, by this many of the fold's deviations from the calmest to the strongest (viewer --foam-gusts).
   // Off (0): they did not mend the grid seen from the farthest zoom (kFoam's note), and at their patches' real size one
-  // place showed 42 % less white where the sea's mean was 20 % less - calm and rough patches, not the fifth less Chris
+  // place showed 42 % less white where the sea's mean was 20 % less - calm and rough patches, not the fifth less the tester
   // asked for. 0.6 was the strength tried (kGustsMore is tuned for it).
   float rainFoam = 0.8f;
   float foamGusts = 0;
-  // [foamgrid] (Chris's test of 2026-11-13: "the foam during rain starts up all uniform like a grid": seen from far off the
+  // [foamgrid] (the test of 2026-11-13: "the foam during rain starts up all uniform like a grid": seen from far off the
   // crests of one square broke at the same place in every repeat of it, 180 units and 41) `foamGrid`: in a far view (the
   // foam's field's cells half a world unit and more) the foam reads the squares shifted by region (FoamShift), the waves
   // themselves as they are; close in the foam lies on its own waves as before. false: as before (viewer --foam-grid-old).
   // Its shader code is built in only while it is on (FOAM_GRID: the field's shader and the water's ocean variants, made
   // again when it is switched), so that off they are the very shaders they were (as [mirrorfine]'s and [edgesea]'s).
   bool foamGrid = true;
-  float stormFoam = 0.15f;  // (2026-11-04: 0.25, about 6 % white and 30 % lace; Chris's third test, 2026-11-05: "the white a bit much: tone down by about 20-30%" -> 0.15, about 24 % lace)
-  // [livewash] (Chris's second test, 2026-11-04: the white round a ship "needs to be a lot more I guess realistic right now
+  float stormFoam = 0.15f;  // (2026-11-04: 0.25, about 6 % white and 30 % lace; the third test, 2026-11-05: "the white a bit much: tone down by about 20-30%" -> 0.15, about 24 % lace)
+  // [livewash] (the second test, 2026-11-04: the white round a ship "needs to be a lot more I guess realistic right now
   // its like a barrier around the ship vs water") The hulls' wash (water.cpp, LiveWash) measured from the hull as the eye
   // sees it (what stands up out of the sea near the place, looked for along the way into the hull), not from the hulls'
   // boxes' waterline (an ellipse at the bow, a fuller one at the stern, all white inside: round a sharp bow or a rounded

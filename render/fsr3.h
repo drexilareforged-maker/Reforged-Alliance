@@ -2,7 +2,7 @@
 // render/third_party/fsr3): the scene drawn smaller than the screen, a little shifted every frame (the
 // jitter), and brought up to the screen's size by gathering what the frames before saw where each pixel
 // was then (the motion), so the picture keeps more detail than it was drawn with and its edges stay smooth
-// without several samples a pixel. Chris, 2026-10-15: "FSR only"; 2026-10-16: the SDK's download approved.
+// without several samples a pixel. 2026-10-15: "FSR only"; 2026-10-16: the SDK's download approved.
 // A player's option, off by default (docs/render-lighting.md); FSR 1 (upscale.h) stays as the fallback.
 //
 // Its passes run as compute shaders through gfx.h, on Direct3D 12 and Vulkan alike. They need DXC
@@ -39,7 +39,7 @@ class Fsr3 {
     // stands still (open water: Post::Animated). There our keeping of a still pixel's history (thinFeatures below) is
     // off and the pixel is AMD's own. None: 0 everywhere.
     gfx::Texture animated;
-    // [fsrthin] Still thin features held steady (Chris's test of 2026-11-13: the flickering light strip in the UEF land
+    // [fsrthin] Still thin features held steady (the test of 2026-11-13: the flickering light strip in the UEF land
     // factory's bay): two changes of ours inside AMD's accumulate pass (fsr3_source.cpp, between its [fsrthin] marks).
     // On an edge or a sliver of what stands still, a pixel keeps its history while that lies inside this frame's own 3x3
     // range (less and less beyond it), and a thin feature's lock lives through the jitter's own shading change and

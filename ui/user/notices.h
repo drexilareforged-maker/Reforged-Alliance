@@ -1,4 +1,4 @@
-// What the main menu tells the player in one line (ours; Chris's pick of 2026-11-09, the review's idea 1: "when a
+// What the main menu tells the player in one line (ours; the pick of 2026-11-09, the review's idea 1: "when a
 // game, a map or a replay fails, the menu says so in a line"): a start that failed or fell back says why, and names
 // the log. The original game says nothing on its menu; it has no such line.
 #pragma once

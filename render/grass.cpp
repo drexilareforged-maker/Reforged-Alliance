@@ -212,7 +212,7 @@ VOut VS(uint id : SV_VertexID) {
   // [foliage] toward the square's edge, a tuft comes in short where the thinning first lets it be, growing over the next
   // tenth of the way in (the thinning's own measure, before its saturate), not at once at its full height: the square
   // grows and shrinks with the zoom and moves with the camera, and its edge passing over the tufts popped them in and out
-  // (Chris's big test, 2026-11-01). Within some 55 % of the way out from the middle all of them as before. (table.z: 1 =
+  // (the big test, 2026-11-01). Within some 55 % of the way out from the middle all of them as before. (table.z: 1 =
   // so; 0 at once, as before: GroundCover::bladesGrowIn)
   [branch] if (table.z > 0.5) height *= saturate(((1 - length(xz - (area.xy + half)) / half) * 3 - chance / max(grassy * gathered, 1e-4)) / 0.3);
   height *= grown * (1 - 0.5 * bare);
@@ -2200,7 +2200,7 @@ gfx::Pipeline GroundCover::MotionPipeline(int k) {
 }
 
 // [prebuild] (grass.h) The variants the options on now may draw with, made before the first frame that draws with each
-// (Chris's second test, 2026-11-04: "light stuttering early on"; its hitch log: the plants' motion 187 ms, the grass's
+// (the second test, 2026-11-04: "light stuttering early on"; its hitch log: the plants' motion 187 ms, the grass's
 // 113 ms, the 3D plants' motion 105 ms the first time the camera came close, the 3D plants with the blasts' waves 336 ms
 // at the first blast near them): with `blasts` both the calm and the blasts' waves' kinds (the waves come and go with each
 // blast), with `motion` the motion's too (a game's load draws its warm frames as photos, which draw no motion: none of

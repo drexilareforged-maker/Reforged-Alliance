@@ -3,7 +3,7 @@
 // without alpha; interlaced files are not read), .bmp and .tga. The original hands every file to
 // D3DX (D3DXCreateTextureFromFileInMemoryEx, DeviceD3D9 0x8ecd20), which knows a file by its
 // content, not its name: FAF's one .tga (a cursor) and mods' .bmp icons, some of them named .dds,
-// are read so here too. JPEG (nine mods' icons in the mods manager) through stb_image (Chris's OK,
+// are read so here too. JPEG (nine mods' icons in the mods manager) through stb_image (the OK,
 // 2026-10-19; ui/third_party/stb/README.md).
 #include <condition_variable>
 #include <cstdlib>

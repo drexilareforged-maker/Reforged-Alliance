@@ -468,7 +468,7 @@ void TakeView(Camera* c, const WorldCamera& w) {
   c->anchored = false;
   c->spinRate = c->spinZoomRate = 0;
   for (int i = 0; i < 3; ++i) c->focus[i] = w.target[i];
-  // The player's usual view over the same place and at the same distance: north up, the pitch by the zoom (Chris,
+  // The player's usual view over the same place and at the same distance: north up, the pitch by the zoom (the tester,
   // 2026-10-18: the camera glides back to the normal view; the renderer's Shown eases the picture there).
   c->heading = kPi;
   c->turned = false, c->swingBack = false;
@@ -1183,7 +1183,7 @@ class WorldView : public Control {
     // picture before this one), green where it can stand.
     WorldScene scene;
     // (The selected units' orders show while Shift is held, as in the original: a green outline
-    // round the site of every building among them: green as in Chris's pictures of the original,
+    // round the site of every building among them: green as in the pictures of the original,
     // whose guide for a site is 0xff00ff00 (0x854e52).)
     // (Not while the photo mode is open: its Shift is its own, faster, and no orders show then.)
     const bool shiftHeld = KeyIsDown(L, kKeyShift) && !user->photoMode.open;
@@ -1228,10 +1228,10 @@ class WorldView : public Control {
     // ground it takes, so that the new one can be set against it: the original's DrawAllUnitSkirts (0x85ad80: a
     // rectangle of the blueprint's skirt in 0xc00080ff round each BuildMobile order of the session's command table, the
     // focus army's; called from the world view's drawing at 0x853e9a in a build mode unless Shift is held; user_units.cpp
-    // BuildOrderSitesForWorld). Standing buildings get none, nor any other army's orders (Chris, 2026-10-25: enemies'
+    // BuildOrderSitesForWorld). Standing buildings get none, nor any other army's orders (2026-10-25: enemies'
     // were shown through the fog of war when ours outlined every standing building).
     // With Shift held too: read at 0x853e73 the original skips its call while key 0x132 (Shift)
-    // is down, and so did this at first; but Chris, 2026-10-13, queuing buildings with Shift
+    // is down, and so did this at first; but 2026-10-13, queuing buildings with Shift
     // held: "Pressing shift hides the building outlines when I'm trying to queue more buildings
     // it shouldn't do this", and the original does show them to him then. His word on what the
     // original shows goes before my reading of one jump (what the routine called next, 0x854b70,
@@ -1277,7 +1277,7 @@ class WorldView : public Control {
     // ghost that can stand and is not lit yet (the ghost's colour still d800d800, 0x854da0; SkirtsTouch) and gamemain's
     // OnDetectAdjacencyBonus(the unit, the ghost's blueprint) says yes (0x83eec0): that ghost is then drawn ff00ff00
     // too (0x854e5b, 0x854ee0). Left out: a cut by a camera plane at 0x854d7c ([view+0xfc]+0x70; INFERRED a distance).
-    // Chris, 2026-11-04: "No green building outline for existing buildings like og game".
+    // 2026-11-04: "No green building outline for existing buildings like og game".
     std::vector<char> adjacent(scene.ghosts.size(), 0);
     if (building) {
       std::vector<uint32_t> inView, more;
@@ -1302,7 +1302,7 @@ class WorldView : public Control {
       }
     }
     // Round each building being placed, the outline of the ground it takes: green where it can
-    // stand, red where not (the guide of the original, by Chris's pictures of it), bright green beside a building it
+    // stand, red where not (the guide of the original, by the pictures of it), bright green beside a building it
     // gains from (above).
     for (size_t i = 0; i < scene.ghosts.size(); ++i) {
       const WorldGhost& g = scene.ghosts[i];
@@ -2321,7 +2321,7 @@ class WorldView : public Control {
         line.a[1] = height ? height(line.a[0], line.a[2]) : site.position[1];
         line.b[1] = height ? height(line.b[0], line.b[2]) : site.position[1];
         line.color = color;
-        line.width = 4;  // (bold, as the original draws its guide: about four pixels in Chris's pictures of it)
+        line.width = 4;  // (bold, as the original draws its guide: about four pixels in the pictures of it)
         lines->push_back(line);
       }
     };
@@ -3673,7 +3673,7 @@ std::string NextPhotoPath(lua_State* L) {
 }
 // The photo being saved (one at a time): on a thread of its own, as a large one takes a while (a stored PNG of 4 times
 // a 4K screen is some 400 MB; remaster_photo's, twice a 4K view, held its frame for about a second: the review of
-// 2026-11-09, Chris 2026-11-13); the frame tells of it once it is written (PhotoModeFrame). Joined at the program's end.
+// 2026-11-09, 2026-11-13); the frame tells of it once it is written (PhotoModeFrame). Joined at the program's end.
 // `command`: whose photo it is, for the console's lines.
 struct PhotoSaver {
   std::thread worker;
@@ -3761,7 +3761,7 @@ void TrackUnitCommand(lua_State* L, const std::string& rest) {
 }
 
 // The cinematic camera's switch (user_state.h). In a replay only: the original's camera is the game's to the
-// player in a game he plays (the ui chat's advice, Chris's approval of 2026-10-17), so there it says so and stays
+// player in a game he plays (the ui chat's advice, the approval of 2026-10-17), so there it says so and stays
 // off. On: from the main world view's camera as the picture has it now, following the first selected unit (the
 // renderer's suggested 14 world units along the ground and 3 over it), else holding where it is.
 void CineCameraCommand(lua_State* L, const std::string& value) {
@@ -3812,7 +3812,7 @@ void CinePhotoCommand(lua_State* L, const std::string& rest) {
   if (Saver().busy) return ConsolePrint(L, "remaster_photo: the last photo is still being saved");
   // (the view's own size, drawn once: the world's picture stands still while a photo's frames are drawn (the renderer
   // shows the world as it was), and at twice the view's size they took 75 to 146 ms each at 4K, nine or ten of them:
-  // Chris's test of 2026-11-13, "Game freezes for a second". Asking only for no supersampling changed nothing: at
+  // the test of 2026-11-13, "Game freezes for a second". Asking only for no supersampling changed nothing: at
   // 7680x4320 the renderer draws once anyway (measured 2026-11-14; the numbers of both ways: docs/ui-benchmarks.md).
   // The photo mode's own photos are 1 to 4 times the view: the game is paused there.)
   // (two settling frames in place of the renderer's eight: at the window's own size and camera the clouds and the
@@ -3827,7 +3827,7 @@ void CinePhotoCommand(lua_State* L, const std::string& rest) {
   PhotoSettings().progress = 0;
 }
 
-// --- the photo mode (ours, not the original's: Chris's approval of 2026-10-18, the visuals session's look 7) ---
+// --- the photo mode (ours, not the original's: the approval of 2026-10-18, the visuals session's look 7) ---
 // The screen is ours, the drawing the renderer's (his calls: docs/render-answers.md, "To ui: the photo mode's calls are
 // in" and "To ui: a photo mode, together"). Opened and closed by the console's remaster_photo_mode [on|off] (the key
 // "Photo mode", Alt-P at first: free in FAF's key maps), in a game or a replay:
@@ -3997,7 +3997,7 @@ void PhotoModeFrame(lua_State* L, float seconds) {
       double sum[3] = {0, 0, 0};
       for (uint32_t c : pixels) sum[0] += (c >> 16) & 0xff, sum[1] += (c >> 8) & 0xff, sum[2] += c & 0xff;  // (ARGB)
       for (int i = 0; i < 3; ++i) settings.mean[i] = static_cast<float>(sum[i] / static_cast<double>(pixels.size()));
-      // (what it cost: the world's picture stood still for its frames. Chris's test of 2026-11-13: "freezes for a second")
+      // (what it cost: the world's picture stood still for its frames. the test of 2026-11-13: "freezes for a second")
       const WorldSource::PhotoCost cost = source->LastPhotoCost();
       Logf(LogLevel::Info,
            "moho64ui: the photo's frames: %d in %.2f s (%.0f ms a frame; %dx%d drawn %d time(s) as large, %d x %d tile(s)), put together in %.2f s",
@@ -4426,7 +4426,7 @@ int l_CameraShakeForTests(lua_State* L) {
 }
 }  // namespace
 
-// --- the follow camera (ours, not the original's: Chris's approval of 2026-10-23) ---
+// --- the follow camera (ours, not the original's: the approval of 2026-10-23) ---
 // A small picture in a corner of the screen that follows one unit (an experimental, a transport, the commander): the
 // renderer's inset view (WorldPicture::SetViews, ViewKind::Inset: drawn every 2nd frame, flatter than the main view;
 // render-answers "request 35"), one of the picture's views (WorldView::GatherViews). Its frame, the unit's name and its

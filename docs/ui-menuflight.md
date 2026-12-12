@@ -2,7 +2,7 @@
 
 ui chat helper, 2026-11-08 10:51 (PC clock). This is a design only: nothing was built, run or committed. It was read
 against the ui worktree `fa-remaster-ui` at main f1395014, the engine repo `fa-remaster`, and `_scratch\ui`.
-Chris approved it on 2026-11-08: the main menu's background becomes a live 4K flight over Seton's Clutch Remastered
+the tester approved it on 2026-11-08: the main menu's background becomes a live 4K flight over Seton's Clutch Remastered
 with a staged, deterministic UEF vs Cybran battle (experimentals, then a nuke at a set time) and no AI. Today's
 stock-Seton's dusk stays available as an option, and a still picture is the fallback for weak cards.
 Anything this document cannot back with a file:line is marked **GUESS**.
@@ -211,7 +211,7 @@ Against it:
 4. It needs `CommandStream` plumbing for the loop.
 
 Keep it as a later variant: the menu runner can take a replay in place of a scenario at little extra cost, because
-`LaunchReplay`'s reading is already there. It could be used for "your last game as the menu" if Chris ever wants
+`LaunchReplay`'s reading is already there. It could be used for "your last game as the menu" if the tester ever wants
 that.
 
 ---
@@ -245,7 +245,7 @@ that.
 4. **Loop, hand-over and return** as in §4, including a `RestartMap` hand-over when the game is on SETONS_R.
 5. **Option, fallback, cost controls and sound** as in §5-§7.
 6. **Tests** as in §9. A test hook `moho64ui_MenuFlight()` returns `{mode, map, tick, loops, paused, fallbackReason}`.
-7. **The storyboard and first camera path.** The ui writes them (§6). Visuals or Chris refine them by eye.
+7. **The storyboard and first camera path.** The ui writes them (§6). Visuals or the tester refine them by eye.
 
 ### engine: one confirmation, no code expected
 - **E1 (not blocking; answer in `engine-answers.md`):**
@@ -401,8 +401,8 @@ that.
   2. Run it headless and read the `MENUFLIGHT` markers for where the experimentals actually are at given ticks.
   3. Place the keys about 30-80 units from the action. Fov 35-50 for close shots, 55-60 for wide ones.
   4. Lens: `SetLens({on, fNumber 4, focus 0 auto})` with `unitMetres` at its default (miniature look) or a larger
-     value. Chris should judge it in the window check; **GUESS**: the default blurs too much at menu distances.
-- **Who refines it:** Chris, or visuals on request, in the window check. A `MOHO64UI_MENUFLIGHT_PATH=<file>`
+     value. the tester should judge it in the window check; **GUESS**: the default blurs too much at menu distances.
+- **Who refines it:** the tester, or visuals on request, in the window check. A `MOHO64UI_MENUFLIGHT_PATH=<file>`
   override (and `MOHO64UI_BACKDROP_AT` reused for the battle's seconds) lets a key be tuned without a rebuild.
   `MOHO64UI_BACKDROP_HOLD=1` freezes it for pictures (`backdrop.h:113-116`).
 - **Preview without the ui:** the renderer's viewer with `LiveSim` `session` + `--cine-path "<joined keys>"` (R4).
@@ -428,7 +428,7 @@ that.
 - **When the window is not seen** (minimized or not focused): beats paused and frames at 10 fps or none (**GUESS**:
   the host already knows minimized/focus in `run_window.cpp`; check). The same pause applies when the main menu's
   movie control is not drawn (§4.3).
-- **Chris's standing rules:**
+- **the standing rules:**
   - No GPU work during his games: the runner is stopped before any game loads.
   - At most 3 moho64ui per layer (tests).
   - Timing runs pinned to CPUs 0-15.
@@ -466,7 +466,7 @@ that.
    to the menu.
 7. **Option, fallback, cost controls, sound** (§5, §7, §8). Write `docs/ui-*.md` notes and the `HANDOFF-ui.md`
    line.
-8. **One window check with Chris** (when his playtest list allows; Playtests wait: it goes on the next list, not
+8. **One window check with the tester** (when his playtest list allows; Playtests wait: it goes on the next list, not
    as a separate ask).
 
 ## 10. Test plan
@@ -497,19 +497,19 @@ that.
 - **H5 existing suite:** the 13 game tests and the menu backdrop tests (`menu_backdrop.lua`) stay unchanged. Dusk
   must still be pixel-equal to today's (the `MOHO64UI_BACKDROP_HOLD` picture against the current reference).
 
-### One window check (Chris's PC, no other GPU job, at most 3 viewers)
+### One window check (the PC, no other GPU job, at most 3 viewers)
 - `Open-Menu.bat`-style launch at 4K with `--maps`/`--remasters` and `MOHO64UI_CAPTURE_FRAME` set, three captures:
   at the experimentals' contact, at the nuke, and at the loop's cover.
 - The log's frame numbers: GPU ms per frame (target ≤ 8 ms at 4K), CPU ms per beat, the menu's frame time at the
   60 cap, and the loop's restart seconds.
 - Then start a skirmish on SETONS_R, measure the load time (with and without the `RestartMap` hand-over), return to
   the menu, and switch the option through Flight, Dusk and Still live.
-- Chris judges the framing, the lens, the hour, and the sound option. Brightness is judged by pixel numbers against
+- the tester judges the framing, the lens, the hour, and the sound option. Brightness is judged by pixel numbers against
   his pictures, not by eye. When showing side-by-side pictures, label which side is which.
 
 ---
 
-## 11. Open questions for Chris (through the ui lead)
+## 11. Open questions for the tester (through the ui lead)
 1. The hour: dusk again (17.4 h, the callback to today's menu), or another time? The weather stays fixed so every
    loop looks the same.
 2. The battle's line-up: UEF remastered units against Cybran's original-look units (Cybran is not remastered yet).
@@ -521,7 +521,7 @@ that.
 
 ## 12. Built: the first version (ui helper "menuflight", 2026-11-08; run and measured 2026-11-09)
 
-What is in (section 9 steps 1-7, first version; the lead's decisions for Chris: dusk, UEF vs Cybran, battle sound Off,
+What is in (section 9 steps 1-7, first version; the lead's decisions for dusk, UEF vs Cybran, battle sound Off,
 a loop of 4 minutes with the nuke near its end, the two options on the Interface tab):
 
 - **The battle** (`ui/data/menuflight/`, ours, MIT): `menu_session.lua` (two Human armies, no AI, no mods, no cheats,
@@ -562,7 +562,7 @@ a loop of 4 minutes with the nuke near its end, the two options on the Interface
   (`FlightCost::kLimitMs`: under 30 frames a second, where the menu's own buttons lag)
   over the 10th to the 15th second in which the flight was DRAWN (`MOHO64UI_MENUFLIGHT_GPU_MS`; `FlightCost` in
   `ui/app/flight_cost.h`). The limit was 12 ms, a guess from the renderer's measure of 2026-11-09 (8 ms at 4K), until
-  Chris's test of 2026-11-13: his card took 17.6 ms a frame (4K, upscale 0.59, every look on; 16.2 ms in a window of
+  the test of 2026-11-13: his card took 17.6 ms a frame (4K, upscale 0.59, every look on; 16.2 ms in a window of
   3658x2054) and the flight left for Dusk after fifteen seconds, "only runs our new make briefly before switching to
   old background". The picture had gained looks since the first measure, and since 2026-11-11 the check always comes
   (before, mostly never: the next sentence), so the guess bit for the first time. 57 frames a second is no fault in a

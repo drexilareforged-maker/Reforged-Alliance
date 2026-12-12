@@ -55,3 +55,14 @@ do
         if not ok then WARN("Reforged single unit info: " .. tostring(why)) end
     end
 end
+
+-- [ui3] (2026-12-12, Q3-ui3, F-ui-073) The queue of the factory under the mouse, drawn over the unit panel
+-- (/moho64ui/reforged/factoryqueue.lua; the Options' Show Factory Queue On Hover, Reforged games only).
+do
+    local UpdateWindowBeforeQueue = UpdateWindow
+    function UpdateWindow(info)
+        UpdateWindowBeforeQueue(info)
+        local ok, why = pcall(function() import('/moho64ui/reforged/factoryqueue.lua').Update(controls, info) end)
+        if not ok then WARN("Reforged factory queue: " .. tostring(why)) end
+    end
+end

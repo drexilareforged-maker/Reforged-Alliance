@@ -24,7 +24,7 @@ class Window {  // (the host's window: one, or with the second head two, docs/ui
     std::function<bool(const UiEvent&)> key;  // a key down, key up or character; true when it was handled
     std::function<void(int width, int height)> resized;
     std::function<void(bool inFront)> focus;  // the window came to the front (true) or left it
-    // Alt+Enter (ours, Chris 2026-11-13): the player asks for the other mode, a full screen or a window. The key
+    // Alt+Enter (ours, 2026-11-13): the player asks for the other mode, a full screen or a window. The key
     // itself goes to nobody. Unset: Alt+Enter is a key like any other.
     std::function<void()> toggleFullScreen;
   };
@@ -61,7 +61,7 @@ class Window {  // (the host's window: one, or with the second head two, docs/ui
   void SetMode(bool full, int width, int height, const Screen* on = nullptr);
   // The inside's size now.
   void ClientSize(int* width, int* height) const;
-  // The window as a framed window, as it last was one (ours, Chris 2026-11-13: a remembered window place): its outer
+  // The window as a framed window, as it last was one (ours, 2026-11-13: a remembered window place): its outer
   // top left corner on the desktop, its inside's size, and whether it was maximized. `known` false before it ever was a
   // framed window on the screen. While it is maximized, minimized or a full screen the corner and the size are those it
   // had before. (The original keeps the size and "maximized" in its preferences, Windows.Main.width / height /
@@ -146,7 +146,7 @@ class Window {  // (the host's window: one, or with the second head two, docs/ui
   void LockMouse(bool lock);
   void KeepMouseInside(bool keep);  // (the window's own, when it comes to the front and leaves it)
   void NoteWindowed();              // (the window's own, when it moved or changed size: Windowed)
-  // The smallest inside a framed window can be dragged or set to (0: none). Ours (Chris 2026-11-13): the original's
+  // The smallest inside a framed window can be dragged or set to (0: none). Ours (2026-11-13): the original's
   // smallest screen mode and its window's first size are 1024x768 (0xf57878 / 0xf5787c), which is what the game's
   // interface is laid out for.
   int minWidth = 0, minHeight = 0;
@@ -214,7 +214,7 @@ struct WindowHooks {
   std::function<bool(const std::string& path)> secondCapture;
   std::function<void()> secondClosing;
   // Program files whose own icon the window takes, the first that has one (the game's exe in the player's install:
-  // Window::SetIconFromExe). Ours (Chris 2026-11-13). Empty: the system's plain icon.
+  // Window::SetIconFromExe). Ours (2026-11-13). Empty: the system's plain icon.
   std::vector<std::string> iconFrom;
   // Hears, once the window is open (whichever way it is shown), a function that sets the window's title, an empty
   // text for the window's own title again; and an empty function before the window goes. For what the host must say

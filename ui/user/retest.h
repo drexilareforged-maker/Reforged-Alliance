@@ -1,4 +1,4 @@
-// The re-test list in the program (ours; Chris's pick of 2026-11-09, the review's idea 12: "a small panel of our own
+// The re-test list in the program (ours; the pick of 2026-11-09, the review's idea 12: "a small panel of our own
 // (off in shipped builds) that reads the re-test list, shows the items for the screen you are on with their keys, and
 // takes Pass / Fail and a short note into a file"). The original game has nothing of the kind. Only with the
 // command line's --retest <file.md>: without it nothing here is read or written, moho64ui_RetestList() gives nil,

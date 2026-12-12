@@ -14,7 +14,7 @@
 // another driver or card refuses it (the library is then begun empty). Several programs may run at once: each reads the
 // file as it starts and writes it back whole when it has added to it (written under another name first, then renamed,
 // so a half-written file is never read); the last writer's is kept. A file grown past kMostBytes is begun afresh.
-// ([pipefull] ui, Chris's big test 2026-11-03: it was not: Save stopped writing once the library passed the cap, the file
+// ([pipefull] ui, the big test 2026-11-03: it was not: Save stopped writing once the library passed the cap, the file
 // froze at 268 MB on Oct 30 and every load since made all newer pipelines again, ~48 s before a game was ready. Now the
 // library is written afresh then with the pipelines this run used, which a next run takes again.)
 // Pictures are not changed by any of it: a pipeline taken from the library is the one the driver made.

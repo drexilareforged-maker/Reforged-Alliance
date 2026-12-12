@@ -122,7 +122,7 @@ def main():
     sdl = (a.sdl or not windows) and not a.headless
     if not a.dry_run:
         os.makedirs(os.path.join(a.out, "obj"), exist_ok=True)
-    # -mcpu=x86_64_v2, as the engine's own build has it since 2026-11-09 (tools/build_zig.py; Chris's word, the README
+    # -mcpu=x86_64_v2, as the engine's own build has it since 2026-11-09 (tools/build_zig.py; the word, the README
     # names it): SSE4.2 and POPCNT, every processor since about 2009. The interface compiles its own copy of the
     # simulation (src/): with the same level it is the same code the engine's gate proves against the original.
     common = ["-O2", "-mcpu=x86_64_v2", "-ffp-contract=off", "-fno-fast-math"] + ([] if a.no_debug else ["-g"])

@@ -10,7 +10,7 @@ namespace moho::ui {
 //
 // The limit (kLimitMs): the flight gives way to Dusk only where it would hold the menu under 30 frames a second
 // (33.3 ms of the card's time a frame). Until 2026-11-13 it was 12 ms, a guess from the renderer's first measure (8 ms
-// at 4K, 2026-11-09). In Chris's test of 2026-11-13 his card took 17.6 ms a frame (4K, upscale 0.59, every look on:
+// at 4K, 2026-11-09). In the test of 2026-11-13 his card took 17.6 ms a frame (4K, upscale 0.59, every look on:
 // the picture has gained looks since) and the flight left after fifteen seconds for the old background, on a PC on
 // which the same picture runs every game. A menu at 57 frames a second is no fault; under 30 the menu's own buttons
 // lag, and that is what the fallback is for. A slower card's player has a lower preset, which the flight follows.

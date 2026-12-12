@@ -79,7 +79,7 @@ class SimFrames {
   // for the first time is kept, a kind itself before what it builds. And every 10th beat one kind that builds is asked
   // again, in turn (a commander's restrictions lifted by an upgrade). TakeBuildable hands them over in that order and
   // empties the list. Each asking takes the simulation's thread a fraction of a millisecond (every unit blueprint of the
-  // game asked about: 1,356 with Chris's mods). Off at first.
+  // game asked about: 1,356 with the mods). Off at first.
   void WatchBuildable(bool on) { watchBuildable_.store(on); }
   void TakeBuildable(std::vector<std::string>* out);
   // [session] How every blueprint looks as the simulation has it (what ReadArmies keeps for TakeLooks), and the unit

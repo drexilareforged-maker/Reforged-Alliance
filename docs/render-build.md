@@ -1,6 +1,6 @@
 # Build effects remade (the next looks, item 19)
 
-Chris, 2026-10-17: "100% yes to all of them"; item 19 of the renderer's list ("The next looks" in render-lighting.md).
+2026-10-17: "100% yes to all of them"; item 19 of the renderer's list ("The next looks" in render-lighting.md).
 One option of the modern look with the remastered effects, off by default; off, the picture is the same pixel for pixel
 (the regression, both backends). The original look, and the modern look with the original effects chosen, keep the
 build look as it was. The code: `render/build_effects.h/.cpp` (all of it), small hooks marked "(buildfx)" in

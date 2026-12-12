@@ -1,4 +1,4 @@
-// (photolook) A photographic look (the visuals session's proposal 6, renderer_reply_lod.md section 56; Chris, 2026-10-18):
+// (photolook) A photographic look (the visuals session's proposal 6, renderer_reply_lod.md section 56; 2026-10-18):
 // the modern look finished as a camera's photo is, in place of the plain tone curve at the end of Post::Present (after
 // the glow): an eye that adapts to the scene's brightness, a film-like colour grade, and a few touches of a lens, each
 // switchable. A player's option, off by default (World::photoLook); with it off the last pass is Post's own and the

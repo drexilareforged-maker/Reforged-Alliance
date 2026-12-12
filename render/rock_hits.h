@@ -1,4 +1,4 @@
-// Rocks that answer fire ([rockhits]; World::rockHits; Chris, 2026-11-07: "an environment that reacts to fire"). To be
+// Rocks that answer fire ([rockhits]; World::rockHits; 2026-11-07: "an environment that reacts to fire"). To be
 // seen only: nothing goes back to the simulation, and no prop is moved or taken away by it (the game's props stay where
 // the game has them; a rock the game takes away, reclaimed, is gone from the picture as before).
 //

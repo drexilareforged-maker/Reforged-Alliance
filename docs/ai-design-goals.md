@@ -1,10 +1,10 @@
-# Our own AI: design goals (Chris's direction)
+# Our own AI: design goals (the direction)
 
-Chris's direction for FA Remastered's own AI, which replaces FAF's base AI and goes beyond M28. Written down on
+the direction for FA Remastered's own AI, which replaces FAF's base AI and goes beyond M28. Written down on
 2026-10-28 from his words in the engine chat. The study behind it is [ai-study-m28.md](ai-study-m28.md): how M28 plays
 and why it holds back. Our AI takes ideas only, never M28's code (CC BY-NC-SA, see CLAUDE.md).
 
-The core of it, in Chris's words: proper tactics instead of "oh no a T1 tank is approaching, let's all retreat while I
+The core of it, in the words: proper tactics instead of "oh no a T1 tank is approaching, let's all retreat while I
 have 500 Percivals and 5 Fatboys".
 
 ## 1. Understand where the battles are
@@ -63,9 +63,9 @@ Resource cheats only as a separate, named option. See ai-study-m28.md section 7.
 
 ## Next
 
-A design talk with Chris, using these goals and ai-study-m28.md section 7.5's open questions, before anything is built.
+A design talk with the tester, using these goals and ai-study-m28.md section 7.5's open questions, before anything is built.
 
-## Decisions (design talk with Chris, 2026-10-28)
+## Decisions (design talk with 2026-10-28)
 
 1. **M28 stays beside ours.** Ours becomes the default and replaces FAF's base AI; M28 (our variant) stays in the
    lobby as an option and is ours' sparring partner in tests.
@@ -78,7 +78,7 @@ A design talk with Chris, using these goals and ai-study-m28.md section 7.5's op
    - **Announces its plans, to allies only.** An enemy announcing its moves would spoil the fun.
    - **Teacher mode** (lobby option): eases off when far ahead, so new players are not crushed.
    - **Team play with allies is key.**
-5. **Pings understood properly** (Chris's words, summarised):
+5. **Pings understood properly** (the words, summarised):
    - A ping on nothing, or made by accident, is recognised as such and ignored.
    - "Assist" at the player's base or near a force with enemies nearby: the AI sees its ally is under attack and
      sends support.
@@ -90,20 +90,20 @@ A design talk with Chris, using these goals and ai-study-m28.md section 7.5's op
    ACU, Experimental here, Expand here, Retreat, ...). The AI reads the ping's type and what lies under it.
 7. **Difficulty names:** Recruit, Veteran, Commander, Supreme Commander.
 8. **Testing:** headless matches against M28 and FAF's AI on SETONS_R with fixed seeds, scored on wins, on how it
-   fights (no fleeing from weaker forces, pushes when ahead) and on its cost per tick; then Chris plays it and judges
+   fights (no fleeing from weaker forces, pushes when ahead) and on its cost per tick; then the tester plays it and judges
    the feel.
 9. **Timing:** start now, with dedicated helpers, beside the 4v4 and multicore work; the ui adds the ping menu when it
    has time.
-10. **Unit threat values (Chris's idea, 2026-10-28):** each unit gets a power rating; a group's ratings are summed and
+10. **Unit threat values (the idea, 2026-10-28):** each unit gets a power rating; a group's ratings are summed and
     compared with the enemy's. Planned form: the rating is worked out from the blueprint per domain and target type
     (damage per second vs ground / air / naval / structures, health + shields, range, speed, cost), so every unit
-    and mod unit has one; fights use a square-law estimate (and later a small native fight simulation). Chris's
+    and mod unit has one; fights use a square-law estimate (and later a small native fight simulation). the tester's
     knowledge is the tuning layer: once the battle estimate exists, the computed rating of every unit is printed
-    side by side, Chris corrects the ones that feel wrong (a multiplier per unit) and adds "A beats B" overrides for
+    side by side, the tester corrects the ones that feel wrong (a multiplier per unit) and adds "A beats B" overrides for
     matchups he knows.
-    Chris's addition: a short readable label per unit for the tuning list, tier + domain letter + value, e.g. "T1G 1.0"
+    the addition: a short readable label per unit for the tuning list, tier + domain letter + value, e.g. "T1G 1.0"
     (G ground, A air, N naval, S structure, X experimental), so a list of ~400 units is quick to scan and correct.
-11. **Threat and build value are two different numbers (Chris, 2026-10-28):**
+11. **Threat and build value are two different numbers (2026-10-28):**
     - **Threat** is raw: what the unit can do (damage, health, shields, range, splash, speed), never its cost. It
       answers "how dangerous is this force".
     - **Cost per mass** belongs to the build choice only: "what should I build against what the enemy has". Example:
@@ -112,12 +112,12 @@ A design talk with Chris, using these goals and ai-study-m28.md section 7.5's op
       overkill against small (500-health) targets, which said little about a T3 fight. Its threat should come out
       much higher than the first list's 14.1 (below the Harbinger and the Othuum). In fights the threat is judged
       against the enemy's real composition; for the printed list, against targets of the unit's own tier.
-12. **A score per target size (Chris, 2026-10-28):** each unit carries a group score against an army of T1, of T2
+12. **A score per target size (2026-10-28):** each unit carries a group score against an army of T1, of T2
     and of T3 units, and a single-target score against a T1, a T2, a T3 and an experimental target. The AI then sees
     WHY a unit's threat is low or high (a group killer, a single-target killer) and can pick what takes out the
     enemy's group. These are worked out once when the blueprints load (a small table per unit), so they cost nothing
     while the game runs.
-13. **Min-max the economy, and counter cheaply (Chris, 2026-10-29, after the first duels):**
+13. **Min-max the economy, and counter cheaply (2026-10-29, after the first duels):**
     - The economy is driven hard from the first second, at the same time as scouting, building an army and expanding,
       never one after the other.
     - Counters are picked for the least mass that beats what the enemy fields. Example: against a group of Mech
@@ -126,7 +126,7 @@ A design talk with Chris, using these goals and ai-study-m28.md section 7.5's op
     - So defences are build candidates beside units: cheaper per threat, but fixed. They are worth it only where the
       enemy will come (a choke, an expansion under raids).
     - This is tuned step by step from the duels.
-14. **Min-maxing is not fear of the yellow (Chris, 2026-10-29):**
+14. **Min-maxing is not fear of the yellow (2026-10-29):**
     - Running low on mass or energy (the economy bar's yellow) for a short while to build things quickly is fine.
       What is wrong is staying negative the whole time.
     - Investments are judged by risk against reward. Example: the risk is a short mass dip for 2 minutes, and the
@@ -136,7 +136,7 @@ A design talk with Chris, using these goals and ai-study-m28.md section 7.5's op
       first. If it judges the moment safe, or safe enough, it invests.
     - A big enemy army is no reason by itself to hold back the economy. If no one is attacking, there is no reason to
       hold back, so it never sits there without teching up.
-15. **Read the enemy's play style and adapt (Chris, 2026-10-29):**
+15. **Read the enemy's play style and adapt (2026-10-29):**
     - It works out from what it scouts how each enemy plays: turtling or ecoing, rushing, teching, air or navy heavy.
       It judges the enemy's economy and tech against its own (extractors and their tiers, power, factories' tier, the
       units appearing).
@@ -147,21 +147,21 @@ A design talk with Chris, using these goals and ai-study-m28.md section 7.5's op
       force first, then goes into full economy to catch up. Or it keeps its existing force in a defensive role to buy
       time until it can match: a few point defences, a rush to T2, point defences at T2, while it ecos.
     - The read is re-checked as the game goes on, and every switch is logged with its reason.
-16. **The whole picture, and few knobs (Chris, 2026-10-29):**
+16. **The whole picture, and few knobs (2026-10-29):**
     - The aim: it plays like a real player, from beginner to pro to beyond a pro. It is fun and challenging, never
-      scared to fight, and always knows what it is doing. Chris "always hated playing against AI" that was scared or
+      scared to fight, and always knows what it is doing. the tester "always hated playing against AI" that was scared or
       lost. Ours is the answer to that.
     - It stays efficient: the hot parts native, its cost per beat measured in every duel.
     - **Player knobs, later, kept few:** a small number of sliders the player can drag, such as more defensive / more
       aggressive (and perhaps eco against army). Each one moves a weight the AI already uses (commit margins,
       investment risk, defence share). None replaces the AI's own judgement. No wall of 50 options that break the AI
       or do nothing, as M28 has. The AI does the deciding; the knobs only lean it.
-    - The design keeps absorbing Chris's ideas: each new idea is merged into these decisions (built, changed or
+    - The design keeps absorbing the ideas: each new idea is merged into these decisions (built, changed or
       removed), so the AI stays one coherent player, not a pile of features.
 
 ## Changes the duels made to these goals (helper aicore, 2026-10-30)
 
-Chris, 2026-10-30: the goals are an idea, not a cage; where the evidence shows a better way, change them and write down
+2026-10-30: the goals are an idea, not a cage; where the evidence shows a better way, change them and write down
 why. The rules that stay: our own design (no M28 code or logic), exact and replay-safe, no cheating beyond the lobby's
 options, and never fleeing a clearly weaker force unless it can be shown to cost games. Each change below names what
 the duels showed. The duels are 1v1 on SETONS_R against FAF's adaptive AI and M28, with fog of war, several seeds.
@@ -187,7 +187,7 @@ the duels showed. The duels are 1v1 on SETONS_R against FAF's adaptive AI and M2
 21. **The commander is kept safe, and does not wander (new).** Games were lost when the commander died far from its
     base (reclaiming 180-270 units out, or shelled by a frigate at its work). It now keeps to its base for field
     jobs and backs away when hurt.
-22. **Ships shelling the base get an answer from the sea and the air (Chris's choice, 2026-10-30).** Against M28 one
+22. **Ships shelling the base get an answer from the sea and the air (the choice, 2026-10-30).** Against M28 one
     modded ship shelled 13,400 mass of our coastal base in 20 minutes with nothing of ours able to reach it. A first
     form of the air answer (the best anti-ship aircraft by build value, sent at ships seen off our coast) halved that
     ship's damage in one game but did not change the 20-minute set: under fog the ships are seen late, and few aircraft
@@ -210,15 +210,15 @@ the duels showed. The duels are 1v1 on SETONS_R against FAF's adaptive AI and M2
     investment first - cheapest payback, nearest the base - and only when no upgrade can start does it build factories.
     Our income against M28's rose from half to 0.83 at minute 15 and from 0.18 to 0.54 at minute 20 (judge set).
 
-25. **Team play: an ally's attacked zone is ours to defend, and a big army is used (Chris's big test, 2026-11-03).**
+25. **Team play: an ally's attacked zone is ours to defend, and a big army is used (the big test, 2026-11-03).**
     In his 4v4 the allied AI built a massive army beside an ally under attack by a small one and did nothing; armies
     of hundreds sat at home. Decision 4's "team play is key" now has its first form: an ally's zone within reach that
     enemies are in is defended like our own when the estimate lets us. The sitting was mostly a fault (stale orders,
     staging zones beside the enemy's base or inside our own), not a choice. And an army stops growing at a share of
     the unit cap (T1 first): hundreds of T1 units were spam that slowed the game, not strength.
 
-26. **The opening keeps the commander's power before its extractors; the base is built compact (Chris's big test,
-    2026-11-03).** Chris's wish: "its first job should be to build a factory, then extractors, then expand like a
+26. **The opening keeps the commander's power before its extractors; the base is built compact (the big test,
+    2026-11-03).** the wish: "its first job should be to build a factory, then extractors, then expand like a
     player", and "use adjacency, build at the starting point". Tried as asked - factory, then the start zone's four
     extractors, then the commander's two generators - the energy stalled: in the 4v4 of all our AI on SETONS_R (his
     game's session and seed) the eight armies made 23 mass a second together at minute 2 instead of 62, and 188 at
@@ -228,13 +228,13 @@ the duels showed. The duels are 1v1 on SETONS_R against FAF's adaptive AI and M2
     on average (30-54 before), with the same income.
 
 27. **An empty mass bar is not a deficit; the dip is planned (refines 14; the coordinator's round of 2026-11-04).** In
-    the 4v4 of all our AI (Chris's session) the mass bar sat at 0-4% from minute 6 because every bit of income was
+    the 4v4 of all our AI (the session) the mass bar sat at 0-4% from minute 6 because every bit of income was
     spent, and decision 14's "sustained deficit" rule read that as a stall: five of the eight armies stayed on T2
     extractors from minute 15 to 35, the T3 upgrade held 200 times. Now one extractor upgrade at a time may go past the
     budget and the empty bar when it pays back within 10 minutes and costs at most 2 minutes of income ("the risk is a
     short mass dip, the reward a doubled mass income"), from minute 8. At minute 25 the eight armies made 1,317 mass a
     second instead of 726, with 48 T3 extractors instead of 11.
-28. **An experimental is bought like any unit, by build value (refines 13 and Chris's big test).** It was built only
+28. **An experimental is bought like any unit, by build value (refines 13 and the big test).** It was built only
     from piling mass, which an economy that spends everything never has. Now it is bought instead of units when its
     build value against the enemy's known army is at least half the best T3 unit's and the income carries it (5
     minutes of it), the base is safe, and the T1 factories pause while it is built; with piling mass or the army at its
@@ -250,7 +250,7 @@ the duels showed. The duels are 1v1 on SETONS_R against FAF's adaptive AI and M2
     its work keeps within 60 world units of the start. The duels lasted about as long: it now dies inside its base
     to gunships, or at its refuge from ships off the coast (the base zone they reach least, up to 200 out) - that
     refuge is the next thing to fix; anti-air at the base alone did not change the gunships' toll.
-31. **Build orders, then expansion and adapting (Chris, 2026-11-04).** Every player and M28 play a build order, so
+31. **Build orders, then expansion and adapting (2026-11-04).** Every player and M28 play a build order, so
     the first 2-3 minutes are mostly the same for everyone; the difference is how a player adapts after that. The
     extra engineers' job is mass expansion from the start. With allies present, the AI does not build in its allies'
     bases; with no ally near, it expands and explores as much as it can while it fights, into every part of the map and
@@ -285,7 +285,7 @@ the duels showed. The duels are 1v1 on SETONS_R against FAF's adaptive AI and M2
     against a defender. Against M28 the duels lasted about as long and traded better (lost per killed 9.0 -> 5.7), the
     FAF veteran games 5-9 minutes longer.
 
-34. **Engineers reclaim only in controlled space (Chris's re-test, 2026-11-06; refines 23).** Chris saw the engineers of
+34. **Engineers reclaim only in controlled space (the re-test, 2026-11-06; refines 23).** the tester saw the engineers of
     every army scattered over the sea and in enemy bases, "a crap ton just going across the ocean to I guess reclaim".
     A probe of the all-AI 4v4 found up to 38 of our engineers on the water at once, most of them on reclaim trips, and
     up to 57 nearer an enemy start than their own: the reclaim map checked only that a field was reachable by land and
@@ -299,7 +299,7 @@ the duels showed. The duels are 1v1 on SETONS_R against FAF's adaptive AI and M2
     40.2 minutes against 37.7 and 42.2. In the 4v4 the engineers away on the water fell from 128 sightings to 36, and
     those nearer an enemy start from a mean of 12 to under 1.
 
-35. **What the army owns sets the plan, a gift included (Chris, 2026-11-06; refines 2 and 26).** Chris: a Fatboy given at
+35. **What the army owns sets the plan, a gift included (2026-11-06; refines 2 and 26).** a Fatboy given at
     minute 1 should go stomp the enemy right away. A probe (the M28 duel, a Fatboy given to our AI at minute 1) found it
     standing at our start for 6 minutes: under fog no enemy zone was known, so no attack had a target, however strong
     the army; and our economy died beside it (1.2 mass a second at minutes 4-7 instead of ~35) for two reasons: the
@@ -341,10 +341,10 @@ the duels showed. The duels are 1v1 on SETONS_R against FAF's adaptive AI and M2
     rush AI 11 wins of 16 against 4, +10.8 (p 0.016), 11 better and 5 worse; against M28 no win either way (0 of 16),
     +0.4 (p 0.71), 9 better and 7 worse: not worse. The guard posts at the outlying extractors stood without a guard
     in 9-10% of the minutes 8-20 against FAF (50-56% before) and in 53% against M28 (96% before). Landed as batch 156
-    (2026-11-12). It is the first half of Chris's line of 2026-11-06 (hold back when losing, then come back out, where
+    (2026-11-12). It is the first half of the line of 2026-11-06 (hold back when losing, then come back out, where
     M28 only sits); whether a fight is worth coming out for is still the army's own estimate (36).
 
-38. **Never in an ally's base (Chris, 2026-11-04, goal 31; built 2026-11-10).** The rule had no code. An ally's base
+38. **Never in an ally's base (2026-11-04, goal 31; built 2026-11-10).** The rule had no code. An ally's base
     is the zones within 150 of land travel of its start that are nearer to its start than to ours; their mass points
     are left out of our list, so no engineer of ours is sent there. In the all-AI 4v4 on SETONS_R one army held an
     extractor in an ally's base from minute 5 to 20 before; none now, with the same extractors in all (112 / 119 / 106
@@ -352,7 +352,7 @@ the duels showed. The duels are 1v1 on SETONS_R against FAF's adaptive AI and M2
     identical beat for beat. Still open: the other build sites (power, factories, defences) and the reclaim trips
     do not yet ask whose base a zone is. Landed as batch 147 (2026-11-11).
 
-39. **How the extractors are kept alive (Chris, 2026-11-11).** His words, after the raid bench below: "for mass
+39. **How the extractors are kept alive (2026-11-11).** His words, after the raid bench below: "for mass
     extractors not every single one must be protected at all cost I think early on a basic level of defense is good
     enough but establishing map control, navy, air, land and pushing in and keeping a strong deterrent force for each
     unit type is better at keeping those mexes alive vs building defenses around them though you still can just
@@ -404,7 +404,7 @@ the duels showed. The duels are 1v1 on SETONS_R against FAF's adaptive AI and M2
     the navy patrols the coastal water zones beside our economy (39's navy line, first form): no effect (all within
     1.2k, p 0.19 or more). (g) the interceptors go where enemy aircraft last hit our structures (39's air line, first
     form): no effect (1.6k more lost against FAF veteran, p 0.025; FAF rush +0.1k; 16 full games against M28: score
-    +0.7, p 0.36, extractors 0.2k more lost, p 0.89). (e)-(g) are first forms of Chris's land, navy and air lines that
+    +0.7, p 0.36, extractors 0.2k more lost, p 0.89). (e)-(g) are first forms of the land, navy and air lines that
     moved nothing yet; the lines stay the direction.
 
 42. **The early army landed; the bombers' rule did not (2026-11-13; full games of 41's (a), and of one more).**
@@ -419,7 +419,7 @@ the duels showed. The duels are 1v1 on SETONS_R against FAF's adaptive AI and M2
     against M28 more T1 bombers are lost (30 a game against 17). By the kept rule (better beyond the noise against
     FAF, not worse against M28) it landed as batch 161 (2026-11-13). With 37, our AI now wins 24 of these 32 games
     against FAF's two AIs where the build before 37 won 7; against M28 it has still won none of 16, and that is
-    where the next candidates are aimed (Chris's lines of 2026-11-06: combined arms, a retreat and a return as one
+    where the next candidates are aimed (the lines of 2026-11-06: combined arms, a retreat and a return as one
     group; 39's deterrent forces).
     *No T1 bombers against ships that shoot at aircraft* (the bombers died there after minute 15: 58-60 lost a game
     against FAF, 5.2-5.4k mass): with the rule our AI in effect has no T1 bombers (none lost, none at minute 20); the
@@ -461,7 +461,7 @@ the duels showed. The duels are 1v1 on SETONS_R against FAF's adaptive AI and M2
     Nothing new was proposed for cause (2): 36, 41 and 42 already tried near it.
 
 44. **The lag after a kill, and the navy's cost to the commander (helper aicore9, 2026-11-14; read by the engine
-    lead).** Chris's test of 13 November: "when a greater threat is killed there is a minor lag before it attacks".
+    lead).** the test of 13 November: "when a greater threat is killed there is a minor lag before it attacks".
     The measure (aicore9's lag1.py): a fight in which at least 1,000 mass of enemy mobile units died while no
     operation of ours ran, and the seconds until our next operation. Against FAF's veteran AI the base build
     (43's) waited a median 68 s (32 such fights over 16 games), against FAF's rush AI 96 s; the ratio was 2-6
@@ -596,7 +596,7 @@ the duels showed. The duels are 1v1 on SETONS_R against FAF's adaptive AI and M2
     against M28, not worse beyond it elsewhere) it landed as batch 190 (2026-11-21). What the four say together: more
     building does not help while the ground is not held; the raids decide. Boards and tables:
     `_scratch/engine/keep_20261120/aieco`.
-50. **What players do, by position (helper proled, 2026-11-21; Chris: "even though its team it should give you a good
+50. **What players do, by position (helper proled, 2026-11-21; "even though its team it should give you a good
     idea of what a ai should do in specific positions like naval, air, land").** The same ledger for the 142 players
     of the 22 high-level replays' first 18 minutes, read out of our own engine's replay of each (a read-only probe in
     an orders file; all 22 games identical by fingerprint with and without it; a probe must never call GetPosition:

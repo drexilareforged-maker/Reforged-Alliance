@@ -1,4 +1,4 @@
-// Sunlight through gaps (the visuals session's proposals 1 and 2, Chris 2026-10-18): light shafts and drifting cloud
+// Sunlight through gaps (the visuals session's proposals 1 and 2, 2026-10-18): light shafts and drifting cloud
 // shadows. Modern look, a time of day; each off by default (World::lightShafts, World::driftingShadows; in the game's
 // "Atmosphere" setting).
 //

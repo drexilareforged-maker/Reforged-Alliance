@@ -146,7 +146,7 @@ class Particles {
   // In the remastered look the blueprint is read first from the visuals track's folder of that faction
   // beside the shared one (effect_files.h); its textures are read by the paths it names, as always.
   // [fogflash] `hidden`: made on something the army the picture is for does not see now - it starts hidden (as Hide), and
-  // throws no flash of light (a muzzle flash in the fog lit the ground round a unit not drawn: Chris's "Cybran flicker")
+  // throws no flash of light (a muzzle flash in the fog lit the ground round a unit not drawn: the "Cybran flicker")
   uint32_t Start(const std::string& blueprint, Vec3 position, const Quat& orientation = {}, float scale = 1, double startedAt = -1,
                  bool attached = false, const std::string& faction = std::string(), bool hidden = false);
   // Where an emitter is now (one that sits on something that moves).
@@ -289,13 +289,13 @@ class Particles {
   // The modern look: how much brighter than its texture a particle that adds its light is (it is
   // light, and the picture's last pass brings it back into what a screen shows).
   float glow = 2.5f;
-  // [statuslights] (Chris's second test of 2026-11-04: "random red / orange flashes at factories ... when units are being
+  // [statuslights] (the second test of 2026-11-04: "random red / orange flashes at factories ... when units are being
   // built", the red stars over a naval factory) the game's signal lamps (EmitterBlueprint::status: the factories' red
   // blinker while their army's mass or energy store runs low, which a busy base at 35 minutes does again and again, the
   // yellow and green ones) times this of `glow`: 0.4, as bright as the original draws them, not a 2.5-fold star that
   // blooms (1: as before, viewer --status-lights old). Their colours and beat are the game's: they tell the player of a stall.
   float statusLights = 0.4f;
-  // [hoverglow] (Chris, 2026-11-18, on a picture of the Renegade and the Wailer in flight: "Tone it down") the Cybran
+  // [hoverglow] (2026-11-18, on a picture of the Renegade and the Wailer in flight: "Tone it down") the Cybran
   // gunships' hover exhaust: six flat red glows a tick, each about the aircraft's size, laid over one another; at 2.5
   // times their texture they summed to a white-hot blob as big as the aircraft, by day and by night. Times this of
   // `glow` (1: as before, viewer --hover-exhaust old).

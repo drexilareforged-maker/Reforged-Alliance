@@ -28,6 +28,7 @@
 //   the factory's heading, set when the factory is finished). 'Upgrade' builds the upgrade in
 //   place; the scripts remove the old unit.
 #include <algorithm>
+#include <cctype>  // [engine]
 #include <cmath>
 #include <cstring>
 #include <deque>
@@ -192,6 +193,30 @@ bool LiveSkirtScan(Sim& sim, const FRect& R, const std::function<bool(const Unit
   return hit;
 }
 
+// [engine] (2026-12-12, builder engine; F-sim-320) A Reforged game only: does a prop whose blueprint has OBSTRUCTSBUILDING
+// meet the footprint rect [x0, x1) x [z0, z1)? The props FindSiteProp below would clear (the entity grid's props in the
+// box, not destroy-queued, their collision shape against the footprint's box; height not asked). The snapshots answer
+// the same from their copy (sim/sim_snapshot.cpp ObstructEntry). GatherBoxNoMarks: no marks written, so a parallel or
+// speculative caller of the placement test may ask it too.
+bool ObstructingPropIn(Sim& sim, int x0, int z0, int x1, int z1) {
+  if (!sim.ReforgedRules()) return false;
+  const Vec3 mn{static_cast<float>(x0), -100000.0f, static_cast<float>(z0)};
+  const Vec3 mx{static_cast<float>(x1), 100000.0f, static_cast<float>(z1)};
+  std::vector<Entity*> cand;
+  sim.entityGrid().GatherBoxNoMarks(mn.x, mn.z, mx.x, mx.z, 2, &cand);
+  for (Entity* p : cand) {
+    if (p->kind != Entity::Kind::Prop || !p->blueprint || p->destroyQueued) continue;
+    if (!BpInCategory(sim, p->blueprint, "OBSTRUCTSBUILDING")) continue;
+    WorldShape ws;
+    if (!GetWorldShape(p, &ws)) continue;
+    Vec3 a, b;
+    ShapeBounds(ws, &a, &b);
+    if (a.x > mx.x || b.x < mn.x || a.z > mx.z || b.z < mn.z) continue;
+    if (ShapeOverlapsAABox(ws, mn, mx)) return true;
+  }
+  return false;
+}
+
 // The placement test's reads of the running simulation (sim/placement_test.h; the snapshots' own world:
 // sim/sim_snapshot.cpp).
 struct SimPlaceWorld {
@@ -208,6 +233,7 @@ struct SimPlaceWorld {
   bool AnyStructureIn(int x0, int z0, int x1, int z1) const { return sim.navigation().AnyStructureIn(x0, z0, x1, z1); }
   bool AnyStructureSkirtOverlaps(const FRect& R) const { return moho::AnyStructureSkirtOverlaps(sim, sim.L(), R); }
   bool LiveStructureSkirtOverlaps(const FRect& R) const { return LiveSkirtScan(sim, R, nullptr); }
+  bool ObstructingPropIn(int x0, int z0, int x1, int z1) const { return moho::ObstructingPropIn(sim, x0, z0, x1, z1); }
 };
 
 }  // namespace
@@ -285,6 +311,15 @@ static bool ArmyRestricts(const Unit* u, const BlueprintInfo& bp) {
   const uint64_t bit = uint64_t(1) << (bp.entityIndex & 63);
   return w < u->army->buildRestricted.size() && (u->army->buildRestricted[w] & bit);
 }
+// [engine] (2026-12-12, builder engine; clean-room sim.md F-sim-307) A Reforged game only: is the order's unit one the
+// builder's army may not build? Then the command step clears both of the builder's queues before the order is
+// dispatched (sim/commands.cpp StartHead), so neither it nor the rest of a queue from a changed interface or a script
+// goes on. Vanilla (false here): the original's refusal alone.
+bool ReforgedRestrictedOrder(Sim& sim, const Unit* u, const std::string& blueprintId) {
+  if (!sim.ReforgedRules() || !u->army) return false;
+  const BlueprintInfo* bp = sim.blueprints().Find(blueprintId);
+  return bp && ArmyRestricts(u, *bp);
+}
 
 // A structure enters / leaves the occupancy grid.
 // Unit::ExecuteOccupyGround 0x6a7770: the footprint's cells at the unit's place go on in the occupancy grid. It leaves
@@ -325,7 +360,7 @@ void ExecuteOccupyGround(Sim& sim, Unit* u) {
   // The stale clusters' data is made before the grids change (LandNavBeforeOccupancy: from the grid as it still is).
   // When no cell's layer bit changes, the grid stays as it is and that data comes out the same when it is made later,
   // so it is left to then (speed only; the dirtying below, the original's accounting, is kept). Seen: a whole army
-  // handed over under ShareUntilDeath (Chris's game 2, 19665): its 189 structures are made again on the cells the
+  // handed over under ShareUntilDeath (the game 2, 19665): its 189 structures are made again on the cells the
   // old ones still hold, and making the stale data was 35 of the beat's 500 ms.
   const bool changes = sim.navigation().WouldChangeCells(ox, oz, ox + fp.sizeX, oz + fp.sizeZ, fp.caps);  // [flowfield]
   if (changes) LandNavBeforeOccupancy(sim, ox, oz, ox + fp.sizeX, oz + fp.sizeZ);
@@ -4893,6 +4928,23 @@ int l_ArmyBuildRestriction(lua_State* L) {
   for (size_t i = 0; i < bits.size(); ++i) a->buildRestricted[i] = Add ? a->buildRestricted[i] | bits[i] : a->buildRestricted[i] & ~bits[i];
   return 0;
 }
+// [engine] (2026-12-12, builder engine; F-sim-307) IsBuildRestricted(army, blueprintId): whether the army may not build
+// that unit (the lobby's and the scenario's AddBuildRestriction), as the engine's own refusal reads it (ArmyRestricts).
+// False for a blueprint that is no unit or not known. A new call: nothing of the original's scripts asks it.
+int l_IsBuildRestricted(lua_State* L) {
+  Army* a = S(L)->GetArmy(L, 1);
+  std::string id = luaL_checkstring(L, 2);
+  for (auto& c : id) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  const BlueprintInfo* bp = S(L)->blueprints().Find(id);
+  bool r = false;
+  if (a && bp && bp->entityIndex >= 0) {
+    const size_t w = static_cast<size_t>(bp->entityIndex) >> 6;
+    const uint64_t bit = uint64_t(1) << (bp->entityIndex & 63);
+    r = w < a->buildRestricted.size() && (a->buildRestricted[w] & bit);
+  }
+  lua_pushboolean(L, r);
+  return 1;
+}
 template <bool Add>
 int l_UnitBuildRestriction(lua_State* L) {
   Unit* u = U(L);
@@ -5396,6 +5448,7 @@ void RegisterBuildBindings(lua_State* L) {
   SetGlobal(L, "CreateResourceDeposit", l_CreateResourceDeposit);
   SetGlobal(L, "AddBuildRestriction", l_ArmyBuildRestriction<true>);
   SetGlobal(L, "RemoveBuildRestriction", l_ArmyBuildRestriction<false>);
+  SetGlobal(L, "IsBuildRestricted", l_IsBuildRestricted);  // [engine]
   SetMethod(L, "Unit", "AddBuildRestriction", l_UnitBuildRestriction<true>);
   SetMethod(L, "Unit", "RemoveBuildRestriction", l_UnitBuildRestriction<false>);
   SetMethod(L, "Unit", "RestoreBuildRestrictions", l_RestoreBuildRestrictions);

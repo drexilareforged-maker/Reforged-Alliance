@@ -176,7 +176,7 @@ std::string CellAt(const std::vector<std::string>& cells, int column) {
 }
 
 // The words of Where cells that are no screen's name, each once (a list read): said in ONE line when the list is read.
-// (Until 2026-11-13 each had a warning line of its own: Chris's list of that day, whose Where cells say where on the
+// (Until 2026-11-13 each had a warning line of its own: the list of that day, whose Where cells say where on the
 // map to look, put some three hundred lines at the head of every log.)
 std::mutex g_strangersLock;
 std::vector<std::string> g_strangers;

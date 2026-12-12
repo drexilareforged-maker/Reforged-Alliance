@@ -57,7 +57,7 @@ beats up to it (GetAvailableBeat slot 21). So a beat runs only when everyone sti
   wait for that one's ACKs. GetSessionClients' `ejectedBy` lists who asked; `connected` is "not ejected here".
 - The ejected program hears nothing (its link is dropped before the broadcast); its peers' connections end, and the
   original then ejects them all at once (202/203), going on alone.
-- Ours does the same (Chris, 2026-10-30: "Just keep faf behaviour"): a connection that ends ejects its client at once
+- Ours does the same (2026-10-30: "Just keep faf behaviour"): a connection that ends ejects its client at once
   and prints "<LOC Engine0002>%s disconnected."; a client gone quiet with its link up waits for the dialog's vote.
 - Ours differs in one thing: an ejected client's last beat itself waits for everyone's ACK (the original skips it).
   Read again for net6 (IsReadyForBeat 0x53c3e0: for an ejected client, `beat - GetMostExpiredEjectRequest >= 0`
@@ -242,10 +242,10 @@ due (0x73c03a..0x73c10d, at most min(2000 / ms per beat, 99) beats past the last
 due. So the original too sends a beat's orders net_Lag ahead and runs it only when everyone has ACKed it; INFERRED (not
 measured): it waits likewise once the round trip nears net_Lag. Nothing is changed in the game's code for this.
 
-## A desync's parts (ours, not the original's; Chris approved, 2026-10-30)
+## A desync's parts (ours, not the original's; the tester approved, 2026-10-30)
 
 The original's desync dialog says only that the copies differ, and at which beat. Ours also says WHICH PART of the game's
-state differs and from about which beat: a step towards the debugger Chris wants after multicore.
+state differs and from about which beat: a step towards the debugger the tester wants after multicore.
 
 - **The parts.** Every 50th beat, beside its digest, each program keeps the state line the digest is made of (the
   engine's `Fingerprint::StateLine` without its lua part: one 64-bit hash per part, `rng`, `sim`, `a<N>` per army,

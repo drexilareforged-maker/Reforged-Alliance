@@ -1,4 +1,4 @@
-// (beyondland) The world beyond the map's edge, part 1 (Chris, 2026-10-18, of the snow showcase's horizon: "it seems too
+// (beyondland) The world beyond the map's edge, part 1 (2026-10-18, of the snow showcase's horizon: "it seems too
 // sharp like nothing is there maybe we can add some more stuff so it doesn't seem too empty"): a softer edge, and land
 // far off round the horizon. World::beyondLand; modern look, with the world beyond the edge (World::worldBeyond).
 //
@@ -37,7 +37,7 @@ class BeyondLand {
  public:
   // The look, changeable between frames (the viewer's --beyond-land-look name=value,...: Set). The land's own numbers
   // (from `begin` on) take hold when it is made again (Forget).
-  // [softedge] (Chris, 2026-11-06, his clip at full map zoom at night: lines at the map's edges that shift as he zooms) the
+  // [softedge] (2026-11-06, his clip at full map zoom at night: lines at the map's edges that shift as he zooms) the
   // edge as good as unseen: a wide band, a faint shadow, little grey (10, 0.45, 0.35 before; --beyond-land-look for those)
   float band = 60;           // the soft edge: over how many world units past the edge the ground dims and greys
   float edgeShadow = 0.1f;   // how dark the soft shadow right along the edge is (0 none .. 1 black) ...
@@ -55,7 +55,7 @@ class BeyondLand {
   float snowline = 0.55f;    // with no snow lying: the share of the ridges' height above which snow lies
   float softness = 0.06f;    // how soft the hills' shadows are (the slope over which a shadow's edge fades)
   // (sky) How far the map's own mirrored continuation reaches past its edge, in the map's shorter side (0.6 .. 1: its
-  // copies round it end at 1; 0.6 without the land far off). Chris, 2026-10-20, of the strategic view: "Far edges of map
+  // copies round it end at 1; 0.6 without the land far off). 2026-10-20, of the strategic view: "Far edges of map
   // are clouds have it be the map instead": at 0.6 the farthest zoom saw past it at both sides, the far distance there a
   // band of white haze; at 0.95 the map and its continuation fill the farthest zoom on windows up to twice as wide as
   // high (the land far off begins `begin` farther out, made once the map is open: World::Begin reads this then).

@@ -69,7 +69,7 @@ class Air {
   float DustShare() const { return std::clamp(amount, 0.05f, 2.0f); }
   float DustNow() const { return std::max(dust, 0.0f) * DustShare(); }
   float storm = 0;  // [stormcells] set by the world: in a storm the sun's light in the air is 0.75 (shafts through the deck's gaps)
-  float moonShare = 1;  // [starry] set by the world: the moon's light in the air with the starry night (its glow, Chris: "not as strong")
+  float moonShare = 1;  // [starry] set by the world: the moon's light in the air with the starry night (its glow, "not as strong")
   float pointsInAir = 15;       // the same for the other small lights (flashes of explosions, glows): a battle is not to be a white cloud
   float lampGlowInAir = 0.25f;  // of a beam's glow to all sides near its lamp (lights.h), what the air shows (all of it made halos)
   float sunForward = 0.6f, lampForward = 0.35f;      // how much of it goes on forward (0: alike to all sides)
@@ -77,10 +77,10 @@ class Air {
   float frameShare = 1;                // [cloudkeep] this frame's length in 60ths of a second, at most 1 (Clouds::frameShare)
   // [airjitter] at most this much while FSR 3 brings the frame up (`unjittered` set): the upscaler gathers the frames
   // itself, and on the air's own 0.9 it held the air's brighter frames of a camera move for some seconds after (the
-  // picture dimmed by about 1% over 3 to 4 s after each zoom at night, Chris's re-test 2026-11-06); at 0.5 that is
+  // picture dimmed by about 1% over 3 to 4 s after each zoom at night, the re-test 2026-11-06); at 0.5 that is
   // 0.4 of it, and the picture is steadier than without FSR 3 (at 0 it no longer dims but flickers)
   float keepUpscaled = 0.5f;
-  // [glitches] ... less while the camera moves (Chris's big test, "arcing when zooming in and out"): last frame's cells, read
+  // [glitches] ... less while the camera moves (the big test, "arcing when zooming in and out"): last frame's cells, read
   // where each cell's middle was then, are not quite what the cell holds now in motion (the cell where a column meets the
   // ground lies elsewhere along it, the mist in it is spread otherwise), and kept at 0.9 a frame their error was carried
   // along with the motion: light streaks and blocks smeared down the view as it tilted and widened in a zoom, gone when it
@@ -88,7 +88,7 @@ class Air {
   // what it looks at, and the turn of its axis in radians), at least `keepMoving` of it; a frame that keeps less takes two
   // places a cell (less flicker). 0: as much kept in motion as standing, as before. Standing still: as before.
   float letGo = 25, keepMoving = 0.4f;
-  // [airsteady] (Chris's test of 2026-11-09: "flickering headlights", "the map flicker in the high-up view is still there")
+  // [airsteady] (the test of 2026-11-09: "flickering headlights", "the map flicker in the high-up view is still there")
   // A cell took one place a frame, at the same share of its depth in every cell, and while FSR 3 brings the frame up it
   // keeps only half of the frame before (keepUpscaled). A lamp's beam is far narrower than a cell is deep, so the one
   // place fell into it in one frame and beside it in the next: the shaft over a headlight jumped from frame to frame.

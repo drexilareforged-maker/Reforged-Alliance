@@ -135,7 +135,7 @@ void Report(EXCEPTION_POINTERS* ep) {
       // the module list and system information. No heap. Not 0x40 MiniDumpWithIndirectlyReferencedMemory (until
       // 2026-11-15): the memory the stacks point at held the process's environment block whenever a stack pointed
       // into it, so the player's environment values (passwords, keys) went into the file (found by the ui's report
-      // test; Chris: the smaller dump). What can still be private: text a function keeps in a local buffer on a stack
+      // test; the smaller dump). What can still be private: text a function keeps in a local buffer on a stack
       // (a path, a log line) and the install's folder in the module list: remaster_report (ui/user/report.cpp) masks
       // the user's and the PC's names and environment entries before it zips a dump; the window sends players there.
       dumped = g_writeDump(GetCurrentProcess(), GetCurrentProcessId(), f, 0x1000, ep ? &info : nullptr, nullptr, nullptr) != 0;
@@ -147,7 +147,7 @@ void Report(EXCEPTION_POINTERS* ep) {
   }
   if (g_messageBox && g_box) {
     wchar_t text[2600];
-    // (2026-11-15, Chris: the window points to the report zip, which holds this log and this dump with the player's
+    // (2026-11-15, the window points to the report zip, which holds this log and this dump with the player's
     // names and environment masked, not to the raw files. 2026-11-18: the interface writes that zip by itself at the
     // next start, onto the Desktop, once per crash (ui faf6a772, the option Crash Reports); typing remaster_report
     // still makes one.)

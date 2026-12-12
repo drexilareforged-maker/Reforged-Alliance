@@ -5,7 +5,7 @@ the original exe (`bin\ForgedAlliance.exe`, read with capstone + `ghidra\data\fa
 (`fa-remaster-ui`, branch ui, e32a12da) and the renderer's worktree (`fa-remaster-render`, branch render, 22d0dea4;
 its `render\` headers are newer than the copy in the ui worktree). READ = seen in code; INFERRED / GUESS = not proven.
 
-Status: Chris approved the mode on 2026-11-01 for "later, after the UEF polish" (memory
+Status: the tester approved the mode on 2026-11-01 for "later, after the UEF polish" (memory
 `supcomlab-dual-screen-later`). His PC: two 3840x2160 screens, main 240 Hz, second 160 Hz.
 
 ---
@@ -173,7 +173,7 @@ frame:  pump both windows -> UserState::Frame (both frames' OnFrame) -> Render(h
 - Alt-tab: borderless full-screen windows (our way: `window.cpp:369` WS_POPUP, no exclusive mode, and the renderer
   sets `DXGI_MWA_NO_ALT_ENTER`, gfx_d3d12.cpp:1208) stay on their screens when another program comes to the front;
   nothing is lost or reset. Coming back: activating head 0 raises head 1 with it (owned). (The original with
-  exclusive heads probably minimised both: GUESS; ours is kinder and Chris already runs borderless.)
+  exclusive heads probably minimised both: GUESS; ours is kinder and the tester already runs borderless.)
 - "Lock Fullscreen Cursor To Window" with two heads: clip to the bounding rectangle of both screens
   (`KeepMouseInside`), so the mouse can cross to head 1 but not to a third screen.
 - Edge pan: only while the mouse is on head 0 (`ui.edgeScroll && ui.mouseHead == 0`). Without this, the mouse
@@ -213,7 +213,7 @@ frame:  pump both windows -> UserState::Frame (both frames' OnFrame) -> Render(h
 |---|---|
 | One screen | Secondary lists "Disabled" only; 1 root frame |
 | 2 screens, Secondary "Disabled" | 1 root frame (as today) |
-| 2 screens, Secondary = screen 2, primary full screen on screen 1 | head 1 full screen on screen 2 at its size (3840x2160 @160 on Chris's PC) |
+| 2 screens, Secondary = screen 2, primary full screen on screen 1 | head 1 full screen on screen 2 at its size (3840x2160 @160 on the PC) |
 | Primary windowed | no head 1 (the original's rule) |
 | Secondary names the primary's screen, or a screen not there | no head 1, logged |
 | `MOHO64UI_SECOND_WINDOW=1280x720` | head 1 as a framed window on the primary's screen (tests / one screen) |
@@ -294,7 +294,7 @@ void CaptureNextSecondWindowFrame(std::vector<uint8_t>* out);     // (checks: as
   is about smearing across a line INSIDE window 0, so a window-1 view need not turn it off; frame generation and the
   latency limiter stay window 0's only. (Renderer's call.)
 - `SetBackdrop` (the film / cover) stays window 0's; head 1's splash comes through its layer.
-- Optional, later (Chris: optimise at the end): `PictureView::every` honoured for window-1 views, or a lower scene
+- Optional, later (optimise at the end): `PictureView::every` honoured for window-1 views, or a lower scene
   scale for the second screen, if the cost measured is too high.
 
 ### 4.3 Refresh rates: 240 Hz main, 160 Hz second
@@ -343,7 +343,7 @@ built and tested before it lands (headless, test env).
 
 ## 6. Test plan
 
-All runs follow the lab rules (at most 3 moho64ui, oracle HOLD, no GPU work while Chris plays).
+All runs follow the lab rules (at most 3 moho64ui, oracle HOLD, no GPU work while the tester plays).
 
 A. Headless suite test `ui/tests/dualhead.lua` (no window, no second monitor; `MOHO64UI_HEADS=2
    MOHO64UI_HEAD1_SIZE=1280x720`, `--size 1920x1080`):
@@ -371,7 +371,7 @@ C. Live window check (`window_checks.sh`, renderer build, one screen is enough):
    `SecondWindowDrawnLastFrame` true in most frames.
 D. Pacing check (live, renderer): window 1 vsync on; head 1 drawn about as often as its screen's rate (logged
    counts per second); window 1's frame-to-frame times not worse than without head 1 beyond the measured card cost.
-E. Chris's own look (two 4K screens, 240 / 160 Hz): goes on the ONE playtest list (memory `supcomlab-playtests-wait`),
+E. the own look (two 4K screens, 240 / 160 Hz): goes on the ONE playtest list (memory `supcomlab-playtests-wait`),
    not asked separately: Secondary Adapter -> screen 2, restart, menus show the logo on screen 2, a game shows the
    second view, mouse across both, orders from screen 2, alt-tab and back, frame rate on both screens.
 
@@ -385,7 +385,7 @@ E. Chris's own look (two 4K screens, 240 / 160 Hz): goes on the ONE playtest lis
 - Wheel on a no-activate window (3.3): forward from head 0's WndProc or hit-test by screen point; try both.
 - DXGI behaviour of a sync-interval-0 present on a 160 Hz screen while another chain paces at 240 Hz (4.3): the
   renderer to confirm with his frame statistics.
-- Whether head 1 should also get FAF's minimap or other panels: FAF puts none there; keep as FAF (Chris's "original's
+- Whether head 1 should also get FAF's minimap or other panels: FAF puts none there; keep as FAF (the "original's
   way included"; a richer head 1 could be a later player option).
 
 ---
@@ -468,7 +468,7 @@ E. Chris's own look (two 4K screens, 240 / 160 Hz): goes on the ONE playtest lis
   shared with another test run, so rough): window 2 drawn in 67-84% of frames (about 115-150 a second at 150-200
   frames a second); window 0's frame to frame 5.94 ms (middle) with head 1 against 3.03 ms without it, the difference
   in the renderer's DrawToWindow (the second view's preparing, drawing and card time; showing 4.21 against 1.89 ms a
-  frame). Not optimised (Chris: optimise at the end; 4.4's `every` / a lower scale for window 1 are the levers).
+  frame). Not optimised (optimise at the end; 4.4's `every` / a lower scale for window 1 are the levers).
 - Not done: 3.3's WM_DISPLAYCHANGE handling (head 1's screen gone, or the primary moved onto it: nothing hides
   window 2 yet), the `/dual` command line, a full-screen second head on a real second screen (not tried: the checks
   use the framed test window on one screen), the SDL path (compiled only).

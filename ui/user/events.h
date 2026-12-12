@@ -1,4 +1,4 @@
-// The interface's last events (ours; the report bundle's first part, Chris 2026-11-14: logs "extremely detailed so we
+// The interface's last events (ours; the report bundle's first part, 2026-11-14: logs "extremely detailed so we
 // don't have to keep coming back and forth"): a ring of the last few hundred things the player did or the screen did
 // (a mouse button pressed on a control, a key that ran a key-map action, a console command, an order handed to the
 // simulation, a game begun or left), each with its time since the program started. Each is written into the log as

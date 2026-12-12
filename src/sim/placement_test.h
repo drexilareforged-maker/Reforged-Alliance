@@ -14,6 +14,8 @@
 //   bool AnyStructureIn(x0, z0, x1, z1)     a held cell of either occupancy grid in [x0, x1) x [z0, z1)
 //   bool AnyStructureSkirtOverlaps(R)       0x720770: a not-mobile unit's skirt meets R (SkirtsMeet below)
 //   bool LiveStructureSkirtOverlaps(R)      0x57cda3..0x57cf9f with relation 3 (every army's units count)
+//   bool ObstructingPropIn(x0, z0, x1, z1)  [engine] a prop of OBSTRUCTSBUILDING meets the footprint [x0, x1) x [z0, z1)
+//                                 (its collision shape against the footprint's box); always false in a Vanilla game
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -241,7 +243,12 @@ bool LocationIsFree(W& w, const NamedFootprint& fp, const D& d, float x, float z
   if (!StructureLayers(w, fp, d, x, z)) return false;
   int ox = RoundEven(x - fp.sizeX * 0.5f), oz = RoundEven(z - fp.sizeZ * 0.5f);
   if (w.AnyStructureSkirtOverlaps(SkirtRectOf(fp, d, x, z))) return false;
-  return !w.AnyStructureIn(ox, oz, ox + fp.sizeX, oz + fp.sizeZ);
+  if (w.AnyStructureIn(ox, oz, ox + fp.sizeX, oz + fp.sizeZ)) return false;
+  // [engine] (2026-12-12, builder engine; clean-room sim.md F-sim-320, Reader R-q3 Q13) Reforged only: a prop whose
+  // blueprint has OBSTRUCTSBUILDING ("blocks building on its spot") on the footprint refuses the site. Both worlds
+  // answer false in a Vanilla game, so the original's test is unchanged there. (A build order given all the same, by
+  // a script, still clears the site by reclaim first: sim/build.cpp FindSiteProp, the original engine's way.)
+  return !w.ObstructingPropIn(ox, oz, ox + fp.sizeX, oz + fp.sizeZ);
 }
 
 // CAiBrain::CanBuildStructureAt 0x57cbb0 with relation 3 (sim/build.cpp CanBuildStructureAt).

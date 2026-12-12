@@ -67,7 +67,7 @@ void ReadScmBones(const std::string& file, std::vector<ModelBone>* bones) {
   }
 }
 
-// [restinverse] (the engine track's reading, 2026-11-20; Chris's tests of 13 and 18 November: Total Mayhem's Totem and Rhyolite
+// [restinverse] (the engine track's reading, 2026-11-20; the tests of 13 and 18 November: Total Mayhem's Totem and Rhyolite
 // drove lying on their side) The original skins a vertex with ITS FILE'S inverse rest matrix of the vertex's bone (the 16
 // floats at the bone's start, a row vector times the matrix), then the bone's pose. ReadScmBones composes the rest pose from
 // the bones' positions and rotations, and the skinning here takes that pose's inverse: the same thing in every file whose
@@ -1932,7 +1932,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
       // a shield's bubble, tinted by whose it is
       lod.blend = lod.glass = lod.shield = true;
       lod.teamMask = false;
-      // ([basepattern] Chris, 2026-10-28: in the base game's colours: the Aeon's a pale sea green, the Cybran's violet, the
+      // ([basepattern] 2026-10-28: in the base game's colours: the Aeon's a pale sea green, the Cybran's violet, the
       // Seraphim's a pale blue; the UEF's blue as it was)
       if (kind.find("aeon") != std::string::npos) lod.shieldTint = {0.55f, 0.95f, 0.85f};
       else if (kind.find("cybran") != std::string::npos) lod.shieldTint = {0.5f, 0.3f, 1.0f};

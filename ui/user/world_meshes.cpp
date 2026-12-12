@@ -252,7 +252,7 @@ int l_GetInterpolatedPosition(lua_State* L) {
 // both the TextureName and ShaderName of the description, each a string or a script error (0x857f07..0x857fb9), for
 // the material (MeshMaterial::Create 0x85804d). FAF's OnBuildMobileIssued gives a building order's blip so: the
 // building's mesh, flag02d_albedo.dds, CommandFeedback. Ours took the blueprint's albedo and the "Unit" shader as
-// SetMesh does, and the picture drew a finished building there for the blip's 0.7 s (Chris's re-test 2026-11-06,
+// SetMesh does, and the picture drew a finished building there for the blip's 0.7 s (the re-test 2026-11-06,
 // item 3: "the complete building shows for a split second before the green ghost").
 int l_AddCommandFeedbackBlip(lua_State* L) {
   luaL_checktype(L, 1, LUA_TTABLE);

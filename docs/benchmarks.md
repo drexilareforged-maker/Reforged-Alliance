@@ -174,7 +174,7 @@ What the same study found and what was done with it:
 
 ## The quiet-machine before / after of batches 176 to 182 (2026-11-20, main 2c538a21 against 3e7ce074)
 
-Chris's quiet window of 20 November (10:10-10:38, PC clock): no game, viewer, interface program, bake or build of any
+the quiet window of 20 November (10:10-10:38, PC clock): no game, viewer, interface program, bake or build of any
 chat. Method and machine as on 11-13, 11-14 and 11-18 (`timing4.sh`: pinned to logical CPUs 0-15, one run at a time,
 before and after back to back in each pair, three pairs; session script `keep_20261117/quiet_1120.sh`, tables in
 `_scratch/engine/quiet_20261120`). Before: 3e7ce074 (batches to 175; the exe of 11-18's headline). After: main
@@ -256,7 +256,7 @@ about 2.4 ms on 50,000 units), and the 6-beat patrol scans' queries could run ah
 
 ## The headline on a quiet machine, and the one-thread cost found with it (2026-11-18, main 3e7ce074 against dfd0c579)
 
-Chris's quiet window of 18 November (07:58-08:18, PC clock): no game, viewer, interface program, bake or build of any
+the quiet window of 18 November (07:58-08:18, PC clock): no game, viewer, interface program, bake or build of any
 chat; nothing on CPUs 16-31 either but the sampler. Method and machine as on 11-13 and 11-14 (`timing4.sh`: pinned to
 logical CPUs 0-15, one run at a time, before and after back to back in each pair, three pairs). 24 runs, every one
 its first try, none disturbed. Before: mcwrap's clean build of dfd0c579 (the exe of 11-13's 2.05x). After: main
@@ -612,19 +612,19 @@ plain move; a formation move needs the interface's formation index, which `issue
 
 **What it says, measured** (the reasons are for the optimisation phase to confirm):
 - The paths arrive at about 57 per beat. That rate is the army's path queue, which follows the original's order and
-  budget, so changing it is a fidelity question for Chris.
+  budget, so changing it is a fidelity question for the tester.
 - Past the paths, a big block's rear is held up by the units in front of it (crowding), not by compute. At 2,000
   units a beat cost about 41 ms here.
 
 ## B9: many factory upgrades starting in one beat (draft, 2026-10-21)
 
-Chris, 2026-10-20 (via the renderer), on the lag at a UEF factory's T2 upgrade: "imagine in a game with 16 ai or
+2026-10-20 (via the renderer), on the lag at a UEF factory's T2 upgrade: "imagine in a game with 16 ai or
 players all upgrading that is going to cause massive lag we have to make it near seamless and extremely fast." For
 the optimisation phase this is a must.
 
 **The scenario.**
 - The renderer's set-up `_scratch/render/config_m28_setons_r.lua`: seven M28 AIx armies and one player on the
-  rebuilt Seton's Clutch (SETONS_R), with Chris's mods. Run with `--seed 7 --maps visuals/maps`, headless.
+  rebuilt Seton's Clutch (SETONS_R), with the mods. Run with `--seed 7 --maps visuals/maps`, headless.
 - `--orders orders_<case>.txt`, written by `make_orders.py`:
   - at beat 100, CreateUnitHPR makes N T1 land factories (ueb0101) in a 4 x 4 grid, 14 apart, round 685, 365 (the
     renderer's `--upgrade-test` spot);
@@ -659,7 +659,7 @@ the one beat; the next beats are back to normal.
 - **The upgrade beats:** beat 161 is **479 ms** and beat 401 is **413 ms** at n = 1. At n = 32 they are 463 / 405:
   nothing of this is parallel yet.
 - **The whole run:** 15.5 ms a beat mean, p99 354 ms.
-- **The target:** Chris's "near seamless" with 16 armies upgrading at once. The two halves above (FlattenSkirt's
+- **The target:** the "near seamless" with 16 armies upgrading at once. The two halves above (FlattenSkirt's
   per-vertex `FlattenMapRect` through every path grid, and M28's buildable-location re-check) are where it goes.
 
 **Where an upgrade's time goes** (4 upgrades, read from the hitch log, the call timer and the instruction sampler):

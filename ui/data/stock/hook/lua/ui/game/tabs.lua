@@ -52,7 +52,7 @@ end
 
 -- [ui3] (ours, 2026-12-11; Q3-ui3, ui.md F-ui-088) The game menu's added rows, in every kind of menu (a game one plays, a
 -- replay, a network game), before the rows that leave the game: Key Bindings, Notify Management and Scenario (the window
--- of /moho64ui/reforged/scenario.lua, also on its key action). Restart Replay asks first. Reforged games only: a Vanilla
+-- of /moho64ui/reforged/scenario.lua, also on its key action). Reforged games only: a Vanilla
 -- game's menu is the original's.
 do
     if not import('/moho64ui/reforged/mode.lua').Vanilla() then
@@ -84,14 +84,6 @@ do
         end
         actions.ReforgedScenario = function()
             import('/moho64ui/reforged/scenario.lua').Open()
-        end
-        local RestartReplay = actions.RestartReplay
-        if RestartReplay then
-            actions.RestartReplay = function()
-                import('/lua/ui/uiutil.lua').QuickDialog(GetFrame(0), "Restart the replay from the beginning?",
-                    "<LOC _Yes>Yes", function() RestartReplay() end, "<LOC _No>No", nil, nil, nil, true,
-                    { worldCover = false, enterButton = 1, escapeButton = 2 })
-            end
         end
     end
 end

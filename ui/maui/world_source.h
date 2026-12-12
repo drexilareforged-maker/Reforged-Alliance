@@ -369,7 +369,7 @@ class WorldSource {
   // without a picture.
   virtual bool TakePhoto(const WorldCamera&, int, int, std::vector<uint32_t>*, int*, int*) { return false; }
 
-  // --- the photo mode (ours, not the original's: Chris's approval of 2026-10-18, the visuals session's look 7; the
+  // --- the photo mode (ours, not the original's: the approval of 2026-10-18, the visuals session's look 7; the
   // renderer's calls, docs/render-answers.md "To ui: the photo mode's calls are in") ---
   // The cinematic camera above, flown freely (CineCamera::Fly) while the world view's photo mode is open
   // (maui/worldview.cpp: PhotoModeCommand); the game's camera stays where it is meanwhile, and while it is open the
@@ -412,7 +412,7 @@ class WorldSource {
   // renderer's own supersampling), its progress 0..1 (PhotoProgress) and its pixels once it is done (TakeDonePhoto,
   // as Draw gives them). StartPhoto false while one is being made or the photo mode is not open.
   virtual bool StartPhoto(int, int) { return false; }
-  // The same for the console's remaster_photo (ours, Chris 2026-11-13: the photo no longer holds a frame for a
+  // The same for the console's remaster_photo (ours, 2026-11-13: the photo no longer holds a frame for a
   // second): a photo begun from the cinematic camera while it is on, else from the game's camera `game`, made over the
   // next frames and taken with TakeDonePhoto as the photo mode's. `supersample`: how many times larger again the
   // renderer draws it for smooth edges (0: his own choice, twice where the card's memory allows; 1: not larger).

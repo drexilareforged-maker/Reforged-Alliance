@@ -1,6 +1,6 @@
 # Dust, spray and contrails (the next looks, item 16)
 
-Chris, 2026-10-17: "100% yes" to the renderer's second list; item 16 of "The next looks" in render-lighting.md. One option
+2026-10-17: "100% yes" to the renderer's second list; item 16 of "The next looks" in render-lighting.md. One option
 of the modern look, off by default; off, the picture is the same pixel for pixel (the regression, both backends). The code
 is `render/movement_dust.h/.cpp` (`MovementDust`, the world's `dust`), with small marked hooks in `render/world.h/.cpp`
 (the option, the frame's units, the passes), `render/fx_stand.cpp` (the stand's units) and `render/main.cpp` (the
@@ -133,6 +133,6 @@ before above, after below).
   (0.35). To be switched to `Terrain::GroundKinds` when the tracks' work is in (above).
 - **Wind**: maps have none of their own; the world's (the trees' sway, the clouds' drift) is used. A host may set it.
 - **Contrails at a game's zoom**: close over a fight they thin out (above); from farther up they read as pale lines over
-  the battlefield, and aircraft circling tightly (the test's loops) leave rings. Chris's eye is the judge
+  the battlefield, and aircraft circling tightly (the test's loops) leave rings. the eye is the judge
   (`contrailStrength`, `contrailFrom`, the thinning's 0.3-0.8 in the shader).
 - **Not done**: the dust casts no smoke shadow (thin and low); walkers scuff from their back, not their feet.

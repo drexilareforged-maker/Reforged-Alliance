@@ -430,7 +430,7 @@ int l_Factory(lua_State* L) {
     }
   }
   // An effect or decal whose caller drops it (a call made as a statement, e.g. FAF's tread marks, CreateSplatOnBone
-  // ~1,700 times a beat in Chris's 7,000-unit game, and many movement emitters) gets no Lua side: nothing can ever
+  // ~1,700 times a beat in the 7,000-unit game, and many movement emitters) gets no Lua side: nothing can ever
   // reach it from a script, and what the engine does with it (its lifetime, its entity's end, a decal's expiry, the
   // host's events) needs none. Saved: the object's table, its box, its registry reference and their collection. Only
   // with the incremental collector (a played game: the fixes on): its moments count objects, and a replay of the

@@ -11201,7 +11201,7 @@ void RectifyHistory(
         // [fsrthin] BEGIN (ours) The range guard. AMD's pass pulls the history to this frame's colour box, weighted so
         // that the nearest sample drawn rules, unless its luma-instability test or a lock says "keep"; on a still picture
         // that test is a coin flip, so a pixel on a hard edge or a sliver jumps with the jitter (the flickering strip of
-        // the UEF land factory's bay, Chris's test of 2026-11-13). A history is KEPT while it lies inside the plain
+        // the UEF land factory's bay, the test of 2026-11-13). A history is KEPT while it lies inside the plain
         // least..most of the frame's 3x3 samples, and less and less to nought as it leaves that range by (fThinGuard - 1)
         // times its width (a soft edge: all or nothing made single pixels stand out), on a pixel
         //  - that stands still: no motion, not reactive, not just uncovered;

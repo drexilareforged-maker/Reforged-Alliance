@@ -229,3 +229,118 @@ do
         end,
     }
 end
+
+-- F-sim-557 (fifth shift): a structure still under construction is reclaimed to the end while another engineer builds
+--   it. The game marks a unit being built as not to be reclaimed (the unit state NoReclaim) whenever a builder or a
+--   helper starts on it, and a reclaim of such a unit stopped part-way; here the mark is taken off again at once.
+--   Reclaimed down to nothing, an unfinished unit goes by its own decay a beat later, which a builder still working
+--   on it holds off for good (it stood at nothing left, built and reclaimed each beat); so a reclaimer whose target,
+--   under 1 % built, has not lost anything since the beat before while it reclaims it, finishes it as a reclaim
+--   finishes any unit. (An upgrading extractor could already be reclaimed.)
+do
+    local Before = Unit
+    local Bottom = 0.01
+
+    local function Gone(u) return not u or u.Dead or u:BeenDestroyed() end
+
+    -- (one per reclaimer and target, from the moment the reclaim begins until it stops)
+    local function ReclaimToTheEnd(self, target)
+        local last = nil
+        while true do
+            WaitTicks(1)
+            if Gone(self) or Gone(target) or not target:IsBeingBuilt() then return end
+            if self.FixesReclaiming ~= target then return end
+            local f = target:GetFractionComplete()
+            if self:IsPaused() or f >= Bottom then
+                last = nil
+            elseif last and f >= last then
+                target:OnReclaimed(self)
+                return
+            else
+                last = f
+            end
+        end
+    end
+
+    Unit = Class(Before) {
+        OnStartBuild = function(self, unitBeingBuilt, order)
+            local r = Before.OnStartBuild(self, unitBeingBuilt, order)
+            if not Gone(unitBeingBuilt) and unitBeingBuilt:IsBeingBuilt() then
+                unitBeingBuilt:SetUnitState('NoReclaim', false)
+            end
+            return r
+        end,
+
+        OnStartReclaim = function(self, target)
+            local r = Before.OnStartReclaim(self, target)
+            self.FixesReclaiming = target
+            if not Gone(self) and target and IsUnit(target) and not Gone(target) and target:IsBeingBuilt() then
+                self:ForkThread(ReclaimToTheEnd, target)
+            end
+            return r
+        end,
+
+        OnStopReclaim = function(self, target)
+            if self.FixesReclaiming == target then self.FixesReclaiming = nil end
+            return Before.OnStopReclaim(self, target)
+        end,
+    }
+end
+
+-- F-sim-566 (fifth shift): a unit that is killed can no longer be reclaimed while it dies, so an engineer reclaiming it
+--   at that moment does not cut its death short (its death animation, death weapon and wreck). A structure whose death
+--   sets off a damaging blast (a death weapon of its own that deals damage) stays reclaimable while it dies.
+do
+    local Before = Unit
+    local STRUCTURE = categories.STRUCTURE
+    local Volatile = {}
+
+    local function IsVolatile(self)
+        local id = self:GetUnitId()
+        local v = Volatile[id]
+        if v == nil then
+            v = false
+            if EntityCategoryContains(STRUCTURE, self) then
+                for _, w in self:GetBlueprint().Weapon or {} do
+                    if w.Label == 'DeathWeapon' and (w.Damage or 0) > 0 then v = true end
+                end
+            end
+            Volatile[id] = v
+        end
+        return v
+    end
+
+    Unit = Class(Before) {
+        OnKilled = function(self, instigator, type, overkillRatio)
+            if not IsVolatile(self) then self:SetReclaimable(false) end
+            return Before.OnKilled(self, instigator, type, overkillRatio)
+        end,
+    }
+end
+
+-- [fixes] (2026-12-11, builder bugs2, seventh shift; clean-room sim.md F-sim-721) The Cybran engineering station lists
+-- its next tier in its build list because its upgrade needs that, so an order to build that tier beside itself (not
+-- one the build menu offers) gave a tech 2 or tech 3 station without the upgrade path. A unit's blueprint may now name
+-- the units it may reach only by upgrading (General.ReforgedUpgradeOnly, set in rules/63-fixes.lua for xrb0104 and
+-- xrb0204); one of those begun any other way is removed at once, so that build fails. (The order
+-- itself ends with the failed build: the builder's queue holds no build order after it.)
+do
+    local Before = Unit
+
+    Unit = Class(Before) {
+        OnStartBuild = function(self, built, order)
+            local r = Before.OnStartBuild(self, built, order)
+            local only = (self:GetBlueprint().General or {}).ReforgedUpgradeOnly
+            if only and order ~= 'Upgrade' and built and not built:BeenDestroyed() then
+                local id = built:GetUnitId()
+                for _, v in only do
+                    if v == id then
+                        built:Destroy()
+                        break
+                    end
+                end
+            end
+            return r
+        end,
+    }
+end

@@ -1,12 +1,12 @@
 # The interface host on Linux and Mac: where it stands, what a port needs
 
-From the interface chat, 2026-10-16. Chris approved Vulkan for Linux and Mac (Mac = M1); there is no
+From the interface chat, 2026-10-16. the tester approved Vulkan for Linux and Mac (Mac = M1); there is no
 Linux or Mac machine here, so on those systems nothing below has run: it is built, and tried on
 Windows through the same code where that is possible.
 
 ## Where it stands
 
-Chris, 2026-10-16: "for the mac linux that is fine download what you need". Taken: SDL 3.4.18's
+2026-10-16: "for the mac linux that is fine download what you need". Taken: SDL 3.4.18's
 public headers (zlib licence, `ui/third_party/SDL3`) and stb_truetype 1.26 (public domain or MIT,
 `ui/third_party/stb`); provenance and hashes in their README files.
 
@@ -27,7 +27,7 @@ public headers (zlib licence, `ui/third_party/SDL3`) and stb_truetype 1.26 (publ
   main menu's text lies on the same pixels. A test build runs through SDL (`--sdl --sdl-lib <the
   SDL3 mingw package's lib>`): `ui/tests/sdl_input.lua` puts events into SDL's own queue and checks
   what the interface hears (keys, characters, modifiers, clicks, double clicks, the wheel).
-- A Mac's Cmd is the game's Ctrl (Chris, 2026-10-16: "that should be fine"): the Cmd key's events carry
+- A Mac's Cmd is the game's Ctrl (2026-10-16: "that should be fine"): the Cmd key's events carry
   Ctrl's code and with it held the events say Ctrl; tried on Windows with `--define MOHO64UI_CMD_AS_CTRL`
   (`tests/sdl_input.lua`, 18 of 18).
 - Not tried anywhere: Wayland and X11 themselves, a Mac's keyboard itself, Retina
@@ -35,7 +35,7 @@ public headers (zlib licence, `ui/third_party/SDL3`) and stb_truetype 1.26 (publ
 
 ## First runs on Linux: the headless build in WSL2 (2026-11-14)
 
-The first time any of it ran on Linux. Chris's PC already has WSL2 with an Ubuntu 24.04 (kernel 5.15, glibc 2.39);
+The first time any of it ran on Linux. the PC already has WSL2 with an Ubuntu 24.04 (kernel 5.15, glibc 2.39);
 nothing was installed there.
 
 - **The build.** `py ui/build_ui.py --target x86_64-linux-gnu --headless --out <dir>` on Windows cross-builds and
@@ -69,7 +69,7 @@ nothing was installed there.
 
 ## The suite's plain jobs in WSL2 (2026-11-14, 10:11 to 10:37)
 
-Chris, 2026-11-14: Linux is on the back burner, but "if any chat wants to test Linux stuff before then they can".
+2026-11-14: Linux is on the back burner, but "if any chat wants to test Linux stuff before then they can".
 `_scratch/ui/suite/wsl/suite_wsl.sh` runs the suite's jobs that are one plain front-end or game run (64 of the
 suite's 137 jobs), three at a time, with the headless Linux build and prints each job's count beside the Windows
 suite's for the same run. 17 jobs are left out: their tests read the world's picture (`world_jobs.txt`), which that
@@ -90,12 +90,12 @@ The 7 that differ, each for a reason of this build or of the slow files, none fo
 | `postgame` | 67 ok, 8 failed | 91 ok | the moments' scan plays the game again on a thread and mounts the game's files anew: through `/mnt/c` that took longer than the test's wait of 180 game seconds (the log shows it still mounting when the wait ran out). Read as slow files; not run again from a faster place |
 
 So what a headless Linux run can show, it shows right; the sound, the window, the text's drawing and the picture
-wait for the SDL build (a download: Chris's word), and letter case for a copy of the files on ext4 (space in the
-WSL disk: Chris's word).
+wait for the SDL build (a download: the word), and letter case for a copy of the files on ext4 (space in the
+WSL disk: the word).
 
 ## The same jobs from a copy on ext4 (2026-11-14, 10:52 to 10:54): letter case, and the slow drive
 
-Chris, 2026-11-14, asked whether a copy of the game's files might go into the Linux disk: "Yeah you can do that".
+2026-11-14, asked whether a copy of the game's files might go into the Linux disk: "Yeah you can do that".
 `_scratch/ui/suite/wsl/copy_to_ext4.sh` copied what the tests read (the game's gamedata, movies, sounds, maps and
 fonts, the lab's gamedata, overlay and vault, FAF's map vault, the repository's `data`, `mods`, `ui/data` and
 `ui/tests`, the sessions) to `~/supcomlab` in the Ubuntu: 15 GB, every folder's and file's name as it is on
@@ -136,7 +136,7 @@ jobs different that were not).
 
 ## The full build on Linux: SDL window, sound, text and the Vulkan picture (2026-11-14, 14:15 to 14:35)
 
-Chris, 2026-11-14: "Yeah you can do that and sdl3", and for the shader compiler "Yes you can download". He installed
+2026-11-14: "Yeah you can do that and sdl3", and for the shader compiler "Yes you can download". He installed
 the Ubuntu's build packages himself (cmake, ninja, pkg-config and the X11, Wayland, sound and Vulkan headers).
 
 - **SDL 3.4.18** from its release archive (the sha256 of `ui/third_party/SDL3/README`), built in the Ubuntu into
@@ -177,7 +177,7 @@ the Ubuntu's build packages himself (cmake, ninja, pkg-config and the X11, Wayla
 
 ## What is left
 
-0. Linux, next, when Chris asks for more: a game played in the WSL window by hand; then real drivers (a live USB
+0. Linux, next, when the tester asks for more: a game played in the WSL window by hand; then real drivers (a live USB
    stick, an external SSD or an outside tester). A release for Linux needs libSDL3 and libdxcompiler.so beside
    the program, built for an old enough C library (today's test build asks for 2.39).
 1. The first run on a Linux machine and on a Mac: the window and its keys, the sound, the text, and

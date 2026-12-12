@@ -1,5 +1,5 @@
 // [snow ground] The lying snow shaded by what stands round it (World::snowGround; terrain.h, Terrain::snowGround, whose
-// shelter reads this): Chris, 2026-10-20, "when it snows the map looks like a blanket when some spots should be
+// shelter reads this): 2026-10-20, "when it snows the map looks like a blanket when some spots should be
 // darker/lighter cause of the way the trees, rocks, mountains, hills are".
 //
 // The map's props as the snow's shelter sees them, laid once over the map (the shelter's size: two texels a world unit):

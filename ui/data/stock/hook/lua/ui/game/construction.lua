@@ -761,3 +761,246 @@ do
         choices.SetControlToType = choices.ReforgedIdleWrapper
     end
 end
+
+-- [ui3] (ours, 2026-12-11 night; Q3-ui3, ui.md F-ui-080) The whole upgrade chain in the build menu (Reforged games only). For a
+-- selected structure that is not a factory (a radar, an extractor, a shield), the menu offers every later stage along the
+-- blueprints' UpgradesTo links (the T1 radar: the T2 and the T3 radar), except the stages already in the structure's own
+-- orders. A click on a stage that is more than one step away queues one upgrade order for each step in turn, and leaves out
+-- the steps the structure has queued already. Factories keep the menu the game gives (one step).
+do
+    local function Reforged()
+        local ok, vanilla = pcall(function() return import('/moho64ui/reforged/mode.lua').Vanilla() end)
+        return ok and not vanilla
+    end
+
+    local function Plain(id)
+        return id and id ~= '' and id ~= 'none' and string.lower(id) or nil
+    end
+
+    -- a structure the chain applies to: not a factory
+    local function Eligible(u)
+        return u and not IsDestroyed(u) and not u:IsDead() and u:IsInCategory('STRUCTURE') and not u:IsInCategory('FACTORY')
+    end
+
+    -- how many upgrade orders the unit has (the interface's order list names the kind of each order, not its blueprint; the
+    -- stages go one after the other, so these are the first stages of its chain)
+    local function QueuedUpgrades(u)
+        local n = 0
+        local ok, q = pcall(function() return u:GetCommandQueue() end)
+        if ok and q then
+            for _, c in q do
+                if c.type == 'Upgrade' then n = n + 1 end
+            end
+        end
+        return n
+    end
+
+    -- the later stages of a structure, nearest first, those in its orders left out
+    function ReforgedUpgradeStages(u)
+        local out, seen = {}, {}
+        if not Eligible(u) then return out end
+        local queued = QueuedUpgrades(u)
+        local bp = u:GetBlueprint()
+        local id = Plain(bp.General and bp.General.UpgradesTo)
+        local place = 0
+        while id and not seen[id] and place < 8 do
+            seen[id] = true
+            local nextBp = __blueprints[id]
+            if not nextBp then break end
+            place = place + 1
+            if place > queued then table.insert(out, id) end
+            id = Plain(nextBp.General and nextBp.General.UpgradesTo)
+        end
+        return out
+    end
+
+    local baseCategories, wideCategories   -- (the game's list of the last selection and the list with the stages added)
+
+    local OnSelectionBeforeChain = OnSelection
+    function OnSelection(buildableCategories, selection, isOldSelection)
+        if wideCategories ~= nil and buildableCategories == wideCategories then buildableCategories = baseCategories end
+        baseCategories, wideCategories = nil, nil
+        if selection and selection[1] and buildableCategories and Reforged() then
+            local ok, why = pcall(function()
+                local wide, any, added = buildableCategories, false, {}
+                for _, u in selection do
+                    for _, id in ReforgedUpgradeStages(u) do
+                        if not added[id] then
+                            added[id] = true
+                            wide = wide + ParseEntityCategory(string.upper(id))
+                            any = true
+                        end
+                    end
+                end
+                if any then baseCategories, wideCategories = buildableCategories, wide end
+            end)
+            if not ok then WARN("Reforged build menu: the upgrade chain: " .. tostring(why)) end
+        end
+        OnSelectionBeforeChain(wideCategories or buildableCategories, selection, isOldSelection)
+    end
+
+    -- the steps a click on `id` takes from the structure `u`: nil when it is not a later stage of u's own chain
+    function ReforgedUpgradeSteps(u, id)
+        if not Eligible(u) then return nil end
+        local own = Plain(u:GetBlueprint().BlueprintId)
+        local steps, cur = {}, Plain(id)
+        while cur and table.getn(steps) < 8 do
+            local bp = __blueprints[cur]
+            if not bp then return nil end
+            table.insert(steps, 1, cur)
+            local from = Plain(bp.General and bp.General.UpgradesFrom)
+            if from == own then
+                local queued = QueuedUpgrades(u)
+                local out = {}
+                for place, s in steps do
+                    if place > queued then table.insert(out, s) end
+                end
+                return out, table.getn(steps)
+            end
+            cur = from
+        end
+        return nil
+    end
+
+    ReforgedLastUpgradeSteps = nil   -- (for the tests: the steps the last click queued)
+
+    -- (for the tests) the units the build menu lists now, as one set { [id] = true }
+    function ReforgedBuildMenuIds()
+        local out = {}
+        for _, tier in { 't1', 't2', 't3', 't4' } do
+            for _, id in (sortedOptions and sortedOptions[tier]) or {} do out[string.lower(id)] = true end
+        end
+        return out
+    end
+
+    local OnClickHandlerBeforeChain = OnClickHandler
+    function OnClickHandler(button, modifiers)
+        local item = button and button.Data
+        if item and item.type == 'item' and modifiers and modifiers.Left and Reforged() then
+            local done = false
+            local ok, why = pcall(function()
+                local first = sortedOptions and sortedOptions.selection and sortedOptions.selection[1]
+                local steps, total = ReforgedUpgradeSteps(first, item.id)
+                if steps and total > 1 and steps[1] then
+                    PlaySound(Sound({ Cue = "UI_MFD_Click", Bank = "Interface" }))
+                    ClearBuildTemplates()
+                    for _, s in steps do IssueBlueprintCommand("UNITCOMMAND_Upgrade", s, 1, false) end
+                    ReforgedLastUpgradeSteps = steps
+                    done = true
+                    -- (the menu again once the orders are in: the stages queued now leave it)
+                    ForkThread(function()
+                        WaitSeconds(0.3)
+                        pcall(RefreshUI)
+                    end)
+                end
+            end)
+            if not ok then WARN("Reforged build menu: the upgrade chain click: " .. tostring(why)) end
+            if done then return end
+        end
+        return OnClickHandlerBeforeChain(button, modifiers)
+    end
+end
+
+-- [ui3] Draggable build queue (ours, 2026-12-12; Q3-ui3, ui.md F-ui-075, /moho64ui/reforged/queuedrag.lua). Reforged games only.
+-- With the Options' "Draggable Build Queue" on, the left button pressed on an entry of the queue row and moved onto another
+-- entry moves the entry there; a press let go without moving is the game's click (one more; Shift or Ctrl five). Alt and a
+-- left click on a build icon first clears the first selected factory's queue but the unit under way. A right click does not
+-- take a tech 3 support factory upgrade out of the queue. The repeat build button is on only when every selected factory
+-- repeats (the game's: when any does).
+do
+    local function Reforged() return not import('/moho64ui/reforged/mode.lua').Vanilla() end
+    local function QD() return import('/moho64ui/reforged/queuedrag.lua') end
+
+    local function Press(button, event)
+        local sel = sortedOptions and sortedOptions.selection
+        local factory = sel and sel[1]
+        if not factory or IsDestroyed(factory) or not EntityCategoryContains(categories.FACTORY, factory) then return false end
+        local m = event.Modifiers or {}
+        return QD().Begin({
+            factory = factory,
+            button = button,
+            items = controls.secondaryChoices.Items or {},
+            modifiers = { Left = true, Shift = m.Shift and true or false, Ctrl = m.Ctrl and true or false },
+            click = function(mods) OnClickHandler(button, mods) end,
+        })
+    end
+
+    -- the queue icons: a press on one is ours while the option is on (the game's grid sets its type of icon again and again;
+    -- the controls are wrapped once)
+    local CommonLogicBeforeDrag = CommonLogic
+    function CommonLogic()
+        CommonLogicBeforeDrag()
+        local grid = controls.secondaryChoices
+        if not grid or not grid.SetControlToType or grid.SetControlToType == grid.ReforgedDragWrapper then return end
+        local Before = grid.SetControlToType
+        grid.SetControlToType = function(control, type)
+            Before(control, type)
+            if control.ReforgedDragHooked then return end
+            control.ReforgedDragHooked = true
+            local HandleEventBefore = control.HandleEvent
+            control.HandleEvent = function(self, event)
+                if event.Type == 'ButtonPress' and event.Modifiers and event.Modifiers.Left and not event.Modifiers.Alt
+                    and self.Data and self.Data.type == 'queuestack' and Reforged() then
+                    local ok, took = pcall(Press, self, event)
+                    if not ok then WARN("Reforged queue drag: " .. tostring(took)) end
+                    if ok and took then return true end
+                end
+                return HandleEventBefore(self, event)
+            end
+        end
+        grid.ReforgedDragWrapper = grid.SetControlToType
+    end
+
+    local OnClickHandlerBeforeDrag = OnClickHandler
+    function OnClickHandler(button, modifiers)
+        local item = button and button.Data
+        if item and modifiers and Reforged() then
+            local ok, refuse = pcall(function()
+                -- a tech 3 support factory upgrade stays in the queue (right click on its queue entry or its build icon)
+                if (item.type == 'queuestack' or item.type == 'item') and modifiers.Right and not modifiers.Left and QD().KeepEntry(item.id) then
+                    return true
+                end
+                -- Alt and a left click on a build icon: the queue away but the unit under way, then the click as the game has it
+                if item.type == 'item' and modifiers.Left and modifiers.Alt and QD().Enabled() then
+                    local sel = sortedOptions and sortedOptions.selection
+                    if sel and sel[1] and EntityCategoryContains(categories.FACTORY, sel[1]) then QD().ClearButFirst(sel[1]) end
+                end
+                return false
+            end)
+            if not ok then WARN("Reforged build queue: " .. tostring(refuse)) end
+            if ok and refuse then return end
+        end
+        return OnClickHandlerBeforeDrag(button, modifiers)
+    end
+
+    local CreateExtraControlsBeforeDrag = CreateExtraControls
+    function CreateExtraControls(controlType)
+        CreateExtraControlsBeforeDrag(controlType)
+        if (controlType == 'construction' or controlType == 'templates') and Reforged() then
+            local ok, why = pcall(function()
+                local all, any = true, false
+                for _, u in sortedOptions.selection do
+                    if not u:IsInCategory('FACTORY') then return end
+                    if u:IsRepeatQueue() then any = true else all = false end
+                end
+                if any and controls.extraBtn1 then controls.extraBtn1:SetCheck(all, true) end
+            end)
+            if not ok then WARN("Reforged repeat button: " .. tostring(why)) end
+        end
+    end
+end
+
+-- (for the tests) the screen middle of the build icon of a unit, while the build menu shows it
+function ReforgedBuildIconAt(id)
+    for _, c in (controls and controls.choices and controls.choices.Items or {}) do
+        if c.Data and c.Data.type == 'item' and c.Data.id == id and not c:IsHidden() then
+            return c.Left() + c.Width() / 2, c.Top() + c.Height() / 2
+        end
+    end
+    return nil
+end
+
+-- (for the tests) is the repeat build box on the panel checked now
+function ReforgedRepeatChecked()
+    return controls and controls.extraBtn1 and controls.extraBtn1:IsChecked() and true or false
+end

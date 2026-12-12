@@ -701,7 +701,7 @@ void KeyMapKeyDown(lua_State* L, int vk, bool shift, bool ctrl, bool alt, bool r
     }
     return;
   }
-  // While the photo mode is open no action of the key map runs but its own (Chris, 2026-10-19: "that way things don't
+  // While the photo mode is open no action of the key map runs but its own (2026-10-19: "that way things don't
   // get messed up when in photomode"): the key the player bound "Photo mode" to closes it (Alt-P at first, or any
   // other: the key bindings dialog's), the photo mode's own keys fly its camera (PhotoModeKey), every other key does
   // nothing.
@@ -735,7 +735,7 @@ void KeyMapAllKeysUp(lua_State* L) {
 // player's switch is kept apart from the scripts' doing: the command without a value turns the
 // player's switch over (kept in the preferences as `moho64ui_unit_bars`, so it holds for the
 // next game); `false` puts the bars away and `true` gives back what the player chose. The bars
-// are ON until the player switches them off, as in the original (Chris, 2026-10-13; for a day
+// are ON until the player switches them off, as in the original (2026-10-13; for a day
 // they were off at first under the key `moho64ui_life_bars`, which is no longer read).
 namespace {
 const char* const kLifeBarsKey = "moho64ui_unit_bars";

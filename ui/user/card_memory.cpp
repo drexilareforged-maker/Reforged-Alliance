@@ -1,4 +1,4 @@
-// The Options' graphics-memory strip's numbers (ours; Chris's wish of 2026-11-14: "a small vram calculator spot that
+// The Options' graphics-memory strip's numbers (ours; the wish of 2026-11-14: "a small vram calculator spot that
 // tells you how much vram it'll eat and if too much is on it'll recommend to lower a few settings"; ui/REQUESTS.md 57,
 // the renderer's WorldPicture::EstimateCardMemory and CardMemory, render 106f227f). The strip itself is Lua: the Options
 // dialog's hook (data/hook/lua/ui/dialogs/options.lua). The original game has no such thing.
@@ -168,7 +168,7 @@ int l_CardMemoryNow(lua_State* L) {
 // moho64ui_SuggestedPreset() -> { preset = 0..4, texture_level = 0..2, shadow_quality = 1..3, reason = text } | nil: what
 // the renderer suggests for this card (the option keys' own values: remaster_preset, texture_level, shadow_quality),
 // by its memory and ray tracing alone. nil without a picture of the world on this thread. It changes nothing: the
-// Options' strip shows it and the player may take it (Chris, 2026-11-17: recommended, never set by itself; max stays
+// Options' strip shows it and the player may take it (2026-11-17: recommended, never set by itself; max stays
 // the default).
 int l_SuggestedPreset(lua_State* L) {
   int preset = -1, texture = 0, shadow = 3;

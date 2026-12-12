@@ -283,7 +283,7 @@ float3 Swell(float2 xz, float grain) {
 // Foam's lace: noise of four sizes, each turned against the last so that no grid shows, the fine
 // ones drifting. 0..1, mostly about a half. grain: how much water one pixel covers (world units):
 // a size of noise finer than two pixels is left at its mean, or from far up every pixel would draw
-// its own value and the sea would be salted with white points (Chris, 2026-10-13).
+// its own value and the sea would be salted with white points (2026-10-13).
 float Lace(float2 q, float grain) {
   float2 a = float2(q.x * 0.80 - q.y * 0.60, q.x * 0.60 + q.y * 0.80);
   float2 b = float2(q.x * 0.28 + q.y * 0.96, -q.x * 0.96 + q.y * 0.28);
@@ -450,7 +450,7 @@ float4 WetBeach(float2 pixel, float3 bed, float grain, inout uint coverage) {
 #endif
 
 #if LIFT
-// [livewash] (Ocean::liveWash, oceanMore.y; Chris's second test, 2026-11-04: the white round a ship "like a barrier around
+// [livewash] (Ocean::liveWash, oceanMore.y; the second test, 2026-11-04: the white round a ship "like a barrier around
 // the ship vs water") The hulls' wash measured from the hull as the eye sees it. The hulls' list gives each a box's
 // waterline, an ellipse toward its bow and a fuller one toward its stern; round a sharp bow, a rounded or narrow stern, or
 // a hull narrower than its box (guns and sponsons over the side), that line lies well off the hull, and the wash laid
@@ -639,7 +639,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
 #endif
 #endif
   // near the eye: fine ripples, two sizes of them crossing, which the game's wave textures are too
-  // coarse to show (Chris, 2026-10-13: "if you go up close it looks very pixelated"). Each size is
+  // coarse to show (2026-10-13: "if you go up close it looks very pixelated"). Each size is
   // left out where it would be finer than about two pixels.
   float2 fine = saturate(1.5 - grain * float2(4.0, 9.0) * 2);
   [branch] if (fine.x > 0) {
@@ -767,7 +767,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   // moon) take more of its light and those away from it less (the cosine on the face, `relief` of the way from the level
   // water's), the sky's light a little more on the side it comes from; on the whole as before. From above nothing else showed
   // the waves when the sun was low or behind a cloud: the sky's mirror image is a fiftieth of what is seen there, and a low
-  // sun's glint cannot reach an eye looking down (Chris's second test, 2026-11-04: "Can't even tell its water").
+  // sun's glint cannot reach an eye looking down (the second test, 2026-11-04: "Can't even tell its water").
   float3 bodyLight = light;
 #if OCEAN
   [branch] if (oceanLook5.x > 0) {
@@ -856,11 +856,11 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   float deepBent = max(i.world.y + level - bedBent.y, 0);
   float3 under = behind.SampleLevel(samplerLinearClamp, bent, 0).rgb;
   // [bigtest] (Water::shoreSoak, with World::waterDetail) the bed under the shallows soaked as the beach the waves wet just
-  // above it (Chris's big test, 2026-11-01: "zooming close to water seems like its floating"): the ground's pass darkens the
+  // above it (the big test, 2026-11-01: "zooming close to water seems like its floating"): the ground's pass darkens the
   // wet band over the water's level (terrain.cpp: albedo times 0.6) and, with the surf, WetBeach an exposed beach darker
   // again (0.48), but under the water the bed kept its dry sand's colour, so that past the dark band the shallows came up
   // bright again: a sheet lying over the beach, its shadow along its edge. Soaked as much at the waterline, going over to
-  // the bed as before by kSoakDepth of water (the shallows' colours farther out as Chris chose them); only the map's own
+  // the bed as before by kSoakDepth of water (the shallows' colours farther out as the tester chose them); only the map's own
   // ground (what stands in the water off it, a rock or a hull, as it was).
   [branch] if (shore.x > 0.5 && groundInfo.y > 0.5) {
 #if LIFT
@@ -904,7 +904,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   under *= 1 + net * netStrength * saturate(deepBent * 3) * exp(-deepBent * 0.35) * shadow * saturate(sunDirection.y * 3);
 
   // what the water takes from it, and the water's own colour in its place. The numbers are the
-  // depth colours Chris chose on the remastered Seton's (the visuals track's water ramp, put on
+  // depth colours the tester chose on the remastered Seton's (the visuals track's water ramp, put on
   // record in its reply, section 15): red is gone after about 3 of depth, green after 8, blue
   // after 10; the bed is hidden by 1 - exp(-depth / 7.5); the water itself goes from a turquoise
   // over the shallows to a deep navy
@@ -983,7 +983,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   much *= shoreLap;
 #endif
   // (open water, away from every shore: only wisps of it are left, soft at their edges, on the
-  // swell's crests and near the eye; from far up the sea is one blue - Chris, 2026-10-13: "too
+  // swell's crests and near the eye; from far up the sea is one blue - 2026-10-13: "too
   // sparkly ... the white should blend in more")
   float open = saturate(1 - much * 8);
 #if OCEAN
@@ -1218,7 +1218,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
 #else
     float3 marchR = R;
 #endif
-    // [seamirror] (Water::strongMirror, groundInfo.w; on by default since Chris's word of 2026-11-17) Without rays this march is the whole mirror, and
+    // [seamirror] (Water::strongMirror, groundInfo.w; on by default since the word of 2026-11-17) Without rays this march is the whole mirror, and
     // it is a weak one: a hit's weight falls with the step it was found at (a cliff 50 units off is met at step 8 or 9
     // and mirrored at 40 %, the sky showing through), the march ends at the first thing the picture has in front of the
     // ray even where the ray only passes behind it (the sky stays there, with a hard edge), and a ray that leaves the
@@ -1625,7 +1625,7 @@ void Water::PrepareOcean(bool ripples, bool winter, bool surf, bool wet, bool li
   }
   // (the variants the options on now may want: with the ripples' field or without it, in winter or not, with the surf;
   // [lift] lifted, or flat while the lift is off; [prebuild] with the lift on, the flat ones too: Draw takes them the frames
-  // the lifted grid has no patch (Ocean::Lifted false: none of its patches placed), and Chris's second test froze 3.1 s an hour in, the
+  // the lifted grid has no patch (Ocean::Lifted false: none of its patches placed), and the second test froze 3.1 s an hour in, the
   // first such frame, for one of them (the driver 1.8 s of it))
   for (int k = 0; k < 32; ++k) {
     if (((k & 1) != 0 && !ripples) || ((k & 2) != 0 && !winter) || ((k & 4) != 0 && !surf) || ((k & 8) != 0 && !(surf && wet)) || ((k & 16) != 0 && !lift)) continue;

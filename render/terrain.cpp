@@ -659,13 +659,13 @@ void SnowAround(float2 uv, float2 xz) {
   float sky = snowShelterHere.g, crowns = snowShelterHere.b, lay = snowShelterHere.a * 2 - 1;
   float slope = length(base.xz);
   float lee = slope > 1e-3 ? dot(base.xz / slope, snowWind.xy) * saturate(slope * 5) : 0;  // (1: facing away from the wind, -1: into it)
-  // ([snowrock] Chris, 2026-11-01: SETONS_R's rock hill went bare and dark in snow, its flat top too: the shelter takes a hill
+  // ([snowrock] 2026-11-01: SETONS_R's rock hill went bare and dark in snow, its flat top too: the shelter takes a hill
   // that is convex all over for a crest (lay near -1), which both thinned the snow and made it less ready, and with the slope's
   // share nothing lay on it at all. A scoured crest keeps a thin cover: the scour now thins it by half as much and makes it
   // less ready by a third as much; the hollows and the lee lay it as deep as before)
   snowLie = (1 + 0.4 * lay * (lay > 0 ? 1 : 0.5) * snowTune.w + 0.15 * lee) * (1 - 0.3 * crowns * snowTune.y);
   snowLess = 0.08 * crowns * snowTune.y + 0.1 * saturate((0.85 - base.y) * 4) + 0.1 * saturate(-lee) + 0.1 * saturate(-lay) * snowTune.w;
-  // [snowhold] (Chris, 2026-11-04, the west hill in snow: "have it hold a bit more snow not as much as left but maybe
+  // [snowhold] (2026-11-04, the west hill in snow: "have it hold a bit more snow not as much as left but maybe
   // halfway" - left the plain snow, right this ground's) the thinning on steep, windward and scoured ground cut by the hold's
   // share, and the snow's shallower lie there taken that share of the way back up (the hollows and the lee as deep as before)
   snowLess *= 1 - snowWind.w;
@@ -1225,7 +1225,7 @@ float4 Ground(VOut i) {
       // [snowfix] a steep face as it goes bare in the snow: the layers' pictures, laid from straight above, are drawn stretched
       // down a steep face (streaks of grass and bushes on a shore's bank); there the ground shows its colours on the whole
       // instead, colder and darker as frozen earth and rock, in slow patches, and its own slope without the stretched small
-      // shapes. Only as snow comes (the summer's ground is as it was). ([snowface] Chris, 2026-11-01: SETONS_R's rock hill's
+      // shapes. Only as snow comes (the summer's ground is as it was). ([snowface] 2026-11-01: SETONS_R's rock hill's
       // steep face went dark with long vertical smears in the snow: this recolour, at full, put a smoothed average over a rock
       // face whose own picture was not stretched, and flattened its cracks so that no snow caught in them. Now a third of it,
       // the face's own shapes kept: the rock shows, a little colder, and its ledges hold snow as with the snow ground off.)

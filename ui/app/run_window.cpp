@@ -72,7 +72,7 @@ class PerfStats {
     char buf[256];
     std::vector<std::string> lines;
     // (the frames counted here are the ones drawn; with frame generation the screen shows about twice as many, one made
-    // between each two: both said, Chris's third test 2026-11-05, "frame generation costs ~10 fps" was this count)
+    // between each two: both said, the third test 2026-11-05, "frame generation costs ~10 fps" was this count)
     const double drawn = mean > 0 ? 1000.0 / mean : 0.0;
     if (hooks.frameGenerationOn && hooks.frameGenerationOn())
       std::snprintf(buf, sizeof buf, "frame %.2f ms (%.0f drawn, ~%.0f shown a second)   95%% %.2f   99%% %.2f   longest %.2f", at(0.5),
@@ -244,7 +244,7 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
   Window::Screen startScreen;
   const bool onScreen = fullScreen && ScreenOf(Display().screen, &startScreen);
   static const char* const kTitle = "FA Remastered - interface";
-  // Ours (Chris 2026-11-13): a framed window is never smaller than 1024x768 inside (the original's smallest mode and
+  // Ours (2026-11-13): a framed window is never smaller than 1024x768 inside (the original's smallest mode and
   // its window's first size; a run that asks for a smaller one keeps its own size as the limit: tests); it opens
   // where the player's last one stood (DisplayMode::placeKept); Alt+Enter asks for the other mode (taken up in the
   // frame, below).
@@ -791,7 +791,7 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
         const double atSeconds = std::chrono::duration<double>(shownAt - runStart).count();
         const std::string heldLine = longFrames.limit.Tick(atSeconds);
         if (!heldLine.empty()) Logf(LogLevel::Info, "%s", heldLine.c_str());
-        // (the limit is the DEFAULT's alone: with the variable set, as Chris's launchers set it, every long frame has
+        // (the limit is the DEFAULT's alone: with the variable set, as the launchers set it, every long frame has
         // its line, for the lab's tools that read them all; the Fable lead, 2026-11-17)
         if (ms > longFrames.thresholdMs && (LongFramesVariable() > 0 || longFrames.limit.Take(atSeconds, ms, frames))) {
           // The frame's parts; "before": from the last frame's showing to this one's start (the pace's wait). Other

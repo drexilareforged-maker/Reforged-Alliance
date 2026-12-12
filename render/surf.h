@@ -1,4 +1,4 @@
-// Surf and sea spray (World::surf; the modern look; Chris approved it 2026-10-18, the visuals session's proposal 3:
+// Surf and sea spray (World::surf; the modern look; the tester approved it 2026-10-18, the visuals session's proposal 3:
 // "waves breaking on the rocky shores, spray off ships' bows and on the rocks in storms"). To be seen only: nothing of
 // it goes back to the game.
 //
@@ -10,7 +10,7 @@
 //    rock a wave breaks at its foot in a burst of white that boils and drains away. How high the waves are: by how
 //    rough the sea is (the weather's wind: a still day laps, a storm pounds), by how open the water in front of the
 //    shore is (none on ponds or in narrow inlets) and wave by wave (they come in sets).
-//    [coast] (Chris, 2026-10-20: "the white coast line seems to run around the landmass vs naturally bouncing against
+//    [coast] (2026-10-20: "the white coast line seems to run around the landmass vs naturally bouncing against
 //    it", and a patch of surf racing round the coast.) The waves arrive a stretch of shore at a time, each stretch at a
 //    moment of its own and with waves of its own size (SurfStretchAt), never a moment running on along the coast; how
 //    big they are also by how exposed the shore is to the swell (a coast facing it or a headland most, a bay or a lee
@@ -103,7 +103,7 @@ float SurfStrength(float n, float2 xz) {
 // kSurfStretch world units; each stretch holds its own values (its waves' timing, how big each of its waves is), the same
 // over the stretch and blended over its ends. (Before, the timing was SurfOffset alone, one smooth offset over the map:
 // along a shore the moment a wave arrived ran on from place to place, and a patch of white raced round the coast once a
-// wave - Chris, 2026-10-20.) Keep it alike with the processor's (Surf::Offset, Surf::Strength).
+// wave - 2026-10-20.) Keep it alike with the processor's (Surf::Offset, Surf::Strength).
 static const float kSurfStretch = 16;       // a stretch's size (world units)
 static const float kSurfStretchEnds = 0.3;  // over how much of a stretch (each side of its border) it blends into the next
 uint SurfHash(int2 cell, uint salt) {

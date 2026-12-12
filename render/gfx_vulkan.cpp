@@ -1,5 +1,5 @@
 // The Vulkan backend of gfx.h: the same calls as gfx_d3d12.cpp, for systems other than Windows (Linux,
-// macOS through MoltenVK) and tried on Windows against Direct3D 12, picture for picture. Chris, 2026-10-15:
+// macOS through MoltenVK) and tried on Windows against Direct3D 12, picture for picture. 2026-10-15:
 // after the optimisation, Vulkan next; "I don't have linux so we just have to try and make it as good as
 // possible same with mac os on m1". docs/render-vulkan.md has the plan and what is done.
 //

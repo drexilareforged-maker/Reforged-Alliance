@@ -1,6 +1,6 @@
 # The game's window: what ours adds to the original's
 
-Chris, 2026-11-13: "For those ideas lets add them" (the list of the review of 2026-11-09, section 5 "In the
+2026-11-13: "For those ideas lets add them" (the list of the review of 2026-11-09, section 5 "In the
 window"). Five small things, all in `ui/app/window.cpp` (Win32), `ui/app/window_sdl.cpp` (SDL: Linux, Mac),
 `ui/app/run_window.cpp` and `ui/app/main.cpp`. None changes a game.
 
@@ -39,9 +39,9 @@ are kept beside (`Window::Windowed`).
   screen); Alt+Enter both ways with the profile's option following.
 - `ui/tests/keys.lua`: bindings on XButton1 and Ctrl-XButton2 run from key codes 5 and 6.
 - In a real window: the lab's window check `wc_window` (`ui/tests/window_live.lua`, three runs on one preferences
-  copy, about 25 s on Chris's screen): 1024x768 kept when 640x480 is set, the icon there, the two buttons' messages
+  copy, about 25 s on the screen): 1024x768 kept when 640x480 is set, the icon there, the two buttons' messages
   running their bindings, Alt+Enter to a full screen and back to the same place, a maximized window maximized again
   after it, the place taken up by the next start. Its hooks: `moho64ui_WindowProbe()`, `moho64ui_WindowPoke(what)`
   (window.cpp); in a run without a window `moho64ui_WindowPlaceRead()`, `moho64ui_AltEnter(toFull, screen)`.
-- Left to Chris's own hand: a drag of the frame, the icon's look in the taskbar, a real mouse's side buttons.
+- Left to the own hand: a drag of the frame, the icon's look in the taskbar, a real mouse's side buttons.
 - SDL (Linux, Mac): written, not run: no such PC here (docs/ui-platforms.md).

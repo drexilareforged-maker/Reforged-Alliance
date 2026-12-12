@@ -1,6 +1,6 @@
 # The photographic look (World::photoLook)
 
-The visuals session's proposal 6 (`visuals\renderer_reply_lod.md` section 56), approved by Chris on 2026-10-18 for
+The visuals session's proposal 6 (`visuals\renderer_reply_lod.md` section 56), approved by the tester on 2026-10-18 for
 examples first: "a photographic look preset (eye adaptation, a film-like colour grade, maybe lens touches)". An
 option, off by default; with it off the last pass is `Post`'s own and the picture is today's to the pixel. Modern
 look only. Code: `render\photo_look.h` / `.cpp`; hooks marked `(photolook)` in `post.h` / `.cpp`, `world.h` / `.cpp`

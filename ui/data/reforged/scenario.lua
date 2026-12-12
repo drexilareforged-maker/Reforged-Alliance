@@ -4,8 +4,8 @@
 -- and a replay) and by the key action `reforged_objectives` (F12 in the presets that name it); the same key, Close
 -- closes it. Read from the game's own scenario table and the lobby's option lists; interface only, nothing is told to other
 -- players. Reforged games only.
--- The menu also gains Key Bindings and Notify Management rows (our hook of /lua/ui/game/tabs.lua), and Restart Replay asks
--- first.
+-- The menu also gains Key Bindings and Notify Management rows (our hook of /lua/ui/game/tabs.lua).
+-- (Restart Replay's question is the game's own.)
 local UIUtil = import('/lua/ui/uiutil.lua')
 local LayoutHelpers = import('/lua/maui/layouthelpers.lua')
 local Group = import('/lua/maui/group.lua').Group

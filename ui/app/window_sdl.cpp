@@ -38,7 +38,7 @@ namespace {
 
 SDL_Window* Sdl(void* window) { return static_cast<SDL_Window*>(window); }
 
-// On a Mac, Cmd is the game's Ctrl (Chris, 2026-10-16: "that should be fine"): its key reaches the
+// On a Mac, Cmd is the game's Ctrl (2026-10-16: "that should be fine"): its key reaches the
 // game as Ctrl's, and with it held the events say Ctrl, as Mac players expect of Ctrl-A, Ctrl-click
 // and the control groups. The Mac's own Ctrl key stays Ctrl too. (MOHO64UI_CMD_AS_CTRL: the same
 // in a Windows test build, to try it.)
@@ -215,7 +215,7 @@ bool Window::Create(int width, int height, const char* title, Callbacks cb, bool
   }
   sdl_ = w;
   SdlWindows()[SDL_GetWindowID(w)] = this;
-  // (ours, Chris 2026-11-13, as window.cpp: a framed window's smallest size, where it last stood, maximized. UNTESTED
+  // (ours, 2026-11-13, as window.cpp: a framed window's smallest size, where it last stood, maximized. UNTESTED
   // on Linux and Mac: no such PC here.)
   if (minWidth > 0 && minHeight > 0) SDL_SetWindowMinimumSize(w, minWidth, minHeight);
   if (!full) {

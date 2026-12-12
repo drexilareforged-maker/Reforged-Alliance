@@ -10,7 +10,7 @@ The row "Shadows of Trees Outside the Map" is in Options > Remastered > Sky & Li
 Off the picture as before; set in `WorldLooks`, in a running game too. In no preset; one switch, no levels (your
 0.12 ms). The detail and the tests: docs/ui-options-layout.md, "Shadows of Trees Outside the Map". Nothing asked of you.
 
-## Chris, 2026-11-20: the debugger's next steps ("I'll let you decide what is the best as in most convenient and gets us the best info")
+## 2026-11-20: the debugger's next steps ("I'll let you decide what is the best as in most convenient and gets us the best info")
 
 Two things, both built on the report of 15 to 18 November (`ui/user/report.cpp`: the zip with the logs, the game's
 record, the preferences, a crash's dump masked).
@@ -95,14 +95,14 @@ cache, and 18.5 s with the compiled shaders shipped).
   NOT BUILT: the same line on a game's loading screen (the picture stands inside the long frames, so a line there
   would only show between them; the renderer's next step moves that work behind the loading screen).
 - Tests: `suite/freeze_dump.sh`, case "shaders" (`MOHO64UI_SHADER_WORK_TEST=1`: the watch's lines, no dump, the next
-  start's sentence, the menu's line): 48 file checks + 8. With real shaders it is the renderer's proof and Chris's
+  start's sentence, the menu's line): 48 file checks + 8. With real shaders it is the renderer's proof and the tester's
   next start after a new build.
 
 **Found on the way, fixed 38b07a69:** the report's masking read a dump's stacks only; a copy of the environment block
 made with the wide registers leaves the block's last pieces in a thread's SAVED REGISTERS, which a dump holds too
 (the report's own test caught "WINDIR=C:" there at a landing). The masking reads the registers now.
 
-## Chris, 2026-11-20: "Yes add the option for contrails" (the renderer's [contrailvapour], render 74a8c0c7)
+## 2026-11-20: "Yes add the option for contrails" (the renderer's [contrailvapour], render 74a8c0c7)
 
 The row "Vapour Contrails" is in Options > Remastered > Effects & Battle, after Shell Tracers: `remaster_contrail_vapour`,
 On by default (the look since that render: a contrail as pale vapour lit by the sun or the moon), Off the earlier
@@ -122,7 +122,7 @@ detail and the tests: docs/ui-options-layout.md, "Vapour Contrails". Nothing is 
   the sink it is red (no card line, 34 raw prints on stdout); with it green. A game on stock Seton's (60 + 240
   frames) wrote 34 renderer lines, all at info. The full suite's strict reading names any warning left.
 - (2) and (3) change what a player gets by default (the long-frame lines on by default; SuggestedPreset as the first
-  start's starting point): PARKED for the Fable lead's check after the reset unless Chris says yes in his own words.
+  start's starting point): PARKED for the Fable lead's check after the reset unless the tester says yes in his own words.
   (4) the suite job with `SetCardImitation`: not built yet.
 - Seen in the card's report: the adapter line reads "render: card: card: NVIDIA ..." (your report's own "card:" after
   the print's "card:"): cosmetic, yours if you want it.
@@ -131,12 +131,12 @@ detail and the tests: docs/ui-options-layout.md, "Vapour Contrails". Nothing is 
 
 - The row "Head Lamp Colour" is in Options > Remastered > Units & Readability, after Unit Glow Colour:
   `remaster_head_lamp_colour`, White / Faction colour / Team colour = `World::headLampColour` 0 / 1 / 2, Team by
-  default (Chris: "follow the color of your team color is best"); console `remaster_head_lamp_colour
+  default ("follow the color of your team color is best"); console `remaster_head_lamp_colour
   white|faction|team`. In no preset. docs/ui-options-layout.md 7.
 - The row "Allies' Pause Marks" (`remaster_allies_pause_marks`, on by default = the original's way) sets your
   `WorldPicture::SetAlliesPauseMarks`, at a picture's start and on every change.
 
-## Chris's test of 2026-11-13 (the engine's split, `_scratch\engine\TEST_RESULTS_2026-11-13.md`): the interface's part (2026-11-14)
+## the test of 2026-11-13 (the engine's split, `_scratch\engine\TEST_RESULTS_2026-11-13.md`): the interface's part (2026-11-14)
 
 His build was cb9caa01; his words are in the verdicts file, the causes below were read from his logs
 (`_scratch\bigtest\game_prev.log`, `game.log`) and from the code.
@@ -148,7 +148,7 @@ His build was cb9caa01; his words are in the verdicts file, the causes below wer
 | "it says cancelled brush stroke" (a camera drag with a second button) | FAF's own text: its map painting (`lua/ui/game/painting/PaintingBrush.lua` OnCancel, called when a dragger is cancelled); his right-button drag was a brush stroke | nothing |
 | "now there is a perma attack marker" (after the rally point row) | His log: a right press with Shift and Alt on a selected factory (`RULEUCC_Move +Shift +Alt`): an attack-move point in the factory's rally route, which stays as rally points do. The order's feedback mark went (the log shows it) | nothing |
 | "yellow icon that shows where the units are docking doesn't appear" (air staging) | Ours, probed 2026-11-14: the Dock order (the order panel's button, `IssueDockCommand`) draws FAF's yellow line (ddffff00) and `repair_btn_up` mark to the platform while Shift is held; a right click on the platform is `TransportLoadUnits` (the original's 0x820e01): line dd654bc2, mark `load_btn_up`. His click was a right click, on an ally's platform | He answered (2026-11-14): the icon that flashes briefly at every platform the aircraft are sent to when the Dock button is pressed, without Shift. That is the script's order feedback (FAF's commandmode.OnCommandIssued: its default blips for a Dock, which has no mesh of its own): `IssueDockCommand` did not tell the script of its orders. It does now (`ui/user/user_units.cpp`; `ui/tests/dock.lua` checks the flash at the platform) |
-| picture "I don't think I should be able to see what allies pause" | The original's: its icon pass marks a paused unit when the focus army IsAlly of the unit's army (0x85bd99, re-read). It draws the mark centred on the unit's icon place (RenderUnitIcon 0x85d9a0: one centre for the icon's quad and the pause picture's); ours floated above the unit | Chris: "make it an option and have it stick closer to the unit": ui/REQUESTS.md 54 to the renderer (the place; a switch for allies' units); the option's row is the interface's |
+| picture "I don't think I should be able to see what allies pause" | The original's: its icon pass marks a paused unit when the focus army IsAlly of the unit's army (0x85bd99, re-read). It draws the mark centred on the unit's icon place (RenderUnitIcon 0x85d9a0: one centre for the icon's quad and the pause picture's); ours floated above the unit | "make it an option and have it stick closer to the unit": ui/REQUESTS.md 54 to the renderer (the place; a switch for allies' units); the option's row is the interface's |
 | his notes were cut at about 200 characters | the note line's limit (`retest.lua`) | 2000; `ui/tests/retest.lua` types a note of 599 characters |
 | spawned units of his defeated army took no orders ("that should be allowed") | the original's simulation refuses every order for an army out of the game (Sim::OkayToMessWith 0x747320) | the next entry |
 
@@ -241,7 +241,7 @@ Tested without a window only: a game's own picture and the menu background's own
 check, a second right after, and a real loss by `RemoveDevice` (noticed at Present / "allocating a frame upload
 page"; each picture back after 4 to 7 s at 1080p on stock Seton's and SETONS_R on a quiet PC, up to 19 s beside a
 build); the photo dropped and the next one made; the close.
-IN A LIVE WINDOW (2026-11-11 06:53-07:06, 1920x1080, Chris's screen, the run's own shader folder): the window's
+IN A LIVE WINDOW (2026-11-11 06:53-07:06, 1920x1080, the screen, the run's own shader folder): the window's
 picture came back each time with the interface over it and the game going on. A game: four recoveries of a device
 not lost (9.4, 5.9, 5.1 and 6.9 s from the frame that asked: the device 0.35 s, the map 4.5 to 5.9 s, 5470 props'
 states carried over), then a REAL loss (`LoseDeviceForTest`: 0x887a0005, noticed at Present) and its recovery:
@@ -249,7 +249,7 @@ states carried over), then a REAL loss (`LoseDeviceForTest`: 0x887a0005, noticed
 it, so `Beat` on the beats' thread while `RecoverDevice` ran on the frames' thread held. The menu with the flight:
 two recoveries (11.9 and 10.5 s, the map 10.8 and 9.4 s), the evening and the flight's air on the new world, the
 battle going on: 16 checks, 0 failed.
-CHANGED 2026-11-11 on Chris's word: when the MENU's map cannot be opened again after a recovery (the window's
+CHANGED 2026-11-11 on the word: when the MENU's map cannot be opened again after a recovery (the window's
 picture showing the menus' map, or the menu background's own picture) the program no longer closes: the menu goes
 on without its background and its notice line says so; the flight counts as failed and the still map is tried, as
 when a menu's map would not open at the start. A GAME's map gone still closes the program in order. Five rounds two
@@ -263,7 +263,7 @@ host step (`--gdi`), Vulkan, a real driver reset; and two pictures at once (the 
 **A, built (ui 58fa4aa0), your "simpler" way with the earlier look kept.** Map Edge's first choice, No Machinery
 (key 'beyond', the default as before), now sets `World::mapSurround` on: the map's own land where the map brings
 one, the mirrored map elsewhere. Why not a new default value: FAF's lobby keeps every option per profile
-(`LobbyOpt_RemasterMapEdge`, and again in each lobby preset), so everybody who ever opened a lobby, Chris included,
+(`LobbyOpt_RemasterMapEdge`, and again in each lobby preset), so everybody who ever opened a lobby, the tester included,
 has 'beyond' saved and a changed default would have reached nobody. The mirrored map on every map stays a choice,
 the third: "Mirrored Map" (key 'mirror', `mapSurround` off). 'surround' as a key is gone; the program reads it as
 'beyond' (`--map-edge surround`, an old replay's option). `--map-edge frame|beyond|mirror`. The menu's flight asks
@@ -282,7 +282,7 @@ Built. Options > Remastered, section Water, after Shore Soak: "Effects Mirrored 
 toggle, On unless chosen; Off = the water mirrors none of them, as before). It sets `World::waterFxMirror` with the
 other looks each frame, so it takes effect at once. Console `remaster_water_mirror 0|1`;
 `moho64ui_Looks().waterFxMirror` for tests. Preset levels by your cost: off in Off and Low, on from Medium up.
-No slider for the strength: `world.water.fxMirrorStrength` stays yours (8, Chris's choice); say so if he wants one.
+No slider for the strength: `world.water.fxMirrorStrength` stays yours (8, the choice); say so if he wants one.
 
 ## renderer, request 67 (render/REQUESTS.md): Warp-in in Faction Colours as a player option (2026-11-10)
 
@@ -321,7 +321,7 @@ Built. The lobby's "Map Edge" option (`RemasterMapEdge`) has a third value:
 
 - `beyondHaze` stays false in all three, as before.
 - The default stays `'beyond'`, as you asked (the surround is a block-out until the visuals track's detail pass; the
-  default is Chris's word). The main menu's flight keeps `'beyond'` too (`ui/data/menuflight/menu_session.lua`).
+  default is the word). The main menu's flight keeps `'beyond'` too (`ui/data/menuflight/menu_session.lua`).
 - The option's help text says it applies on maps that bring such land (Seton's Clutch Remastered) and that other maps
   are drawn as No Machinery; that fallback is yours (`mapSurround` with no usable surround file).
 - `--map-edge frame|beyond|surround` is the same for a game given with `--session`. The session logs which one:
@@ -390,7 +390,7 @@ The radial pings, as I would build them (ours; nothing new on the wire but two f
   `data.Target`). THE SIM SIDE MUST CHECK `Target`: callback arguments come from a player's machine, so a Target that
   is no entity, or one the pinger's army cannot see now, is dropped (the ping stays a place). Pings without `Intent`
   (FAF's own four keys, an old replay) mean what they mean today.
-- The menu: a key action of ours, rebindable (which key by default is Chris's to say; FAF's ping keys stay too).
+- The menu: a key action of ours, rebindable (which key by default is the to say; FAF's ping keys stay too).
   Holding it opens a ring of wedges round the cursor, the world held where the key went down; dragging toward a
   wedge lights it, letting go sends it, letting go in the middle or Escape sends nothing. The ping shows to the allies
   as FAF's does, with the intent's name under it (ours, as a marker's name is shown).
@@ -415,7 +415,7 @@ docs/ai-architecture.md section 8, the interface's other open points (my proposa
    and its lobby entries come through a hook of aitypes. A mod folder would only matter for playing it inside FAF
    itself, which the ship model leaves out (docs/engine-distribution.md 3.1).
 
-## engine-answers.md 524f3d0: Chris's "Move M28's work into load": the first beats inside the loading screen (2026-10-28)
+## engine-answers.md 524f3d0: the "Move M28's work into load": the first beats inside the loading screen (2026-10-28)
 
 Built as asked (b6fccab): a lobby's game without prebuilt units, in a window, runs beats 2..29 behind the loading
 screen on the beats' thread, unpaced; their syncs reach the scripts in order when the game's screen is made; normal
@@ -427,7 +427,7 @@ ui/README.md), and FAF's StartupSequence is ours for such a game (the glide to t
 warp-in begins; tries to select it until 50 ticks after the screen). Test: `ui/tests/ahead_start.lua` (suite job
 ahead_start: the screen at tick 29, the glide at once, the commander selected after its warp-in).
 
-## Findings/LIST_2026-10-25 (Chris's snapshot test): the interface's items 14-19 and 8, and item 20's host part (2026-10-27)
+## Findings/LIST_2026-10-25 (the snapshot test): the interface's items 14-19 and 8, and item 20's host part (2026-10-27)
 
 Each read from the FA exe, tested, landing together on main.
 
@@ -456,9 +456,9 @@ Each read from the FA exe, tested, landing together on main.
   mounted, the original's folder left out; --m28 original the other way round; an active original M28 is taken as
   the variant: ui/data/hook/lua/mods.lua); a run's second game writes `<prefix>.2.session.lua`; the snapshot
   launcher sets MOHO64UI_LONG_FRAMES=33. The loading screen held until about beat 25 (M28's start freeze) is not
-  done: the original ends it when the world is loaded; for Chris to decide with the optimisation run.
+  done: the original ends it when the world is loaded; for the tester to decide with the optimisation run.
 
-## render/REQUESTS.md 46: Chris's test run of 21 October, the interface's items (2026-10-21)
+## render/REQUESTS.md 46: the test run of 21 October, the interface's items (2026-10-21)
 
 Built as the original does them (read from the FA exe), tested, landing with ui 72ad121.
 
@@ -480,9 +480,9 @@ Built as the original does them (read from the FA exe), tested, landing with ui 
    "<name>: BlingBling" and "<name> is cheating!" on screen. Alt+T (TeleportSelectedUnits 0x833f90): every selected
    unit of the player, buildings included, moved to the cursor. Alt+Delete destroys the selection. All need cheats on in
    the game options (test sim_commands.lua). As in FAF, the keys are bound in every game; without cheats the
-   simulation refuses and FAF says "<name> is trying to cheat!" (Chris, 2026-10-21: "Keep FAF's way").
+   simulation refuses and FAF says "<name> is trying to cheat!" (2026-10-21: "Keep FAF's way").
 
-## render/REQUESTS.md 42: Chris's playthrough of 19 October, the interface's six items (2026-10-20)
+## render/REQUESTS.md 42: the playthrough of 19 October, the interface's six items (2026-10-20)
 
 Built as the original does them (read from the FA exe), tested, landing with ui ba69c02 / 7b25a3f / 9128bcb.
 
@@ -494,20 +494,20 @@ Built as the original does them (read from the FA exe), tested, landing with ui 
 2. **Item 16, the mass extractor snapping from farther**: it was missing. While an extractor (or a hydrocarbon plant)
    is placed, the place under the mouse jumps onto the nearest fitting deposit within the original's reach (the
    cursor update 0x86f520, FAF's patch; ui_ExtractSnapTolerance 4 map units, capped between 20 and 90 pixels); the
-   ghost and the click use that place. If Chris wants it farther than the original, that is a deviation to decide.
+   ghost and the click use that place. If the tester wants it farther than the original, that is a deviation to decide.
 3. **Item 17, Alt+F2 opening the spawn tool**: the key was bound (FAF's debugKeyMap), but its console command
    PopupCreateUnitMenu was not built. Built (0x7b5a40): FAF's create-unit window at the mouse; picking a unit and
    clicking the map spawns it, for the army chosen in the window. As in the original, the window also opens without
    cheats, where spawning does nothing.
 4. **Item 18, the commander's queue not on his build bar**: not reproduced: in every case tried (cheats, his own tour
    session, his recorded games' orders) FAF's panel showed the queue. Four small differences to the original were
-   fixed on the way. Open question for Chris: what had he queued, and did it show after reselecting him?
+   fixed on the way. Open question for what had he queued, and did it show after reselecting him?
 5. **"Clicking on unit pulls up attack order cursor instead of default"**: a key held when the window lost the front
    stayed held for us (an Alt through an Alt+Tab or a screenshot tool), and FAF shows the attack cursor while Alt is
    held with a selection. As the original (MAUI_KeyIsDown 0x79cb70), a key counts as held only while the window is in
    front, and leaving the front lets every key go.
 6. **Item 22, "load the game without any mods at all"**: the plain launchers (Open-Game-NewMap, Open-Game-Quixel)
-   load none. The tours of the private mod's air experimental load the Wyvern Battle Pack because his private mod requires it; Chris chose
+   load none. The tours of the private mod's air experimental load the Wyvern Battle Pack because his private mod requires it; the tester chose
    (2026-10-20) a mod-free tour beside them: `_scratch\ui\Open-Game-Tour.bat` (an Aeon CZAR on the rebuilt map, no
    mods at all). The mod units' remastered art moved out of `visuals\work` (visuals, 2026-10-20) into
    `visuals\work_mods\<mod>`, mounted only by the launchers of games with that mod (`--remasters` may be given more
