@@ -118,7 +118,7 @@ b655b26bf0df158e763f516aefc82faae81bdaa9213585a406bfa2be77515e01         837  th
 16ae058f3bfe2fd27a9bed99162dac998b376bc88ada36838c17d5330a5d52aa         890  src/sim/bp_defaults_extra.inc
 06df2da0ddc5062e66c111167cc5d179bb6574085d7610a4c8ea37343ae88904         896  data/fixes-stock/reforged-hook/damage/lua/sim/Unit.lua
 75e05f731089bc5aa06659bcb970ef80852b4b4dfe00ee287d4cf28eaaf47adc         919  render/framegen_check.h
-98ee7921dbdfb73f93373aba34b3d9add27309f431170b5f138e88479addeb29         930  EXCLUDED.md
+f61b1b74be2f9245b39de222efd5c8b6b68ac116ff6029056849ab44b7531665         930  EXCLUDED.md
 d57f21406c04bd6df2fa2f49739f4c7b112fac09fe82ae42851c3bac44c018cb         931  tools/compare_rules_log.py
 5f3eaada112a85592db3d3231c481f450d05a2b3755db774bddfad7b977e928b         943  ui/tests/upgrade_chain_sim.lua
 3d8e924edf7c60262a2375cb606a5360af3b17eb0c65fd5787fa1bc3a98e0f5a         945  third_party/tracy/client/TracyCallstack.h
@@ -725,7 +725,7 @@ ee9d3465ae60e10db35360f19d0be85535ee0464385581af80acccdd1972d444        4746  th
 891192c74a20a06d5f83257f02b8b70c1837eb08e18acd113da3cc96f6962d7c        4783  render/third_party/fsr3/ffx_frameinterpolation_reconstruct_dilated_velocity_and_previous_depth.h
 c8588b4d130742bd896fe6a87776def6e8da41d46a2a13d9aac7abc662d9f09e        4783  ui/tests/reforged_distribute_vanilla.lua
 619d47c4b924f8b20d74d249a9f151c1714522a4ff5f1c307a75cb790b4720fe        4813  ui/tests/reforged_queueorders_click.lua
-3cd205b5205757dbf173d5f0a67ada2c1286a450a353763450290236b9ab4903        4832  README.md
+e3215f885633a377da32d22af9662afe0477e19a672782a97dec8efd39263893        4832  README.md
 682d01efa7444b5d402da86653e574ba9737648ef8c6561eec5549f26bc0d001        4835  ui/tests/zoom_pop.lua
 17b8919c511f41caeb5c3aef611bfadb5363b202617f25de168a9bcc7e2ad631        4837  docs/ui-window.md
 bb6a091fd928dcc20848592ac61c8b099fe432bf850c6ec04aae87ed04a65aac        4845  ui/tests/reforged_queueorders_split.lua
@@ -1716,10 +1716,10 @@ a4c17ec0b7bd9ddd631cad62cb38bae7d3e1f2b9522914a816a5e86433691ade       59712  ui
 7a08255b6f0f831152347c85b44459c2d17a25f71ef3dc6719fd71d6b548c531       60788  ui/data/reforged/eco/power.lua
 c14a6bcb12f40284412b54c584bc86d424e5231fc579211008bcda547c3d5d05       61821  render/third_party/fsr3/ffx_core_hlsl.h
 cb944b6924860f418079a56f0377e6cbd998ba5022f3fa7018c42051bc7c607a       61851  render/stream_water.cpp
-4c04dbc5a533433bfad106ba77164091a84d0406e6f35e5e0bcc78001e4bef76       62024  third_party/lua/lgcinc.c
 2a18140ce29bc69c66bb1312d3e42773b5d807377085645d321dbf0b8cc23375       62171  ui/data/reforged/eco/siege.lua
 6d50a7727084594278be0617285810e26401b8ea9998b7d3ea911fe5c71f0ffd       62321  render/effects.cpp
 07fd675fd754353006d08e69c52449198db7f11cd7e3d82d83549f4c38f584ba       62605  render/lighting.h
+0338d9ed350c288bcb857c152f28fa286b68d748895ccfd9fac8ac64a8505471       64134  third_party/lua/lgcinc.c
 a6d6318587f3e967fbe025e3368b32b5fb0be15955dfa1dac5b39f8120e86b3c       65069  third_party/mimalloc/src/segment.c
 2b65de4df5a406b7b7d224f1f2137001484ee3dd6547e81ad3c0e59294eef153       65449  docs/benchmarks.md
 e85de62f42bb04c90376e8b951ecfbde56685510c356edbbd36afb682c5b89b0       66204  src/sim/formation.cpp
@@ -1811,8 +1811,8 @@ aa14ed8f8317336118682bf777ce89fa9d1d2eb5933be2f67356c6221cefce7b      260722  ui
 a295499b897bb174d93813c07472bcee7aff524a7e4c44126032f9b8d4c68933      269576  docs/images/showcase/30_scenery_rock_hill.jpg
 594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3      283010  ui/third_party/stb/stb_image.h
 5b17445b19dc1cda92713d4473298313d3e118bc512c2706fdf95f357a122ab3      287951  docs/images/showcase/20_shields_night.jpg
-9dfaeeb34aff1969be7e25c9a7c18152b098e3e668f10f3346280be331e6d993      289019  CHANGES-Reforged.md
 a5c6424496944fc1928037bcf551f15ba9a61e8bfe2356d838136689208de446      289068  docs/images/showcase/31_scenery_rain.jpg
+4e55e08d867f7e01cfce48ccf7155d1394d092c532c2f1fc6ae80a36ef92082d      289838  CHANGES-Reforged.md
 90a36a10593a4da7183f633858ca4cd3a0aaff5d3a427bebf6fae284ff7e457a      299028  docs/images/showcase/25_factory_building.jpg
 d52b6b79ce3f9e5444da16a7da0abd4d908f9533a7cc0cc48e22cffc320e5cca      302154  render/gfx_vulkan.cpp
 a5d01b4031e1b9479aa50d6f5c8eaad6dd920b80cb2aa48f7afdfb423c482e77      322645  docs/images/showcase/28_scenery_dusk_bay.jpg

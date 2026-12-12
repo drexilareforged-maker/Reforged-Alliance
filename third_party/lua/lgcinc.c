@@ -105,7 +105,10 @@ typedef struct GCInc {
   int finishnow;          /* finish the cycle at the next step (collectgarbage, MOHO64_GC_DUE) */
   int loading;            /* no beat has run yet: while the scripts load, a full cycle each time the objects double */
   lu_mem rebacks;         /* tables a barrier turned gray again in this cycle (statistics) */
-  int verify;             /* MOHO64_GC_VERIFY: check at every atomic step that nothing reachable is white */
+  GCObject *weaklate;     /* weak tables written since their traversal: traversed again only at the atomic step */
+  int weaklateon;         /* MOHO64_GC_WEAKLATE=0: off (they go back on the gray list as any table, as before) */
+  int logcharge;          /* MOHO64_GC_LOGCHARGE=0: off (a re-traversal from the log charged as a full scan, as before) */
+  int verify;            /* MOHO64_GC_VERIFY: check at every atomic step that nothing reachable is white */
   /* statistics (lua_gpg_gcstats) */
   lu_mem cycles, lastunits, maxunits, lastatomic, maxatomic, verifyfails, gcobjects;
   lu_mem lastregray, maxregray, lastrebacks, maxrebacks;  /* the atomic step's grayagain part: units, tables */
@@ -184,8 +187,10 @@ static void weakpush (GCInc *inc, GCObject *o) {
 ** B1 12000 beats: 1.6 G slots, ~85% of the marking, for ~9 M stores). After a traversal every child of the table is
 ** marked (not white) until the cycle's flip, so its white children can only be in slots written since; the stores
 ** are logged here (slot numbers, from luaC_logslot), and the re-traversal looks at those slots only, in the full
-** scan's order (the array part from the top, then the hash part from the top), the same per-slot rules, the same
-** units charged (so the same budget and the same cycle). Logged only while marking, from the first store into the
+** scan's order (the array part from the top, then the hash part from the top), the same per-slot rules. Units charged
+** (heap fix, 2026-12-12): those of the slots looked at (1 + logged slots / 16, the full scan's rate per slot), no longer
+** the full scan's: a big table written every beat (the registry, 131 k slots in X1CA_002) took the whole budget of
+** every beat, so the marking made no headway (MOHO64_GC_LOGCHARGE=0: as before). Logged only while marking, from the first store into the
 ** black table on (its barrier). Not logged, so scanned in full as before: a table whose last traversal was a weak
 ** one; a table weak now; a table whose slots moved (resize) or whose log grew past a quarter of its slots. The log
 ** is C memory (outside Lua's byte count), keyed by the table's address, and is dropped at the re-traversal, which
@@ -340,7 +345,7 @@ static size_t wl_dry (Table *h, const int *idx, unsigned int n, int full, GCObje
 }
 
 /* traversetable's scan from the log (the caller checked it applies); its children marked as the full scan would */
-static void wl_scan (global_State *g, Table *h, WLog *e) {
+static unsigned int wl_scan (global_State *g, Table *h, WLog *e) {
   GCInc *inc = g->inc;
   unsigned int m, n = 0;
   if (e->n) {
@@ -379,6 +384,7 @@ static void wl_scan (global_State *g, Table *h, WLog *e) {
   inc->logscans++;
   inc->logslots += n;
   inc->logskipped += (lu_mem)(h->sizearray + sizenode(h));
+  return n;
 }
 
 static void wl_report (GCInc *inc) {
@@ -425,11 +431,11 @@ static lu_mem traversetable (global_State *g, Table *h) {
   }
   if (e) {
     if (!weakkey && !weakvalue) {  /* only the written slots: the same marks in the same order */
-      wl_scan(g, h, e);
+      lu_mem looked = wl_scan(g, h, e);
       wl_remove(inc, e);
       gray2black(valtogco(h));
       inc->visits += (lu_mem)(h->sizearray + sizenode(h));
-      return 1 + (lu_mem)(h->sizearray + sizenode(h)) / 16;
+      return 1 + (inc->logcharge ? looked : (lu_mem)(h->sizearray + sizenode(h))) / 16;
     }
     wl_remove(inc, e);
     inc->logfull++;
@@ -969,6 +975,7 @@ static void startcycle (lua_State *L, global_State *g) {
     inc->wln = 0;
   }
   inc->nweak = 0;
+  inc->weaklate = NULL;
   markroots(L, g, 0);
   inc->state = GCSpropagate;
 }
@@ -1047,6 +1054,12 @@ static lu_mem atomic (lua_State *L, global_State *g) {
   }
   inc->gray = inc->grayagain;  /* threads, and tables written since they were traversed */
   inc->grayagain = NULL;
+  while (inc->weaklate) {  /* ... and the weak tables written since (regraytables left them for here) */
+    GCObject *o = inc->weaklate;
+    inc->weaklate = gcotoh(o)->gclist;
+    gcotoh(o)->gclist = inc->gray;
+    inc->gray = o;
+  }
   {
     lu_mem r = propagateall(L, g, 1);
     u += r;
@@ -1143,6 +1156,12 @@ static lu_mem atomic (lua_State *L, global_State *g) {
 ** design re-traverses them early too): then the atomic step re-traverses only what was written in its own beat. A
 ** script AI writes the same big tables every beat (M28's maps and zone tables: B1, up to 170 k of the atomic step's
 ** 210 k units). Threads stay on grayagain: their stacks are re-traversed at the atomic step in any case.
+** Weak tables (heap fix, 2026-12-12) wait for the atomic step too (`weaklate'), traversed there once: a weak table
+** is never logged (so every re-traversal scans it in full), and the stock scripts write two kinds every beat: Lua
+** 5.0's `sizes' table (registry[2], weak keys; table.insert and table.setn write it, 262 k slots in X1CA_002) and the
+** trash bags (weak values). Their full scans, charged every beat, took the whole budget: the marking of X1CA_002's
+** mission 2 then went on for 1,500 beats and more, what died meanwhile was kept as alive (0.56 M objects became 1.2
+** M, then 2.0 M, 3.1 M), each next cycle longer: the heap went from 0.3 to 2.3 GB (MOHO64_GC_WEAKLATE=0: as before).
 ** Returns the number of tables moved. */
 static int regraytables (GCInc *inc) {
   GCObject *o = inc->grayagain;
@@ -1160,7 +1179,12 @@ static int regraytables (GCInc *inc) {
     o = inc->grayagain;
     while (o) {
       GCObject *next;
-      if (o->gch.tt == LUA_TTABLE) {
+      if (o->gch.tt == LUA_TTABLE && inc->weaklateon && (gcotoh(o)->marked & (KEYWEAK | VALUEWEAK))) {
+        next = gcotoh(o)->gclist;  /* a weak table: left for the atomic step (see the note above) */
+        gcotoh(o)->gclist = inc->weaklate;
+        inc->weaklate = o;
+      }
+      else if (o->gch.tt == LUA_TTABLE) {
         next = gcotoh(o)->gclist;
         gcotoh(o)->gclist = inc->gray;
         inc->gray = o;
@@ -1292,6 +1316,8 @@ LUA_API int lua_gpg_setgcmode (lua_State *L, int mode) {
   inc->phases = envint("MOHO64_GC_PHASES", 0);
   inc->verifyorder = envint("MOHO64_GC_VERIFYORDER", 0);
   inc->logon = envint("MOHO64_GC_WRITTENSLOTS", 1) != 0;
+  inc->weaklateon = envint("MOHO64_GC_WEAKLATE", 1) != 0;  /* (heap fix: regraytables) */
+  inc->logcharge = envint("MOHO64_GC_LOGCHARGE", 1) != 0;  /* (heap fix: traversetable) */
   inc->verifylog = envint("MOHO64_GC_VERIFYLOG", 0);
   inc->logstats = envint("MOHO64_GC_LOGSTATS", 0);
   g->inc = inc;
