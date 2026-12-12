@@ -1,5 +1,5 @@
 -- A building placed with the build mode: per frame, from 5 frames before each click to 30 after, what the world view
--- hands the picture at the site (Chris's re-test 2026-11-06, item 3: "when placing a structure for a queue, the
+-- hands the picture at the site (the re-test 2026-11-06, item 3: "when placing a structure for a queue, the
 -- complete building shows for a split second before the green ghost"). The flash was the order's feedback blip: FAF's
 -- OnBuildMobileIssued (commandmode.lua) asks AddCommandFeedbackBlip for the building's mesh by its BlueprintID with
 -- flag02d_albedo.dds and the CommandFeedback shader, and ours drew it with the building's own albedo and the "Unit"

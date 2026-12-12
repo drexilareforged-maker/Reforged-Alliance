@@ -23,19 +23,153 @@ do
     function OnSync()
         OnSyncBeforeHud()
         if import('/moho64ui/reforged/mode.lua').Vanilla() then return end
-        if Sync.ReforgedNotify or Sync.ReforgedEconomy or Sync.ReforgedTakeover then
+        if Sync.ReforgedNotify or Sync.ReforgedEconomy or Sync.ReforgedTakeover or Sync.ReforgedBoard then
             local ok, why = pcall(function()
                 local hud = import('/moho64ui/reforged/hud.lua')
                 if Sync.ReforgedNotify then hud.Notify(Sync.ReforgedNotify) end
                 if Sync.ReforgedEconomy then hud.Economy(Sync.ReforgedEconomy) end
                 -- ([takeover] 2026-12-10: who took over a player who left, our fixes' aibrain.lua)
                 if Sync.ReforgedTakeover then hud.Takeover(Sync.ReforgedTakeover) end
+                -- ([ui3] 2026-12-11: the score board's mass and energy figures, our fixes' simInit.lua)
+                if Sync.ReforgedBoard then hud.Board(Sync.ReforgedBoard) end
             end)
             if not ok then WARN("Reforged in-game information: " .. tostring(why)) end
         end
         if Sync.ReforgedPaint then
             local ok, why = pcall(function() import('/moho64ui/reforged/paint.lua').Received(Sync.ReforgedPaint) end)
             if not ok then WARN("Reforged map painting: " .. tostring(why)) end
+        end
+    end
+end
+
+-- [cmd] (2026-12-11, task AQ item 3) "<player> self-destructed N units": each beat's Sync.ReforgedSelfDestructed (our
+-- hook of /lua/selfdestruct.lua) shown to every other player and observer (/moho64ui/reforged/selfdestruct.lua).
+do
+    local OnSyncBeforeSelfDestruct = OnSync
+    function OnSync()
+        OnSyncBeforeSelfDestruct()
+        if Sync.ReforgedSelfDestructed and not import('/moho64ui/reforged/mode.lua').Vanilla() then
+            local ok, why = pcall(function() import('/moho64ui/reforged/selfdestruct.lua').Told(Sync.ReforgedSelfDestructed) end)
+            if not ok then WARN("Reforged self-destruct: " .. tostring(why)) end
+        end
+    end
+end
+
+-- [ui3] (ours, 2026-12-11; ui.md F-ui-090) Each beat's Sync.ReforgedNuke (a nuke launched: our fixes' hook of
+-- /lua/sim/Unit.lua, told only of the player's own and allied launches) goes to /moho64ui/reforged/nukemarker.lua.
+do
+    local OnSyncBeforeNukeMarker = OnSync
+    function OnSync()
+        OnSyncBeforeNukeMarker()
+        if Sync.ReforgedNuke then
+            local ok, why = pcall(function() import('/moho64ui/reforged/nukemarker.lua').Launched(Sync.ReforgedNuke) end)
+            if not ok then WARN("Reforged nuke marker: " .. tostring(why)) end
+        end
+    end
+end
+
+-- [ui3] (ours, 2026-12-11; ui.md F-ui-071) Each beat's Sync.ReforgedVet (a unit's veterancy figures: our fixes' vetsync
+-- package, told only of the player's own units and their allies') goes to /moho64ui/reforged/vetbar.lua.
+do
+    local OnSyncBeforeVetBar = OnSync
+    function OnSync()
+        OnSyncBeforeVetBar()
+        if Sync.ReforgedVet then
+            local ok, why = pcall(function() import('/moho64ui/reforged/vetbar.lua').Received(Sync.ReforgedVet) end)
+            if not ok then WARN("Reforged veterancy bar: " .. tostring(why)) end
+        end
+        if Sync.ReforgedReclaimed then
+            local ok, why = pcall(function() import('/moho64ui/reforged/vetbar.lua').ReclaimedReceived(Sync.ReforgedReclaimed) end)
+            if not ok then WARN("Reforged reclaimed totals: " .. tostring(why)) end
+        end
+    end
+end
+
+-- [supcom-fork] Reforged's target priorities (ours, 2026-12-11): each beat's Sync.ReforgedTargetPriority (the units whose
+-- set changed: /moho64ui/reforged/targeting_sim.lua) goes to /moho64ui/reforged/targeting.lua, which shows it on the
+-- Attack button.
+do
+    local OnSyncBeforeTargeting = OnSync
+    function OnSync()
+        OnSyncBeforeTargeting()
+        if Sync.ReforgedTargetPriority then
+            local ok, why = pcall(function() import('/moho64ui/reforged/targeting.lua').OnSync(Sync.ReforgedTargetPriority) end)
+            if not ok then WARN("Reforged target priorities: " .. tostring(why)) end
+        end
+    end
+end
+
+-- [Q3-ui2] (2026-12-11) Reforged's automatic overcharge: each beat's Sync.ReforgedAutoOC (the units whose switch changed: the
+-- balance package's hook of /lua/sim/Unit.lua) goes to /moho64ui/reforged/autooc.lua, which shows it on the orders panel's
+-- Auto button.
+do
+    local OnSyncBeforeAutoOC = OnSync
+    function OnSync()
+        OnSyncBeforeAutoOC()
+        if Sync.ReforgedAutoOC and not import('/moho64ui/reforged/mode.lua').Vanilla() then
+            local ok, why = pcall(function() import('/moho64ui/reforged/autooc.lua').OnSync(Sync.ReforgedAutoOC) end)
+            if not ok then WARN("Reforged automatic overcharge: " .. tostring(why)) end
+        end
+    end
+end
+
+-- [ui3] (ours, 2026-12-11; ui.md F-ui-062) Each second's Sync.ReforgedFabs (the armies' mass fabricator figures: our fixes'
+-- simInit.lua, told only of the player's own army and its allies' while it plays) goes to /moho64ui/reforged/fabpanel.lua.
+do
+    local OnSyncBeforeFabs = OnSync
+    function OnSync()
+        OnSyncBeforeFabs()
+        if Sync.ReforgedFabs then
+            local ok, why = pcall(function() import('/moho64ui/reforged/fabpanel.lua').Received(Sync.ReforgedFabs) end)
+            if not ok then WARN("Reforged fabricator panel: " .. tostring(why)) end
+        end
+    end
+end
+
+-- [ui3] (ours, 2026-12-11; ui.md F-ui-155) Each beat's Sync.ReforgedTeamKill (a commander killed by an ally: our fixes'
+-- sim/Unit.lua, told only of the player's own army and its allies' while it plays) goes to /moho64ui/reforged/teamkill.lua.
+do
+    local OnSyncBeforeTeamKill = OnSync
+    function OnSync()
+        OnSyncBeforeTeamKill()
+        if Sync.ReforgedTeamKill then
+            local ok, why = pcall(function() import('/moho64ui/reforged/teamkill.lua').Received(Sync.ReforgedTeamKill) end)
+            if not ok then WARN("Reforged team kill: " .. tostring(why)) end
+        end
+    end
+end
+
+-- [U5] (bugs1, 2026-12-11) Reforged's team recall vote and gifts of units: each beat's Sync.ReforgedRecall (the vote of
+-- the player's own team, its results: /moho64ui/reforged/recall_sim.lua) goes to /moho64ui/reforged/recall.lua, and
+-- Sync.ReforgedGifts ("<giver> sent <receiver> N units" for the giver's team: our fixes' SimCallbacks.lua) to
+-- /moho64ui/reforged/gift.lua.
+do
+    local OnSyncBeforeRecall = OnSync
+    function OnSync()
+        OnSyncBeforeRecall()
+        if (Sync.ReforgedRecall or Sync.ReforgedGifts) and not import('/moho64ui/reforged/mode.lua').Vanilla() then
+            if Sync.ReforgedRecall then
+                local ok, why = pcall(function() import('/moho64ui/reforged/recall.lua').OnSync(Sync.ReforgedRecall) end)
+                if not ok then WARN("Reforged recall: " .. tostring(why)) end
+            end
+            if Sync.ReforgedGifts then
+                local ok, why = pcall(function() import('/moho64ui/reforged/gift.lua').Told(Sync.ReforgedGifts) end)
+                if not ok then WARN("Reforged gifts: " .. tostring(why)) end
+            end
+        end
+    end
+end
+
+-- [U6] (bugs1, 2026-12-11) The score history the simulation hands over when the game is over (Sync.ReforgedScoreHistory,
+-- our fixes' aibrain.lua block 8) goes to /moho64ui/reforged/scorescreen.lua, for the Graph and Dual pages of the score
+-- screen.
+do
+    local OnSyncBeforeScoreHistory = OnSync
+    function OnSync()
+        OnSyncBeforeScoreHistory()
+        if Sync.ReforgedScoreHistory and not import('/moho64ui/reforged/mode.lua').Vanilla() then
+            local ok, why = pcall(function() import('/moho64ui/reforged/scorescreen.lua').Received(Sync.ReforgedScoreHistory) end)
+            if not ok then WARN("Reforged score history: " .. tostring(why)) end
         end
     end
 end

@@ -1363,15 +1363,24 @@ int l_SetAcceleration(lua_State* L) {
   P(L)->accel = static_cast<float>(luaL_checknumber(L, 2));
   return Self(L);
 }
+// [fixes] (2026-12-11, builder bugs2; clean-room sim.md F-sim-734) A value that is not a finite number (1/0, 0/0: a
+// script's sum over a time or speed of zero) is refused with a script error and the projectile keeps its acceleration,
+// in both modes: the original took it, and its simulation then stood still.
+float FiniteArg(lua_State* L, int i) {
+  const double v = luaL_checknumber(L, i);
+  if (!std::isfinite(v) || !std::isfinite(static_cast<float>(v)))
+    luaL_error(L, "Projectile:SetBallisticAcceleration(): argument %d is not a finite number", i - 1);
+  return static_cast<float>(v);
+}
 int l_SetBallisticAcceleration(lua_State* L) {
   Projectile* p = P(L);
   int n = lua_gettop(L);
   if (n == 1) p->ballisticAccel = {0, -4.9f, 0};
-  else if (n == 2) p->ballisticAccel = {0, static_cast<float>(luaL_checknumber(L, 2)), 0};
-  else if (n == 4)
-    p->ballisticAccel = {static_cast<float>(luaL_checknumber(L, 2)), static_cast<float>(luaL_checknumber(L, 3)),
-                         static_cast<float>(luaL_checknumber(L, 4))};
-  else
+  else if (n == 2) p->ballisticAccel = {0, FiniteArg(L, 2), 0};
+  else if (n == 4) {
+    const float x = FiniteArg(L, 2), y = FiniteArg(L, 3), z = FiniteArg(L, 4);
+    p->ballisticAccel = {x, y, z};
+  } else
     return luaL_error(L, "Wrong number of arguments to Projectile:SetAccelerationVector(), expected 1, 2, or 4 but got %d", n);
   return Self(L);
 }

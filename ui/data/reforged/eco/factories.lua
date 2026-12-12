@@ -1519,7 +1519,7 @@ local function LiveTech(st, A, S, C)
     local e = (ubp and ubp.Economy) or {}
     local t = math.max(1, e.BuildTime or 1)
     local m, en = e.BuildCostMass or 0, e.BuildCostEnergy or 0
-    if e.DifferentialUpgradeCostCalculation and fbp and fbp.Economy then
+    if (e.ReforgedUpgradeDifference or e.DifferentialUpgradeCostCalculation) and fbp and fbp.Economy then  -- [r17-tick] (the Reforged factories' field first)
         m = math.max(0, m - (fbp.Economy.BuildCostMass or 0))
         en = math.max(0, en - (fbp.Economy.BuildCostEnergy or 0))
     end

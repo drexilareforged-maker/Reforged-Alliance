@@ -44,7 +44,7 @@ local function reload()
     IN_AddKeyMapTable(KeyMapper.GetKeyMappings())
 end
 
--- (the run's preferences are a copy of Chris's, which carry his own key map since 2026-11-05: this test starts from
+-- (the run's preferences are a copy of the, which carry his own key map since 2026-11-05: this test starts from
 -- a profile that saved none, so the copy's is taken away first)
 Prefs.SetToCurrentProfile("UserKeyMap", nil)
 Prefs.SetToCurrentProfile("UserKeyMapName", nil)

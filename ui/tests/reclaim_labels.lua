@@ -4,7 +4,8 @@
 -- is; a field of wrecks close up is labelled with all its mass and no more; from higher up the field's mass is in the
 -- labels over it and the big wreck is always in one; the labels follow the camera; standing still nothing is worked out
 -- again; a wreck that appears in view while the labels show gets its label; with every tree group of the map broken (a
--- hundred thousand props) the far view still shows the big wreck's and the field's mass and at most 150 labels.
+-- hundred thousand props) the far view still shows the big wreck's and the field's mass and at most 150 labels
+-- ([ui3] 2026-12-11: 1,000 with the view's own labels).
 -- Needs the live window (a hidden one: work/reclaim/run_test.ps1 -Window -Callbacks) and the test callbacks (TestSpawn,
 -- and work/reclaim/test_callbacks.lua's TestWreckField and TestBreakTrees).
 -- Every check logs "TEST ok ..." or "TEST FAIL ..."; the last line is "TEST done: <n> failed".
@@ -198,7 +199,8 @@ ForkThread(function()
         end
         LOG(string.format("TEST note: broken trees, zoom %d: %d shown (level %s, %d sums), the field's %.1f in %d, the big wreck's %.1f in %d",
             z, RL.LabelCount(), RL.Stats().level, RL.Stats().sums, fm, fn, bm, bn))
-        check("broken trees, zoom " .. z .. ": no more than 150 labels", RL.LabelCount() <= 150, true)
+        -- ([ui3] 2026-12-11: at most 1,000 with the view's own labels, 150 with MAUI ones: the module's Stats().cap)
+        check("broken trees, zoom " .. z .. ": no more than the labels' cap", RL.LabelCount() <= (RL.Stats().cap or 150), true)
         check("broken trees, zoom " .. z .. ": the biggest sums first", sorted, true)
         check("broken trees, zoom " .. z .. ": the field's mass in the labels over it", fm >= fieldMass - 0.5, true)
         check("broken trees, zoom " .. z .. ": the big wreck's mass in a label", bm >= bigMass - 0.05, true)

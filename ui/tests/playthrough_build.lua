@@ -1,4 +1,4 @@
--- Three things from Chris's playthrough of 2026-10-19 (render/REQUESTS.md 42), each as the original does it:
+-- Three things from the playthrough of 2026-10-19 (render/REQUESTS.md 42), each as the original does it:
 -- 1. A mass extractor being placed: the place under the mouse jumps onto the deposit near it (the cursor update's
 --    snap, FA exe 0x86ffaf..0x8701db: ui_ExtractSnapTolerance map units, FAF's 4, held to 20..90 pixels), so the
 --    ghost stands on the deposit and the click builds there; GetMouseWorldPos says the snapped place; nothing jumps

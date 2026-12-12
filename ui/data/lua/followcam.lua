@@ -1,4 +1,4 @@
--- FA Remastered: the follow camera (Chris's approval of 2026-10-23: a small picture-in-picture view in a corner that
+-- FA Remastered: the follow camera (the approval of 2026-10-23: a small picture-in-picture view in a corner that
 -- follows one unit, an experimental, a transport, the commander; a click on it jumps the main camera there). This
 -- program's own, not a hook: the game has none. The key "Follow camera" (Ctrl-Alt-V at first) or the console's
 -- remaster_follow_cam [on|off] opens it on the first unit of the selection (nothing selected: it says so and nothing

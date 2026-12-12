@@ -1,4 +1,4 @@
--- Our AI's settings in every slot (Chris's second test, 2026-11-04: of four slots set, the launch kept two; third test,
+-- Our AI's settings in every slot (the second test, 2026-11-04: of four slots set, the launch kept two; third test,
 -- 2026-11-05: a test of each slot's actual choices): the Remastered AIx in all seven AI slots, each set differently
 -- through its own dialog in turn; a slot's colour changed; another of our AIs picked over one; each slot keeps its
 -- own and no other's (ui/data/hook/lua/ui/lobby/lobby.lua). The launch's table is the runner's
@@ -93,7 +93,7 @@ ForkThread(function()
     if changelog.IsOpen() then changelog.CloseChangelogDialog() WaitFrames(3) end
     local players, slots = gameInfo.PlayerOptions, GUI.slots
 
-    -- Every AI slot set differently, each through its own dialog (Chris, 2026-11-05: "a specific test of each slot's
+    -- Every AI slot set differently, each through its own dialog (requested: "a specific test of each slot's
     -- actual choices"): the plain AI first in slots 2-8 (as his game before), then the AIx picked over each, then the
     -- seven settings; after each slot's, every slot is checked (its own, or still the defaults). The runner checks the
     -- launch's table and each army's AI line (aiop <army> ... personality, teacher, aggression, economy).

@@ -27,6 +27,7 @@
 
 #include "core/hostfs.h"
 #include "core/log.h"
+#include "core/vfs.h"  // [supcom-fork] (moho64ui_RescanMaps)
 #include "net/discovery.h"
 #include "net/gpgnet.h"  // [supcom-fork]
 #include "net/lobby_core.h"
@@ -746,6 +747,15 @@ void RegisterLobbyBindings(lua_State* L) {
     lua_pushstring(L, "simMs");
     lua_pushnumber(L, static_cast<lua_Number>(t.simBeats * 1000.0));
     lua_rawset(L, -3);
+    return 1;
+  });
+  // [supcom-fork] (2026-12-11, maps added while the game runs) moho64ui_RescanMaps() -> how many files under /maps/
+  // came or went since the maps folders were last read (Vfs::Rescan; 0: none). The game's own map dialog asks it each
+  // time it opens (ui/data/stock/hook/lua/ui/dialogs/mapselect.lua), so a map put in a maps folder while the program
+  // runs is in its list without a restart. The interface's state only: a battle's scripts don't have it.
+  lua_register(L, "moho64ui_RescanMaps", [](lua_State* L) {
+    Vfs* vfs = ScriptState::From(L)->vfs();
+    lua_pushnumber(L, vfs ? static_cast<lua_Number>(vfs->Rescan("/maps/")) : 0);
     return 1;
   });
 }

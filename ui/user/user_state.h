@@ -478,6 +478,9 @@ void RegisterSessionBindings(lua_State* L);
 void RegisterUserUnitBindings(lua_State* L);
 void RefreshUserUnits(lua_State* L);
 void CheckForNecessaryUIRefresh(lua_State* L);
+// [battle-music] After the beat's copies, before OnSync: gamemain.OnFocusArmyUnitDamaged(unit) for each unit of the
+// focus army whose health the last RefreshUserUnits found lower (the original's UserEntity::UpdateEntityData).
+void NotifyFocusArmyDamage(lua_State* L);
 // A command's id as the original hands it to scripts: a SIGNED int made a Lua number (a float). GetCommandQueue's "ID"
 // (FAF's patch: SetInteger, FA exe 0x129115c) and commandgraph.lua's OnCommandDragEnd(event, cmdId) (Call_ObjectInt,
 // 0x823f94). So an engine-made command's id 0x80000000 | index comes out negative and rounded to 24 bits, there too.
@@ -878,6 +881,10 @@ struct LookSettings {
   // OURS (Reforged): the mass and hydrocarbon markers' icons from far up, times this (ui_DepositIconScale, 1 to 3;
   // the renderer's World::depositIconScale)
   float depositScale = 1.0f;
+  // [cmdring] OURS (Reforged, 2026-12-11): the Options' Commander Highlight, console ui_CommanderHighlight: 0 off, 1 a
+  // gold ring around every commander's strategic icon (not a support commander's), 2 that and a ring on the ground under
+  // it (the renderer's StrategicIcons::commanderHighlight). A Vanilla game's start sets 0 (gamemain.lua hook).
+  int commanderHighlight = 1;
   // The cinematics' and the score screen's switches (console UI_NisRenderIcons, ren_SelectBoxes,
   // ren_Oblivion; gamemain.lua's NIS mode, score.lua): the strategic icons, the selection marks, the
   // world itself (off: black under the interface). WorldPicture::SetStrategicIcons,
@@ -894,6 +901,11 @@ struct LookSettings {
   // not clickable here yet). Below 0 nothing is picked under the mouse; otherwise the renderer's
   // own margin applies (World::UnitAt: ten pixels, the option's default).
   float selectTolerance = 10.0f;
+  // [selection] ui_ClickSlipPixels (ours, 2026-12-11; a player's report on ui-56: "Units often fail to be selected"): a
+  // left drag over the world whose box is no more than this many pixels each way and selects no unit is taken as a
+  // click where the button went down (a hand that moved the mouse a little while clicking). 0, the original's way: the
+  // box alone. Reforged games set it (/moho64ui/reforged/selectthreshold.lua: twice the Selection Threshold).
+  float clickSlip = 0.0f;
   float commandClickScale = 1.0f;
   // The extractor's snap while a building that goes on a deposit is placed (worldview.cpp SnapToDeposit): the
   // console variables ui_ExtractSnapTolerance (map units; FA exe 0xf57a94, 20 in the exe, and every world view's
@@ -1147,6 +1159,8 @@ void SelectUnitsById(lua_State* L, const std::vector<uint32_t>& ids, bool add);
 // the one the picture finds (a unit on a factory's pad or on a transport: the parent).
 void ClickSelect(lua_State* L, uint32_t unit, bool shift, bool ctrl, bool alt = false);
 void BoxSelect(lua_State* L, const std::vector<uint32_t>& ids, bool shift);
+// [selection] Whether a box over these units would select any (one the mouse may select is among them).
+bool BoxSelectsAny(lua_State* L, const std::vector<uint32_t>& ids);
 bool DoubleClickSelect(lua_State* L, uint32_t unit, const std::vector<uint32_t>& inView);
 uint32_t HoverOf(lua_State* L, uint32_t picked);
 // The unit the mouse points at as the original chooses it (UpdateSelection 0x86f520): of the picture's own pick

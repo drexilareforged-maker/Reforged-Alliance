@@ -511,6 +511,9 @@ int l_LooksForTests(lua_State* L) {
   lua_pushstring(L, "frameMs");
   lua_pushnumber(L, Pacing().frameMs);
   lua_rawset(L, -3);
+  lua_pushstring(L, "commanderHighlight");  // [cmdring]
+  lua_pushnumber(L, looks.commanderHighlight);
+  lua_rawset(L, -3);
   const CameraControls& keys = CameraKeys();
   const char* numbers[8] = {"iconScale", "bloomIntensity", "zoomAmount", "panSpeed", "panFast", "turnSpeed", "turnFast", "depositScale"};
   const double numberValues[8] = {looks.iconScale, looks.bloomIntensity, keys.zoomAmount, keys.panSpeed, keys.panFast, keys.turnSpeed, keys.turnFast,
@@ -1295,6 +1298,7 @@ ConVarNow ConVarOf(lua_State* L, const std::string& key) {
   else if (key == "SHADOW_FIDELITY") set("shadow_Fidelity", 'i', looks.shadows);
   else if (key == "UI_STRATEGICICONSCALE") set("ui_StrategicIconScale", 'f', looks.iconScale);
   else if (key == "UI_DEPOSITICONSCALE") set("ui_DepositIconScale", 'f', looks.depositScale);  // (ours)
+  else if (key == "UI_COMMANDERHIGHLIGHT") set("ui_CommanderHighlight", 'i', looks.commanderHighlight);  // [cmdring] (ours)
   else if (key == "UI_ALWAYSRENDERSTRATEGICICONS") set("ui_AlwaysRenderStrategicIcons", 'b', looks.iconsAlways);
   else if (key == "UI_NISRENDERICONS") set("ui_NisRenderIcons", 'b', looks.strategicIcons);
   else if (key == "REN_SELECTBOXES") set("ren_SelectBoxes", 'b', looks.selectionMarks);
@@ -1302,6 +1306,7 @@ ConVarNow ConVarOf(lua_State* L, const std::string& key) {
   else if (key == "REN_OBLIVION") set("ren_Oblivion", 'b', !looks.worldShown);  // (true: no world)
   else if (key == "REN_BLOOM") set("ren_Bloom", 'b', looks.bloom);
   else if (key == "UI_SELECTTOLERANCE") set("ui_SelectTolerance", 'f', looks.selectTolerance);
+  else if (key == "UI_CLICKSLIPPIXELS") set("ui_ClickSlipPixels", 'f', looks.clickSlip);  // (ours)
   else if (key == "UI_COMMANDCLICKSCALE") set("ui_CommandClickScale", 'f', looks.commandClickScale);
   else if (key == "UI_EXTRACTSNAPTOLERANCE") set("ui_ExtractSnapTolerance", 'f', looks.extractSnapTolerance);
   else if (key == "UI_MINEXTRACTSNAPPIXELS") set("ui_MinExtractSnapPixels", 'f', looks.extractSnapMinPixels);
@@ -1597,6 +1602,10 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
       if (!value.empty()) looks.iconScale = std::max(1.0f, std::min(4.0f, static_cast<float>(std::atof(value.c_str()))));
       return;
     }
+    if (key == "UI_COMMANDERHIGHLIGHT") {  // [cmdring] (ours: the Options' Commander Highlight, 0 to 2)
+      if (!value.empty()) looks.commanderHighlight = std::max(0, std::min(2, std::atoi(value.c_str())));
+      return;
+    }
     if (key == "UI_DEPOSITICONSCALE") {  // (ours: the Options' Mass Marker Size, 1 to 3)
       if (!value.empty()) looks.depositScale = std::max(1.0f, std::min(3.0f, static_cast<float>(std::atof(value.c_str()))));
       return;
@@ -1609,6 +1618,10 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     if (key == "REN_BLOOM") return void(looks.bloom = value.empty() ? !looks.bloom : on);
     if (key == "UI_SELECTTOLERANCE") {
       if (!value.empty()) looks.selectTolerance = static_cast<float>(std::atof(value.c_str()));
+      return;
+    }
+    if (key == "UI_CLICKSLIPPIXELS") {  // (ours, [selection]: 0 to 200 pixels; 0 off)
+      if (!value.empty()) looks.clickSlip = std::max(0.0f, std::min(200.0f, static_cast<float>(std::atof(value.c_str()))));
       return;
     }
     if (key == "UI_COMMANDCLICKSCALE") {

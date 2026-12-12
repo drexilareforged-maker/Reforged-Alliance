@@ -1,4 +1,4 @@
--- The game's window, in a REAL window (docs/ui-window.md; Chris, 2026-11-13): its smallest size, the game's icon, mouse
+-- The game's window, in a REAL window (docs/ui-window.md;, by request): its smallest size, the game's icon, mouse
 -- button 4 as a key, Alt+Enter both ways, and the place kept in the preferences and taken up again at the next start.
 -- Three runs on one copy of the preferences (the lab's window_checks.sh, `wc_window`; the two with a window show on
 -- the screen for a few seconds each):

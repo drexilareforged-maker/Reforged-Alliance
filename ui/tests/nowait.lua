@@ -175,7 +175,7 @@ ForkThread(function()
     -- read the sync's copies)
     SetFocusArmy(army)
     check("SetFocusArmy waits for nothing", waits(), "")
-    -- and it is taken (Chris's big test: "the commander switch does nothing"): with cheats on any army, the score
+    -- and it is taken (the big test: "the commander switch does nothing"): with cheats on any army, the score
     -- panel's way; the interface follows at the next sync (Sync.FocusArmyChanged), then back to our own
     local other = army == 1 and 2 or 1
     SetFocusArmy(other)
@@ -234,7 +234,7 @@ ForkThread(function()
     check("the second factory builds the tank first", ufocus and ufocus:GetBlueprint().BlueprintId, "uel0201")
     local _, _, later = GetUnitCommandData({upgrading})
     check("from the simulation's queue too: T2 tanks", EntityCategoryContains(later, "uel0202"), true)
-    -- Chris's second test (2026-11-04): a T3 HQ click behind the T2 upgrade and some units issues FAF's chain (the T2
+    -- The second test (2026-11-04): a T3 HQ click behind the T2 upgrade and some units issues FAF's chain (the T2
     -- step again, then the T3); the T2 step already queued is not sent twice (user_units.cpp IssuePlain), the T3 is
     SelectUnits({upgrading})
     WaitSeconds(0.2)

@@ -1,4 +1,4 @@
--- The re-test panel (ours; Chris's pick of 2026-11-09: ui/user/retest.h, ui/data/lua/retest.lua, its key action and
+-- The re-test panel (ours; the pick of 2026-11-09: ui/user/retest.h, ui/data/lua/retest.lua, its key action and
 -- console command remaster_retest). One file for every case, named after "--" as /retestcase <case>; each run is given
 -- a COPY of a list (ui/tests/retest_list.md, or a real list of the lab) as --retest <copy>, because the verdicts file
 -- is written beside it and the reader's case changes the copy:
@@ -385,7 +385,7 @@ if case == "game" and inGame then
         check("in the file", string.find(file, "| Pass | Plain item | fine in a game | ", 1, true) ~= nil, true)
         WaitSeconds(2)
         check("the game went on meanwhile", GetGameTimeSeconds() > time + 1, true)
-        -- a long note is kept whole (the line took 200 characters until 2026-11-13: Chris's notes of that test were cut)
+        -- a long note is kept whole (the line took 200 characters until 2026-11-13: the notes of that test were cut)
         local long = string.sub(string.rep("a long note of his. ", 30), 1, 599)
         clickOn(row.edit)
         row.edit:SetText("")

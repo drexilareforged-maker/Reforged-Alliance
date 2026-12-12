@@ -1,4 +1,4 @@
--- The post-game report (Chris, 2026-11-07): FAF's score screen with our additions (ui/data/hook/lua/ui/dialogs/
+-- The post-game report (by request): FAF's score screen with our additions (ui/data/hook/lua/ui/dialogs/
 -- hotstats.lua; the host's moho64ui_GameMoments, ui/user/replay_timeline.cpp, GameSession::GameMoments). The game runs
 -- five minutes ahead (--fast-forward 3000), then the player's heavy bots (the game's own cheat callback makes the units)
 -- kill an experimental of the opponent's made beside them, and then the opponent's commander: a victory. Checked: the
@@ -14,7 +14,7 @@
 -- markers, no Army Value, the chart's column as FAF has it); Continue leaves the game.
 -- Run it like score_tabs.lua: a launched game with cheats on (session_ai_cheats.lua), --fast-forward 3000 --frames 20000.
 -- `/postgame_pictures <prefix>` (the game's command line, after "--"; in a --window run): the screens saved as
--- <prefix>_graph.png, _hover.png, _armyvalue.png, _massrate.png, _dual.png, _killstats.png for Chris; the run then ends
+-- <prefix>_graph.png, _hover.png, _armyvalue.png, _massrate.png, _dual.png, _killstats.png for the user; the run then ends
 -- itself (ExitApplication) instead of Continue.
 -- The script's part ends with "TEST done"; the host then logs "the game is left: back to the front end".
 local failed = 0

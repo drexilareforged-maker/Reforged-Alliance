@@ -1,4 +1,4 @@
--- A game ended the player's way (Chris's playtest of 2026-11-09: "End game doesn't work anymore"; score.lua's test
+-- A game ended the player's way (the playtest of 2026-11-09: "End game doesn't work anymore"; score.lua's test
 -- called tabs.EndGame() itself and so skipped all of this): the game's menu is opened (the tab's own click), its
 -- "End Game" button clicked, the menu folds away, the "Are you sure you'd like to quit?" dialog comes up with the
 -- world covered, its Yes is clicked; then the simulation's score arrives and the score screen is up, without a
@@ -28,7 +28,7 @@ ForkThread(function()
     local hotstats = import("/lua/ui/dialogs/hotstats.lua")
     local controls = tabs.controls or upvalue(tabs.ToggleTab, 'controls')
     check("the game's tabs are there", type(controls) == 'table' and controls.tabs ~= nil, true)
-    -- first what Chris did in that game: the Options dialog opened in the game, every tab looked at, OK. A control
+    -- first what the user did in that game: the Options dialog opened in the game, every tab looked at, OK. A control
     -- of it destroyed while a texture of the skin still points at it makes the score screen's SetCurrentSkin fail
     -- (bitmap.lua's SetNewTexture: "Game object has been destroyed"), and the score screen never comes up.
     local function skinChange()

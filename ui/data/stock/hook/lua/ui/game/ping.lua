@@ -114,3 +114,33 @@ function DisplayPing(data)
     end
     return result
 end
+
+-- [ui3] (ours, 2026-12-11; ui.md F-ui-146) A named marker also puts a line in the chat for the player's allies and the watchers:
+-- the marker's name, with a link to the camera as it is (a click on the line brings the view back). Reforged games only; the
+-- ping itself is the game's.
+ReforgedMarkerLines = 0   -- (for the tests)
+
+function ReforgedMarkerLine(name)
+    local ok, why = pcall(function()
+        if import('/moho64ui/reforged/mode.lua').Vanilla() then return end
+        if GetFocusArmy() == -1 or SessionIsReplay() or type(name) ~= 'string' or name == '' then return end
+        local chat = import('/lua/ui/game/chat.lua')
+        local msg = { to = 'allies', Chat = true, text = name, camera = GetCamera('WorldCamera'):SaveSettings() }
+        local clients = chat.FindClients()
+        for _, c in import('/moho64ui/reforged/cursors.lua').Watchers() do table.insert(clients, c) end
+        -- (the player's own client is among the allies': the session hands the line back, as for the window's own lines)
+        SessionSendChatMessage(clients, msg)
+        ReforgedMarkerLines = ReforgedMarkerLines + 1
+    end)
+    if not ok then WARN("Reforged marker line: " .. tostring(why)) end
+end
+
+do
+    local NamePingBeforeMarkerLine = NamePing
+    function NamePing(callback, curName)
+        return NamePingBeforeMarkerLine(function(name)
+            callback(name)
+            ReforgedMarkerLine(name)
+        end, curName)
+    end
+end

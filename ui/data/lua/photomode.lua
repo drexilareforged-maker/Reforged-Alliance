@@ -1,4 +1,4 @@
--- FA Remastered: the photo mode's panel. This program's own (Chris's approval of 2026-10-18, the visuals session's
+-- FA Remastered: the photo mode's panel. This program's own (the approval of 2026-10-18, the visuals session's
 -- look 7), not a hook: the game has no photo mode. The host opens and closes the photo mode (the key "Photo mode",
 -- Alt-P at first, and the console's remaster_photo_mode: ui/maui/worldview.cpp) and keeps what is not the panel's (the
 -- free camera, the pause, the keys); it calls Open and Close here, and TogglePanel for the key H. Open: the game's own

@@ -3,7 +3,7 @@
 -- and the panel's IntegrateEnhancements pairs the queue with the unit's Script orders from GetCommandQueue, dropping
 -- from its front whatever has no order left. So GetCommandQueue must show an order at once, before the script hears of
 -- it, as the original's copy of the unit's queue does (ISSUE_Command 0x8b0577 before UI_OnCommandIssued 0x8b0599;
--- user_units.cpp NoteIssued). Chris's snow tour (2026-10-21): with the order a beat late the panel dropped the queued
+-- user_units.cpp NoteIssued). The snow tour (2026-10-21): with the order a beat late the panel dropped the queued
 -- pods at once, so the drones never showed in the queue row and the T3 icon stood over the drones' progress.
 -- Ordered through the panel itself: its enhancement tab, then OrderEnhancement for the chosen icon (what a click on it
 -- runs when no fitted enhancement is in the way), first plain, then with Shift (queued). Run it as a launched game
@@ -98,7 +98,7 @@ ForkThread(function()
     check("FAF's queue: the right drone, T2, T3", queued(), "RightPod,AdvancedEngineering,T3Engineering")
     check("the queue row shows them", row(), "RightPod,AdvancedEngineering,T3Engineering")
     -- the drone may be selected, docked on the commander or not (UserUnit::IsSelectable 0x8c0500: only a unit that hangs
-    -- on something, moves and is NOT a POD is not; Chris's big test of 2026-11-01, "Select drone command doesn't work")
+    -- on something, moves and is NOT a POD is not; the big test of 2026-11-01, "Select drone command doesn't work")
     WaitSeconds(2)
     local pods = GetAssistingUnitsList({cdr})
     local onCdr = 0

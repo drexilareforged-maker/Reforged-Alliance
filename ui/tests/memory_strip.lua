@@ -1,4 +1,4 @@
--- The Options' graphics-memory strip (ours; /moho64ui/lua/memory_strip.lua, ui/user/card_memory.cpp; Chris's wish of
+-- The Options' graphics-memory strip (ours; /moho64ui/lua/memory_strip.lua, ui/user/card_memory.cpp; the wish of
 -- 2026-11-14, ui/REQUESTS.md 57). In a game whose pictures imitate a smaller card (MOHO64UI_CARD_IMITATION=<MB>, given
 -- again as "-- /stripcase <MB>" so that the test knows it): the strip shows under the Options dialog on the Video and
 -- Remastered tabs and not on the others; its first line has the estimate and the card's memory; it follows a change
@@ -64,7 +64,7 @@ ForkThread(function()
     end
     check("and what is made ahead has its own line", said, true)
     check("the strip lies under the dialog", S.panel.Top() >= dialog.Bottom(), true)
-    -- centred with the dialog (Chris, 2026-11-14): the two centres within a pixel
+    -- centred with the dialog (by request): the two centres within a pixel
     check("and centred with it", math.abs((S.panel.Left() + S.panel.Right()) - (dialog.Left() + dialog.Right())) <= 2, true)
     -- a part not counted yet is never shown as free: every part with 0 and measured false is named as not counted
     local unmeasured = 0
@@ -88,7 +88,7 @@ ForkThread(function()
     check("Texture Detail Low in the dialog lowers the estimate at once", low < high - 100, true)
     check("and nothing is applied: the profile keeps its value", optionslogic.GetCurrent().texture_level ~= 2 or high == low, true)
 
-    -- THE RECOMMENDATION (Chris, 2026-11-17: recommended, never set by itself; max stays the default): on this
+    -- THE RECOMMENDATION (requested: recommended, never set by itself; max stays the default): on this
     -- imitated card without ray tracing the renderer suggests less than the defaults, so the strip says so and shows
     -- its button; nothing is changed until the button is pressed, and then only in the dialog (not applied)
     local rec = S.recommendation

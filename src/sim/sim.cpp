@@ -1045,9 +1045,99 @@ std::map<std::string, ScriptState::ExtraHook> FixesHooks(const Vfs* vfs) {
        hostfs::DisplayPath(root).c_str());
   return hooks;
 }
+
+// [reforged-rules] (2026-12-11, builder bal) The Reforged layer's folders, beside the fix files' hook folder
+// (data/fixes-stock/hook), read at each load and used only in a Reforged game (Sim::ReforgedRules); nothing is mounted:
+//   rules/<path>.lua          -> /lua/reforged/rules/<path>.lua, own scripts of the rules state (the blueprint layer
+//                                runs the .lua files directly in rules/, in name order; deeper files are theirs to load)
+//   reforged-hook/<package>/<game path>.lua
+//                             -> hooks of <game path>, joined after the fix files' own hooks in every script state of
+//                                a Reforged game that has the fixes (rules and sim), one package after another in name
+//                                order. A Vanilla game never reads them.
+// The .lua files below `base`, keyed by `prefix` + their path below it (normalized).
+std::map<std::string, ScriptState::ExtraHook> LuaFilesBelow(const std::filesystem::path& base, const std::string& prefix) {
+  std::map<std::string, ScriptState::ExtraHook> files;
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  if (!fs::is_directory(base, ec)) return files;
+  for (auto it = fs::recursive_directory_iterator(base, ec); !ec && it != fs::recursive_directory_iterator();
+       it.increment(ec)) {
+    if (!it->is_regular_file(ec)) continue;
+    const std::u8string ext = it->path().extension().generic_u8string();
+    if (hostfs::ToLower(std::string(ext.begin(), ext.end())) != ".lua") continue;
+    const std::u8string rel = fs::relative(it->path(), base, ec).generic_u8string();
+    const std::u8string host = it->path().generic_u8string();
+    std::ifstream f(it->path(), std::ios::binary);
+    std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    files[Vfs::Normalize(prefix + std::string(rel.begin(), rel.end()))] =
+        ScriptState::ExtraHook{hostfs::DisplayPath(std::string(host.begin(), host.end())), std::move(text)};
+  }
+  return files;
+}
+
+// The folder holding the fix files' hook folder (data/fixes-stock), or empty.
+std::filesystem::path FixesFolder(const Vfs* vfs) {
+  const std::string hook = FixesHookFolder(vfs);
+  if (hook.empty()) return {};
+  std::filesystem::path hookPath = std::filesystem::u8path(hook);
+  if (!hookPath.has_filename()) hookPath = hookPath.parent_path();
+  return hookPath.parent_path();
+}
+
+std::map<std::string, ScriptState::ExtraHook> ReforgedRulesFiles(const Vfs* vfs) {
+  const std::filesystem::path root = FixesFolder(vfs);
+  if (root.empty()) return {};
+  return LuaFilesBelow(root / "rules", "/lua/reforged/rules/");
+}
+
+// Each package of reforged-hook, in name order: its hooks keyed by the game path they hook.
+std::vector<std::map<std::string, ScriptState::ExtraHook>> ReforgedHookPackages(const Vfs* vfs) {
+  std::vector<std::map<std::string, ScriptState::ExtraHook>> packages;
+  const std::filesystem::path root = FixesFolder(vfs);
+  if (root.empty()) return packages;
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  const fs::path base = root / "reforged-hook";
+  if (!fs::is_directory(base, ec)) return packages;
+  std::vector<fs::path> dirs;
+  for (auto it = fs::directory_iterator(base, ec); !ec && it != fs::directory_iterator(); it.increment(ec))
+    if (it->is_directory(ec)) dirs.push_back(it->path());
+  std::sort(dirs.begin(), dirs.end());
+  for (const fs::path& d : dirs) packages.push_back(LuaFilesBelow(d, "/"));
+  return packages;
+}
 }  // namespace
 
 void Sim::JoinFixesHooks(ScriptState& st) { st.SetExtraHooks(FixesHooks(st.vfs())); }
+
+void Sim::PrepareRulesState(ScriptState& st) const {
+  if (!reforgedRules_) return;
+  std::map<std::string, ScriptState::ExtraHook> files = ReforgedRulesFiles(st.vfs());
+  lua_State* L = st.L();
+  lua_newtable(L);
+  int i = 0;
+  for (const auto& kv : files) {
+    lua_pushstring(L, kv.first.c_str());
+    lua_rawseti(L, -2, ++i);
+  }
+  lua_setglobal(L, "__reforged_rules_files");
+  lua_pushboolean(L, 1);
+  lua_setglobal(L, "__reforged_rules");
+  JoinReforgedHooks(st);
+  Logf(LogLevel::Info, "moho64: a Reforged game: the Reforged rules are on in the blueprints (%d rules file(s))", i);
+  st.SetOwnFiles(std::move(files));
+}
+
+void Sim::JoinReforgedHooks(ScriptState& st) const {
+  if (!reforgedRules_) return;
+  size_t n = 0, k = 0;
+  for (const auto& pkg : ReforgedHookPackages(st.vfs())) {
+    st.AddExtraHooks(pkg);
+    n += pkg.size();
+    ++k;
+  }
+  if (n) Logf(LogLevel::Info, "moho64: a Reforged game: %zu Reforged hook file(s) from %zu package(s)", n, k);
+}
 
 namespace {
 // The remaster aliases of emitter files (sim/effect_aliases.h, docs/deviations.md 12), with the fixes only: each
@@ -1447,7 +1537,10 @@ bool Sim::LoadRulesState(bool withFixes) {
   MOHO_ZONE("load: rules and blueprints");
   rules_ = std::make_unique<ScriptState>(ScriptState::Kind::Rules, vfs_);
   rules_->SetHookDirs(hookDirs_);
-  if (withFixes) rules_->SetExtraHooks(FixesHooks(vfs_));
+  if (withFixes) {
+    rules_->SetExtraHooks(FixesHooks(vfs_));
+    PrepareRulesState(*rules_);  // [reforged-rules] (nothing unless a Reforged game)
+  }
   SimBlueprints::StartRecording(*rules_);
   SetModsGlobal(*rules_);
   return rules_->DoScript("/lua/ruleinit.lua");
@@ -1461,6 +1554,7 @@ constexpr char kCampaignBranchUid[] = "6aafe20a-e851-11db-b8be-ecc755d89593";
 }  // namespace
 
 bool Sim::RulesFixesWanted() const {
+  if (reforgedRules_) return true;  // [reforged-rules] (a Reforged game: its blueprint layer is a fix file's)
   for (const std::string& uid : modUids_)
     if (hostfs::ToLower(uid) == kCampaignBranchUid) return true;
   return false;
@@ -1582,6 +1676,7 @@ bool Sim::Start(const ReplayHeader& replay) {
   }
   state_->SetHookDirs(hookDirs_);
   if (fixes) state_->SetExtraHooks(FixesHooks(vfs_));
+  JoinReforgedHooks(*state_);  // [reforged-rules] (nothing unless a Reforged game)
   prof::InstallLuaHooks(L);  // (MOHO64_PROFILE_HITCH only: the collector's timer, and the debug hooks if asked)
   lua_pushstring(L, "moho64.sim");  // (a fixed string, not &kSimKey: an address key hashes differently each run)
   lua_pushlightuserdata(L, this);
@@ -1639,6 +1734,10 @@ bool Sim::Start(const ReplayHeader& replay) {
   RegisterCategoryBindings(L, &bps_);
   if (!keepRules) rules_.reset();  // the rules state is done (a host that asked keeps it: TakeRules)
 
+  if (reforgedRules_) {  // [reforged-rules] (Sim::ReforgedRules: the gate of the sim's Reforged rules)
+    lua_pushboolean(L, 1);
+    lua_setglobal(L, "__reforged_rules");
+  }
   MOHO_LAP(load, "load: simInit.lua");
   if (!state_->DoScript("/lua/simInit.lua")) return false;
   MOHO_LAP(load, "load: scenario info");
@@ -1766,6 +1865,10 @@ bool Sim::Start(const SessionDescription& session) {
   focusArmy = session.focusArmy;
   isReplay = session.replay;
   fixes = FixesFor(session);
+  // [reforged-rules] (2026-12-11, builder bal) Reforged or Vanilla, from the session's own scenario (the lobby's
+  // ReforgedMode; missing counts as Reforged, as the interface's mode.lua reads it): the same on every client and in
+  // the replay. Only with the fixes on the original game's own scripts, the only set the Reforged layer is written for.
+  reforgedRules_ = fixes && StockScripts(vfs_) && ScenarioOptionString(session.header.scenario, "ReforgedMode") != "vanilla";
   startRefusal.clear();  // [flowfield] (step S0c: each refusal below says why in a few words, for the player)
   // A game with the fixes on and no fix files is a broken install, not a game to play unfixed (Chris, 2026-11-09):
   // it does not start, and says why. MOHO64_FIXES=0 plays without them on purpose.

@@ -216,7 +216,7 @@ local function DrawOn(u, f, upgrading)
     if t <= 0 then return 0, 0 end
     local br = Num(u, 'GetBuildRate')
     local m, en = e.BuildCostMass or 0, e.BuildCostEnergy or 0
-    if upgrading and e.DifferentialUpgradeCostCalculation then
+    if upgrading and (e.ReforgedUpgradeDifference or e.DifferentialUpgradeCostCalculation) then  -- [r17-tick] (the Reforged factories' field first)
         local ue = u:GetBlueprint().Economy or {}
         m = math.max(0, m - (ue.BuildCostMass or 0))
         en = math.max(0, en - (ue.BuildCostEnergy or 0))
@@ -439,7 +439,7 @@ local function JobOf(upId, br, fromId)
     local m, en = e.BuildCostMass or 0, e.BuildCostEnergy or 0
     local from = fromId and __blueprints[fromId]
     local fe = (from and from.Economy) or {}
-    if from and e.DifferentialUpgradeCostCalculation then
+    if from and (e.ReforgedUpgradeDifference or e.DifferentialUpgradeCostCalculation) then  -- [r17-tick] (the Reforged factories' field first)
         m = math.max(0, m - (fe.BuildCostMass or 0))
         en = math.max(0, en - (fe.BuildCostEnergy or 0))
     end
@@ -953,7 +953,7 @@ function Jobs(st, A, zone, out)
             if A.Dist(x, z, st.x or 0, st.z or 0) <= K.facHelpRange then
                 local fu = f:GetFocusUnit()
                 local n = K.facHelpers
-                if fu and not fu.Dead and Is(categories.SUPPORTFACTORY, fu) then n = K.facHelpersSupport end
+                if fu and not fu.Dead and Is(categories.REFORGEDSUPPORT or categories.SUPPORTFACTORY, fu) then n = K.facHelpersSupport end  -- [r17-tick] (the Reforged support factories' category first)
                 table.insert(out, FacHelpJob(zone, f, n, x, z))
             end
         end

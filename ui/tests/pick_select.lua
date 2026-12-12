@@ -1,5 +1,5 @@
 -- What the mouse points at (PointedUnit, as the original's CWldSession::UpdateSelection 0x86f520) and which units
--- may be selected (UserUnit::IsSelectable 0x8c0500): Chris's big test of 2026-11-01. The commander's own drone (FAF's
+-- may be selected (UserUnit::IsSelectable 0x8c0500): the big test of 2026-11-01. The commander's own drone (FAF's
 -- LeftPod, ordered as the construction panel orders it: a Script order EnhanceTask; its guard dummy ZXA0003 hangs on
 -- it and must never take its place) is selected by SelectUnits (FAF's drone button) and by a click on it, docked
 -- or not; a click on the commander's place gives the commander; a click well beside a factory selects nothing (the

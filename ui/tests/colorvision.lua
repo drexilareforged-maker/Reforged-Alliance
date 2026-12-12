@@ -1,4 +1,4 @@
--- Colour Vision (ours, the Options dialog's Interface tab; Chris, 2026-10-23): the armies' colours as the player sees
+-- Colour Vision (ours, the Options dialog's Interface tab;, by request): the armies' colours as the player sees
 -- them from a palette that stays apart for a kind of colour blindness. The option switched the dialog's way
 -- (optionslogic.SetCurrent: its `set`, the console's remaster_color_vision); then what the scripts get
 -- (GetArmiesTable's color and iconColor: the score board, chat names, the unit panel), what the picture's strategic

@@ -1,4 +1,4 @@
--- FA Remastered: one line on the main menu when something failed or fell back (Chris's pick of 2026-11-09: "when a
+-- FA Remastered: one line on the main menu when something failed or fell back (the pick of 2026-11-09: "when a
 -- game, a map or a replay fails, the menu says so in a line"). This program's own, not the original's, whose menu
 -- says nothing (this file is a hook: the program reads it after the game's /lua/ui/menus/main.lua, which stays as it
 -- is). The host keeps the sentences (moho64ui_Notices: a game that did not load, the preferences restored from their
@@ -76,7 +76,7 @@ function RemasterShowNotices(parent)
     return true
 end
 
--- The automatic crash report (ours; ui/user/report.cpp AutoCrashReport; Chris's debugger, 2026-11-15 and 2026-11-18):
+-- The automatic crash report (ours; ui/user/report.cpp AutoCrashReport; the debugger, 2026-11-15 and 2026-11-18):
 -- when the menu is made, the host is asked once to write the report of a crash the time before, unless the profile's
 -- option Crash Reports (Options > Interface) is off. The host says it on the notice line below.
 -- What the menu's asking did, for the tests: asked (the host was asked), file (the zip written, or false), why (why none).
@@ -98,7 +98,7 @@ function RemasterAutoCrashReport()
     return file, why
 end
 
--- "Report a Problem" on the main menu (Chris's debugger, 2026-11-20: the report by hand, /moho64ui/lua/report.lua): a
+-- "Report a Problem" on the main menu (the debugger, 2026-11-20: the report by hand, /moho64ui/lua/report.lua): a
 -- small line in the menu's bottom left corner, above the bar of the legal text, with the key it is bound to. Grey,
 -- white under the mouse; a click asks for one line of what happened and writes the report's zip onto the Desktop.
 -- What is shown, for the tests: link (the control, false when none), text (as shown).

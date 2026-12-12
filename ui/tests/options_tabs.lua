@@ -1,4 +1,4 @@
--- The Options dialog with our Remastered tab (Chris, 2026-11-08; docs/ui-options-layout.md): five tab buttons narrowed
+-- The Options dialog with our Remastered tab (2026-11-08; docs/ui-options-layout.md): five tab buttons narrowed
 -- to fit the panel (ui/data/hook/lua/ui/dialogs/options.lua), the chosen one's lit picture as wide, each label inside
 -- its button; the Remastered tab's 63 rows ([birdsgrass] 61 before Birds and Grass); the Remastered Preset setting its looks on that page (Sharpen and Shore
 -- Soak too: a slider and a toggle) and showing Custom once one of them is changed by hand, "Go to Section" scrolling to
@@ -116,7 +116,7 @@ ForkThread(function()
     local lines = nil
     if grid then _, lines = grid:GetScrollValues('Vert') end
     check("63 rows on the page", lines, 63)  -- ([birdsgrass] Birds and Grass: 61 before)
-    -- the two rows of 2026-11-14 (Chris's test of 11-13): Allies' Pause Marks (on: the original's way) and Head Lamp
+    -- the two rows of 2026-11-14 (the test of 11-13): Allies' Pause Marks (on: the original's way) and Head Lamp
     -- Colour (Team at first: his "is best"); the program's settings follow the console as the rows' set does
     local looks = moho64ui_Looks()
     check("Allies' Pause Marks on and Head Lamp Colour Team at first", tostring(looks.alliesPauseMarks) .. " " .. tostring(looks.headLampColour), "true 2")
@@ -136,13 +136,13 @@ ForkThread(function()
     check("switched off: every wreck at rest", moho64ui_Looks().wreckPoses, false)
     ConExecute("remaster_wreck_poses 1")
     check("and on again", moho64ui_Looks().wreckPoses, true)
-    -- and Land Mirrored in Water (on: Chris's "Yes, default on" to the renderer; off: the earlier mirror)
+    -- and Land Mirrored in Water (on: the "Yes, default on" to the renderer; off: the earlier mirror)
     check("Land Mirrored in Water on at first", moho64ui_Looks().strongWaterMirror, true)
     ConExecute("remaster_land_mirror 0")
     check("switched off: the earlier mirror", moho64ui_Looks().strongWaterMirror, false)
     ConExecute("remaster_land_mirror 1")
     check("and on again", moho64ui_Looks().strongWaterMirror, true)
-    -- and Vapour Contrails (Chris, 2026-11-20: "Yes add the option for contrails"; on: the look since render 74a8c0c7)
+    -- and Vapour Contrails (requested: "Yes add the option for contrails"; on: the look since render 74a8c0c7)
     check("Vapour Contrails on at first", moho64ui_Looks().contrailVapour, true)
     ConExecute("remaster_contrail_vapour 0")
     check("switched off: the earlier bright trail", moho64ui_Looks().contrailVapour, false)

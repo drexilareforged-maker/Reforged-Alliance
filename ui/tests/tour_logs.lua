@@ -1,4 +1,4 @@
--- What Chris's tour log of 2026-10-19 showed, as the original does it:
+-- What the tour log of 2026-10-19 showed, as the original does it:
 -- - FAF's notify overlay (notifyoverlay.lua createEnhancementOverlay: a bitmap on the root frame with only a size,
 --   laid out in its first OnFrame), made when the commander starts an enhancement, had its Left and Top read before
 --   that OnFrame: "Evaluating LazyVar failed ... circular dependency [of the control bitmap < frame]" twice each time.
@@ -73,7 +73,7 @@ ForkThread(function()
     check("and laid out there", made and math.floor(made.Left() + 0.5) == LayoutHelpers.ScaleNumber(100), true)
     if made then made:Destroy() end
 
-    -- 3. the commander's enhancement, as Chris ordered it: the order table and FAF's notify overlay
+    -- 3. the commander's enhancement, as the user ordered it: the order table and FAF's notify overlay
     local commandmode = import("/lua/ui/game/commandmode.lua")
     local heard = {}
     local oldIssued = commandmode.OnCommandIssued

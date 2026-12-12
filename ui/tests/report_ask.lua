@@ -1,5 +1,5 @@
 -- "Report a Problem", the report by hand (ours; /moho64ui/lua/report.lua, the game's menu row of
--- ui/data/hook/lua/ui/game/tabs.lua, the main menu's line of ui/data/hook/lua/ui/menus/main.lua; Chris's debugger,
+-- ui/data/hook/lua/ui/game/tabs.lua, the main menu's line of ui/data/hook/lua/ui/menus/main.lua; the debugger,
 -- 2026-11-20). In a game: the row stands in every kind of the game's menu before the rows that leave the game; the row
 -- of the menu as it is built opens the question; a line typed and Enter write the report's zip into the Desktop (in
 -- tests: MOHO64UI_REPORT_FOLDER) with the note and the game's time of the asking, and a box says where; Ctrl-F1 asks

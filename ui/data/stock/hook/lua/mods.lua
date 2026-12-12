@@ -5,14 +5,14 @@ do
     local GameGetSelectedMods = GetSelectedMods
     function GetSelectedMods()
         local selected = GameGetSelectedMods()
-        -- Our fixes of other mods (fa-remaster/mods/<name>, mounted at /mods/<name> by the program; Chris's): a fix
+        -- Our fixes of other mods (fa-remaster/mods/<name>, mounted at /mods/<name> by the program; the): a fix
         -- is on exactly when its mod is, and on disk; the game's mods list then records it, so a replay has it.
         local fixes = {
             ['E08710C8-B785-11E4-9CA4-35FF1C5D46B0'] = '0c5a9aee-2f06-451c-ab53-5b2e2e906a3e',  -- Ultra Shields: ultra-shields-fix
             ['6aa65d2a-5926-11dc-8314-0800200c9a08'] = '1f77a98d-bfde-4247-bfcb-75f9ee358e59',  -- Antares Unit Pack: antares-rework (local)
             ['9a9C61C0-1787-10DF-A0AD-BATTLEPACK005'] = '5e94b4c6-a027-4d20-a3c2-22fbc69ecc41',  -- Wyvern Battle Pack: wyvern-rework (local)
             ['62e2j64a-TOMA-3652-01370-146as555a8u3'] = '12a15f7a-5394-4561-b5ad-bc203e89894d',  -- Total Mayhem: totalmayhem-rework (local)
-            ['3ce6feab-04dc-48a9-b945-a31d64c67dd2'] = 'f859cbab-dc93-47d9-b9e9-4c0829015a16',  -- Experimental SACUs: experimental-sacus-fix (local; UEL8301 out of the build menus, Chris 2026-11-05)
+            ['3ce6feab-04dc-48a9-b945-a31d64c67dd2'] = 'f859cbab-dc93-47d9-b9e9-4c0829015a16',  -- Experimental SACUs: experimental-sacus-fix (local; UEL8301 out of the build menus, by request)
             ['51705a9a-a569-424a-80af-254222051555v22'] = 'ad20310d-5523-431b-8531-cd09e950a857',  -- Savers Schlachtfeld: schlachtfeld-fix (local; BlackOps' T2/T3 hydrocarbon plants out of the build menus where Savers' X2000/X3000 line is stronger)
         }
         if type(selected) == 'table' then

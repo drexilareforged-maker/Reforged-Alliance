@@ -1,4 +1,4 @@
--- "Wrecks appear only once seen" (ours, Chris 2026-11-13; Options, Remastered tab, off at first = the original's way):
+-- "Wrecks appear only once seen" (ours, 2026-11-13; Options, Remastered tab, off at first = the original's way):
 -- the interface's half. With the option on a unit's wreck that the player's army and its allies have not seen is not
 -- under the reclaim cursor and has no reclaim label, until one of them has had its place in sight; off, or with no
 -- focus army, everything is as the original. The fact is the engine's (PropSeenBy, ReclaimableAt's armyMask); the

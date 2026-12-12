@@ -60,6 +60,7 @@ local Separate = {}   -- factory entity id -> { [order id] = true }
 -- the queue as the panel shows it with the marks: { {id, count, position (the engine's entry, for its own clicks),
 -- offset (units ahead of it)}, ... }; .split is true when a mark keeps two entries apart
 function Entries(factory)
+    if not factory or IsDestroyed(factory) then return {} end   -- (a factory destroyed with its selection while its queue is shown)
     local orders = GetQueueOrders and GetQueueOrders(factory) or nil
     local fid = factory:GetEntityId()
     local marks = Separate[fid] or {}
@@ -96,7 +97,7 @@ function Append(factory, id)
     ForkThread(function()
         for i = 1, 40 do
             WaitSeconds(0.1)
-            if factory:IsDead() then return end
+            if IsDestroyed(factory) or factory:IsDead() then return end
             local found
             for _, o in (GetQueueOrders(factory) or {}) do
                 if not before[o.order] and o.id == id then found = o.order end

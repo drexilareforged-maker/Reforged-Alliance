@@ -15,11 +15,11 @@ RemasterOwnKeys = {
     { key = 'Ctrl-Alt-C', action = 'remaster_cinecam' },
     { key = 'Ctrl-Alt-F12', action = 'remaster_photo' },
     { key = 'Alt-P', action = 'remaster_photo_mode' },
-    { key = 'Ctrl-Shift-P', action = 'remaster_palette' },  -- (the command palette; Ctrl-K stays Self-Destruct)
+    { key = 'Ctrl-Shift-P', action = 'remaster_palette' },  -- (the command palette; requested: Ctrl-K stays Self-Destruct)
     { key = 'Ctrl-F1', action = 'remaster_report_ask' },  -- (Report a Problem; F1 is FAF's key bindings, Ctrl-Alt-F1 its notify customiser, Ctrl-F1 free in its three presets)
     { key = 'Ctrl-T', action = 'remaster_timeline' },  -- (the replay timeline, shown or hidden; only while a replay plays)
     { key = 'Ctrl-Alt-V', action = 'remaster_follow_cam' },  -- (the follow camera; the hotbuild and alternative maps' debug key there)
-    { key = 'Y', action = 'remaster_radial_ping' },  -- (the radial ping menu; another key may be picked)
+    { key = 'Y', action = 'remaster_radial_ping' },  -- (the radial ping menu; the user may pick another)
     -- (the replay bookmarks, 2026-11-07: B for bookmark; Ctrl-B is FAF's "select engineers"; < and > the one
     -- before and the next; all three free in FAF's three presets)
     { key = 'Ctrl-Shift-B', action = 'remaster_bookmark_add' },
@@ -27,7 +27,7 @@ RemasterOwnKeys = {
     { key = 'Ctrl-Shift-Comma', action = 'remaster_bookmark_previous' },
 }
 -- FAF's own camera spots 1..9 (/lua/usercamera.lua SaveCameraPosition / RestoreCameraPosition, which FAF's presets leave
--- without keys), remembered per map by this program (ui/data/hook/lua/usercamera.lua; 2026-11-07): Ctrl-Alt-1..9
+-- without keys), remembered per map by this program (ui/data/hook/lua/usercamera.lua;, by request): Ctrl-Alt-1..9
 -- saves, Alt-1..9 goes there. 1..9 alone are FAF's control groups, Ctrl-1..9 set them, Shift-1..9 add to them,
 -- Ctrl-Shift-1..9 its factory groups; Alt and Ctrl-Alt with a digit are free in its three presets.
 -- [supcom-fork] (no camera spot keys here: saving and restoring camera positions are FAF's actions, which the
@@ -150,12 +150,25 @@ end
 function GetKeyActions(includeDebugKeys)
     local actions = RemasterGameGetKeyActions(includeDebugKeys)
     if import('/moho64ui/reforged/mode.lua').Vanilla() then
+        -- (every action of Reforged's marked so in keyactions.lua: target priorities, distributing orders)
+        for name, a in actions do
+            if type(a) == 'table' and a.reforgedOnly then actions[name] = nil end
+        end
         local ok, hotbuild = pcall(import, '/moho64ui/reforged/hotbuild.lua')
         if ok and hotbuild and hotbuild.Families then
             for _, f in hotbuild.Families do actions[f.action] = nil end
         end
         -- ([hotbuild layout] and that preset's two orders of our own)
         actions['reforged_stop_or_escape'], actions['reforged_repeat_build'] = nil, nil
+        -- ([Q3-ui2] the soft stop and the dock keys: orderkeys.lua)
+        for _, name in { 'reforged_soft_stop', 'reforged_dock', 'shift_reforged_dock', 'reforged_dock_damaged', 'shift_reforged_dock_damaged' } do
+            actions[name] = nil
+        end
+        -- ([Q3-ui2] the selection keys: selectkeys.lua)
+        local okKeys, keys = pcall(import, '/moho64ui/reforged/selectkeys.lua')
+        if okKeys and keys and keys.Actions then
+            for _, a in keys.Actions do actions[a.name] = nil end
+        end
     end
     return actions
 end

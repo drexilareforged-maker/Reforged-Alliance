@@ -170,7 +170,7 @@ local function first()
     moho64ui_Key("b", "Ctrl Shift")
     WaitFrames(2)
     check("none twice at one beat", table.getn(list()), 2)
-    -- a right click on the track: the name box of a bookmark at the beat under the mouse first (Chris, 2026-11-07), the
+    -- a right click on the track: the name box of a bookmark at the beat under the mouse first (by request), the
     -- bookmark made by Enter; Escape makes none
     local _, ty = middle(Timeline.Controls.track)
     local x0 = math.floor(Timeline.XOfTick(1800))

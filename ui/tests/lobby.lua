@@ -59,17 +59,17 @@ for _, key in {'RemasterDayStart', 'RemasterDayLength', 'RemasterWeather', 'Rema
     local default = option and option.values[option.default]
     check("the option " .. key .. " is in the list with a default", default ~= nil, true)
 end
-check("Watch after Defeat is on unless chosen (Chris's pick), Off the original's way", options.RemasterWatchAfterDefeat.values[options.RemasterWatchAfterDefeat.default].key .. " " ..
+check("Watch after Defeat is on unless chosen (the pick), Off the original's way", options.RemasterWatchAfterDefeat.values[options.RemasterWatchAfterDefeat.default].key .. " " ..
     options.RemasterWatchAfterDefeat.values[2].key, 'on off')
-check("a game starts in the morning unless chosen (Chris, 2026-10-18)", options.RemasterDayStart.values[options.RemasterDayStart.default].key, 'morning')
+check("a game starts in the morning unless chosen (by request)", options.RemasterDayStart.values[options.RemasterDayStart.default].key, 'morning')
 check("and the map's own light is the first choice", options.RemasterDayStart.values[1].key, 'map')
 check("a day takes twenty minutes unless chosen", options.RemasterDayLength.values[options.RemasterDayLength.default], '20')
-check("the map's edge has no machinery unless chosen (Chris's choice)", options.RemasterMapEdge.values[options.RemasterMapEdge.default].key, 'beyond')
+check("the map's edge has no machinery unless chosen (the maintainer's choice)", options.RemasterMapEdge.values[options.RemasterMapEdge.default].key, 'beyond')
 check("and the original's frame is the other choice", options.RemasterMapEdge.values[2].key, 'frame')
 check("and the mirrored map, the earlier look, the third (the sculpted land is the first's since 2026-11-10)", options.RemasterMapEdge.values[3].key, 'mirror')
 check("the first says so", string.find(options.RemasterMapEdge.values[1].help, "sculpted land", 1, true) ~= nil, true)
 
--- The program's own looks: options of each player in the Options menu's Remastered tab (after Video; Chris,
+-- The program's own looks: options of each player in the Options menu's Remastered tab (after Video;
 -- 2026-11-08), applied at the start (optionslogic.Apply) and when changed. One map of both tabs (the game's
 -- own graphics settings stay in Video; headers have the key '').
 local video = {}
@@ -186,7 +186,7 @@ check("and the effects quality follows", moho64ui_Looks().effectsQuality, 0.5)
 video.remaster_effects_quality.set('remaster_effects_quality', 1, false)
 check("the Remastered tab has Render Scale (FSR 1 or FSR 3 scale it up), off unless chosen", video.remaster_upscale and video.remaster_upscale.default, 1)
 -- FSR 3 (the renderer's request 30): off unless chosen; on, the scene is drawn with one sample a pixel
--- (FAF 3840, 2026-11-04: new games are made by 3840's rules, and the menus name that version too: Chris)
+-- (FAF 3840, 2026-11-04: new games are made by 3840's rules, and the menus name that version too: the user)
 check("the front end's GetVersion: the version new games are made with", GetVersion(), "1.5.3840")
 check("the Remastered tab has Temporal Upscaling (FSR 3), off unless chosen", video.remaster_temporal_upscale and video.remaster_temporal_upscale.default, 0)
 video.remaster_temporal_upscale.set('remaster_temporal_upscale', 1, false)
@@ -195,21 +195,21 @@ video.remaster_temporal_upscale.set('remaster_temporal_upscale', 0, false)
 -- (Frame Generation on keeps one sample too: render request 52, 2026-11-03; the test's preferences may have it on)
 check("off again: the anti-aliasing's samples (one while Frame Generation is on)", moho64ui_Looks().samplesDrawn,
       moho64ui_Looks().frameGeneration and 1 or moho64ui_Looks().sceneSamples)
--- Every remastered look ON unless chosen (Chris, 2026-10-18); Frame Generation off (a speed trade-off)
+-- Every remastered look ON unless chosen (by request); Frame Generation off (a speed trade-off)
 for _, key in {'remaster_atmosphere', 'remaster_soft_shadows', 'remaster_weather_effects', 'remaster_ground_detail',
                'remaster_water_ripples', 'remaster_lens', 'remaster_battle_effects', 'remaster_energy_shields',
                'remaster_hidden_outlines'} do
     check("the Remastered tab has " .. key .. ", on unless chosen", video[key] and video[key].default, 1)
 end
 check("Frame Generation off unless chosen", video.remaster_frame_generation.default, 0)
-check("Sea Sparkle off unless chosen (Chris, 2026-11-06: the sea is better without it)", video.remaster_sea_sparkle and video.remaster_sea_sparkle.default, 0)
-do  -- (Chris, 2026-11-06: it adds input delay; no preset level, Ultra included, turns it on, and its tip says so)
+check("Sea Sparkle off unless chosen (requested: the sea is better without it)", video.remaster_sea_sparkle and video.remaster_sea_sparkle.default, 0)
+do  -- (requested: it adds input delay; no preset level, Ultra included, turns it on, and its tip says so)
     local O, on = import('/lua/options/options.lua'), false
     for level = 0, 4 do on = on or (O.RemasterPresetValues(level).remaster_frame_generation or 0) ~= 0 end
     check("no preset level turns Frame Generation on", on, false)
     check("its tip says it adds input delay", string.find(video.remaster_frame_generation.tip, "ADDS INPUT DELAY", 1, true) ~= nil, true)
 end
--- The renderer's looks from Chris's big test (2026-11-01): each on unless chosen, the earlier look kept as Off, in no
+-- The renderer's looks from the big test (2026-11-01): each on unless chosen, the earlier look kept as Off, in no
 -- preset level; at the start the program has their defaults (the test's preferences choose none of them)
 for _, key in {'remaster_ocean_glitter', 'remaster_shore_soak', 'remaster_gateway', 'remaster_warpin_colours', 'remaster_water_mirror', 'remaster_ghost_look', 'remaster_guide',
                'remaster_cloak_look', 'remaster_stealth_veil', 'remaster_unit_detail', 'remaster_cloud_layout', 'remaster_storm_clouds', 'remaster_night_sky'} do
@@ -317,7 +317,7 @@ video.remaster_photo_look.set('remaster_photo_look', 4, false)
 check("Cold War chosen in the menu reaches the program", moho64ui_Looks().photoLook, 4)
 video.remaster_photo_look.set('remaster_photo_look', 0, false)
 check("and Off again", moho64ui_Looks().photoLook, 0)
--- The Season (render c267feb; Chris: seasons as a player's option): today's Summer unless chosen, in no preset level
+-- The Season (render c267feb; requested: seasons as a player's option): today's Summer unless chosen, in no preset level
 check("the Season: Summer unless chosen, and its two choices", video.remaster_season and
     video.remaster_season.default .. " " .. table.getn(video.remaster_season.custom.states), "0 2")
 check("the program starts in Summer", moho64ui_Looks().season, 0)
@@ -335,7 +335,7 @@ do
     check("the Season is in no preset level", inAny, false)
 end
 check("Ray Tracing on unless chosen, where the card can", video.remaster_ray_tracing.default, moho64ui_RayTracingSupported() == false and 0 or 1)
--- The Remastered Preset (Chris, 2026-10-17): the new looks set together; Custom (5) by default leaves them
+-- The Remastered Preset (by request): the new looks set together; Custom (5) by default leaves them
 check("the Remastered tab has the Remastered Preset, Ultra unless chosen", video.remaster_preset and video.remaster_preset.default, 4)
 do
     local O = import('/lua/options/options.lua')
@@ -404,14 +404,14 @@ video.remaster_look.set('remaster_look', 'original', false)
 check("Look Original gives the renderer's original look", moho64ui_Looks().originalLook, true)
 video.remaster_look.set('remaster_look', 'remastered', false)
 check("and back", moho64ui_Looks().originalLook, false)
--- The graphics API: Direct3D 12 unless chosen (Chris's choice), or Vulkan
+-- The graphics API: Direct3D 12 unless chosen (the maintainer's choice), or Vulkan
 check("the Remastered tab has Graphics API, Direct3D 12 unless chosen", video.remaster_graphics_api and video.remaster_graphics_api.default, 'd3d12')
 check("the pictures are drawn with Direct3D 12 at the start", moho64ui_Looks().vulkan, false)
 video.remaster_graphics_api.set('remaster_graphics_api', 'vulkan', false)
 check("Vulkan chosen: the next picture is drawn with Vulkan", moho64ui_Looks().vulkan, true)
 video.remaster_graphics_api.set('remaster_graphics_api', 'd3d12', false)
 check("and back", moho64ui_Looks().vulkan, false)
--- The frame rate: vertical sync unless chosen (Chris's choice), uncapped, or a cap
+-- The frame rate: vertical sync unless chosen (the maintainer's choice), uncapped, or a cap
 check("the Remastered tab has Frame Rate, vertical sync unless chosen", video.remaster_frame_rate and video.remaster_frame_rate.default, 'vsync')
 do  -- (as the profile has it: the suite's template may have chosen another)
     local chosen = (import('/lua/user/prefs.lua').GetFromCurrentProfile('options') or {}).remaster_frame_rate or 'vsync'
@@ -475,7 +475,7 @@ check("a mode asks for a full screen", moho64ui_Looks().displayRequest, 2)
 ConExecute("SC_PrimaryAdapter overridden")
 check("and Command Line Override asks nothing new", moho64ui_Looks().displayRequest, 2)
 
--- The window's place (ours, Chris 2026-11-13; the original's keys Windows.Main.*): read at the start for a live window
+-- The window's place (ours, 2026-11-13; the original's keys Windows.Main.*): read at the start for a live window
 -- the command line left free (here by the test's call); its size from width / height, a corner only when both x and
 -- y are there, "maximized" by itself (the original writes it without a corner)
 moho64ui_WindowPlaceRead()

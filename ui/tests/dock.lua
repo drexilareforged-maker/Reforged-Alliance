@@ -53,7 +53,7 @@ ForkThread(function()
     IssueDockCommand(true)
     -- the script hears of the Dock order as of every order (OnCommandIssued) and flashes its marks where the aircraft
     -- go: at the platform. FAF's commandmode has no mesh of its own for a Dock: its default blips. (Left out until
-    -- 2026-11-14; Chris's test of 11-13: the icon that flashes where the air units are landing was missing.)
+    -- 2026-11-14; the test of 11-13: the icon that flashes where the air units are landing was missing.)
     local n, mark = flashes()
     local pp = pad and pad:GetPosition() or {0, 0, 0}
     check("the Dock order flashes the game's feedback marks", before .. " " .. tostring(n > before), "0 true")

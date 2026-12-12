@@ -1,4 +1,4 @@
--- The automatic crash report (ours; ui/user/report.cpp AutoCrashReport, the main menu's hook; Chris's debugger,
+-- The automatic crash report (ours; ui/user/report.cpp AutoCrashReport, the main menu's hook; the debugger,
 -- 2026-11-15 / 2026-11-18): when the main menu is made after a run that crashed, the report is written by itself onto
 -- the Desktop (in tests: MOHO64UI_REPORT_FOLDER) and the menu's notice line says so; once for a crash; not at all with
 -- the option Crash Reports off. This script runs in the front end and reads what the menu's own asking did

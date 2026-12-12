@@ -1,4 +1,4 @@
--- A recorded run's launch tables, one per game (Chris's item 20: game 1's replay.session.lua was overwritten by game
+-- A recorded run's launch tables, one per game (the item 20: game 1's replay.session.lua was overwritten by game
 -- 2's): a game launched from the lobby writes <prefix>.session.lua, and the game started over after it gets its own
 -- <prefix>.2.session.lua (copied, no lobby launches it), each named in its .seed. Both --lua and --game-lua (the
 -- suite's "tables" job checks the files after the run):

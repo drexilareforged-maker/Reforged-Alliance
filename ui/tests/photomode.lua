@@ -202,7 +202,7 @@ local function common()
     moho64ui_Key("w", "Shift")
     moho64ui_Key("w", "Ctrl")
     check("W A S D Q E R F, the arrows, Shift-W, Ctrl-W: none reaches the key map", PhotoTestKeys, 0)
-    -- and no other action of the key map either (Chris, 2026-10-19: "that way things don't get messed up")
+    -- and no other action of the key map either (requested: "that way things don't get messed up")
     local others = { ['1'] = counter, ['G'] = counter, ['P'] = counter, ['Ctrl-Alt-C'] = counter }
     IN_AddKeyMapTable(others)
     for _, key in { "1", "g", "p" } do moho64ui_Key(key) end
@@ -298,7 +298,7 @@ local function common()
     check("the other keys' actions run again once it is closed", PhotoTestKeys, 2)
     IN_RemoveKeyMapTable(others)
 
-    -- a key of the player's own (Chris: "make sure people can bind a different one"): the key bindings' way, the
+    -- a key of the player's own (requested: "make sure people can bind a different one"): the key bindings' way, the
     -- action on another key opens and closes it
     IN_AddKeyMapTable({ ['Ctrl-Shift-K'] = { action = 'remaster_photo_mode' } })
     check("Ctrl-Shift-K bound to the photo mode", tostring(moho64ui_KeyMapAction("Ctrl-Shift-K")), "remaster_photo_mode")

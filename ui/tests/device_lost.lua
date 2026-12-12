@@ -167,7 +167,7 @@ if not inGame then
         LOG("TEST note: the menu's flight: " .. (flight and (tostring(flight.state) .. " at tick " .. tostring(flight.tick)) or "none"))
         local tick0 = flight and flight.tick or 0
         if case == "frontnomap" then
-            -- the device back, but the menu background's map taken to be gone (Chris, 2026-11-11: the menu goes on
+            -- the device back, but the menu background's map taken to be gone (requested: the menu goes on
             -- without its background rather than the program closing, and says so)
             check("a recovery whose map is taken to be gone is asked for", moho64ui_RecoverDevice("nomap"), true)
             check("it is done", waitFor(900, function() return (state().recoveries or 0) >= 1 or state().closing end), true)

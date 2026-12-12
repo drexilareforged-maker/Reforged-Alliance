@@ -156,7 +156,7 @@ ForkThread(function()
     check("the selection is the commander", ids(GetSelectedUnits()), cid)
 
     -- 5. A factory's upgrade taken into its queue asks for its panels again (ProcessUnitCommand 0x6f010c; engine
-    -- batch 84, ui request 54: Chris's second test, the T2 HQ button still offered after its upgrade was queued)
+    -- batch 84, ui request 54: the second test, the T2 HQ button still offered after its upgrade was queued)
     SimCallback({Func = "CheatSpawnUnit", Args = {army = GetFocusArmy(), pos = {p[1] - 20.5, p[2], p[3] + 0.5}, bpId = "ueb0101", count = 1, yaw = 0}})
     WaitSeconds(1.5)
     local factory = made("ueb0101", "FACTORY")[1]

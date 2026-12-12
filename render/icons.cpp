@@ -95,6 +95,25 @@ bool StrategicIcons::Init(std::string* error) {
   atlasPixels_.assign(static_cast<size_t>(kAtlasSize) * kAtlasSize * 4, 0);
   // the last pixel: plain mid-grey, which the shader draws in whatever colour is asked (the bars)
   for (int c = 0; c < 4; ++c) atlasPixels_[atlasPixels_.size() - 4 + static_cast<size_t>(c)] = c < 3 ? 128 : 255;
+  {  // [cmdring] (ours, 2026-12-11) the commanders' highlight ring, drawn here: a gold band with a dark edge on either side
+     // around the 12-pixel commander symbol (16 when selected), soft only at its inner and outer rim and by alpha alone:
+     // no pixel lies between gold and dark, which the shader's grey rule would take for the army's colour
+    const int size = 22;
+    const float middle = static_cast<float>(size) * 0.5f;
+    std::vector<uint8_t> ring(static_cast<size_t>(size) * size * 4, 0);
+    for (int y = 0; y < size; ++y)
+      for (int x = 0; x < size; ++x) {
+        const float dx = static_cast<float>(x) + 0.5f - middle, dy = static_cast<float>(y) + 0.5f - middle;
+        const float r = std::sqrt(dx * dx + dy * dy);
+        const float a = std::clamp(std::min((r - 6.9f) / 0.8f, (11.0f - r) / 0.8f), 0.0f, 1.0f);
+        if (a <= 0) continue;
+        const bool gold = r >= 7.9f && r < 9.9f;
+        uint8_t* q = &ring[(static_cast<size_t>(y) * size + static_cast<size_t>(x)) * 4];
+        q[0] = gold ? 255 : 24, q[1] = gold ? 200 : 16, q[2] = gold ? 40 : 0;
+        q[3] = static_cast<uint8_t>(a * 255.0f + 0.5f);
+      }
+    ringIcon_ = Place("the commanders' ring", ring.data(), size, size);
+  }
   return true;
 }
 
@@ -140,25 +159,30 @@ int StrategicIcons::Load(const std::string& name, const std::string& path, int s
       pixels.swap(small);
       image.width = image.height = size;
     }
-    if (rowX_ + image.width + 1 > kAtlasSize) {  // the row is full: start the next
-      rowX_ = 1;
-      rowY_ += rowHeight_ + 1;
-      rowHeight_ = 0;
-    }
-    if (image.width + 2 > kAtlasSize || rowY_ + image.height + 1 > kAtlasSize) {
-      fprintf(stderr, "render: strategic icon %s: no room left in the symbols' texture\n", path.c_str());
-    } else {
-      for (int y = 0; y < image.height; ++y)
-        std::memcpy(&atlasPixels_[(static_cast<size_t>(rowY_ + y) * kAtlasSize + static_cast<size_t>(rowX_)) * 4],
-                    &pixels[static_cast<size_t>(y) * static_cast<size_t>(image.width) * 4], static_cast<size_t>(image.width) * 4);
-      index = static_cast<int>(rects_.size());
-      rects_.push_back({rowX_, rowY_, image.width, image.height});
-      rowX_ += image.width + 1;
-      rowHeight_ = std::max(rowHeight_, image.height);
-      atlasChanged_ = true;
-    }
+    index = Place(path, pixels.data(), image.width, image.height);
   }
   iconByName_.emplace(name, index);
+  return index;
+}
+
+int StrategicIcons::Place(const std::string& what, const uint8_t* pixels, int width, int height) {
+  if (rowX_ + width + 1 > kAtlasSize) {  // the row is full: start the next
+    rowX_ = 1;
+    rowY_ += rowHeight_ + 1;
+    rowHeight_ = 0;
+  }
+  if (width + 2 > kAtlasSize || rowY_ + height + 1 > kAtlasSize) {
+    fprintf(stderr, "render: strategic icon %s: no room left in the symbols' texture\n", what.c_str());
+    return -1;
+  }
+  for (int y = 0; y < height; ++y)
+    std::memcpy(&atlasPixels_[(static_cast<size_t>(rowY_ + y) * kAtlasSize + static_cast<size_t>(rowX_)) * 4],
+                &pixels[static_cast<size_t>(y) * static_cast<size_t>(width) * 4], static_cast<size_t>(width) * 4);
+  const int index = static_cast<int>(rects_.size());
+  rects_.push_back({rowX_, rowY_, width, height});
+  rowX_ += width + 1;
+  rowHeight_ = std::max(rowHeight_, height);
+  atlasChanged_ = true;
   return index;
 }
 
@@ -199,6 +223,16 @@ const StrategicIcons::Kind* StrategicIcons::ForBlueprint(const std::string& blue
   if (readable)
     for (const BpValue& weapon : bp["Weapon"].items)
       if (weapon["RenderFireClock"].kind == BpValue::Bool && weapon["RenderFireClock"].boolean) kind->fireClock = true;
+  if (readable) {  // [cmdring] a commander: COMMAND among its categories, and not SUBCOMMANDER (icons.h Kind::commander)
+    bool command = false, support = false;
+    for (const BpValue& category : bp["Categories"].items) {
+      std::string c = category.StringOr(std::string());
+      for (char& ch : c) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+      if (c == "COMMAND") command = true;
+      if (c == "SUBCOMMANDER") support = true;
+    }
+    kind->commander = command && !support;
+  }
   auto said = said_.find(blueprintPath);
   if (said != said_.end()) {  // the simulation's word for it, in place of the file's
     const Said& s = said->second;
@@ -274,28 +308,34 @@ float StrategicIcons::ScreenScale(int height) {
 }
 
 void StrategicIcons::Blit(const Kind* kind, Vec3 color, bool selected, int cx, int cy, uint32_t* pixels, int width, int height, bool blip, bool known) const {
-  const int icon = blip && !known && kind->iconBlip >= 0 ? kind->iconBlip : selected && kind->iconSelected >= 0 ? kind->iconSelected : kind->icon;
+  const bool generic = blip && !known && kind->iconBlip >= 0;
+  const int icon = generic ? kind->iconBlip : selected && kind->iconSelected >= 0 ? kind->iconSelected : kind->icon;
   if (icon < 0) return;
-  const Rect& r = rects_[static_cast<size_t>(icon)];
   auto byte = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
   const uint32_t army[3] = {byte(color.x), byte(color.y), byte(color.z)};
-  for (int y = 0; y < r.height; ++y) {
-    const int py = cy - r.height / 2 + y;
-    if (py < 0 || py >= height) continue;
-    for (int x = 0; x < r.width; ++x) {
-      const int px = cx - r.width / 2 + x;
-      if (px < 0 || px >= width) continue;
-      const uint8_t* s = &atlasPixels_[(static_cast<size_t>(r.y + y) * kAtlasSize + static_cast<size_t>(r.x + x)) * 4];
-      if (s[3] == 0) continue;
-      // the shader's rule: within half the colour cube's edge of middle grey, the army's colour
-      const float d0 = static_cast<float>(s[0]) / 255.0f - 0.5f, d1 = static_cast<float>(s[1]) / 255.0f - 0.5f, d2 = static_cast<float>(s[2]) / 255.0f - 0.5f;
-      const bool tinted = d0 * d0 + d1 * d1 + d2 * d2 < 0.25f;
-      const uint32_t c[3] = {tinted ? army[0] : s[0], tinted ? army[1] : s[1], tinted ? army[2] : s[2]};
-      uint32_t& to = pixels[static_cast<size_t>(py) * static_cast<size_t>(width) + static_cast<size_t>(px)];
-      const uint32_t a = s[3], ia = 255 - a;
-      const uint32_t red = (c[0] * a + ((to >> 16) & 0xff) * ia) / 255, green = (c[1] * a + ((to >> 8) & 0xff) * ia) / 255,
-                     blue = (c[2] * a + (to & 0xff) * ia) / 255;
-      to = 0xff000000u | red << 16 | green << 8 | blue;
+  // [cmdring] a commander's ring under its symbol (not on a blip that shows only the generic symbol)
+  const bool ring = commanderHighlight >= 1 && kind->commander && !generic && ringIcon_ >= 0;
+  for (const int which : {ring ? ringIcon_ : -1, icon}) {
+    if (which < 0) continue;
+    const Rect& r = rects_[static_cast<size_t>(which)];
+    for (int y = 0; y < r.height; ++y) {
+      const int py = cy - r.height / 2 + y;
+      if (py < 0 || py >= height) continue;
+      for (int x = 0; x < r.width; ++x) {
+        const int px = cx - r.width / 2 + x;
+        if (px < 0 || px >= width) continue;
+        const uint8_t* s = &atlasPixels_[(static_cast<size_t>(r.y + y) * kAtlasSize + static_cast<size_t>(r.x + x)) * 4];
+        if (s[3] == 0) continue;
+        // the shader's rule: within half the colour cube's edge of middle grey, the army's colour
+        const float d0 = static_cast<float>(s[0]) / 255.0f - 0.5f, d1 = static_cast<float>(s[1]) / 255.0f - 0.5f, d2 = static_cast<float>(s[2]) / 255.0f - 0.5f;
+        const bool tinted = d0 * d0 + d1 * d1 + d2 * d2 < 0.25f;
+        const uint32_t c[3] = {tinted ? army[0] : s[0], tinted ? army[1] : s[1], tinted ? army[2] : s[2]};
+        uint32_t& to = pixels[static_cast<size_t>(py) * static_cast<size_t>(width) + static_cast<size_t>(px)];
+        const uint32_t a = s[3], ia = 255 - a;
+        const uint32_t red = (c[0] * a + ((to >> 16) & 0xff) * ia) / 255, green = (c[1] * a + ((to >> 8) & 0xff) * ia) / 255,
+                       blue = (c[2] * a + (to & 0xff) * ia) / 255;
+        to = 0xff000000u | red << 16 | green << 8 | blue;
+      }
     }
   }
 }
@@ -391,7 +431,7 @@ bool StrategicIcons::SameAs(size_t listedAt, size_t barsAt, size_t marksAt, cons
                             size_t bars1, size_t marks0, size_t marks1) const {
   if (listed_.size() != listedAt + (listed1 - listed0) || bars_.size() != barsAt + (bars1 - bars0) || marks_.size() != marksAt + (marks1 - marks0)) return false;
   auto bits = [](const auto& a, const auto& b) { return std::memcmp(&a, &b, sizeof a) == 0; };  // (floats: bit for bit)
-  auto listed = [&](const Listed& a, const Listed& b) { return bits(a.x, b.x) && bits(a.y, b.y) && a.icon == b.icon && a.color == b.color && a.priority == b.priority; };
+  auto listed = [&](const Listed& a, const Listed& b) { return bits(a.x, b.x) && bits(a.y, b.y) && a.icon == b.icon && a.color == b.color && a.priority == b.priority && a.ring == b.ring; };
   for (size_t i = listed0; i < listed1; ++i)
     if (!listed(listed_[listedAt + (i - listed0)], from.listed[i])) return false;
   for (size_t i = marks0; i < marks1; ++i)
@@ -427,6 +467,8 @@ bool StrategicIcons::MakeListed(Listed* out, const Kind* kind, Vec3 position, Ve
   if (x + halfW < 0 || y + halfH < 0 || x - halfW > static_cast<float>(view_.width) || y - halfH > static_cast<float>(view_.height)) return false;
   auto byte = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
   *out = {x, y, icon, byte(alpha) << 24 | byte(color.z) << 16 | byte(color.y) << 8 | byte(color.x), kind->priority};
+  // [cmdring] a commander's ring under its symbol (not on a blip that shows only the generic symbol: it would tell)
+  out->ring = commanderHighlight >= 1 && kind->commander && ringIcon_ >= 0 && !(blip && !known && kind->iconBlip >= 0);
   return true;
 }
 
@@ -463,6 +505,7 @@ float StrategicIcons::ComeIn(const Kind* kind, Vec3 position) const {
 void StrategicIcons::Draw() {
   if (!showSymbols) listed_.clear();
   drawn = static_cast<int>(listed_.size());
+  ringsDrawn = 0;
   if (listed_.empty() && bars_.empty() && marks_.empty() && under_.empty()) return;
   if (atlasChanged_) {  // symbols were added: the texture is made anew (a game uses a few dozen, early on)
     if (atlas_) device_->Destroy(atlas_);
@@ -487,23 +530,29 @@ void StrategicIcons::Draw() {
   for (uint32_t i = 0; i < listed_.size(); ++i) order_[starts[255 - listed_[i].priority]++] = i;
 
   vertices_.clear();
-  vertices_.reserve((under_.size() + listed_.size() + marks_.size()) * 6);
+  vertices_.reserve((under_.size() + listed_.size() + marks_.size()) * 6 + 6 * 16);
   const float texel = 1.0f / static_cast<float>(kAtlasSize);
   // (what lies under the symbols first, then the symbols; the marks come after them, over them)
   const size_t first = under_.size(), last = first + order_.size();
   for (size_t n = 0; n < last + marks_.size(); ++n) {
     const Listed& l = n < first ? under_[n] : n < last ? listed_[order_[n - first]] : marks_[n - last];
-    const Rect& r = rects_[static_cast<size_t>(l.icon)];
-    const float big = n < last ? 1.0f : 2.0f;  // (a mark at twice its picture's size: it must be seen)
-    // on whole pixels, so every pixel of the symbol covers the same number of the screen's ([iconsize] and a whole
-    // number of them across at any scale: the symbol looks the same wherever it is, and does not shimmer as it moves)
-    const float wide = std::max(1.0f, std::round(static_cast<float>(r.width) * pixel_ * big)), high = std::max(1.0f, std::round(static_cast<float>(r.height) * pixel_ * big));
-    const float x0 = std::floor(l.x - wide * 0.5f + 0.5f), y0 = std::floor(l.y - high * 0.5f + 0.5f);
-    const float x1 = x0 + wide, y1 = y0 + high;
-    const float u0 = static_cast<float>(r.x) * texel, v0 = static_cast<float>(r.y) * texel;
-    const float u1 = static_cast<float>(r.x + r.width) * texel, v1 = static_cast<float>(r.y + r.height) * texel;
-    const Vertex a{x0, y0, u0, v0, l.color}, b{x1, y0, u1, v0, l.color}, c{x1, y1, u1, v1, l.color}, d{x0, y1, u0, v1, l.color};
-    for (const Vertex& v : {a, b, c, a, c, d}) vertices_.push_back(v);
+    // [cmdring] a commander's ring first, under its symbol, as far come in as it (white: its own colours)
+    const bool ring = n >= first && n < last && l.ring;
+    ringsDrawn += ring ? 1 : 0;
+    for (int pass = ring ? 0 : 1; pass < 2; ++pass) {
+      const Rect& r = rects_[static_cast<size_t>(pass == 0 ? ringIcon_ : l.icon)];
+      const uint32_t color = pass == 0 ? (l.color & 0xff000000u) | 0xffffffu : l.color;
+      const float big = n < last ? 1.0f : 2.0f;  // (a mark at twice its picture's size: it must be seen)
+      // on whole pixels, so every pixel of the symbol covers the same number of the screen's ([iconsize] and a whole
+      // number of them across at any scale: the symbol looks the same wherever it is, and does not shimmer as it moves)
+      const float wide = std::max(1.0f, std::round(static_cast<float>(r.width) * pixel_ * big)), high = std::max(1.0f, std::round(static_cast<float>(r.height) * pixel_ * big));
+      const float x0 = std::floor(l.x - wide * 0.5f + 0.5f), y0 = std::floor(l.y - high * 0.5f + 0.5f);
+      const float x1 = x0 + wide, y1 = y0 + high;
+      const float u0 = static_cast<float>(r.x) * texel, v0 = static_cast<float>(r.y) * texel;
+      const float u1 = static_cast<float>(r.x + r.width) * texel, v1 = static_cast<float>(r.y + r.height) * texel;
+      const Vertex a{x0, y0, u0, v0, color}, b{x1, y0, u1, v0, color}, c{x1, y1, u1, v1, color}, d{x0, y1, u0, v1, color};
+      for (const Vertex& v : {a, b, c, a, c, d}) vertices_.push_back(v);
+    }
   }
   // the life bars, over the symbols: a dark frame and the filled part in it
   const float grey = (static_cast<float>(kAtlasSize) - 0.5f) * texel;

@@ -1,4 +1,4 @@
--- FA Remastered: the re-test panel ("What's new: try it"; Chris's pick of 2026-11-09, the review's idea 12: "a small
+-- FA Remastered: the re-test panel ("What's new: try it"; the pick of 2026-11-09, the review's idea 12: "a small
 -- panel of our own (off in shipped builds) that reads the re-test list, shows the items for the screen you are on
 -- with their keys, and takes Pass / Fail and a short note into a file. One list, no forgotten keys, no lost
 -- verdicts."). This program's own, not a hook: the game has no such thing. It exists only in a program started with
@@ -349,7 +349,7 @@ local function MakeItemRow(parent, entry, width)
     edit.Top:Set(function() return field.Top() + S(2) end)
     edit.Height:Set(S(K.buttonHeight - 6))
     edit.Depth:Set(function() return field.Depth() + 2 end)
-    UIUtil.SetupEditStd(edit, 'ffffffff', nil, 'ff000000', UIUtil.highlightColor, UIUtil.bodyFont, 12, 2000)  -- (200 until 2026-11-13: Chris's notes of that test were cut)
+    UIUtil.SetupEditStd(edit, 'ffffffff', nil, 'ff000000', UIUtil.highlightColor, UIUtil.bodyFont, 12, 2000)  -- (200 until 2026-11-13: the notes of that test were cut)
     edit:ShowBackground(false)
     edit:SetText(item.note or "")
     local hint = UIUtil.CreateText(row, "note", 12, UIUtil.bodyFont)

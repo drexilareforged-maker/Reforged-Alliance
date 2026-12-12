@@ -277,6 +277,15 @@ bool UnitCanBuild(const Unit* u, const BlueprintInfo& bp) {
   return true;
 }
 
+// [fixes] (2026-12-11, builder bugs2; clean-room sim.md F-sim-568, both modes: a cheat guard) The army's own build
+// restrictions alone (the lobby's and the scenario's, AddBuildRestriction): UnitCanBuild's last test.
+static bool ArmyRestricts(const Unit* u, const BlueprintInfo& bp) {
+  if (!u->army || bp.entityIndex < 0) return false;
+  const size_t w = static_cast<size_t>(bp.entityIndex) >> 6;
+  const uint64_t bit = uint64_t(1) << (bp.entityIndex & 63);
+  return w < u->army->buildRestricted.size() && (u->army->buildRestricted[w] & bit);
+}
+
 // A structure enters / leaves the occupancy grid.
 // Unit::ExecuteOccupyGround 0x6a7770: the footprint's cells at the unit's place go on in the occupancy grid. It leaves
 // the "occupies ground" byte +0x560 alone (no write to it in 0x6a7770): Unit::Unit sets that after its call (0x6a5f71).
@@ -1832,6 +1841,11 @@ int TickUpgrade(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
   switch (t.state) {
     case 0: {
       if (!t.bp) return kTaskFailed;
+      // [fixes] (bugs2, F-sim-568, both modes) an upgrade to a unit its army may not build fails here, before the
+      // new unit is made and anything is spent, as a factory's or an engineer's build of one does (UnitCanBuild,
+      // TickFactoryBuild / TickMobileBuild). The original made it: an order no interface offers (a changed
+      // interface, a script) got round the lobby's restrictions.
+      if (ArmyRestricts(u, *t.bp)) return kTaskFailed;
       if (sim.tick() < t.waitUntil) return kTaskRunning;  // (restarting after a lost upgrade unit, or paused)
       u->unitStates.Insert(US("Upgrading"));  // (the ctor 0x5f8484: +0x4a0 |= 0x40)
       // State 0 (0x5f88e2..0x5f8932): a mobile upgrader (IsMobile, vt+0x30) that moved in the last beat (its position,

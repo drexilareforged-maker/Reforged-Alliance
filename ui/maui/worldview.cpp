@@ -1510,6 +1510,12 @@ class WorldView : public Control {
     float at[3] = {0, 0, 0};
     std::string text;
     float advance = 0;  // the text's width (StringAdvance, once when handed over)
+    // [ui3] its own colour and size when the script gave them (else the list's), and its line's height and ascent at
+    // that size (2026-12-11, Q3-ui3: the reclaim labels' colour and size by value)
+    uint32_t color = 0;
+    bool ownColor = false;
+    int size = 0;
+    float height = 0, ascent = 0;
   };
   std::vector<WorldLabel> worldLabels_;
   std::string worldLabelFont_;
@@ -1524,14 +1530,12 @@ class WorldView : public Control {
     if (miniMap || worldLabels_.empty() || worldLabelFont_.empty()) return;
     WorldSource* source = UserState::From(L)->config().world;
     if (!source || !pixels_) return;
-    const FontMetrics m = GetFontMetrics(worldLabelFont_, worldLabelSize_);
-    const float h = m.height + m.externalLeading + 2;
     const float vw = r.x1 - r.x0, vh = r.y1 - r.y0;
     for (size_t i = 0; i < worldLabels_.size(); ++i) {
       const WorldLabel& l = worldLabels_[i];
       float x = 0, y = 0;
       if (!SrcProject(source, l.at, &x, &y) || !(x >= 0 && x <= vw && y >= 0 && y <= vh)) continue;
-      const float w = l.advance + 8;
+      const float w = l.advance + 8, h = l.height + 2;  // ([ui3] the label's own height, kept when handed over)
       const float bx = std::floor(r.x0 + x - w * 0.5f + 0.5f), by = std::floor(r.y0 + y - h * 0.5f + 0.5f);
       out->push_back({i, {bx, by, bx + w, by + h}});
     }
@@ -1541,14 +1545,14 @@ class WorldView : public Control {
     std::vector<DrawnWorldLabel> drawn;
     WorldLabelsToDraw(L, r, &drawn);
     if (drawn.empty()) return;
-    const FontMetrics m = GetFontMetrics(worldLabelFont_, worldLabelSize_);
     target.SetClip(r);
     for (const DrawnWorldLabel& d : drawn) {
       target.FillRect(d.box, worldLabelBack_);
-      const std::string& text = worldLabels_[d.index].text;
-      const float x = d.box.x0 + 4, baseline = d.box.y0 + 1 + m.ascent;
-      DrawString(target, worldLabelFont_, worldLabelSize_, text, x + 1, baseline + 1, worldLabelColor_ & 0xff000000u);
-      DrawString(target, worldLabelFont_, worldLabelSize_, text, x, baseline, worldLabelColor_);
+      const WorldLabel& l = worldLabels_[d.index];  // ([ui3] its own size and colour, else the list's)
+      const uint32_t color = l.ownColor ? l.color : worldLabelColor_;
+      const float x = d.box.x0 + 4, baseline = d.box.y0 + 1 + l.ascent;
+      DrawString(target, worldLabelFont_, l.size, l.text, x + 1, baseline + 1, color & 0xff000000u);
+      DrawString(target, worldLabelFont_, l.size, l.text, x, baseline, color);
     }
     target.ClearClip();
   }
@@ -2390,7 +2394,7 @@ class WorldView : public Control {
     // it (all 468 of the three FAF replays in replays/mp: IssueCommand for the units with the formation, and for a
     // factory selected its rally, IssueFactoryCommand, its build queue untouched; with Shift added, without it the
     // rally orders replaced). Not the attack-move button's Script order (TaskName AttackMove, the sim callback that
-    // skips structures). Reported by rigomate (PR #9): a factory selected got no attack-move rally.
+    // skips structures), so that a factory selected gets its attack-move rally too.
     if (order == "Move" && rightAlt_ && !rightCtrl_ &&
         IssueFormationOrder(L, "AggressiveMove", rightAt_[0], rightAt_[1], rightAt_[2], 0xffffffffu, clear, false, false, heading))
       return true;
@@ -2534,6 +2538,15 @@ class WorldView : public Control {
       return;
     }
     UnitsInScreenRect(L, std::min(pressX_, e.x), std::min(pressY_, e.y), std::max(pressX_, e.x), std::max(pressY_, e.y), &ids);
+    // [selection] (ours, 2026-12-11; a player's report on ui-56: "Units often fail to be selected") A small box that
+    // selects nothing, the mouse having moved a little while clicking (ui_ClickSlipPixels each way; 0, the original's
+    // way, never), is the click where the button went down: measured, a slip of 6 pixels across a unit missed 11 to 13
+    // of 30 such clicks, the box holding neither the unit's middle nor its feet.
+    const float slip = Looks().clickSlip;
+    if (slip > 0 && std::fabs(e.x - pressX_) <= slip && std::fabs(e.y - pressY_) <= slip && !BoxSelectsAny(L, ids)) {
+      ClickSelect(L, UnitUnder(L, pressX_, pressY_), e.shift, e.ctrl, e.alt);
+      return;
+    }
     BoxSelect(L, ids, e.shift);
   }
 
@@ -2904,7 +2917,8 @@ int l_ViewProject(lua_State* L) {
 }
 // [reclaimoverlay] OURS (game fix 42): view:SetWorldLabels(labels, font, size, color, back) gives the view the labels
 // it draws from now on at their places (WorldView::DrawWorldLabels), replacing those before; each label
-// { x, y, z, text }, at most 1000; color and back "AARRGGBB". With no table (nil): none.
+// { x, y, z, text }, at most 1000; color and back "AARRGGBB". With no table (nil): none. [ui3] A label may also give
+// its own colour and size: { x, y, z, text, "AARRGGBB", size }; drawn in the list's order (the last on top).
 int l_ViewSetWorldLabels(lua_State* L) {
   WorldView* v = View(L);
   v->worldLabels_.clear();
@@ -2930,9 +2944,22 @@ int l_ViewSetWorldLabels(lua_State* L) {
     }
     lua_rawgeti(L, -1, 4);
     if (lua_isstring(L, -1)) l.text = lua_tostring(L, -1);
-    lua_pop(L, 2);  // (the text, the label)
+    // [ui3] (2026-12-11) a 5th entry, "AARRGGBB": the label's own colour; a 6th, a number: its own size
+    lua_rawgeti(L, -2, 5);
+    if (lua_type(L, -1) == LUA_TSTRING) {
+      l.color = ParseColor(lua_tostring(L, -1));
+      l.ownColor = true;
+    }
+    lua_rawgeti(L, -3, 6);
+    l.size = lua_type(L, -1) == LUA_TNUMBER ? std::max(1, std::min(200, static_cast<int>(lua_tonumber(L, -1))))
+                                            : v->worldLabelSize_;
+    lua_pop(L, 4);  // (its size, its colour, the text, the label)
     if (!ok || l.text.empty()) continue;
-    if (!v->worldLabelFont_.empty()) l.advance = StringAdvance(v->worldLabelFont_, v->worldLabelSize_, l.text);
+    if (!v->worldLabelFont_.empty()) {
+      l.advance = StringAdvance(v->worldLabelFont_, l.size, l.text);
+      const FontMetrics m = GetFontMetrics(v->worldLabelFont_, l.size);
+      l.height = m.height + m.externalLeading, l.ascent = m.ascent;
+    }
     v->worldLabels_.push_back(std::move(l));
   }
   return 0;

@@ -1,4 +1,4 @@
--- Two items of Chris's playthrough of 2026-10-19 (render/REQUESTS.md 42), as in the original:
+-- Two items of the playthrough of 2026-10-19 (render/REQUESTS.md 42), as in the original:
 -- 1. Alt-F2, "the admin tool that allows me to spawn things": FAF's debug key map binds it to debug_create_unit, the
 --    console command PopupCreateUnitMenu (FA exe 0x7b5a40), which opens createunit.lua's CreateDialog at the mouse,
 --    FAF's "Debug Spawn and Army Focus" window. Its list of units; a unit picked there goes to the build mode with
@@ -135,7 +135,7 @@ ForkThread(function()
 
     -- 1. Alt-F2: the key, the window, its list, a unit picked and placed
     -- (the window opens where the profile last kept it, maui/window.lua's 'spawn_window': a place kept on a bigger
-    -- screen lies partly off this test's 1920x1080, as Chris's game of 21 October left in menu.prefs; forgotten here)
+    -- screen lies partly off this test's 1920x1080, as a player's game of 21 October left in menu.prefs; forgotten here)
     import("/lua/user/prefs.lua").SetToCurrentProfile("spawn_window", nil)
     check("Alt-F2 is bound to the create unit menu", moho64ui_KeyMapAction("Alt-F2"), "PopupCreateUnitMenu")
     local CU = import("/lua/ui/dialogs/createunit.lua")

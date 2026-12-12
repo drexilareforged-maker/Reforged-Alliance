@@ -1,4 +1,4 @@
--- The Options' graphics-memory strip (ours; Chris's wish of 2026-11-14 through the engine: "a small vram calculator
+-- The Options' graphics-memory strip (ours; the wish of 2026-11-14 through the engine: "a small vram calculator
 -- spot that tells you how much vram it'll eat and if too much is on it'll recommend to lower a few settings"; his aim:
 -- weak PCs as close to max as they carry). The numbers are the renderer's (ui/REQUESTS.md 57, render 106f227f:
 -- WorldPicture::EstimateCardMemory, pure arithmetic from its measures of 2026-11-14, within 1.4 % of every late-game run
@@ -9,7 +9,7 @@
 -- THE DIALOG (its working set, before Apply) against the card's own memory, a bar, the largest parts, the parts the renderer has
 -- not counted yet (never shown as free), and over the budget the settings that give the most back (each asked of the
 -- estimate one step lower, the others as chosen). It changes no setting. It follows the dialog every 15 frames.
--- Its place and look are for Chris's eye (handoff: build it, show him a picture, not finished before his word).
+-- Its place and look are for the eye (handoff: build it, show him a picture, not finished before his word).
 local LayoutHelpers = import('/lua/maui/layouthelpers.lua')
 local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
 local UIUtil = import('/lua/ui/uiutil.lua')
@@ -110,7 +110,7 @@ function Advice(set, total)
     return out
 end
 
--- THE RECOMMENDATION (Chris, 2026-11-17: "it should recommend settings and if users want to use it but max is
+-- THE RECOMMENDATION (requested: "it should recommend settings and if users want to use it but max is
 -- default"): what the renderer suggests for this card (moho64ui_SuggestedPreset: the Remastered Preset, Texture Detail
 -- and Shadow Fidelity, by the card's memory and ray tracing alone), set against what the dialog has chosen. Nothing
 -- is set by itself, at a first start or ever: where the choice differs the strip says what is recommended and a
@@ -214,7 +214,7 @@ function Attach(dialog, tabNow, setNow)
     panel:SetSolidColor('E0101418')
     panel.Depth:Set(function() return dialog.Depth() + 50 end)
     LayoutHelpers.SetWidth(panel, kWidth)
-    -- centred under the dialog (Chris, 2026-11-14: "center it with the menu so it flows with it"). Only the top is
+    -- centred under the dialog (requested: "center it with the menu so it flows with it"). Only the top is
     -- set from the dialog's bottom: the layout helpers' Below also pins the left edge, which undid the centring.
     panel.Top:Set(function() return dialog.Bottom() + LayoutHelpers.ScaleNumber(4) end)
     LayoutHelpers.AtHorizontalCenterIn(panel, dialog)

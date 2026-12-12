@@ -98,7 +98,7 @@ if rawget(getfenv(1), 'GetAIPlayerData') then
 
     -- another of our AIs picked for a slot that has one keeps the slot's settings. Each of our AIs added, and each
     -- setting changed in the dialog, is a line in the log ("FA Remastered lobby: ..."): the order of a player's steps
-    -- for a later look (Chris's second test, 2026-11-04: of four slots set, two reached the launch, not reproduced by
+    -- for a later look (the second test, 2026-11-04: of four slots set, two reached the launch, not reproduced by
     -- ui/tests/lobby_aislots.lua nor lobby_secondvisit.lua)
     local RemasterGameGetAIPlayerData = GetAIPlayerData
     function GetAIPlayerData(name, AIPersonality, slot)
@@ -624,5 +624,20 @@ do
     function JoinGame(address, asObserver, playerName, uid)
         Offer(false)
         return ReforgedGameJoinGame(address, asObserver, playerName, uid)
+    end
+end
+
+-- [mapgen] (ours, 2026-12-11) A map that hides its preview (its scenario's hidePreviewMarkers = true: the map
+-- generator's blind and unexplored maps): the lobby's map shows neither its picture nor its start spots, as in the
+-- launcher. The picture: our hook of /lua/ui/controls/mappreview.lua (SC64Hide: cleared, "Hidden until the battle").
+-- The spots: the game's ShowMapPositions is given a scenario without them, which takes away the ones shown before.
+if rawget(getfenv(1), 'ShowMapPositions') then
+    local SC64GameShowMapPositions = ShowMapPositions
+    function ShowMapPositions(mapCtrl, scenario, numPlayers)
+        if mapCtrl and type(scenario) == 'table' and scenario.hidePreviewMarkers == true then
+            if mapCtrl.SC64Hide then mapCtrl:SC64Hide() else mapCtrl:ClearTexture() end
+            return SC64GameShowMapPositions(mapCtrl, { starts = false }, numPlayers)
+        end
+        return SC64GameShowMapPositions(mapCtrl, scenario, numPlayers)
     end
 end

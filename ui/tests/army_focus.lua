@@ -1,4 +1,4 @@
--- Whose orders and build sites the interface shows, and the focus army taken over from the score panel (Chris's
+-- Whose orders and build sites the interface shows, and the focus army taken over from the score panel (the
 -- snapshot test of 2026-10-25, items 14, 18 and 19). The two armies are made allies, and each gets a tank with a move
 -- and an engineer with a building order (in the simulation, ui/tests/army_focus_sim.lua). Checked:
 -- - Shift held (the command graph, user_units.cpp BuildOrderGraph): the focus army's orders only, not its ally's (the

@@ -1,4 +1,4 @@
--- A defeated army's units take orders in a game with cheats on (ours, Chris 2026-11-13: in his test his commander died
+-- A defeated army's units take orders in a game with cheats on (ours, 2026-11-13: in his test his commander died
 -- while he looked through another army; the 26 units he then spawned for his own army took no order: "that should be
 -- allowed"). The original's simulation refuses every order for an army that is out of the game (Sim::OkayToMessWith
 -- 0x747320), cheats or not. The engine's game option Options.RemasterOrdersAfterDefeat = "on" lifts that while cheats
@@ -52,7 +52,7 @@ if rawget(_G, "SessionIsActive") and SessionIsActive() then
         end
         check("the player's army is out of the game", GetArmiesTable().armiesTable[own].outOfGame, true)
         -- (FAF's defeat destroys the army's units some seconds after it: units made before that is through die with
-        -- them. Chris's were made minutes later.)
+        -- them. The were made minutes later.)
         WaitSeconds(15)
         check("the game goes on for the others", SessionIsGameOver(), false)
 

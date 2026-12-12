@@ -1,4 +1,4 @@
--- The simulation's order (Chris, 2026-10-31, multicore option 2: new games in FA Remastered's own parallel-friendly
+-- The simulation's order (2026-10-31, multicore option 2: new games in FA Remastered's own parallel-friendly
 -- order, the original's kept for its replays; src/sim/replay.h ScenarioSimOrder): a game launched from the skirmish
 -- lobby with its options at their defaults carries Options.RemasterSimOrder = "parallel" and
 -- Options.RemasterSimOrderVersion = this engine's (moho64ui_SimOrderVersion(); the lobby's option, the version added at the launch: GameSession::LaunchWith);

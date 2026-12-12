@@ -1,4 +1,4 @@
--- Our AI's settings on a SECOND (and third) visit to the lobby (Chris's second test, 2026-11-04: of four AI slots set,
+-- Our AI's settings on a SECOND (and third) visit to the lobby (the second test, 2026-11-04: of four AI slots set,
 -- the launch kept two; lobby_aislots.lua, one visit, kept them all). Three lobbies and three games in one run:
 --   visit 1: the skirmish lobby, our AIs in slots 2-5 (and FAF's own in slot 6), each set in its dialog; AFTER the
 --            settings a colour, the teams, a faction and the map changed (his likely order of steps); launch;
@@ -8,7 +8,7 @@
 --            set one, ours over FAF's, an AI moved to an empty slot, two swapped; then a colour, the teams, a faction
 --            and the map; launch;
 --   game 2:  as game 1;
---   visit 3: Chris's own way, as his lobby's log shows it: he moves to slot 8, "Fill Slots" with our AI, four set in
+--   visit 3: the own way, as his lobby's log shows it: he moves to slot 8, "Fill Slots" with our AI, four set in
 --            the dialog, our AIx over one, colours, "Fill Slots" again with the AIx, one set again; launch;
 --   game 3:  "TEST done".
 -- Each game logs the settings each of its armies must play by ("TEST expect game <g> army <i> ..."; the army's number
@@ -292,7 +292,7 @@ ForkThread(function()
         changesAfter(2, { [3] = ' 2', [5] = ' 1' }, 6, 3, '/maps/SCMP_028/SCMP_028_scenario.lua')
         checkAll("after colour, teams, faction and map", want)
     else
-        -- Chris's own way (his lobby's log of 2026-11-05, _scratch/bigtest/game_prev.log, and his tables of 11-04): he
+        -- The own way (his lobby's log of 2026-11-05, _scratch/bigtest/game_prev.log, and his tables of 11-04): he
         -- moves to slot 8, fills slots 1-7 with "Fill Slots", sets four through the dialog, our AIx over one, colours,
         -- then all made AIx by "Fill Slots" again (FAF's: a second fill re-adds the AI in the slots the first filled,
         -- HostUtils.AddAI), one slot set again

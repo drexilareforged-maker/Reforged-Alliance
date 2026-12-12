@@ -77,7 +77,7 @@ ForkThread(function()
     check("the menu is still there", shownText(kExit) ~= nil, true)
     -- 2b. Escape on the bare menu asks too, and the question STAYS. The key map (loaded by the program at its start:
     -- CUIKeyHandler::LoadKeyMappings, keymapper.GetKeyMappings) has Escape as the action "escape", which calls
-    -- uimain.EscapeHandler, and the menu gave that ButtonExit. In the original the question comes and stays (Chris's
+    -- uimain.EscapeHandler, and the menu gave that ButtonExit. In the original the question comes and stays (the
     -- picture of 2026-11-11). Until that day ours handed the key press that opened the question to the question
     -- itself, whose Escape is No: it was gone within the frame and Escape seemed to do nothing (ui/maui/input.cpp,
     -- KeyEvent).

@@ -285,7 +285,7 @@ ForkThread(function()
             return c ~= nil and c.position ~= nil and math.abs(c.position[1] - place[1]) < 3 and math.abs(c.position[3] - place[3]) < 3
         end
         check("the patrol begins at the queued move's place, for both", tostring(near(q1[2])) .. " " .. tostring(near(q2[1])), "true true")
-        -- OURS (Chris, 2026-11-09): decided per unit. One tank's queue ends in a patrol, the other has none: the first
+        -- OURS (by request): decided per unit. One tank's queue ends in a patrol, the other has none: the first
         -- gets the new point alone, the other a whole patrol from where it stands (the original gave it the one
         -- point: its rule is for the whole selection, from one unit)
         IssueUnitCommand({group[2]}, "Stop")

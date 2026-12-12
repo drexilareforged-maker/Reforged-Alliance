@@ -42,10 +42,49 @@ do
         NUKET3DEF = true, TMLBASE = true, TMLMOBILE = true, T3ARTY = true, T4ARTY = true, SATELLITE = true,
         PARAGON = true, AIR = true, NAVAL = true }
 
+    -- [U4] (bugs1, 2026-12-11; F-ui-137, F-sim-432 to 435) A Reforged game takes the launcher's Unit Manager list:
+    -- 93 presets, single units by blueprint id and enhancement names, resolved by /moho64ui/reforged/restrictions.lua
+    -- (with the upgrade chain) and given to every army; the enhancements through the game's own RestrictEnhancements
+    -- (the build menus leave them out, and Reforged's enhancement task refuses them); ScenarioInfo.ReforgedRestricted
+    -- keeps the units for the start check of our restrict hook (/lua/sim/Unit.lua). Names of the original game's own
+    -- list that are not ours still go to the game's BeginSession. A Vanilla game: below, as before.
     local GameBeginSession = BeginSession
+    local function ReforgedRestrictions(options, chosen)
+        local known = import('/lua/ui/lobby/restrictedUnitsData.lua').restrictedUnits
+        local R = import('/moho64ui/reforged/restrictions.lua')
+        local theirs, mine = {}, {}
+        for _, name in chosen do
+            if type(name) == 'string' and known[name] and not R.Preset(name) then
+                table.insert(theirs, name)
+            else
+                table.insert(mine, name)
+            end
+        end
+        options.SC64Restricted = chosen
+        options.RestrictedCategories = theirs
+        GameBeginSession()
+        if not mine[1] then return end
+        local r = R.Resolve(mine, known)
+        if r.category then
+            for index, _ in ListArmies() do
+                AddBuildRestriction(index, r.category)
+            end
+        end
+        ScenarioInfo.ReforgedRestricted = r.units
+        if r.enh[1] then import('/lua/ScenarioFramework.lua').RestrictEnhancements(r.enh) end
+        for _, name in r.unknown do
+            WARN("Reforged: the unit restriction " .. tostring(name) .. " is not one this game knows: left out")
+        end
+        LOG(string.format("Reforged: units that can't be built in this game: %s (%d kinds of units, %d of them by upgrade; %d enhancements)",
+            table.concat(r.presets, ", "), table.getn(r.ids), table.getn(r.chained), table.getn(r.enh)))
+    end
+
     function BeginSession()
         local options = ScenarioInfo.Options or {}
         local chosen, ours = options.RestrictedCategories, {}
+        if type(chosen) == 'table' and options.ReforgedMode ~= 'vanilla' then  -- [U4] (above)
+            return ReforgedRestrictions(options, chosen)
+        end
         if type(chosen) == 'table' then
             local known = import('/lua/ui/lobby/restrictedUnitsData.lua').restrictedUnits
             local theirs = {}
@@ -113,7 +152,7 @@ do
                     all[index] = c
                 end
             end
-            Sync.ReforgedEconomy = all
+            Sync.ReforgedEconomy = ReforgedSeenHere(all)  -- ([ui3] what this client's player may see: below)
         end
     end
 
@@ -136,5 +175,121 @@ do
             LOG("Reforged: overflow to allies is " .. (on and "on" or "off") .. " in this game")
         end
         ForkThread(EconomyCounts)
+    end
+end
+
+-- [ui3] (ours, 2026-12-11; Q3-ui3, F-ui-063) The figures of Reforged's score board's mass and energy columns: every
+-- second, each army's average over the last second of its income with reclaim left out, its spending, and what it has
+-- stored and can store, in Sync.ReforgedBoard[army] = { mi, mo, ms, mm, ei, eo, es, em } (a second's mass in, out,
+-- stored, storage; then energy). From the army's own statistics (the engine's: produced and consumed since the game
+-- began, reclaimed since the game began, stored, storage); only read, never changed. The interface shows its player's
+-- and allies' (every army's to a watcher and in a replay: /moho64ui/reforged/hud.lua). Not in a Vanilla game.
+-- What a player may see: while the game goes on, a player's interface is sent the figures of its own army and its
+-- allies alone; a watcher, a replay and, once the game is over, every player get every army's (ReforgedSeenHere; the
+-- extractor counts above go the same way). GetFocusArmy is this client's own and no part of the game: the Sync table
+-- goes to this client's interface alone, so every client's simulation stays the same (the beats' check leaves the Lua
+-- heap out).
+function ReforgedSeenHere(all)
+    local focus = GetFocusArmy()
+    if focus == -1 or SessionIsReplay() or IsGameOver() then return all end
+    local seen = {}
+    for index, v in all do
+        if index == focus or IsAlly(focus, index) then seen[index] = v end
+    end
+    return seen
+end
+
+do
+    local function Stat(brain, name)
+        local s = brain:GetArmyStat(name, 0.0)
+        return s and s.Value or 0
+    end
+    local function BoardFigures()
+        local last = {}
+        while true do
+            WaitSeconds(1)
+            local now = GetGameTimeSeconds()
+            local all = {}
+            for _, brain in ArmyBrains do
+                local index = brain:GetArmyIndex()
+                if not ArmyIsCivilian(index) then
+                    local c = {
+                        mp = Stat(brain, 'Economy_TotalProduced_Mass'), mc = Stat(brain, 'Economy_TotalConsumed_Mass'),
+                        mr = Stat(brain, 'Economy_Reclaimed_Mass'),
+                        ep = Stat(brain, 'Economy_TotalProduced_Energy'), ec = Stat(brain, 'Economy_TotalConsumed_Energy'),
+                        er = Stat(brain, 'Economy_Reclaimed_Energy'), t = now,
+                    }
+                    local p = last[index]
+                    local dt = p and (now - p.t) or 0
+                    local f = {
+                        ms = Stat(brain, 'Economy_Stored_Mass'), mm = Stat(brain, 'Economy_MaxStorage_Mass'),
+                        es = Stat(brain, 'Economy_Stored_Energy'), em = Stat(brain, 'Economy_MaxStorage_Energy'),
+                        mi = 0, mo = 0, ei = 0, eo = 0,
+                    }
+                    if dt > 0 then
+                        f.mi = math.max(0, (c.mp - p.mp) - (c.mr - p.mr)) / dt
+                        f.mo = math.max(0, c.mc - p.mc) / dt
+                        f.ei = math.max(0, (c.ep - p.ep) - (c.er - p.er)) / dt
+                        f.eo = math.max(0, c.ec - p.ec) / dt
+                    end
+                    last[index] = c
+                    all[index] = f
+                end
+            end
+            Sync.ReforgedBoard = ReforgedSeenHere(all)
+        end
+    end
+
+    local BeginSessionBeforeBoard = BeginSession
+    function BeginSession()
+        BeginSessionBeforeBoard()
+        if (ScenarioInfo.Options or {}).ReforgedMode ~= 'vanilla' then ForkThread(BoardFigures) end
+    end
+end
+
+-- [ui3] (ours, 2026-12-11; Q3-ui3, F-ui-062) The figures of Reforged's mass fabricator panel: every second, for each army
+-- the interface may be told of (ReforgedSeenHere above: its own and its allies' while it plays, every army's to a watcher,
+-- in a replay and after the game), Sync.ReforgedFabs[army] = { on, off, need, use, mass }: how many of its finished mass
+-- fabricators run and how many are switched off (the production switch, script bit RULEUTC_ProductionToggle set, or paused by the
+-- economy rule: ReforgedFabState 'off'), the
+-- energy a second they would all draw (their blueprints' own figure), what the running ones draw now and the mass they
+-- make now (both scaled by what the economy gives them). Only read, never changed. Not in a Vanilla game.
+do
+    local function FabFigures()
+        local fabs = categories.MASSFABRICATION
+        while true do
+            WaitSeconds(1)
+            local want = {}
+            for _, brain in ArmyBrains do
+                local index = brain:GetArmyIndex()
+                if not ArmyIsCivilian(index) then want[index] = true end
+            end
+            local all = {}
+            for index, _ in ReforgedSeenHere(want) do
+                local c = { on = 0, off = 0, need = 0, use = 0, mass = 0 }
+                for _, u in ArmyBrains[index]:GetListOfUnits(fabs, false) or {} do
+                    if not u.Dead and not u:IsBeingBuilt() then
+                        local bp = u:GetBlueprint()
+                        c.need = c.need + ((bp.Economy and bp.Economy.MaintenanceConsumptionPerSecondEnergy) or 0)
+                        if u:GetScriptBit('RULEUTC_ProductionToggle') or u.ReforgedFabState == 'off' then
+                            c.off = c.off + 1
+                        else
+                            c.on = c.on + 1
+                            local got = u:GetResourceConsumed() or 0
+                            c.use = c.use + u:GetConsumptionPerSecondEnergy() * got
+                            c.mass = c.mass + u:GetProductionPerSecondMass() * got
+                        end
+                    end
+                end
+                all[index] = c
+            end
+            Sync.ReforgedFabs = all
+        end
+    end
+
+    local BeginSessionBeforeFabs = BeginSession
+    function BeginSession()
+        BeginSessionBeforeFabs()
+        if (ScenarioInfo.Options or {}).ReforgedMode ~= 'vanilla' then ForkThread(FabFigures) end
     end
 end

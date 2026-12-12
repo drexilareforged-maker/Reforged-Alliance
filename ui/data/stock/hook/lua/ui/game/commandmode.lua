@@ -12,3 +12,102 @@ do
         return OnCommandIssuedUnfixed(command)
     end
 end
+
+-- [cmd] (2026-12-11, task AQ item 4) Assist to cap: an assist order on one of the player's structures may be followed
+-- by a ring of structures round it (/moho64ui/reforged/ring.lua; never in a Vanilla game).
+do
+    local OnCommandIssuedBeforeRing = OnCommandIssued
+    function OnCommandIssued(command)
+        local ok, why = pcall(function() import('/moho64ui/reforged/ring.lua').OnAssist(command) end)
+        if not ok then WARN("Reforged ring-building: " .. tostring(why)) end
+        return OnCommandIssuedBeforeRing(command)
+    end
+end
+
+-- [Q3-ui2] (2026-12-11) A building placed: the hotbuild cycle starts again at its first choice
+-- (/moho64ui/reforged/hotbuild.lua ResetCycle; ui.md F-ui-017).
+do
+    local OnCommandIssuedBeforeHotbuild = OnCommandIssued
+    function OnCommandIssued(command)
+        if command and command.CommandType == 'BuildMobile' then
+            pcall(function() import('/moho64ui/reforged/hotbuild.lua').ResetCycle() end)
+        end
+        return OnCommandIssuedBeforeHotbuild(command)
+    end
+end
+
+-- [Q3-ui2] (2026-12-11) An assist of factories that would make a loop (two factories assisting each other, at once or
+-- along a chain): the factories told have their orders cleared (/moho64ui/reforged/orderkeys.lua; ui.md F-ui-043).
+do
+    local OnCommandIssuedBeforeLoops = OnCommandIssued
+    function OnCommandIssued(command)
+        local r = OnCommandIssuedBeforeLoops(command)
+        if command and command.CommandType == 'Guard' then
+            local ok, why = pcall(function() import('/moho64ui/reforged/orderkeys.lua').OnCommandIssued(command) end)
+            if not ok then WARN("Reforged assist loops: " .. tostring(why)) end
+        end
+        return r
+    end
+end
+
+-- [supcom-fork] Reforged's Ctrl-Assist Copies Orders (ours, 2026-12-11; /moho64ui/reforged/distribute.lua
+-- OnCommandIssued): engineers told to assist one of the player's engineers while Ctrl is held copy its orders instead,
+-- when the Options say so. The order has gone out already; the copy follows it in the command stream.
+do
+    local OnCommandIssuedBeforeCopy = OnCommandIssued
+    function OnCommandIssued(command)
+        local ok, why = pcall(function() import('/moho64ui/reforged/distribute.lua').OnCommandIssued(command) end)
+        if not ok then WARN("Reforged copy orders: " .. tostring(why)) end
+        return OnCommandIssuedBeforeCopy(command)
+    end
+end
+
+-- [cmd] (2026-12-11, task Q3 "Teleport") The teleport order's cost tag by the mouse while its cursor is on
+-- (/moho64ui/reforged/teleportcost.lua; never in a Vanilla game).
+do
+    AddStartBehavior(function(mode, data)
+        if mode == 'order' and type(data) == 'table' and data.name == 'RULEUCC_Teleport' then
+            local ok, why = pcall(function() import('/moho64ui/reforged/teleportcost.lua').Start() end)
+            if not ok then WARN("Reforged teleport cost: " .. tostring(why)) end
+        end
+    end)
+    AddEndBehavior(function(mode, data)
+        local ok, why = pcall(function() import('/moho64ui/reforged/teleportcost.lua').Stop() end)
+        if not ok then WARN("Reforged teleport cost: " .. tostring(why)) end
+    end)
+end
+-- [cmd] (2026-12-11, task Q3 "Orders", F-sim-102 and F-sim-103) Two orders the simulation is told more of (Reforged
+-- hook of /lua/SimCallbacks.lua; never in a Vanilla game):
+--   - the Cybran engineering stations' upgrade to tech 2 or 3 given without Shift: ReforgedStationsUpgrade (it starts
+--     at once instead of behind the stations' work);
+--   - factories told to assist a unit: ReforgedFactoryLoop (a loop of factories assisting each other is broken).
+do
+    local Stations = { xrb0204 = true, xrb0304 = true }
+    local OnCommandIssuedBeforeStations = OnCommandIssued
+    function OnCommandIssued(command)
+        local ok, why = pcall(function()
+            if type(command) ~= 'table' or not (command.Units and command.Units[1]) then return end
+            local kind = command.CommandType
+            if kind ~= 'Upgrade' and kind ~= 'Guard' then return end
+            if import('/moho64ui/reforged/mode.lua').Vanilla() then return end
+            if kind == 'Upgrade' then
+                local bp = type(command.Blueprint) == 'string' and string.lower(command.Blueprint)
+                if bp and Stations[bp] and not IsKeyDown('Shift') then
+                    SimCallback({ Func = 'ReforgedStationsUpgrade', Args = { Target = bp } }, true)
+                end
+            else
+                local target = command.Target
+                if type(target) ~= 'table' or target.Type ~= 'Entity' or not target.EntityId then return end
+                local factories = false
+                for _, u in command.Units do
+                    if EntityCategoryContains(categories.FACTORY, u) then factories = true break end
+                end
+                if factories then
+                    SimCallback({ Func = 'ReforgedFactoryLoop', Args = { Target = target.EntityId } }, true)
+                end
+            end
+        end)
+        if not ok then WARN("Reforged orders: " .. tostring(why)) end
+        return OnCommandIssuedBeforeStations(command)
+    end
+end

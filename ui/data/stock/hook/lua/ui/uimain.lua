@@ -74,3 +74,23 @@ do
         return reforgedEscapeHandler
     end
 end
+
+-- ([ui-58 follow-up] 2026-12-11, a player's report: Escape in the main menu's Options asked to quit the game) While an
+-- input-modal dialog that hears Escape itself is up (uiutil.lua: the Options, a question, the mod manager...), a
+-- screen's own Escape handler (SetEscapeHandler: the main menu's exit question, the lobby's Exit, the replay list's
+-- Back) waits. The key map's Escape runs this function first, and the engine then gives the same key down to the
+-- dialog that holds the input, unless this function made a new one (ui/maui/input.cpp KeyEvent): the main menu's exit
+-- question came up as a new input-modal dialog and the Options under it never heard the key. Without a screen handler
+-- (a game) the game's own Escape runs as before (the command mode ended or the units deselected; the dialog hears the
+-- key as well).
+do
+    local EscapeHandlerBeforeModal = EscapeHandler
+    function EscapeHandler()
+        local wait = false
+        pcall(function()
+            wait = ReforgedEscapeHandlerSet() and UIUtil.ReforgedEscapeModalUp() ~= nil
+        end)
+        if wait then return end
+        return EscapeHandlerBeforeModal()
+    end
+end

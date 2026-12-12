@@ -96,6 +96,7 @@ void WorldLooks(render::World& w, const LookSettings& looks, bool photoLook) {
   w.icons.playerScale = looks.iconScale;
   w.depositIconScale = looks.depositScale;  // (ours: Mass Marker Size)
   w.icons.always = looks.iconsAlways;
+  w.icons.commanderHighlight = looks.commanderHighlight;  // [cmdring] (ours: Commander Highlight)
   w.bloom = looks.bloom;
   w.bloomIntensity = looks.bloomIntensity;
   w.waterRipples = looks.waterRipples;  // (Water Ripples: the renderer's World::waterRipples)
@@ -5171,6 +5172,8 @@ void GameSession::PushDeviceState(lua_State* L) {
     num("iconScale", w->icons.playerScale);
     num("iconPixel", w->icons.Pixel());  // [iconsize] (tests) the last frame's screen pixels per symbol pixel, and its symbols
     num("iconsDrawn", w->icons.drawn);
+    num("commanderHighlight", w->icons.commanderHighlight);  // [cmdring] (tests) the world's, and its rings in the last frame
+    num("commanderRings", w->icons.ringsDrawn);
     num("bloomIntensity", w->bloomIntensity);
     num("sharpen", w->post.sharpen);
     num("hazeMist", w->hazeMist);
@@ -5425,7 +5428,10 @@ bool GameSession::LoadInterfaceRules(lua_State* userState, Sim* sim, const std::
     // The engine's script fixes for blueprints, as the simulation's own rules have them (a fix for one
     // of the game's mods: the campaign mod's weapons merged by label, fix 4), so that the interface's
     // copy matches the simulation's (ui REQUESTS 35). (The session has started: its fixes are final.)
-    if (sim && sim->fixes && sim->RulesFixesWanted()) Sim::JoinFixesHooks(*rules);
+    if (sim && sim->fixes && sim->RulesFixesWanted()) {
+      Sim::JoinFixesHooks(*rules);
+      sim->PrepareRulesState(*rules);  // [reforged-rules] (a Reforged game's blueprint layer, as the sim's rules have it)
+    }
     SimBlueprints::StartRecording(*rules);
     lua_State* R = rules->L();
     if (!sessionMods.empty() && PushSerializedLua(R, sessionMods) && lua_istable(R, -1)) lua_setglobal(R, "__active_mods");

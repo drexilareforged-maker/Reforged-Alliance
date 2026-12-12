@@ -4,6 +4,20 @@ keyActions['remaster_stats'] = {
     action = 'remaster_stats',
     category = 'ui',
 }
+-- [cmd] (2026-12-11, task Q3 "Orders", F-sim-105 and F-sim-106) Best engineer leads (and its Shift twin) and Stop
+-- engineer pathing (/moho64ui/reforged/engineers.lua). No key at first: the player picks one in Key Bindings.
+keyActions['reforged_engineers_lead'] = {
+    action = 'UI_Lua import("/moho64ui/reforged/engineers.lua").Lead(false)',
+    category = 'orders',
+}
+keyActions['reforged_engineers_lead_queued'] = {
+    action = 'UI_Lua import("/moho64ui/reforged/engineers.lua").Lead(true)',
+    category = 'orders',
+}
+keyActions['reforged_stop_pathing'] = {
+    action = 'UI_Lua import("/moho64ui/reforged/engineers.lua").StopPathing()',
+    category = 'orders',
+}
 -- The cinematic camera for replays, on or off (ui/maui/worldview.cpp: any camera input hands the
 -- camera back), and a photo of the world at twice the screen's size (in any game).
 keyActions['remaster_cinecam'] = {
@@ -27,7 +41,7 @@ keyActions['remaster_palette'] = {
     action = 'remaster_palette',
     category = 'ui',
 }
--- "Report a Problem", the report by hand (/moho64ui/lua/report.lua; 2026-11-20): one line of what happened,
+-- "Report a Problem", the report by hand (/moho64ui/lua/report.lua;, by request): one line of what happened,
 -- then the report's zip onto the Desktop. In the front end and in a game.
 keyActions['remaster_report_ask'] = {
     action = 'UI_Lua import("/moho64ui/lua/report.lua").Ask()',
@@ -111,15 +125,31 @@ do
         cats.keyCategories['reforged_hotunit'] = 'Hotbuild: units (factories)'
         cats.keyCategories['reforged_hotbuild_layout'] = 'Hotbuild preset: buildings'
         cats.keyCategories['reforged_hotunit_layout'] = 'Hotbuild preset: units (factories; the keyboard rows are tech 1, 2, 3)'
+        -- ([Q3-ui2] 2026-12-11) the Alternative hotbuild preset's own families
+        cats.keyCategories['reforged_hotbuild_altlayout'] = 'Alternative hotbuild preset: buildings'
+        cats.keyCategories['reforged_hotunit_altlayout'] = 'Alternative hotbuild preset: units (factories; the highest tier first)'
+        -- ([Q3-ui2] one building or one unit role each: on no key at first)
+        cats.keyCategories['reforged_hotbuild_single'] = 'Hotbuild: one building each'
+        cats.keyCategories['reforged_hotunit_single'] = 'Hotbuild: one unit each (factories)'
     end
 end
 -- [hotbuild layout] (2026-12-10) Stop: the game's own action is the console command `IssueCommand Stop`, which this
 -- program's console does not have (ui/user/keymap.cpp logs "console command not built: IssueCommand"), so the Stop
 -- key (S in the game's keys, Alt-S in ours) stopped nothing; the same order through the script function of that name.
+-- ([Q3-ui2] 2026-12-11) through /moho64ui/reforged/orderkeys.lua Stop: missile silos with a missile part-built are
+-- paused instead, their missile kept; a Vanilla game's Stop as the game's)
 for _, name in { 'stop', 'shift_stop' } do
     if keyActions[name] and keyActions[name].action == 'IssueCommand Stop' then
-        keyActions[name].action = 'UI_Lua IssueCommand("Stop")'
+        keyActions[name].action = 'UI_Lua import("/moho64ui/reforged/orderkeys.lua").Stop()'
     end
+end
+-- [Q3-ui2] (2026-12-11; ui.md F-ui-030, F-ui-032) the soft stop, dock and dock damaged (each with its Shift twin, queued)
+for name, call in {
+    reforged_soft_stop = 'SoftStop()',
+    reforged_dock = 'Dock(false)', shift_reforged_dock = 'Dock(true)',
+    reforged_dock_damaged = 'DockDamaged(false)', shift_reforged_dock_damaged = 'DockDamaged(true)',
+} do
+    keyActions[name] = { action = 'UI_Lua import("/moho64ui/reforged/orderkeys.lua").' .. call, category = 'orders' }
 end
 keyActions['reforged_stop_or_escape'] = {
     action = 'UI_Lua import("/moho64ui/reforged/hotkeys.lua").StopOrEscape()',
@@ -129,3 +159,231 @@ keyActions['reforged_repeat_build'] = {
     action = 'UI_Lua import("/moho64ui/reforged/hotkeys.lua").ToggleRepeat()',
     category = 'orders',
 }
+-- [cmd] (2026-12-11, task AQ item 3) Self-Destruct at Once: the selected units die at once, no countdown
+-- (/moho64ui/reforged/selfdestruct.lua; the game's own Self-Destruct key keeps its countdown). Its key: the hotkey
+-- presets' (/moho64ui/reforged/hotkeys.lua).
+keyActions['reforged_self_destruct_instant'] = {
+    action = 'UI_Lua import("/moho64ui/reforged/selfdestruct.lua").Instant()',
+    category = 'orders',
+}
+-- [cmd] (2026-12-11, task AQ item 4) The cap key and its queued twin: a ring of structures round the structure under
+-- the mouse (/moho64ui/reforged/ring.lua). No key at first: the player picks one in Key Bindings.
+keyActions['reforged_cap'] = {
+    action = 'UI_Lua import("/moho64ui/reforged/ring.lua").CapKey(false)',
+    category = 'orders',
+}
+keyActions['reforged_cap_queued'] = {
+    action = 'UI_Lua import("/moho64ui/reforged/ring.lua").CapKey(true)',
+    category = 'orders',
+}
+-- (the build templates that fit what is under the mouse, the next one each press: /moho64ui/reforged/contexttemplates.lua)
+keyActions['reforged_cycle_templates'] = {
+    action = 'UI_Lua import("/moho64ui/reforged/contexttemplates.lua").Cycle()',
+    category = 'orders',
+}
+-- [Q3-ui2] (2026-12-11; ui.md F-ui-023 to F-ui-028) the selection keys (/moho64ui/reforged/selectkeys.lua, which lists
+-- them), and the game's own commander keys through it: every commander, one in a transport by its transport
+do
+    local ok, keys = pcall(import, '/moho64ui/reforged/selectkeys.lua')
+    if ok and keys and keys.Actions then
+        for _, a in keys.Actions do
+            keyActions[a.name] = {
+                action = 'UI_Lua import("/moho64ui/reforged/selectkeys.lua").Run("' .. a.name .. '")',
+                category = 'selection',
+            }
+        end
+    end
+    for name, call in { goto_commander = 'GotoCommander()', select_commander = 'SelectCommander()' } do
+        if keyActions[name] then
+            keyActions[name].action = 'UI_Lua import("/moho64ui/reforged/selectkeys.lua").' .. call
+        end
+    end
+end
+-- [supcom-fork] Reforged's target priorities (ours, 2026-12-11; /moho64ui/reforged/targeting.lua): snipe mode on or off,
+-- the type of unit under the cursor first, back to default. Reforged games only (`reforgedOnly`: our keymapper.lua
+-- leaves them out of a Vanilla game's actions). Their keys: the hotkey preset's or the player's own (Key Bindings).
+keyActions['reforged_target_snipe'] = {
+    action = 'UI_Lua import("/moho64ui/reforged/targeting.lua").ToggleSnipe()',
+    category = 'orders',
+    reforgedOnly = true,
+}
+keyActions['reforged_target_hovered'] = {
+    action = 'UI_Lua import("/moho64ui/reforged/targeting.lua").PrioritizeHovered()',
+    category = 'orders',
+    reforgedOnly = true,
+}
+-- (its Shift twin, named as the game's own twins are: a key given to the order in our hotkey presets brings Shift and
+-- that key along, /moho64ui/reforged/hotkeys.lua; Shift held while aiming still works)
+keyActions['shift_reforged_target_hovered'] = {
+    action = 'UI_Lua import("/moho64ui/reforged/targeting.lua").PrioritizeHovered()',
+    category = 'orders',
+    reforgedOnly = true,
+}
+keyActions['reforged_target_default'] = {
+    action = 'UI_Lua import("/moho64ui/reforged/targeting.lua").Default()',
+    category = 'orders',
+    reforgedOnly = true,
+}
+
+-- [supcom-fork] Reforged's orders spread over a selection (ours, 2026-12-11; /moho64ui/reforged/distribute.lua):
+-- distribute the orders of the selected unit nearest the mouse (and its Shift twin: both clear first), or of the unit
+-- under the cursor; copy the orders of the unit under the cursor; spread the support units over the selection (also a
+-- right click on the Assist button). Their keys: the hotkey preset's, by these names (/moho64ui/reforged/hotkeys.lua),
+-- or the player's own (Key Bindings). Reforged games only (`reforgedOnly`).
+keyActions['reforged_distribute_orders'] = {
+    action = 'UI_Lua import("/moho64ui/reforged/distribute.lua").DistributeNearest(false)',
+    category = 'orders',
+    reforgedOnly = true,
+}
+keyActions['reforged_distribute_orders_shift'] = {
+    action = 'UI_Lua import("/moho64ui/reforged/distribute.lua").DistributeNearest(true)',
+    category = 'orders',
+    reforgedOnly = true,
+}
+keyActions['reforged_distribute_hovered'] = {
+    action = 'UI_Lua import("/moho64ui/reforged/distribute.lua").DistributeHovered()',
+    category = 'orders',
+    reforgedOnly = true,
+}
+keyActions['reforged_copy_orders'] = {
+    action = 'UI_Lua import("/moho64ui/reforged/distribute.lua").CopyHovered()',
+    category = 'orders',
+    reforgedOnly = true,
+}
+keyActions['reforged_distribute_assisters'] = {
+    action = 'UI_Lua import("/moho64ui/reforged/distribute.lua").DistributeAssisters()',
+    category = 'orders',
+    reforgedOnly = true,
+}
+-- (the Shift twins of the last three, named as the game's own twins are; each does what its order does)
+keyActions['shift_reforged_distribute_hovered'] = {
+    action = 'UI_Lua import("/moho64ui/reforged/distribute.lua").DistributeHovered()',
+    category = 'orders',
+    reforgedOnly = true,
+}
+keyActions['shift_reforged_copy_orders'] = {
+    action = 'UI_Lua import("/moho64ui/reforged/distribute.lua").CopyHovered()',
+    category = 'orders',
+    reforgedOnly = true,
+}
+keyActions['shift_reforged_distribute_assisters'] = {
+    action = 'UI_Lua import("/moho64ui/reforged/distribute.lua").DistributeAssisters()',
+    category = 'orders',
+    reforgedOnly = true,
+}
+-- [Q3-ui2] (2026-12-11; ui.md F-ui-039, F-ui-041) the camera spots, back, the zoom lock and the interface keys
+-- (/moho64ui/reforged/viewkeys.lua, which lists them), under the game's own Camera and Interface headings. Reforged
+-- games only (`reforgedOnly`).
+do
+    local ok, keys = pcall(import, '/moho64ui/reforged/viewkeys.lua')
+    if ok and keys and keys.Actions then
+        for _, a in keys.Actions do
+            keyActions[a.name] = {
+                action = 'UI_Lua import("/moho64ui/reforged/viewkeys.lua").Run("' .. a.name .. '")',
+                category = a.category,
+                reforgedOnly = true,
+            }
+        end
+    end
+end
+-- [Q3-ui2] (2026-12-11; ui.md F-ui-029, F-ui-031) the ability switches, dive all and surface all, pause all and unpause
+-- all, teleport and hard move (/moho64ui/reforged/unitkeys.lua, which lists them), under the game's own Orders heading.
+-- Reforged games only (`reforgedOnly`); none is on a key at first.
+do
+    local ok, keys = pcall(import, '/moho64ui/reforged/unitkeys.lua')
+    if ok and keys and keys.Actions then
+        for _, a in keys.Actions do
+            keyActions[a.name] = {
+                action = 'UI_Lua import("/moho64ui/reforged/unitkeys.lua").Run("' .. a.name .. '")',
+                category = a.category,
+                reforgedOnly = true,
+            }
+        end
+    end
+end
+-- [Q3-ui2] (2026-12-11) the cycle of the build templates that fit what is under the mouse, backwards (the Community
+-- preset's Shift-Tab; /moho64ui/reforged/contexttemplates.lua)
+keyActions['reforged_context_template_previous'] = {
+    action = 'UI_Lua import("/moho64ui/reforged/contexttemplates.lua").Cycle(true)',
+    category = 'orders',
+    reforgedOnly = true,
+}
+-- [Q3-ui2] (2026-12-11; ui.md F-ui-087) zoom pop (/moho64ui/reforged/zoompop.lua), under the game's own Camera heading.
+-- Reforged games only (`reforgedOnly`); not on a key at first.
+do
+    local ok, keys = pcall(import, '/moho64ui/reforged/zoompop.lua')
+    if ok and keys and keys.Actions then
+        for _, a in keys.Actions do
+            keyActions[a.name] = {
+                action = 'UI_Lua import("/moho64ui/reforged/zoompop.lua").Run("' .. a.name .. '")',
+                category = a.category,
+                reforgedOnly = true,
+            }
+        end
+    end
+end
+-- [Q3-ui2] (2026-12-11; ui.md F-ui-077) save the selected factory's queue as a template (/moho64ui/reforged/queuetemplates.lua),
+-- under the game's own Selection heading beside "create build template". Reforged games only; not on a key at first.
+do
+    local ok, keys = pcall(import, '/moho64ui/reforged/queuetemplates.lua')
+    if ok and keys and keys.Actions then
+        for _, a in keys.Actions do
+            keyActions[a.name] = {
+                action = 'UI_Lua import("/moho64ui/reforged/queuetemplates.lua").Run("' .. a.name .. '")',
+                category = a.category,
+                reforgedOnly = true,
+            }
+        end
+    end
+end
+-- [ui3] (2026-12-11; ui.md F-ui-070) the Notify screen (/moho64ui/reforged/notifyscreen.lua), under the game's own
+-- Interface heading. Reforged games only (`reforgedOnly`); the presets that name it put it on Ctrl-Alt-F1.
+do
+    local ok, keys = pcall(import, '/moho64ui/reforged/notifyscreen.lua')
+    if ok and keys and keys.Actions then
+        for _, a in keys.Actions do
+            keyActions[a.name] = {
+                action = 'UI_Lua import("/moho64ui/reforged/notifyscreen.lua").Run("' .. a.name .. '")',
+                category = a.category,
+                reforgedOnly = true,
+            }
+        end
+    end
+end
+-- [ui3] (2026-12-11; ui.md F-ui-062) the mass fabricator panel (/moho64ui/reforged/fabpanel.lua), under the game's own
+-- Interface heading. Reforged games only (`reforgedOnly`); no key in any preset.
+do
+    local ok, keys = pcall(import, '/moho64ui/reforged/fabpanel.lua')
+    if ok and keys and keys.Actions then
+        for _, a in keys.Actions do
+            keyActions[a.name] = {
+                action = 'UI_Lua import("/moho64ui/reforged/fabpanel.lua").Toggle()',
+                category = a.category,
+                reforgedOnly = true,
+            }
+        end
+    end
+end
+-- [ui3] (2026-12-11; ui.md F-ui-088) the Scenario window (/moho64ui/reforged/scenario.lua). Reforged games only
+-- (`reforgedOnly`); the presets that name it put it on F12.
+do
+    local ok, keys = pcall(import, '/moho64ui/reforged/scenario.lua')
+    if ok and keys and keys.Actions then
+        for _, a in keys.Actions do
+            keyActions[a.name] = {
+                action = 'UI_Lua import("/moho64ui/reforged/scenario.lua").Run("' .. a.name .. '")',
+                category = a.category,
+                reforgedOnly = true,
+            }
+        end
+    end
+end
+-- [ui3] (2026-12-11; ui.md F-ui-082) show all weapon ranges and show all intel ranges (multifunction.lua's hook). Reforged games
+-- only (`reforgedOnly`); no key in any preset.
+for name, kind in { reforged_weapon_ranges_all = 'weapon', reforged_intel_ranges_all = 'intel' } do
+    keyActions[name] = {
+        action = 'UI_Lua import("/lua/ui/game/multifunction.lua").ReforgedRanges("' .. kind .. '")',
+        category = 'ui',
+        reforgedOnly = true,
+    }
+end

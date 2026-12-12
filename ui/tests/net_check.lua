@@ -1,4 +1,4 @@
--- The two-PC network check (Chris approved, 2026-10-30): one program on each PC, in a window, plays a 2-player game
+-- The two-PC network check (approved 2026-10-30): one program on each PC, in a window, plays a 2-player game
 -- for two minutes over the original's UDP and says PASS or FAIL. One PC hosts, the other joins it by its address:
 --   moho64ui ... --stage frontend --window --lua ui/tests/net_check.lua --game-lua ui/tests/net_check.lua
 --            --log netcheck.log -- /netcheck host

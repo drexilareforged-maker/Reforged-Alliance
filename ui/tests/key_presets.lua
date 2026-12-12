@@ -25,7 +25,7 @@ end
 local community = {
     { 'Alt-R', 'reforged_reclaim_labels' },
     { 'G', 'reforged_distribute_orders' }, { 'Shift-G', 'reforged_distribute_orders_shift' },
-    { 'Tab', 'reforged_context_template_next' }, { 'Shift-Tab', 'reforged_context_template_previous' },
+    { 'Tab', 'reforged_cycle_templates' }, { 'Shift-Tab', 'reforged_context_template_previous' },
     { 'Alt-Period', 'reforged_select_idle_t1_engineer' },
     { 'Ctrl-Alt-F1', 'reforged_notify_settings' }, { 'Shift-F9', 'reforged_quick_load' }, { 'F12', 'reforged_objectives' },
     -- (and the game's own keys it keeps)
@@ -108,10 +108,12 @@ ForkThread(function()
 
     -- 1. the lists
     check("Community: no hotbuild keys", scan('community', community), 0)
-    check("Community: Ctrl-Tab as the game gives it while the templates are not there",
-        orders()['Ctrl-Tab'], actions['reforged_context_template_next'] and nil or 'rem_cam_position')
+    -- (Ctrl-Tab free once the templates key is in the game; the game's own order until then)
+    local ctrlTab = 'rem_cam_position'
+    if actions['reforged_cycle_templates'] then ctrlTab = nil end
+    check("Community: Ctrl-Tab free with the templates key, the game's own without it", orders()['Ctrl-Tab'], ctrlTab)
     check("Community: no action of the game's lost by a key of a feature not there", orders()['Tab'],
-        actions['reforged_context_template_next'] and 'reforged_context_template_next' or 'next_cam_position')
+        actions['reforged_cycle_templates'] and 'reforged_cycle_templates' or 'next_cam_position')
     local hasHotbuild = rawget(HK, 'Presets') and HK.Presets.hotbuild and true or false
     if hasHotbuild then
         local hbFams = scan('hotbuild', hotbuild)
@@ -165,14 +167,14 @@ ForkThread(function()
     HK.SetPreset('community')
     WaitSeconds(0.3)
     local landing = nil
-    for _, e in { { 'reforged_context_template_next', 'Tab' }, { 'reforged_objectives', 'F12' }, { 'reforged_quick_load', 'Shift-F9' } } do
+    for _, e in { { 'reforged_cycle_templates', 'Tab' }, { 'reforged_objectives', 'F12' }, { 'reforged_quick_load', 'Shift-F9' } } do
         if not actions[e[1]] then landing = e break end
     end
     if not landing then
         LOG("TEST note: every action of these keys is in the game: nothing to land")
     else
         local name, key = landing[1], landing[2]
-        local templates = name == 'reforged_context_template_next'
+        local templates = name == 'reforged_cycle_templates'
         local function land()
             keyActions[name] = { action = 'UI_Lua import("/moho64ui/reforged/hotkeys.lua").Last = { landed = "' .. key .. '" }', category = 'orders' }
             HK.Changed()

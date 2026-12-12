@@ -1,5 +1,5 @@
 -- A factory's queue as the construction panel shows it, while orders are given in a LIVE WINDOW (the beats on their
--- own thread): an order shows in the queue at once and stays there; it never goes for a beat and comes back (Chris's
+-- own thread): an order shows in the queue at once and stays there; it never goes for a beat and comes back (the
 -- big test 2026-11-01, item 7: "a light flickering of the unit icon before it enters the queue"). The interface's
 -- copy of the queue dropped the order with the sync of the beat before the order's when that beat had finished on its
 -- thread but its sync was not given yet (ui::NoteIssued, GameSession::SyncsOwed). Headless runs step their beats on

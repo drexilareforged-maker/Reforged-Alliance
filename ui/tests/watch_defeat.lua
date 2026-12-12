@@ -1,4 +1,4 @@
--- Watching on after a defeat, as the original does it (Chris, 2026-11-09). Three armies, each for itself, observing
+-- Watching on after a defeat, as the original does it (by request). Three armies, each for itself, observing
 -- allowed (FAF's lobby sets AllowObservers in every single-player game): the player's commander is destroyed, the
 -- two others play on. FAF's sim then takes the player's command source off every army (ToObserver); nothing changes
 -- the view by itself (the engine's answer to ui 58, read in the exe); a click on an army's name in the score list

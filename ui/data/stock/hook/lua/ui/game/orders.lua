@@ -288,3 +288,303 @@ function ReforgedOrderButtons()
     end
     return out
 end
+
+-- [Q3-ui2] (2026-12-11) The Stop button through /moho64ui/reforged/orderkeys.lua (ui.md F-ui-030): a missile silo with a
+-- missile part-built is paused instead, the missile kept; while S is the soft stop's key a plain click is a soft stop
+-- and a Shift click the Stop. A Vanilla game's button as the game's.
+do
+    local stop = defaultOrdersTable and defaultOrdersTable['RULEUCC_Stop']
+    if stop then
+        local StopBehaviorBefore = stop.behavior
+        stop.behavior = function(self, modifiers)
+            local done = false
+            local ok, why = pcall(function()
+                if import('/moho64ui/reforged/mode.lua').Vanilla() then return end
+                import('/moho64ui/reforged/orderkeys.lua').StopButton(modifiers)
+                done = true
+            end)
+            if not ok then WARN("Reforged stop: " .. tostring(why)) end
+            if done then
+                self:SetCheck(false)
+            else
+                StopBehaviorBefore(self, modifiers)
+            end
+        end
+    end
+end
+
+-- [supcom-fork] Reforged's snipe mode on the Attack button (ours, 2026-12-11; built from the
+-- clean-room notes only). A right click on the Attack button puts the selected units in snipe mode, or takes them out
+-- of it when every one is in it already (/moho64ui/reforged/targeting.lua); a left click stays the Attack order. The
+-- button wears a small red mark while every selected unit is in snipe mode, the game's own question mark while only
+-- some are; its tip tells of the right click. Not in a Vanilla game.
+do
+    local Targeting = '/moho64ui/reforged/targeting.lua'
+    local function Vanilla() return import('/moho64ui/reforged/mode.lua').Vanilla() end
+
+    local attack = defaultOrdersTable.RULEUCC_Attack
+    local AttackBehavior = attack.behavior
+    attack.behavior = function(self, modifiers)
+        if modifiers and modifiers.Right and not Vanilla() then
+            import(Targeting).ToggleSnipe()
+            return
+        end
+        return AttackBehavior(self, modifiers)
+    end
+
+    -- the marks of the button for the units' state ('all', 'mixed', 'none')
+    local function Mark(button, units)
+        if not button or IsDestroyed(button) then return end
+        local state = (not button:IsDisabled()) and import(Targeting).SnipeState(units) or 'none'
+        if not button.ReforgedSnipe then
+            if state == 'none' then return end
+            local red = Bitmap(button)
+            red:SetSolidColor('ffe8262a')
+            red.Width:Set(8)
+            red.Height:Set(8)
+            LayoutHelpers.AtRightTopIn(red, button, 7, 7)
+            red:DisableHitTest()
+            local mixed = Bitmap(button, UIUtil.UIFile('/game/orders-panel/question-mark_bmp.dds'))
+            LayoutHelpers.AtRightTopIn(mixed, button, 3, 6)
+            mixed:DisableHitTest()
+            button.ReforgedSnipe = { red = red, mixed = mixed }
+        end
+        local m = button.ReforgedSnipe
+        if state == 'all' then m.red:Show() else m.red:Hide() end
+        if state == 'mixed' then m.mixed:Show() else m.mixed:Hide() end
+        button.ReforgedSnipeState = state
+    end
+
+    local SetAvailableOrdersBeforeSnipe = SetAvailableOrders
+    function SetAvailableOrders(availableOrders, availableToggles, newSelection)
+        SetAvailableOrdersBeforeSnipe(availableOrders, availableToggles, newSelection)
+        if Vanilla() then return end
+        local ok, why = pcall(function()
+            local button = orderCheckboxMap and orderCheckboxMap.RULEUCC_Attack
+            if not button then return end
+            button._curHelpText = import(Targeting).AttackTip()
+            Mark(button, newSelection)
+        end)
+        if not ok then WARN("Reforged snipe mode: " .. tostring(why)) end
+    end
+
+    -- (the sets change a beat after the order: the marks follow)
+    pcall(function()
+        import(Targeting).SetWatcher('attack button', function()
+            if Vanilla() then return end
+            local button = orderCheckboxMap and orderCheckboxMap.RULEUCC_Attack
+            if button then Mark(button, currentSelection or {}) end
+        end)
+    end)
+
+    -- (for the tests) the Attack button's snipe state as shown: 'all', 'mixed', 'none', or nil without a button; and
+    -- the button itself, to be clicked
+    function ReforgedSnipeShown()
+        local button = orderCheckboxMap and orderCheckboxMap.RULEUCC_Attack
+        return button and (button.ReforgedSnipeState or 'none') or nil
+    end
+    function ReforgedAttackButtonForTests()
+        return orderCheckboxMap and orderCheckboxMap.RULEUCC_Attack or nil
+    end
+end
+
+-- [supcom-fork] Reforged's support units spread over the selection (ours, 2026-12-11; built
+-- from the clean-room notes only): a right click on the Assist button gives each selected shield, stealth field and
+-- scout a share of the rest of the selection to guard, then leaves only those selected
+-- (/moho64ui/reforged/distribute.lua); a left click stays the Assist order. The button's tip tells of the right click.
+-- Not in a Vanilla game.
+do
+    local Distribute = '/moho64ui/reforged/distribute.lua'
+    local function Vanilla() return import('/moho64ui/reforged/mode.lua').Vanilla() end
+
+    local guard = defaultOrdersTable.RULEUCC_Guard
+    local GuardBehavior = guard.behavior
+    guard.behavior = function(self, modifiers)
+        if modifiers and modifiers.Right and not Vanilla() then
+            import(Distribute).DistributeAssisters()
+            return
+        end
+        return GuardBehavior(self, modifiers)
+    end
+
+    local SetAvailableOrdersBeforeAssisters = SetAvailableOrders
+    function SetAvailableOrders(availableOrders, availableToggles, newSelection)
+        SetAvailableOrdersBeforeAssisters(availableOrders, availableToggles, newSelection)
+        if Vanilla() then return end
+        local ok, why = pcall(function()
+            local button = orderCheckboxMap and orderCheckboxMap.RULEUCC_Guard
+            if button then button._curHelpText = import(Distribute).GuardTip() end
+        end)
+        if not ok then WARN("Reforged assisters: " .. tostring(why)) end
+    end
+
+    -- (for the tests) the Assist button, to be clicked
+    function ReforgedGuardButtonForTests()
+        return orderCheckboxMap and orderCheckboxMap.RULEUCC_Guard or nil
+    end
+end
+
+-- [supcom-fork] (2026-12-11, builder fact) A carrier's auto-deploy (clean-room F-sim-377): a right click on the deploy
+-- button of a selection holding carriers turns their auto-deploy on or off (/moho64ui/reforged/mobilefactories.lua);
+-- the left click, and any click for other units, does what the game's does. Not in a Vanilla game.
+do
+    local order = defaultOrdersTable and defaultOrdersTable.RULEUCC_Transport
+    local TransportBefore = order and order.behavior
+    if TransportBefore then
+        order.behavior = function(self, modifiers)
+            if modifiers and modifiers.Right then
+                local ok, done = pcall(function()
+                    return import('/moho64ui/reforged/mobilefactories.lua').ToggleAutoDeploy(currentSelection)
+                end)
+                if not ok then WARN("Reforged auto-deploy: " .. tostring(done)) end
+                if ok and done then
+                    self:SetCheck(false)
+                    return
+                end
+            end
+            return TransportBefore(self, modifiers)
+        end
+    end
+end
+
+-- [supcom-fork] (2026-12-11, builder fact) Mobile factories (clean-room F-sim-374): a selection of mobile factories
+-- with their factory modules gets a button that selects the modules (their build queue, rally point and orders); a
+-- selection of factory modules one that selects their units (/moho64ui/reforged/mobilefactories.lua, Others). It
+-- takes slot 12 when free, else the first free one of the panel's second half, and stays out when that half is full.
+-- Not in a Vanilla game.
+do
+    local Key = 'ReforgedSelectOther'
+    local MF = '/moho64ui/reforged/mobilefactories.lua'
+
+    defaultOrdersTable[Key] = {
+        helpText = 'reforged_select_factory',
+        bitmapId = 'production',
+        preferredSlot = 12,
+        behavior = function(self, modifiers)
+            self:SetCheck(false)
+            local ok, others = pcall(function() return import(MF).Others(currentSelection) end)
+            if ok and others and others[1] then SelectUnits(others) end
+        end,
+    }
+
+    -- room for one more button in the panel's second half, after the game's own
+    local function Fits(availableOrders, availableToggles, selection)
+        local alt = 0
+        for i = 1, table.getn(availableOrders) do
+            local o = availableOrders[i]
+            if defaultOrdersTable[o] and not commonOrders[o] then alt = alt + 1 end
+        end
+        for i = 1, table.getn(availableToggles) do
+            local t = availableToggles[i]
+            if defaultOrdersTable[t] and not commonOrders[t] then alt = alt + 1 end
+        end
+        local extra = ReforgedExtraButtons
+        if extra then alt = alt + extra(selection) end
+        return alt + 1 <= numSlots - firstAltSlot + 1
+    end
+
+    local SetAvailableOrdersBeforeMobileFactories = SetAvailableOrders
+    function SetAvailableOrders(availableOrders, availableToggles, newSelection)
+        local orders = availableOrders
+        local ok, why = pcall(function()
+            local others, kind = import(MF).Others(newSelection)
+            if not others or not Fits(availableOrders or {}, availableToggles or {}, newSelection or {}) then return end
+            defaultOrdersTable[Key].helpText = kind == 'unit' and 'reforged_select_unit' or 'reforged_select_factory'
+            orders = {}
+            for i = 1, table.getn(availableOrders) do orders[i] = availableOrders[i] end
+            table.insert(orders, Key)
+        end)
+        if not ok then WARN("Reforged mobile factories: the select button: " .. tostring(why)) end
+        return SetAvailableOrdersBeforeMobileFactories(orders, availableToggles, newSelection)
+    end
+
+    -- (for the tests) the button as the panel has it now, or nil
+    function ReforgedSelectOtherButton()
+        return orderCheckboxMap and orderCheckboxMap[Key] or nil
+    end
+end
+
+-- [Q3-ui2] (2026-12-11) Reforged's automatic overcharge button (ours, from clean-room F-sim-214): a selection that holds a
+-- commander with the second overcharge weapon (the four commanders, and the Seraphim support commander once it has its
+-- Overcharge enhancement) gets one more button in the panel's second half, the game's own Overcharge picture with the
+-- word Auto on it. A click turns the automatic overcharge on for the selected units that have it, or off when every one is
+-- on (/moho64ui/reforged/autooc.lua); the button is pressed while every one of them is on, as the simulation says
+-- (Sync.ReforgedAutoOC, our hook of /lua/UserSync.lua). It comes before the attack-move and drone buttons when the
+-- panel's second half has room for only some of them. Not in a Vanilla game.
+do
+    local Key = 'ReforgedAutoOvercharge'
+    local AutoOC = '/moho64ui/reforged/autooc.lua'
+
+    local function Behavior(self, modifiers)
+        local want = import(AutoOC).Toggle()
+        self:SetCheck(want == true)
+    end
+
+    defaultOrdersTable[Key] = {
+        helpText = 'reforged_auto_overcharge',
+        bitmapId = 'overcharge',
+        preferredSlot = 10,
+        behavior = Behavior,
+    }
+
+    local function Fits(availableOrders, availableToggles, selection)
+        if SessionIsReplay() or not import(AutoOC).ShowsButton(selection) then return false end
+        local alt = 0
+        for i = 1, table.getn(availableOrders) do
+            local o = availableOrders[i]
+            if defaultOrdersTable[o] and not commonOrders[o] then alt = alt + 1 end
+        end
+        for i = 1, table.getn(availableToggles) do
+            local t = availableToggles[i]
+            if defaultOrdersTable[t] and not commonOrders[t] then alt = alt + 1 end
+        end
+        return alt + ReforgedExtraButtons(selection) + 1 <= numSlots - firstAltSlot + 1
+    end
+
+    local function Paint(selection)
+        local button = orderCheckboxMap and orderCheckboxMap[Key]
+        if button and not IsDestroyed(button) then
+            button:SetCheck(import(AutoOC).StateOf(selection) == 'all')
+        end
+    end
+
+    local SetAvailableOrdersBeforeAutoOC = SetAvailableOrders
+    function SetAvailableOrders(availableOrders, availableToggles, newSelection)
+        local orders = availableOrders
+        local ok, fits = pcall(Fits, availableOrders or {}, availableToggles or {}, newSelection or {})
+        if ok and fits and import('/moho64ui/reforged/mode.lua').Vanilla() then fits = false end
+        if ok and fits then
+            orders = {}
+            for i = 1, table.getn(availableOrders) do orders[i] = availableOrders[i] end
+            table.insert(orders, Key)
+        elseif not ok then
+            WARN("Reforged: the automatic overcharge button: " .. tostring(fits))
+        end
+        SetAvailableOrdersBeforeAutoOC(orders, availableToggles, newSelection)
+        local button = orderCheckboxMap and orderCheckboxMap[Key]
+        if button then
+            local label = UIUtil.CreateText(button, "Auto", 10, UIUtil.bodyFont)
+            label:SetColor('ffe8f0ff')
+            label:SetDropShadow(true)
+            label:DisableHitTest()
+            LayoutHelpers.AtHorizontalCenterIn(label, button)
+            LayoutHelpers.AtBottomIn(label, button, 4)
+            button.ReforgedLabel = label
+            local ok2, why = pcall(Paint, newSelection or {})
+            if not ok2 then WARN("Reforged: the automatic overcharge button: " .. tostring(why)) end
+        end
+    end
+
+    -- (the simulation's word comes a beat after the click: the button follows it)
+    pcall(function()
+        import(AutoOC).SetWatcher('order button', function()
+            if import('/moho64ui/reforged/mode.lua').Vanilla() then return end
+            Paint(currentSelection or {})
+        end)
+    end)
+
+    -- (for the tests) the button as the panel has it now, or nil
+    function ReforgedAutoOverchargeButton()
+        return orderCheckboxMap and orderCheckboxMap[Key] or nil
+    end
+end

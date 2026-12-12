@@ -213,7 +213,7 @@ moho64ui_Key("k", "Shift Ctrl")
 check("IN_RemoveKeyMapTable unbinds the table's keys", table.concat(keyRan, " "), "f5true csk csk")
 ConExecute("UI_Lua table.insert(keyRan, 'console')")
 check("ConExecute runs a console command", keyRan[4], "console")
--- mouse buttons 4 and 5 (ours, Chris 2026-11-13): keys with Windows' codes 5 and 6, which the game's own key names
+-- mouse buttons 4 and 5 (ours, by request): keys with Windows' codes 5 and 6, which the game's own key names
 -- call XButton1 and XButton2, so a binding can name them (the window sends them so: app/window.cpp)
 IN_AddKeyMapTable({
     ["XButton1"] = {action = "UI_Lua table.insert(keyRan, 'x1')"},

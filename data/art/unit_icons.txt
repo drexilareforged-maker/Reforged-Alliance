@@ -1,0 +1,33 @@
+# Reforged's own units drawn in the interface with a build icon of the original game's (src/script/mount.cpp
+# MountUnitIcons; the units: data/fixes-stock/rules/11-new-units.lua). A line: <our id> <the id whose icon it shows>.
+ral0311 ual0205
+rel0311 uel0205
+rrl0311 url0205
+rsl0311 xsl0205
+rrl0312 xrl0002
+# The ready-fitted support commanders (their rules: data/fixes-stock/rules/30-presets.lua) show the plain one's icon.
+ual0301_rf_combat ual0301
+ual0301_rf_eco ual0301
+ual0301_rf_engineer ual0301
+ual0301_rf_heavy ual0301
+ual0301_rf_regen ual0301
+ual0301_rf_shield ual0301
+uel0301_rf_bubble uel0301
+uel0301_rf_combat uel0301
+uel0301_rf_eco uel0301
+uel0301_rf_engineer uel0301
+uel0301_rf_heavy uel0301
+uel0301_rf_intel uel0301
+url0301_rf_antiair url0301
+url0301_rf_cloak url0301
+url0301_rf_combat url0301
+url0301_rf_eco url0301
+url0301_rf_engineer url0301
+url0301_rf_heavy url0301
+url0301_rf_stealth url0301
+xsl0301_rf_advanced xsl0301
+xsl0301_rf_combat xsl0301
+xsl0301_rf_engineer xsl0301
+xsl0301_rf_heavy xsl0301
+xsl0301_rf_missile xsl0301
+xsl0301_rf_regen xsl0301

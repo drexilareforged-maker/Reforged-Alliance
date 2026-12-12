@@ -36,7 +36,7 @@ function RemasterEndPreview()
     RemasterPreviewed = {}
 end
 
--- The Remastered Preset (2026-10-17: "yes that works for me so lets add it"): the new looks below set
+-- The Remastered Preset (requested: "yes that works for me so lets add it"): the new looks below set
 -- together, as the game's own Fidelity Presets set its settings (optionslogic.SetValue while the dialog is
 -- open; each can still be changed after; Custom leaves them as they are). Off is the original game's look
 -- whole. What each level turns on is a first proposal, to be set by the renderer's measured costs (his request
@@ -246,7 +246,7 @@ local looks = {
         },
     },
     {
-        -- (the rule: every new look is a player's option, the original's way included. The
+        -- (The rule: every new look is a player's option, the original's way included. The
         -- renderer's whole look at once: lighting, sky, water, ground shading, unit shaders, glow,
         -- the build look; effects, tracers, the day, weather, map edge and rich ground stay apart.)
         title = "Look",
@@ -710,7 +710,7 @@ local looks = {
         },
     },
     {
-        -- the renderer's World::lampsTeamColour (its request 50; 2026-10-28): not a quality step, so in no preset
+        -- the renderer's World::lampsTeamColour (its request 50;, by request): not a quality step, so in no preset
         title = "Unit Glow Colour",
         key = 'remaster_lamp_colour',
         tip = "The faint glow of the units' own lights: in their army's colour, or in their faction's own (UEF blue whatever colour you play). Headlights and the rest keep their colours.",
@@ -758,7 +758,7 @@ local looks = {
         },
     },
     {
-        -- the renderer's HotMetal::softScorch (render 5d77cf6; the remastered look the default, the old one kept)
+        -- the renderer's HotMetal::softScorch (render 5d77cf6; requested: the remastered look the default, the old one kept)
         title = "Scorch Glow",
         key = 'remaster_scorch',
         tip = "A fresh scorch where a unit died, while its metal is still hot: Soft, a deep-red bed with bright cracks; Bright, the earlier orange-hot sheet. Needs Battle Effects on.",
@@ -773,7 +773,7 @@ local looks = {
         },
     },
     -- The renderer's looks from the big test (2026-11-01; render/world.h): each on by default, the earlier look kept
-    -- as Off (new looks are player options); in the preset levels by their costs (remasterPresets above).
+    -- as Off (requested: new looks are player options); in the preset levels by their costs (remasterPresets above).
     -- (ui/user/user_state.h LookSettings has which field of the world each sets.)
     {
         -- the renderer's Ocean::glitter
@@ -806,7 +806,7 @@ local looks = {
         },
     },
     {
-        -- the renderer's World::unitDetail (render 5ee436a; a factory's side 'feels too low res')
+        -- the renderer's World::unitDetail (render 5ee436a; requested: a factory's side 'feels too low res')
         title = "Close-up Detail",
         key = 'remaster_unit_detail',
         tip = "A fine grain in remastered units' paint and relief, seen only at the nearest zoom where their textures are magnified; none at play zoom. Off: as before.",
@@ -836,7 +836,7 @@ local looks = {
         },
     },
     {
-        -- ours as an option (2026-11-17): the renderer's WorldPicture::SetStrongWaterMirror (render 507b42ca; the answer to
+        -- ours as an option (2026-11-17): the renderer's WorldPicture::SetStrongWaterMirror (render 507b42ca; the user to
         -- the renderer: "Yes, default on"); off = the mirror as the remaster drew it before; set by no preset level
         title = "Land Mirrored in Water",
         key = 'remaster_land_mirror',
@@ -1063,7 +1063,7 @@ for _, item in {
     table.insert(looks, item)
 end
 
--- Ray Tracing's default (2026-10-18: every look on at its highest): On where the card can ray trace; where it
+-- Ray Tracing's default (requested: every look on at its highest): On where the card can ray trace; where it
 -- cannot, its one state, Off. Asked when it is read, as its states are (the card is known once a picture opened).
 for _, item in looks do
     if item.key == 'remaster_ray_tracing' then
@@ -1074,7 +1074,7 @@ for _, item in looks do
     end
 end
 
--- The Remastered tab (2026-11-08: the Video tab "getting kinda big ... keep the same theme/look"; the layout:
+-- The Remastered tab (requested: the Video tab "getting kinda big ... keep the same theme/look"; the layout:
 -- docs/ui-options-layout.md, its recommendation (a)): the looks above in sections under the game's own header rows (FAF's
 -- Gameplay and Interface tabs have them). The Preset comes first (2026-11-11, the review's 4.2 item 11: the one
 -- control that sets all the rest stood ten rows down), then from the screen down to the picture's finish. Display &
@@ -1174,7 +1174,7 @@ function RemasterShowOptionsTab(key)
     end)
 end
 
--- Colour Vision (ours, the Interface tab; 2026-10-23): the armies' colours, where the player sees them, from a
+-- Colour Vision (ours, the Interface tab;, by request): the armies' colours, where the player sees them, from a
 -- palette that stays apart for a kind of colour blindness (the host's GetArmiesTable colours, a unit's teamColor, the
 -- strategic icons and the minimap; ui/user/session_bindings.cpp, ColorVisionColor, has the palettes and their source).
 -- Off is the original's colours. Only what is seen: the simulation keeps its army colours (a marker ping still sends the
@@ -1221,7 +1221,7 @@ table.insert(options.ui.items, {
     },
 })
 
--- The original's path preview, which it has and never shows (2026-10-23: "try it first ... I want to see it in
+-- The original's path preview, which it has and never shows (requested: "try it first ... I want to see it in
 -- action first"): while Shift is held, with the order lines, a line with an arrowhead from the largest selected unit
 -- (from its last order) to the place under the mouse, in the colour of the order a click there would give. The exe
 -- draws it when its console variable ui_DrawPathPreview is on, which nothing sets (ui/user/user_units.cpp
@@ -1243,30 +1243,13 @@ table.insert(options.ui.items, {
     },
 })
 
--- Score Screen Extras (ours; 2026-11-07, the post-game report): on the score screen's graphs, the game's moments
--- (the replay timeline's markers, a commander killed, an experimental, a nuke, the game's end) and a strip of the
--- fighting; "Army Value (Mass)" in the list of graphs; the Kill Stats chart's ACU column counting kills (FAF's shows
--- the commanders built). Read when a graph or chart is made (ui/data/hook/lua/ui/dialogs/hotstats.lua). On at first, as
--- every remastered addition (2026-10-18); Off: FAF's score screen as it is.
-table.insert(options.ui.items, {
-    title = "Score Screen Extras",
-    key = 'remaster_score_extras',
-    tip = "On the score screen after a game: the game's big moments (a commander killed, an experimental finished or lost, a nuke, an army defeated) marked on the graphs, with a strip of how much fighting there was, and an Army Value graph. Off: the game's own score screen.",
-    type = 'toggle',
-    default = 1,
-    set = function(key, value, startup) end,
-    custom = {
-        states = {
-            { text = "<LOC _Off>", key = 0 },
-            { text = "<LOC _On>", key = 1 },
-        },
-    },
-})
+-- [no-dead-row] (2026-12-11) No "Score Screen Extras" row: nothing on the original game's score screen read it, so
+-- it changed nothing. It comes back with the score screen's own graphs, wired to our code.
 
 -- (2026-12-05: the Key Bindings import from another game client's profile is left out of Reforged, by request:
 -- no code of M28 or FAF used or named)
 
--- What plays behind the main menu (the flight was approved on 2026-11-08: docs/ui-menuflight.md; the ui chat's lead
+-- What plays behind the main menu (approved the flight on 2026-11-08: docs/ui-menuflight.md; the ui chat's lead
 -- put both here, on the Interface tab, until the Remaster options are laid out anew): the live flight over a staged
 -- battle on Seton's Clutch Remastered (the default; without that map: Dusk), the evening flight over the stock map as
 -- before, or one still picture. Live: the main menu changes at once. And the battle's sound: none (the original's menu
@@ -1319,7 +1302,7 @@ table.insert(options.ui.items, {
 })
 
 -- The game's own graphics settings drive the renderer (Fidelity, Shadow Fidelity, Anti-Aliasing,
--- Level Of Detail, Texture Detail; ui/user/keymap.cpp) and mean what they say (2026-10-15), so a player
+-- Level Of Detail, Texture Detail; ui/user/keymap.cpp) and mean what they say (by request), so a player
 -- who has never chosen starts at the full look: their defaults are raised to the highest. The
 -- anti-aliasing choices are the renderer's (Off, 2, 4).
 -- Options the remastered picture does its own way are left out of the menu (the renderer's answer
@@ -1461,7 +1444,12 @@ do
     table.insert(items, Toggle("Score Board", 'reforged_score_board',
         "Under the score panel: your own and your allies' mass and energy income, units, army value and kills (every army's for an observer and in a replay). Enemies show only their score, above."))
     table.insert(items, Toggle("Economy Panel", 'reforged_economy_panel',
-        "Under the economy bar: your mass extractors by tier, how many are upgrading, and buttons that upgrade every idle tech 1 or tech 2 extractor at once."))
+        "Under the economy bar: your mass extractors by tier, how many are upgrading, and buttons that upgrade idle tech 1 or tech 2 extractors: one a click, five with Shift and a click, the nearest to your commander first, and only while your spare mass and energy can carry the upgrade."))
+    -- ([ui3] 2026-12-11, F-ui-062) the mass fabricator panel; not offered in a Vanilla game
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        table.insert(items, Toggle("Fabricator Panel", 'reforged_fabricator_panel',
+            "At the top of the screen while you have a mass fabricator: how many run and how many are switched off, the energy they would all draw, what they draw now and the mass they make. The arrow under it hides it; drag it with the middle mouse button to move it. Also a key in Key Bindings."))
+    end
     table.insert(items, Toggle("Stall Warning", 'reforged_stall_warning',
         "A sound and a note when mass or energy runs out while more is wanted than comes in (at most every 15 seconds)."))
     table.insert(items, Toggle("Notify", 'reforged_notify',
@@ -1469,7 +1457,17 @@ do
     table.insert(items, Toggle("Map Painting", 'reforged_map_paint',
         "Hold Ctrl and Alt and drag with the right mouse button to draw on the map: your allies see it, and so does the replay. Ctrl, Alt and a right click wipes your drawings. Off: you draw nothing and see nobody's."))
     table.insert(items, Toggle("Hotkey Labels", 'reforged_hotkey_labels',
-        "Each order button shows the key that gives its order, and each build icon its hotbuild key (from the Hotkey Preset and your own keys: press it again for the next tier), from your key bindings."))
+        "Each order button shows the key that gives its order, and each build icon its hotbuild key (from the Hotkey Preset and your own keys: press it again for the next tier), from your key bindings.",
+        -- ([ui-58 follow-up] 2026-12-11) shown or taken off at once, not at the next selection: the labels made again
+        -- once the value is saved (`set` runs before that; /moho64ui/reforged/hotkeys.lua RefreshLabels)
+        function(key, value, startup)
+            if startup then return end
+            ForkThread(function()
+                WaitSeconds(0.1)
+                local ok, why = pcall(function() import('/moho64ui/reforged/hotkeys.lua').RefreshLabels() end)
+                if not ok then WARN("Reforged: the hotkey labels: " .. tostring(why)) end
+            end)
+        end))
     -- (2026-12-09, a long-time player: single keys, presets and keys of one's own; /moho64ui/reforged/hotkeys.lua.
     -- `set` runs before the options are saved, so the value goes in; at the program's start it is only noted. Not
     -- offered in a Vanilla game: each game has a state of its own, which reads this file anew)
@@ -1477,7 +1475,7 @@ do
     if reforgedHotkeys then table.insert(items, {
         title = "Hotkey Preset",
         key = 'reforged_hotkeys',
-        tip = "Which keys build. Original: the game's own keys, no hotbuild. Community: the game's own keys as the community version of the game revised them (Alt-R reclaim labels, G spread orders), no hotbuild. Reforged (Alt): Alt and a letter builds (Alt-E an extractor). Reforged (single key): the letter alone builds while the selection can build something of its family (E an extractor, at a factory E an engineer), and gives its order otherwise; Alt and the letter always gives the order (Alt-E Reclaim). Hotbuild: the classic hotbuild keyboard (W factory, S extractor, F power, M upgrade...; at a factory the rows are tech 1, 2 and 3), Q Patrol, A Reclaim, Z Repeat build, Tab Pause, Esc Stop. Key Bindings (F1) shows every key and lets you put any of them on any key. Reforged games only: a Vanilla game keeps the game's own keys.",
+        tip = "Which keys build. Original: the game's own keys, no hotbuild. Community: the game's own keys as the community version of the game revised them (Alt-R reclaim labels, G spread orders), no hotbuild. Reforged (Alt): Alt and a letter builds (Alt-E an extractor). Reforged (single key): the letter alone builds while the selection can build something of its family (E an extractor, at a factory E an engineer), and gives its order otherwise; Alt and the letter always gives the order (Alt-E Reclaim). Hotbuild: the classic hotbuild keyboard (W factory, S extractor, F power, M upgrade...; at a factory the rows are tech 1, 2 and 3), Q Patrol, A Reclaim, Z Repeat build, Tab Pause, Esc Stop. Alternative hotbuild: the community's other hotbuild keyboard (Z factory, X extractor, C power, G point defense or the selected buildings' upgrade...; at a factory each letter a role, the highest tier first), W Move, R Attack, Q Reclaim, T Repair, Esc Stop, Tab Pause. Key Bindings (F1) shows every key and lets you put any of them on any key. Reforged games only: a Vanilla game keeps the game's own keys.",
         type = 'toggle',
         default = 'alt',
         set = function(key, value, startup)
@@ -1493,6 +1491,8 @@ do
                 { text = "Reforged (single key)", key = 'single' },
                 -- ([hotbuild layout] 2026-12-10: the classic hotbuild keyboard, /moho64ui/reforged/hotkeys.lua)
                 { text = "Hotbuild", key = 'hotbuild' },
+                -- ([Q3-ui2] 2026-12-11: the community's alternative hotbuild keyboard, /moho64ui/reforged/hotkeys.lua)
+                { text = "Alternative hotbuild", key = 'alternative' },
             },
         },
     }) end
@@ -1582,6 +1582,78 @@ do
             },
         },
     })
+    -- ([selectthreshold] 2026-12-11, a player's report on ui-56: "Units often fail to be selected". How many pixels from
+    -- a unit's box a click still selects it: for play, while the reclaim order is chosen, in a replay. Reforged games
+    -- only: /moho64ui/reforged/selectthreshold.lua applies the one that counts at each game's start and as the
+    -- command mode changes, and lets a click slip twice that far; a Vanilla game keeps the engine's own 10 and no
+    -- slip. `set` gets the value before it is saved.)
+    for _, row in {
+        { "Selection Threshold", 'reforged_select_threshold', 10, 40,
+          "How many pixels from a unit a click still selects it. Higher makes units easier to click, most on big screens; among several in reach the one nearest the mouse is chosen. A click whose mouse moves a little while the button is down (up to twice this) and boxes no unit still selects where it was pressed. Reforged games only." },
+        { "Reclaim Selection Threshold", 'reforged_select_threshold_reclaim', 10, 40,
+          "The same while the reclaim order is chosen: how many pixels from a unit or wreck the click still takes it. Reforged games only." },
+        { "Replay Selection Threshold", 'reforged_select_threshold_replay', 20, 80,
+          "The same while watching a replay. Reforged games only." },
+    } do
+        local title, key, default, max, tip = row[1], row[2], row[3], row[4], row[5]
+        table.insert(items, {
+            title = title, key = key, tip = tip, type = 'slider', default = default,
+            set = function(key, value, startup)
+                if startup then return end
+                local ok, why = pcall(function() import('/moho64ui/reforged/selectthreshold.lua').Apply(key, value) end)
+                if not ok then WARN("Selection threshold: " .. tostring(why)) end
+            end,
+            custom = { min = 8, max = max, inc = 2 },
+        })
+    end
+end
+
+-- [cmdring] (ours, 2026-12-11) Commander Highlight, in the Interface tab under the Reforged rows: a gold ring of our own
+-- drawing around every commander's strategic icon, own and enemy (support commanders keep the plain icon they share
+-- with it: the engine tells them apart by category, render/icons.cpp), and with "Icon and Ground" a gold ring on the
+-- ground under a commander seen close up. The engine's console variable ui_CommanderHighlight; at each game's start
+-- the gamemain.lua hook sets it again (Off in a Vanilla game).
+do
+    table.insert(options.ui.items, {
+        title = "Commander Highlight",
+        key = 'reforged_commander_highlight',
+        tip = "A gold ring around every commander's strategic icon, yours and the enemy's, so the commander stands out from support commanders, which keep the plain icon. Icon and Ground: also a gold ring on the ground under a commander seen close up. Reforged games only.",
+        type = 'toggle',
+        default = 1,
+        set = function(key, value, startup)
+            local vanilla = false
+            pcall(function() vanilla = import('/moho64ui/reforged/mode.lua').Vanilla() end)
+            if vanilla or (value ~= 0 and value ~= 1 and value ~= 2) then value = vanilla and 0 or 1 end
+            ConExecute("ui_CommanderHighlight " .. tostring(value))
+        end,
+        custom = {
+            states = {
+                { text = "<LOC _Off>", key = 0 },
+                { text = "Icon", key = 1 },
+                { text = "Icon and Ground", key = 2 },
+            },
+        },
+    })
+end
+
+-- [supcom-fork] Ctrl-Assist Copies Orders (ours, 2026-12-11; /moho64ui/reforged/distribute.lua, our commandmode.lua
+-- hook): engineers told to assist one of your engineers while Ctrl is held copy its orders instead. Off at first.
+do
+    table.insert(options.ui.items, {
+        title = "Ctrl-Assist Copies Orders",
+        key = 'reforged_ctrl_assist_copy',
+        tip = "Engineers told to assist one of your engineers while Ctrl is held copy its orders instead (their own orders are cleared first). Engineers and Select: the engineer copied is added to the selection too. Reforged games only.",
+        type = 'toggle',
+        default = 0,
+        set = function(key, value, startup) end,
+        custom = {
+            states = {
+                { text = "<LOC _Off>", key = 0 },
+                { text = "Engineers", key = 1 },
+                { text = "Engineers and Select", key = 2 },
+            },
+        },
+    })
 end
 
 -- [fatboychoice] (ours, 2026-12-09, game ui-51; requested: the Fatboy's community model made each player's own choice, the
@@ -1618,6 +1690,229 @@ do
     end
 end
 
+-- [cmd] (2026-12-11, task AQ item 4) Ring-building's choices on the Gameplay tab (/moho64ui/reforged/ring.lua): what an
+-- assist order or the cap key puts round an extractor, a radar or artillery. Not offered in a Vanilla game, which has
+-- no ring-building. Placed before the tips block below so their tips reach the dialog.
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local ok, rows = pcall(function() return import('/moho64ui/reforged/ring.lua').OptionRows() end)
+        if ok and rows then
+            table.insert(options.gameplay.items, Header("Reforged: Ring-Building"))
+            for _, row in rows do table.insert(options.gameplay.items, row) end
+        else
+            WARN("Reforged ring-building: options: " .. tostring(rows))
+        end
+    end
+end
+
+-- [Q3-ui2] (2026-12-11) Rows of the community's Options (ui.md Appendix A) for the keys of Q3-ui2, in a block of their
+-- own: under a header in the Interface tab, the hotbuild cycle's (F-ui-017: /moho64ui/reforged/hotbuild.lua and
+-- hbpreview.lua read them when a key is pressed); under headers in the Gameplay tab, the control groups' (F-ui-022:
+-- our selection.lua hook) and the commands' (F-ui-042: orderkeys.lua). Not offered in a Vanilla game, which has none
+-- of them.
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local ui = options.ui.items
+        table.insert(ui, Header("Hotbuild"))
+        table.insert(ui, {
+            title = "Enable Cycle Preview for Hotbuild",
+            key = 'reforged_hotbuild_preview',
+            tip = "After a hotbuild key, a row of what it can build, with the current choice lit, at three quarters of the screen's height; a factory choosing among several units keeps it up until the choosing ends.",
+            type = 'toggle',
+            default = 1,
+            set = function(key, value, startup) end,
+            custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
+        })
+        table.insert(ui, {
+            title = "Cycle Reset Time (ms)",
+            key = 'reforged_hotbuild_cycle_ms',
+            tip = "How long after a hotbuild key the same key picks the next choice; after that it starts at the first again. The preview shows for half of it, then fades over the other half.",
+            type = 'slider',
+            default = 1100,
+            set = function(key, value, startup) end,
+            custom = { min = 100, max = 5000, inc = 100 },
+        })
+        local gameplay = options.gameplay.items
+        -- (the Gameplay tab's Control groups: our hook of /lua/ui/game/selection.lua reads them at each recall and
+        -- when a group is made)
+        local offOn = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } }
+        table.insert(gameplay, Header("Control groups"))
+        table.insert(gameplay, {
+            title = "Steal from other control groups",
+            key = 'reforged_group_steal',
+            tip = "A unit put in a control group leaves every other group, so each unit is in one group at most.",
+            type = 'toggle', default = 0, set = function(key, value, startup) end,
+            custom = { states = offOn },
+        })
+        table.insert(gameplay, {
+            title = "Add to factory control group",
+            key = 'reforged_group_factory_add',
+            tip = "Units built by a factory in a control group join that group. (A grouped building's upgrade always joins its groups.)",
+            type = 'toggle', default = 0, set = function(key, value, startup) end,
+            custom = { states = offOn },
+        })
+        table.insert(gameplay, {
+            title = "Double tap control group behavior",
+            key = 'reforged_group_tap',
+            tip = "A group recalled twice quickly: what the camera does. Its turn is put back to north up.",
+            type = 'toggle', default = 'zoom', set = function(key, value, startup) end,
+            custom = { states = {
+                { text = "Do nothing", key = 'none' },
+                { text = "Move only", key = 'move' },
+                { text = "Move, zoom out only", key = 'zoomout' },
+                { text = "Move and zoom", key = 'zoom' },
+            } },
+        })
+        table.insert(gameplay, {
+            title = "Double tap control group decay (in ms)",
+            key = 'reforged_group_tap_ms',
+            tip = "How quickly the second recall of a group must follow the first to count as a double tap.",
+            type = 'slider', default = 1000, set = function(key, value, startup) end,
+            custom = { min = 100, max = 2000, inc = 10 },
+        })
+        -- (the Gameplay tab's Commands: /moho64ui/reforged/orderkeys.lua reads it at each right click and every frame)
+        table.insert(gameplay, Header("Commands"))
+        table.insert(gameplay, {
+            title = "Hold alt to force attack move",
+            key = 'reforged_alt_attack_move',
+            tip = "While Alt is held (without Ctrl) with units selected, the cursor is the attack-move's and a right click gives an attack-move wherever it lands, on a unit too. Off: Alt and a right click on the ground is an attack-move, on a unit the unit's own order.",
+            type = 'toggle',
+            default = 0,
+            set = function(key, value, startup) end,
+            custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
+        })
+    end
+end
+
+-- [ui3] (ours, 2026-12-11; Q3-ui3, F-ui-060) The reclaim labels' rows (/moho64ui/reforged/reclaimlabels.lua, read
+-- there each time the labels are worked out), in the Interface tab after Map Painting: whether nearby labels share one
+-- (their sum) once the camera is farther out than a zoom of its own, and how much bigger a label grows with its mass.
+do
+    local items = options.ui.items
+    local at = table.getn(items) + 1
+    for i, item in items do
+        if item.key == 'reforged_map_paint' then at = i + 1 break end
+    end
+    local rows = {
+        {
+            title = "Combine Nearby Reclaim Labels",
+            key = 'reforged_reclaim_combine',
+            tip = "Reclaim labels (Ctrl and Shift held, or the Reclaim Labels key): labels close together share one with their sum once the camera is farther out than the zoom below. Off: every wreck, rock and tree has its own (the biggest thousand).",
+            type = 'toggle', default = 1,
+            set = function(key, value, startup) end,
+            custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
+        },
+        {
+            title = "Combine Reclaim Labels From Zoom",
+            key = 'reforged_reclaim_combine_zoom',
+            tip = "How far out the camera must be before nearby reclaim labels share one. At 150, the farthest a reclaim order is taken from, a label closer in always marks something you can reclaim.",
+            type = 'slider', default = 150,
+            set = function(key, value, startup) end,
+            custom = { min = 150, max = 600, inc = 10 },
+        },
+        {
+            title = "Reclaim Label Size by Value",
+            key = 'reforged_reclaim_size',
+            tip = "How much bigger a reclaim label grows with the mass it shows (up to two and a half times). 0: every label the same size.",
+            type = 'slider', default = 10,
+            set = function(key, value, startup) end,
+            custom = { min = 0, max = 100, inc = 5 },
+        },
+    }
+    for i, row in rows do table.insert(items, at + i - 1, row) end
+end
+
+-- [ui3] (ours, 2026-12-11; Q3-ui3, F-ui-068 and F-ui-069) Notify's other rows, in the Interface tab under Notify
+-- (/moho64ui/reforged/notify.lua reads them as each note comes): the allies' constructions it tells of, and the labels
+-- over allied commanders while they upgrade. Not offered in a Vanilla game, which has no Notify (each game has a state
+-- of its own, which reads this file anew).
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local function Toggle(title, key, default, tip)
+            return {
+                title = title, key = key, tip = tip, type = 'toggle', default = default,
+                set = function(key, value, startup) end,
+                custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
+            }
+        end
+        local items = options.ui.items
+        local at = table.getn(items) + 1
+        for i, item in items do
+            if item.key == 'reforged_notify' then at = i + 1 break end
+        end
+        local rows = {
+            Toggle("Notify Experimentals", 'reforged_notify_experimentals', 0,
+                "A note when an ally starts building an experimental (once for each kind, until it is given up)."),
+            Toggle("Notify Tech", 'reforged_notify_tech', 0,
+                "A note when an ally starts upgrading a factory to tech 2 or tech 3 (once for each kind of factory)."),
+            Toggle("Notify Other", 'reforged_notify_other', 0,
+                "A note when an ally starts building a strategic missile launcher or a tech 3 artillery (once for each kind)."),
+            Toggle("Notify Labels", 'reforged_notify_overlay', 1,
+                "Over an allied commander while it upgrades: the upgrade, how far along it is and how long is left. In the chat: /notify labels on or /notify labels off."),
+            -- ([ui3] the Notify screen: Ctrl-Alt-F1, or /notify screen in the chat)
+            Toggle("Notify Everything", 'reforged_notify_all', 1,
+                "The master switch of every Notify notice and label; what each one is set to stays. Also in the Notify screen (Ctrl-Alt-F1, or /notify screen in the chat), where each upgrade and build can have a text of your own."),
+            Toggle("Notify Custom Texts", 'reforged_notify_custom', 1,
+                "Show the texts you wrote in the Notify screen in the notices (Off: the game's own names)."),
+        }
+        for i, row in rows do table.insert(items, at + i - 1, row) end
+    end
+end
+
+-- [ui3] (2026-12-11; ui.md F-ui-071) the unit panel's extra figures (/moho64ui/reforged/vetbar.lua), under the Notify rows.
+-- Not offered in a Vanilla game, which keeps the game's own panel.
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local items = options.ui.items
+        local at = table.getn(items) + 1
+        for i, item in items do
+            if item.key == 'reforged_notify_overlay' then at = i + 1 break end
+        end
+        table.insert(items, at, {
+            title = "Display More Unit Stats", key = 'reforged_more_unit_stats', type = 'toggle', default = 0,
+            tip = "The unit panel also shows the health regeneration beside the health, the shield (now / most, and how fast it recovers) and the build rate.",
+            set = function(key, value, startup) end,
+            custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
+        })
+        table.insert(items, at + 1, {
+            title = "Single Unit Selected Info", key = 'reforged_single_unit_info', type = 'toggle', default = 0,
+            tip = "With one unit selected and the mouse over no unit, the unit panel keeps showing the selected unit. A unit at work (building, upgrading, reclaiming) shows how far along it is in the place of the fuel bar.",
+            set = function(key, value, startup) end,
+            custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
+        })
+        local gameplay = options.gameplay.items
+        table.insert(gameplay, {
+            title = "Factories Default To Repeat Build", key = 'reforged_factory_repeat', type = 'toggle', default = 0,
+            tip = "The first time you select one of your factories its repeat build switches on. After that your own choice stands.",
+            set = function(key, value, startup) end,
+            custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
+        })
+        -- ([ui3] 2026-12-11, F-ui-066) a middle click on the idle buttons selects what is on screen
+        table.insert(gameplay, {
+            title = "Middle-Click Idle Buttons", key = 'reforged_idle_middle', type = 'toggle', default = 0,
+            tip = "A middle click on the idle engineer or idle factory button (or on a tech level in the list it opens) selects all the idle units of it that are on screen; with Shift it adds them to your selection.",
+            set = function(key, value, startup) end,
+            custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
+        })
+    end
+end
+
+-- [ui3] (ours, 2026-12-11; Q3-ui3, F-ui-083) The Gameplay tab's cursor row: the attack ring (the biggest splash among
+-- the selected units' weapons) all the time units that can attack are selected (/moho64ui/reforged/cursorrings.lua).
+-- Not offered in a Vanilla game.
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        table.insert(options.gameplay.items, {
+            title = "Always Show Splash Damage Indicator",
+            key = 'reforged_splash_always',
+            tip = "A ring under the cursor with the size of the biggest splash of the selected units' weapons, whenever units that can attack are selected, not only when giving an attack order.",
+            type = 'toggle', default = 0,
+            set = function(key, value, startup) end,
+            custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
+        })
+    end
+end
+
 -- [shieldlook] (ours, 2026-12-11; a player's report on ui-57: the shields hid too much of the units and ground under them)
 -- Shield Opacity in the Video tab, among the game's own graphics rows (before our header): how much of a shield's bubble
 -- shows at rest, in every look (100 is the look's own: with the Original look the game's own shield, with the Remastered
@@ -1645,6 +1940,28 @@ do
     table.insert(items, at, row)
 end
 
+-- The selection tab's two options (/moho64ui/reforged/selecttab.lua). Not offered in a Vanilla game.
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        table.insert(options.gameplay.items, {
+            title = "Separate Idle Builders",
+            key = 'reforged_selection_idle',
+            tip = "In the selection tab, builders with nothing to do get their own buttons, marked idle, after the other units.",
+            type = 'toggle', default = 0,
+            set = function(key, value, startup) end,
+            custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
+        })
+        table.insert(options.gameplay.items, {
+            title = "Improved Unit Deselection",
+            key = 'reforged_selection_deselect',
+            tip = "A right click on a kind of unit in the selection tab takes 1 unit of it out of the selection with Shift, 5 with Ctrl, 10 with both.",
+            type = 'toggle', default = 1,
+            set = function(key, value, startup) end,
+            custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
+        })
+    end
+end
+
 -- Our options' tips in the game's tooltip table: FAF's dialog shows only Tooltips["options_" .. key]
 -- (/lua/ui/help/tooltips.lua; its CreateOption, Tooltip.CreateMouseoverDisplay) and never an item's `tip`, so until
 -- 2026-11-08 hovering one of ours showed its key and "No Description". An entry already there (a later FAF's) is kept.
@@ -1662,5 +1979,258 @@ do
         end
     else
         WARN("FA Remastered: the options' tips: no tooltip table")
+    end
+end
+
+-- [Q3-ui2] (2026-12-11) The launch rule's row (ui.md F-ui-042, Appendix A): Gameplay tab, after "Hold alt to force attack
+-- move" under the Commands header. /moho64ui/reforged/launch.lua reads it at each click. Not offered in a Vanilla game.
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local gameplay = options.gameplay.items
+        local at = table.getn(gameplay) + 1
+        for i, item in gameplay do
+            if item.key == 'reforged_alt_attack_move' then at = i + 1 break end
+        end
+        table.insert(gameplay, at, {
+            title = "Launch commands ignore units",
+            key = 'reforged_launch_ignore_units',
+            tip = "Whether a click in the tactical or strategic missile launch mode aims at the unit under the cursor (the launcher then follows it) or at the ground there. Always: the ground. Unless holding Ctrl / Only when holding Ctrl: the ground without / with Ctrl held. Never: the unit, as the game does.",
+            type = 'toggle',
+            default = 0,
+            set = function(key, value, startup) end,
+            custom = { states = {
+                { text = "Always", key = 0 }, { text = "Unless holding Ctrl", key = 1 },
+                { text = "Only when holding Ctrl", key = 2 }, { text = "Never", key = 3 },
+            } },
+        })
+    end
+end
+
+-- [Q3-ui2] (2026-12-11) The camera rows (ui.md F-ui-040, Appendix A), Gameplay tab: a "Camera controls" header over the
+-- game's camera rows, Pan Speed widened to 10-400 in steps of 10 (the game's own is 1-200), and two rows of ours after the
+-- keyboard rows: "Invert pan direction with middle mouse button" (off: the engine's SetInvertMiddleMouseButton, taken at
+-- the start of the program too) and "Shake intensity" (0-100 in steps of 5, 100 at first: the console's cam_ShakeMult, a
+-- hundredth of it). Not offered in a Vanilla game, whose rows stay the game's own.
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local gameplay = options.gameplay.items
+        local first, last = nil, nil
+        for i, item in gameplay do
+            if item.key == 'wheel_sensitivity' then first = i end
+            if item.key == 'keyboard_rotate_accelerate_multiplier' then last = i end
+            if item.key == 'keyboard_pan_speed' and type(item.custom) == 'table' then
+                item.custom.min, item.custom.max, item.custom.inc = 10, 400, 10
+            end
+        end
+        local at = (last or table.getn(gameplay)) + 1
+        table.insert(gameplay, at, {
+            title = "Shake intensity",
+            key = 'reforged_shake_intensity',
+            tip = "How much the camera shakes from explosions and heavy footsteps. 100 is the game's own, 0 none.",
+            type = 'slider',
+            default = 100,
+            set = function(key, value, startup)
+                if type(value) == 'number' then ConExecute('cam_ShakeMult ' .. (value / 100)) end
+            end,
+            custom = { min = 0, max = 100, inc = 5 },
+        })
+        table.insert(gameplay, at, {
+            title = "Invert pan direction with middle mouse button",
+            key = 'reforged_invert_pan',
+            tip = "Dragging with the middle mouse button moves the view the other way: the ground follows the mouse (off) or the view follows it (on).",
+            type = 'toggle',
+            default = 0,
+            set = function(key, value, startup)
+                if SetInvertMidMouseButton then SetInvertMidMouseButton(value == 1) end
+            end,
+            custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
+        })
+        if first then table.insert(gameplay, first, Header("Camera controls")) end
+    end
+end
+
+-- [Q3-ui2] (2026-12-11) The zoom pop row (ui.md F-ui-087, Appendix A), Gameplay tab, in the camera group after
+-- "Shake intensity": the distance the zoom pop key jumps to (1 to 160, 80 at first; /moho64ui/reforged/zoompop.lua reads
+-- it at each press). Not offered in a Vanilla game.
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local gameplay = options.gameplay.items
+        local at = table.getn(gameplay) + 1
+        for i, item in gameplay do
+            if item.key == 'reforged_shake_intensity' then at = i + 1 break end
+        end
+        table.insert(gameplay, at, {
+            title = "Zoom pop distance",
+            key = 'reforged_zoom_pop_distance',
+            tip = "How far from the ground the zoom pop key brings the camera when it jumps to the place under the mouse.",
+            type = 'slider',
+            default = 80,
+            set = function(key, value, startup) end,
+            custom = { min = 1, max = 160, inc = 1 },
+        })
+    end
+end
+
+-- [Q3-ui2] (2026-12-11) The factory queue templates' row (ui.md F-ui-077, Appendix A), Gameplay tab, under a "Build templates"
+-- header at the end of the tab: "Factory build queue templates", Off at first. /moho64ui/reforged/queuetemplates.lua
+-- reads it. Not offered in a Vanilla game.
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local gameplay = options.gameplay.items
+        local header = nil
+        for _, item in gameplay do
+            if item.type == 'header' and item.title == 'Build templates' then header = item end
+        end
+        if not header then table.insert(gameplay, Header("Build templates")) end
+        table.insert(gameplay, {
+            title = "Factory build queue templates",
+            key = 'reforged_factory_queue_templates',
+            tip = "Lets you keep a factory's build queue as a template: a Templates tab with the saved queues shows when only factories are selected, and a button beside the pause button (or its key) saves the queue.",
+            type = 'toggle',
+            default = 0,
+            set = function(key, value, startup) end,
+            custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
+        })
+    end
+end
+
+-- [Q3-ui2] (2026-12-11) The build templates' other rows (ui.md F-ui-078, Appendix A), Gameplay tab, in the "Build templates"
+-- group: "All faction templates" (On at first), "Template rotation", "Visible template names" (Off at first) and "Template
+-- name cutoff" (0 to 10, 0 at first). /moho64ui/reforged/buildtemplates.lua reads them. Not offered in a Vanilla game.
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local gameplay = options.gameplay.items
+        local header = nil
+        for _, item in gameplay do
+            if item.type == 'header' and item.title == 'Build templates' then header = item end
+        end
+        if not header then table.insert(gameplay, Header("Build templates")) end
+        local states = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } }
+        table.insert(gameplay, {
+            title = "All faction templates",
+            key = 'reforged_template_all_factions',
+            tip = "Offers a structure template to engineers of every faction: each structure in it is swapped for the same one of the engineer's faction. A template with a structure the engineer has no counterpart for is not shown.",
+            type = 'toggle',
+            default = 1,
+            set = function(key, value, startup) end,
+            custom = states,
+        })
+        table.insert(gameplay, {
+            title = "Template rotation",
+            key = 'reforged_template_rotation',
+            tip = "While a structure template is on the cursor, a click of the middle mouse button turns it 90 degrees.",
+            type = 'toggle',
+            default = 0,
+            set = function(key, value, startup) end,
+            custom = states,
+        })
+        table.insert(gameplay, {
+            title = "Visible template names",
+            key = 'reforged_template_names',
+            tip = "Prints each template's name under its icon in the build menu (seven characters of it).",
+            type = 'toggle',
+            default = 0,
+            set = function(key, value, startup) end,
+            custom = states,
+        })
+        table.insert(gameplay, {
+            title = "Template name cutoff",
+            key = 'reforged_template_name_cutoff',
+            tip = "How many characters at the start of a template's name are left out of the name shown under its icon.",
+            type = 'slider',
+            default = 0,
+            set = function(key, value, startup) end,
+            custom = { min = 0, max = 10, inc = 1 },
+        })
+    end
+end
+
+-- [U7] (ours, 2026-12-11; ui.md F-ui-147) Map Painting's other rows, in the Interface tab after it (/moho64ui/reforged/paint.lua
+-- reads them as each stroke comes): a third state for Map Painting, "Only While Watching", and how long a stroke stays,
+-- for a player and for a watcher.
+do
+    local items = options.ui.items
+    local at = table.getn(items) + 1
+    for i, item in items do
+        if item.key == 'reforged_map_paint' then
+            item.tip = "Drag with the right mouse button over the map, with no unit selected and no order being given, to draw on it: your allies see it in your colour, and so does the replay; a watcher draws in white and the other watchers see it. Alt and the right button over strokes wipe them from your view; Ctrl and Alt over another player's stroke wipe it and everything that player draws from now on. Ctrl, Alt and the right button draw with units selected too, and with a click wipe your own. Off: you draw nothing and see nobody's."
+            table.insert(item.custom.states, { text = "Only While Watching", key = 2 })
+            at = i + 1
+            break
+        end
+    end
+    local rows = {
+        {
+            title = "Painting Duration",
+            key = 'reforged_paint_seconds',
+            tip = "Seconds a stroke stays on the map for a player, then it fades.",
+            type = 'slider', default = 25,
+            set = function(key, value, startup) end,
+            custom = { min = 10, max = 40, inc = 5 },
+        },
+        {
+            title = "Painting Duration When Watching",
+            key = 'reforged_paint_seconds_watching',
+            tip = "Seconds a stroke stays on the map for a watcher, then it fades.",
+            type = 'slider', default = 15,
+            set = function(key, value, startup) end,
+            custom = { min = 10, max = 40, inc = 5 },
+        },
+    }
+    for i, row in rows do table.insert(items, at + i - 1, row) end
+end
+
+-- [ui3] (ours, 2026-12-11; ui.md F-ui-148) The Interface tab's row after the painting rows: whether this client tells the
+-- game's watchers where its mouse is on the map (/moho64ui/reforged/cursors.lua). Not offered in a Vanilla game.
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local items = options.ui.items
+        local at = table.getn(items) + 1
+        for i, item in items do
+            if item.key == 'reforged_paint_seconds_watching' then at = i + 1 break end
+        end
+        table.insert(items, at, {
+            title = "Show My Cursor To Watchers",
+            key = 'reforged_cursor_share',
+            tip = "Watchers of the game see a small marker with your name where your mouse is on the map. It is not saved in the replay, and not shown to the other players.",
+            type = 'toggle', default = 0,
+            set = function(key, value, startup) end,
+            custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
+        })
+    end
+end
+
+-- [ui3] (ours, 2026-12-11; ui.md F-ui-091) The Interface tab's display choices, after Show My Cursor To Watchers: Show Player Names (On, or
+-- Allies Only: an enemy is "Player <n>" in our score board and in the chat), Always Show Enemy Lifebars (the console's
+-- ui_ForceLifbarsOnEnemy, off) and Always Show Custom Names (ui_RenderCustomNames; on, as the game starts). The interface
+-- scale and the camera shake already have rows. Not offered in a Vanilla game.
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local items = options.ui.items
+        local at = table.getn(items) + 1
+        for i, item in items do
+            if item.key == 'reforged_cursor_share' then at = i + 1 break end
+        end
+        local rows = {
+            {
+                title = "Show Player Names", key = 'reforged_show_names', type = 'toggle', default = 1,
+                tip = "On: every player's name as it is. Allies Only: every enemy player is called Player and a number in the score board and in the chat (for streaming).",
+                set = function(key, value, startup) end,
+                custom = { states = { { text = "<LOC _On>", key = 1 }, { text = "Allies Only", key = 2 } } },
+            },
+            {
+                title = "Always Show Enemy Lifebars", key = 'reforged_enemy_lifebars', type = 'toggle', default = 0,
+                tip = "Life bars over enemy units all the time, not only when the mouse is over them.",
+                set = function(key, value, startup) ConExecute("ui_ForceLifbarsOnEnemy " .. tostring(value)) end,
+                custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
+            },
+            {
+                title = "Always Show Custom Names", key = 'reforged_custom_names', type = 'toggle', default = 1,
+                tip = "The names players gave their units, shown over them on the map.",
+                set = function(key, value, startup) ConExecute("ui_RenderCustomNames " .. tostring(value)) end,
+                custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
+            },
+        }
+        for i, row in rows do table.insert(items, at + i - 1, row) end
     end
 end

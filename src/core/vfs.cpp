@@ -1,7 +1,9 @@
 #include "core/vfs.h"
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
+#include <mutex>
 
 #include "core/hostfs.h"
 #include "core/log.h"
@@ -29,6 +31,33 @@ void Vfs::AddFile(const std::string& vpath, FileRef ref) {
   }
 }
 
+std::vector<std::pair<std::string, Vfs::FileRef>> Vfs::ListFolder(const std::string& resolved, const std::string& start,
+                                                                   uint32_t idx, const std::string& mp) {
+  std::vector<std::pair<std::string, FileRef>> found;
+  std::error_code ec;
+  // A file's path below the folder: the walk hands out every path as the folder's own path plus the names below
+  // it, so the part after the folder is the answer. fs::relative gives the same names but looks both paths up on
+  // the disk first (it opened the file and the folder once per file: most of the time of mounting the mod
+  // folders). It stays as the fallback for a path that does not start with the folder's.
+  const fs::path root = fs::u8path(resolved);
+  for (auto it = fs::recursive_directory_iterator(fs::u8path(start), fs::directory_options::skip_permission_denied, ec);
+       it != fs::recursive_directory_iterator(); it.increment(ec)) {
+    if (ec) break;
+    if (!it->is_regular_file(ec)) continue;
+    fs::path below = it->path().lexically_relative(root);
+    if (below.empty() || *below.begin() == ".." || *below.begin() == ".") below = fs::relative(it->path(), root, ec);
+    auto relu = below.generic_u8string();
+    std::string rel(relu.begin(), relu.end());
+    FileRef ref;
+    ref.mount = idx;
+    ref.relHost = rel;
+    ref.size = it->file_size(ec);
+    found.emplace_back(Normalize(mp + rel), std::move(ref));
+  }
+  std::sort(found.begin(), found.end(), [](auto& a, auto& b) { return a.first < b.first; });
+  return found;
+}
+
 bool Vfs::Mount(const std::string& hostPath, const std::string& mountPoint, bool quiet) {
   std::string resolved = hostfs::Resolve(hostPath);
   std::string mp = Normalize(mountPoint);
@@ -40,32 +69,18 @@ bool Vfs::Mount(const std::string& hostPath, const std::string& mountPoint, bool
   m.display = display;
   m.hostPath = resolved;
   m.mountPoint = mp;
-  uint32_t idx = static_cast<uint32_t>(mounts_.size());
   std::error_code ec;
   if (fs::is_directory(fs::u8path(resolved), ec)) {
+    // [supcom-fork] (2026-12-11) The folder's walk before the lock (the disk only): readers on other threads wait only
+    // while its files are added. The search path's number is known once the lock is held.
+    std::vector<std::pair<std::string, FileRef>> found = ListFolder(resolved, resolved, 0, mp);
+    std::unique_lock<std::shared_mutex> lock(mutex_);
+    const uint32_t idx = static_cast<uint32_t>(mounts_.size());
     mounts_.push_back(std::move(m));
-    std::vector<std::pair<std::string, FileRef>> found;
-    // A file's path below the folder: the walk hands out every path as the folder's own path plus the names below
-    // it, so the part after the folder is the answer. fs::relative gives the same names but looks both paths up on
-    // the disk first (it opened the file and the folder once per file: most of the time of mounting the mod
-    // folders). It stays as the fallback for a path that does not start with the folder's.
-    const fs::path root = fs::u8path(resolved);
-    for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
-         it != fs::recursive_directory_iterator(); it.increment(ec)) {
-      if (ec) break;
-      if (!it->is_regular_file(ec)) continue;
-      fs::path below = it->path().lexically_relative(root);
-      if (below.empty() || *below.begin() == ".." || *below.begin() == ".") below = fs::relative(it->path(), root, ec);
-      auto relu = below.generic_u8string();
-      std::string rel(relu.begin(), relu.end());
-      FileRef ref;
-      ref.mount = idx;
-      ref.relHost = rel;
-      ref.size = it->file_size(ec);
-      found.emplace_back(Normalize(mp + rel), std::move(ref));
+    for (auto& f : found) {
+      f.second.mount = idx;
+      AddFile(f.first, std::move(f.second));
     }
-    std::sort(found.begin(), found.end(), [](auto& a, auto& b) { return a.first < b.first; });
-    for (auto& f : found) AddFile(f.first, std::move(f.second));
     if (mp != "/") dirs_.insert(mp.substr(0, mp.size() - 1));
     return true;
   }
@@ -74,6 +89,8 @@ bool Vfs::Mount(const std::string& hostPath, const std::string& mountPoint, bool
     if (!quiet) Logf(LogLevel::Warning, "DISK: unable to open archive '%s'", display.c_str());
     return false;
   }
+  std::unique_lock<std::shared_mutex> lock(mutex_);
+  const uint32_t idx = static_cast<uint32_t>(mounts_.size());
   mounts_.push_back(std::move(m));
   const auto& entries = mounts_.back().zip->Entries();
   for (uint32_t i = 0; i < entries.size(); ++i) {
@@ -90,26 +107,152 @@ bool Vfs::Mount(const std::string& hostPath, const std::string& mountPoint, bool
 
 bool Vfs::MountMemoryFile(std::string_view vpath, std::string text) {
   const std::string p = Normalize(vpath);
-  if (files_.count(p)) return false;  // an earlier search path provides it: this one would not be seen
+  {
+    std::unique_lock<std::shared_mutex> lock(mutex_);
+    if (files_.count(p)) return false;  // an earlier search path provides it: this one would not be seen
+    MountPoint m;
+    m.mountPoint = p.substr(0, p.rfind('/') + 1);
+    m.memory = true;
+    m.text = std::move(text);
+    m.file = p;
+    FileRef ref;
+    ref.mount = static_cast<uint32_t>(mounts_.size());
+    ref.size = m.text.size();
+    mounts_.push_back(std::move(m));
+    AddFile(p, std::move(ref));
+  }
   Logf(LogLevel::Info, "DISK: AddSearchPath: a file in memory, mounted as '%s'", p.c_str());
-  MountPoint m;
-  m.mountPoint = p.substr(0, p.rfind('/') + 1);
-  m.memory = true;
-  m.text = std::move(text);
-  FileRef ref;
-  ref.mount = static_cast<uint32_t>(mounts_.size());
-  ref.size = m.text.size();
-  mounts_.push_back(std::move(m));
-  AddFile(p, std::move(ref));
   return true;
 }
 
 bool Vfs::SetMemoryFile(std::string_view vpath, std::string text) {
-  auto it = files_.find(Normalize(vpath));
+  const std::string p = Normalize(vpath);
+  std::unique_lock<std::shared_mutex> lock(mutex_);
+  auto it = files_.find(p);
   if (it == files_.end() || !mounts_[it->second.mount].memory) return false;
   it->second.size = text.size();
   mounts_[it->second.mount].text = std::move(text);
   return true;
+}
+
+// [supcom-fork] (2026-12-11, maps added while the game runs; vfs.h) In three parts, so that readers on other threads
+// wait only for the last: what each search path is (the lock shared), the folders' walks and the archives' lists (no
+// lock: a folder's files are the disk's, an archive's list is fixed when it is opened and the archive lives as long as
+// this object), then the files under `dir` made again from them, in the search paths' order (the lock alone). A
+// search path mounted between the first part and the last is walked in the last.
+size_t Vfs::Rescan(std::string_view dir) {
+  std::string d = Normalize(dir);
+  if (d.back() != '/') d += '/';
+  const auto t0 = std::chrono::steady_clock::now();
+  // a search path that can hold files under d: mounted at d, above it or below it
+  const auto concerns = [&d](const std::string& mp) {
+    return d.compare(0, mp.size(), mp) == 0 || mp.compare(0, d.size(), d) == 0;
+  };
+  // its files under d, in the order Mount adds them (a folder's sorted, an archive's in its own order)
+  const auto gather = [&d](uint32_t idx, const std::string& hostPath, const std::string& mp, const ZipArchive* zip) {
+    std::vector<std::pair<std::string, FileRef>> found;
+    if (zip) {
+      const auto& entries = zip->Entries();
+      for (uint32_t i = 0; i < entries.size(); ++i) {
+        if (entries[i].isDirectory) continue;
+        std::string p = Normalize(mp + entries[i].name);
+        if (p.compare(0, d.size(), d) != 0) continue;
+        FileRef ref;
+        ref.mount = idx;
+        ref.entry = i;
+        ref.size = entries[i].size;
+        found.emplace_back(std::move(p), std::move(ref));
+      }
+      return found;
+    }
+    // A folder: only the part of it under d (its folder there found whatever the case of its name: the host's own
+    // names in the paths kept, as Mount's walk keeps them).
+    std::string start = hostPath;
+    if (d.size() > mp.size()) {
+      const std::string below = d.substr(mp.size(), d.size() - mp.size() - 1);  // ("maps" for "/" and "/maps/")
+      size_t i = 0;
+      while (i <= below.size()) {
+        size_t j = below.find('/', i);
+        if (j == std::string::npos) j = below.size();
+        const std::string part = below.substr(i, j - i);
+        i = j + 1;
+        if (part.empty()) continue;
+        std::error_code ec;
+        std::string next;
+        for (fs::directory_iterator it(fs::u8path(start), ec), end; !ec && it != end; it.increment(ec)) {
+          auto nameu = it->path().filename().u8string();
+          std::string name(nameu.begin(), nameu.end());
+          if (hostfs::ToLower(name) == part && it->is_directory(ec)) {
+            next = start + "/" + name;
+            break;
+          }
+        }
+        if (next.empty()) return found;  // (no such folder there: nothing under d)
+        start = next;
+      }
+    }
+    found = ListFolder(hostPath, start, idx, mp);
+    found.erase(std::remove_if(found.begin(), found.end(), [&d](const auto& f) { return f.first.compare(0, d.size(), d) != 0; }),
+                found.end());
+    return found;
+  };
+  struct Seen {
+    bool concerned = false;
+    std::string hostPath, mp;
+    const ZipArchive* zip = nullptr;
+    bool memory = false;
+  };
+  std::vector<Seen> seen;
+  {
+    std::shared_lock<std::shared_mutex> lock(mutex_);
+    seen.resize(mounts_.size());
+    for (size_t i = 0; i < mounts_.size(); ++i) {
+      const MountPoint& m = mounts_[i];
+      seen[i].concerned = concerns(m.mountPoint);
+      seen[i].hostPath = m.hostPath, seen[i].mp = m.mountPoint, seen[i].zip = m.zip.get(), seen[i].memory = m.memory;
+    }
+  }
+  std::vector<std::vector<std::pair<std::string, FileRef>>> lists(seen.size());
+  for (size_t i = 0; i < seen.size(); ++i)
+    if (seen[i].concerned && !seen[i].memory) lists[i] = gather(static_cast<uint32_t>(i), seen[i].hostPath, seen[i].mp, seen[i].zip);
+  std::vector<std::string> before, after;
+  {
+    std::unique_lock<std::shared_mutex> lock(mutex_);
+    auto first = files_.lower_bound(d), last = first;
+    for (; last != files_.end() && last->first.compare(0, d.size(), d) == 0; ++last) before.push_back(last->first);
+    files_.erase(first, last);
+    for (auto it = dirs_.lower_bound(d); it != dirs_.end() && it->compare(0, d.size(), d) == 0;) it = dirs_.erase(it);
+    for (size_t i = 0; i < mounts_.size(); ++i) {
+      const MountPoint& m = mounts_[i];
+      if (!concerns(m.mountPoint)) continue;
+      const uint32_t idx = static_cast<uint32_t>(i);
+      if (m.memory) {
+        if (m.file.compare(0, d.size(), d) == 0) {
+          FileRef ref;
+          ref.mount = idx;
+          ref.size = m.text.size();
+          AddFile(m.file, std::move(ref));
+        }
+        continue;
+      }
+      auto found = i < seen.size() ? std::move(lists[i]) : gather(idx, m.hostPath, m.mountPoint, m.zip.get());
+      for (auto& f : found) AddFile(f.first, std::move(f.second));
+      if (m.mountPoint != "/" && m.mountPoint.compare(0, d.size(), d) == 0) dirs_.insert(m.mountPoint.substr(0, m.mountPoint.size() - 1));
+    }
+    for (auto it = files_.lower_bound(d); it != files_.end() && it->first.compare(0, d.size(), d) == 0; ++it)
+      after.push_back(it->first);
+  }
+  // (both sorted: the map's order)
+  size_t came = 0, went = 0;
+  for (size_t a = 0, b = 0; a < before.size() || b < after.size();) {
+    if (b == after.size() || (a < before.size() && before[a] < after[b])) ++went, ++a;
+    else if (a == before.size() || after[b] < before[a]) ++came, ++b;
+    else ++a, ++b;
+  }
+  const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  Logf(LogLevel::Info, "DISK: %s looked at again: %zu files, %zu new, %zu gone (%.1f ms)", d.c_str(), after.size(), came,
+       went, ms);
+  return came + went;
 }
 
 namespace {
@@ -120,15 +263,31 @@ bool IsRooted(std::string_view p) { return !p.empty() && (p[0] == '/' || p[0] ==
 bool Vfs::Exists(std::string_view vpath) const {
   if (!IsRooted(vpath)) return false;
   std::string p = Normalize(vpath);
+  std::shared_lock<std::shared_mutex> lock(mutex_);
   return files_.count(p) || dirs_.count(p);
 }
 
-bool Vfs::IsFolder(std::string_view vpath) const { return dirs_.count(Normalize(vpath)) > 0; }
+bool Vfs::IsFolder(std::string_view vpath) const {
+  const std::string p = Normalize(vpath);
+  std::shared_lock<std::shared_mutex> lock(mutex_);
+  return dirs_.count(p) > 0;
+}
+
+size_t Vfs::MountCount() const {
+  std::shared_lock<std::shared_mutex> lock(mutex_);
+  return mounts_.size();
+}
+
+size_t Vfs::FileCount() const {
+  std::shared_lock<std::shared_mutex> lock(mutex_);
+  return files_.size();
+}
 
 std::optional<Vfs::FileInfo> Vfs::GetFileInfo(std::string_view vpath) const {
   if (!IsRooted(vpath)) return std::nullopt;
   std::string p = Normalize(vpath);
   FileInfo info;
+  std::shared_lock<std::shared_mutex> lock(mutex_);
   if (dirs_.count(p) || p == "/") {
     info.isFolder = true;
     return info;
@@ -142,18 +301,35 @@ std::optional<Vfs::FileInfo> Vfs::GetFileInfo(std::string_view vpath) const {
 }
 
 std::optional<std::string> Vfs::ReadFile(std::string_view vpath) const {
-  auto it = files_.find(Normalize(vpath));
-  if (it == files_.end()) return std::nullopt;
-  const MountPoint& m = mounts_[it->second.mount];
-  if (m.memory) return m.text;
-  if (m.zip) return m.zip->Read(m.zip->Entries()[it->second.entry]);
-  return hostfs::ReadFile(m.hostPath + "/" + it->second.relHost);
+  // [supcom-fork] Where the bytes are is looked up under the lock; they are read after it (a zip's archive and its
+  // entries never move or change once mounted, and no mount is ever taken away), so a read never holds the lock
+  // through the disk.
+  const std::string p = Normalize(vpath);
+  const ZipArchive* zip = nullptr;
+  const ZipArchive::Entry* entry = nullptr;
+  std::string host;
+  {
+    std::shared_lock<std::shared_mutex> lock(mutex_);
+    auto it = files_.find(p);
+    if (it == files_.end()) return std::nullopt;
+    const MountPoint& m = mounts_[it->second.mount];
+    if (m.memory) return m.text;
+    if (m.zip) {
+      zip = m.zip.get();
+      entry = &zip->Entries()[it->second.entry];
+    } else {
+      host = m.hostPath + "/" + it->second.relHost;
+    }
+  }
+  if (zip) return zip->Read(*entry);
+  return hostfs::ReadFile(host);
 }
 
 std::vector<std::string> Vfs::FindFiles(std::string_view dir, std::string_view pattern) const {
   std::vector<std::string> out;
   std::string d = Normalize(dir);
   if (d.back() != '/') d += '/';
+  std::shared_lock<std::shared_mutex> lock(mutex_);
   for (auto it = files_.lower_bound(d); it != files_.end(); ++it) {
     if (it->first.compare(0, d.size(), d) != 0) break;
     size_t slash = it->first.rfind('/');
@@ -167,6 +343,7 @@ std::string Vfs::ToLocal(std::string_view path) const {
   std::string p(path);
   if (!p.empty() && p[0] == '@') p.erase(0, 1);
   std::string display = hostfs::DisplayPath(p);
+  std::shared_lock<std::shared_mutex> lock(mutex_);
   for (const auto& m : mounts_) {
     if (m.memory) continue;  // (no host path)
     if (display.size() > m.display.size() && display.compare(0, m.display.size(), m.display) == 0 &&
@@ -182,6 +359,7 @@ std::string Vfs::ToLocal(std::string_view path) const {
 // [supcom-fork] the version check's pieces (vfs.h)
 std::vector<std::pair<std::string, std::string>> Vfs::MountList() const {
   std::vector<std::pair<std::string, std::string>> out;
+  std::shared_lock<std::shared_mutex> lock(mutex_);
   for (const auto& m : mounts_)
     if (!m.memory) out.emplace_back(m.hostPath, m.mountPoint);
   return out;
@@ -222,30 +400,49 @@ Vfs::Identity Vfs::Identify(std::string_view dir, const std::vector<std::string>
   std::string d = Normalize(dir);
   if (d.back() != '/') d += '/';
   uint64_t h = kH2;
-  for (auto it = files_.lower_bound(d); it != files_.end(); ++it) {
-    if (stop && stop->load(std::memory_order_relaxed)) break;
-    const std::string& p = it->first;
-    if (p.compare(0, d.size(), d) != 0) break;
-    bool skipped = false;
-    for (const std::string& s : skip) skipped = skipped || p.compare(0, s.size(), s) == 0;
-    if (skipped) continue;
-    if (!exts.empty()) {
-      const size_t dot = p.rfind('.'), slash = p.rfind('/');
-      if (dot == std::string::npos || (slash != std::string::npos && dot < slash)) continue;
-      const std::string_view ext(p.c_str() + dot);
-      bool wanted = false;
-      for (const std::string& e : exts) wanted = wanted || ext == e;
-      if (!wanted) continue;
+  // [supcom-fork] The files are listed under the lock (a memory file's and a zip entry's content known at once); a
+  // folder's files are read and hashed after it, so the walk never holds the lock through the disk.
+  struct Item {
+    std::string path, host;  // (host: a folder's file, still to hash)
+    uint64_t size = 0, content = 0;
+  };
+  std::vector<Item> items;
+  {
+    std::shared_lock<std::shared_mutex> lock(mutex_);
+    for (auto it = files_.lower_bound(d); it != files_.end(); ++it) {
+      if (stop && stop->load(std::memory_order_relaxed)) break;
+      const std::string& p = it->first;
+      if (p.compare(0, d.size(), d) != 0) break;
+      bool skipped = false;
+      for (const std::string& s : skip) skipped = skipped || p.compare(0, s.size(), s) == 0;
+      if (skipped) continue;
+      if (!exts.empty()) {
+        const size_t dot = p.rfind('.'), slash = p.rfind('/');
+        if (dot == std::string::npos || (slash != std::string::npos && dot < slash)) continue;
+        const std::string_view ext(p.c_str() + dot);
+        bool wanted = false;
+        for (const std::string& e : exts) wanted = wanted || ext == e;
+        if (!wanted) continue;
+      }
+      const FileRef& f = it->second;
+      const MountPoint& m = mounts_[f.mount];
+      Item item{p, std::string(), f.size, 0};
+      if (m.memory) {
+        item.content = HashBytes(m.text, 1), out.bytesHashed += m.text.size();
+      } else if (m.zip) {
+        item.content = Fold(static_cast<uint64_t>(m.zip->Entries()[f.entry].crc32) ^ kH0, 2);
+      } else {
+        item.host = m.hostPath + "/" + f.relHost;
+      }
+      items.push_back(std::move(item));
     }
-    const FileRef& f = it->second;
-    const MountPoint& m = mounts_[f.mount];
-    uint64_t content = 0;
-    if (m.memory) {
-      content = HashBytes(m.text, 1), out.bytesHashed += m.text.size();
-    } else if (m.zip) {
-      content = Fold(static_cast<uint64_t>(m.zip->Entries()[f.entry].crc32) ^ kH0, 2);
-    } else {
-      const std::string host = m.hostPath + "/" + f.relHost;
+  }
+  for (Item& item : items) {
+    if (stop && stop->load(std::memory_order_relaxed)) break;
+    const std::string& p = item.path;
+    uint64_t content = item.content;
+    if (!item.host.empty()) {
+      const std::string& host = item.host;
       int64_t when = 0;
       const HashCache::Entry* kept = nullptr;
       if (cache) {  // (the file's write time: a look at its directory entry, not an open)
@@ -253,17 +450,17 @@ Vfs::Identity Vfs::Identify(std::string_view dir, const std::vector<std::string>
         const auto t = fs::last_write_time(fs::u8path(host), ec);
         when = ec ? 0 : static_cast<int64_t>(t.time_since_epoch().count());
         auto hit = cache->entries.find(host);
-        if (when != 0 && hit != cache->entries.end() && hit->second.size == f.size && hit->second.writeTime == when)
+        if (when != 0 && hit != cache->entries.end() && hit->second.size == item.size && hit->second.writeTime == when)
           kept = &hit->second;
       }
       if (kept) {
         content = kept->hash, ++out.cached;
       } else if (auto bytes = hostfs::ReadFile(host)) {
         content = HashBytes(*bytes, 1), out.bytesHashed += bytes->size();
-        if (cache && when != 0) cache->entries[host] = {f.size, when, content};
+        if (cache && when != 0) cache->entries[host] = {item.size, when, content};
       }
     }
-    h = Fold(h ^ HashBytes(p), kH1 ^ f.size);
+    h = Fold(h ^ HashBytes(p), kH1 ^ item.size);
     h = Fold(h ^ content, kH2);
     ++out.files;
   }
@@ -273,6 +470,7 @@ Vfs::Identity Vfs::Identify(std::string_view dir, const std::vector<std::string>
 
 std::string Vfs::ChunkName(std::string_view vpath) const {
   std::string p = Normalize(vpath);
+  std::shared_lock<std::shared_mutex> lock(mutex_);
   auto it = files_.find(p);
   if (it == files_.end()) return "@" + p;
   const MountPoint& m = mounts_[it->second.mount];

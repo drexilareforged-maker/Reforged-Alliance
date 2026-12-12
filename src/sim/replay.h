@@ -51,6 +51,10 @@ bool ScenarioMarksFixes(const std::string& scenario);
 // or anything else (every recording of the original, every FAF replay). *version: the version, 0 when missing.
 int ScenarioSimOrder(const std::string& scenario, int* version);
 
+// [reforged-rules] (2026-12-11, builder bal) One string option of the scenario info as the header holds it (serialized):
+// Options.<key>, or "" when it is missing or not a string. Sim::Start reads the lobby's ReforgedMode with it.
+std::string ScenarioOptionString(const std::string& scenario, const char* key);
+
 // Options.RemasterOrdersAfterDefeat = "on" in the scenario info of the header (Chris, 2026-11-13: units he spawned
 // for his own army after its defeat took no orders): with cheats on, a defeated army's units take orders. The host's
 // launch writes it with a game that has cheats on, and the replay keeps it. False for a missing field or anything

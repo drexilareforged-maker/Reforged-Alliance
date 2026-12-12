@@ -144,16 +144,17 @@ ui::GameSession::Sky sky;
 //   that holds a mod_info.lua is a mod the mods manager lists (2026-11-12; for the tests' own UI mod, ui/tests/uimod)
 // (maps in the making). --remasters <folder> (may be given more than once): the remastered units' own files, one
 // folder per unit (render/remasters.h), each root mounted in turn: the stock units' (visuals/work) and, by the
-// launchers of games with a mod, that mod's own (visuals/work_mods/<mod>: Chris, 2026-10-20, item 22: no mod unit
+// launchers of games with a mod, that mod's own (visuals/work_mods/<mod>: 2026-10-20, item 22: no mod unit
 // in what ships). --remasters-faf <folder> (may be given more than once): the same for FAF's own units (DELK002,
 // the ZEB95xx / ZEB96xx support factories: visuals/work_mods/faf_base), mounted only when the game's files are
-// FAF's (Chris, 2026-10-21: "only appear when its connected to faf"). --own <folder>: this program's own files
+// FAF's (requested: "only appear when its connected to faf"). --own <folder>: this program's own files
 // (ui/data); without it they are looked for beside the program.
 std::vector<std::string> moreMaps, moreMods, remastersFolders, fafRemastersFolders;
 // --remasters-mods <folder> (visuals/work_mods): the mods' remastered units, each mod's folder mounted only for a game
 // with that mod on (its MODS.json: GameSession::MountModRemasters).
 std::string remastersModsRoot;
 std::string ownFolder;
+bool ownMounted = false;  // [replay-scan] (ownFolder mounted at /moho64ui)
 // --our-mods <folder>: the folder holding our mods' fixes (mods/<name>); without it, beside the program or in its source
 // tree. [supcom-fork] 2026-12-01: the M28AI variant upstream mounted from there is out of Reforged (requested: M28 and
 // everything related to it removed), its mount and --m28 with it; the variant is kept in the project's archive.
@@ -380,7 +381,7 @@ int main(int argc, char** argv) {
       return 2;
     }
   }
-  // The run's log. One named by --log; without it a run with a window writes one all the same (ours; Chris's pick of
+  // The run's log. One named by --log; without it a run with a window writes one all the same (ours; the pick of
   // 2026-11-09, "always-on log": the engine's LogOpenDefault, core/log.h): moho64ui_<date>_<time>.log in the folder
   // "logs" beside the preferences, its first line the build, the newest ten kept. A run without a window (tests,
   // probes) writes none unless --log names it; MOHO64UI_DEFAULT_LOG=1 is a test's switch for the window's way.
@@ -465,7 +466,7 @@ int main(int argc, char** argv) {
   // (at a crash, after the crash's own lines and before the dump: a line the renderer was half-way through printing
   // on the crashing thread goes into the log too; the engine's batch 168 for the renderer's request 79)
   CrashSetBeforeReport(render::LogFlush);
-  // The compiled shaders that came with the build (ui/REQUESTS.md 58, render 250bd4fd; Chris, 2026-11-20: "Yeah ask
+  // The compiled shaders that came with the build (ui/REQUESTS.md 58, render 250bd4fd; 2026-11-20: "Yeah ask
   // the renderer about the first start"): a first start with no shaders stored compiled 411 of them inside its first
   // frames, 192 s to a moving picture; with this folder none, 18.5 s (the renderer's numbers). The folder
   // "shaders_shipped" beside the program (an installer lays it down), or --shipped-shaders; read where the player's
@@ -556,10 +557,10 @@ int main(int argc, char** argv) {
     modCandidates.push_back(dir + "/mods");
     modCandidates.push_back(dir + "/../mods");
   }
-  // Our fixes of other mods (fa-remaster/mods/<name>, each holding none of the mod's files: Chris's, e.g. Ultra
+  // Our fixes of other mods (fa-remaster/mods/<name>, each holding none of the mod's files: the, e.g. Ultra
   // Shields' ESD Pulse): always mounted at /mods/<name>, so a game played with one and its replay find it; the
   // lobby's mods list adds a fix when its mod is on (ui/data/hook/lua/mods.lua, the same list by uid).
-  // Chris's own reworks of mod units hold files made from the mods, so they never go in the repository: they are looked
+  // The own reworks of mod units hold files made from the mods, so they never go in the repository: they are looked
   // for in the lab's local_mod_fixes too (MOHO64UI_LOCAL_MOD_FIXES names another place); where that folder or a fix is
   // missing (another PC, a public build) the fix is simply not there. A name in the list below is mounted once the
   // engine says that fix is final (its row in mods.lua's table goes in with it).
@@ -614,7 +615,8 @@ int main(int argc, char** argv) {
   // written against FAF's scripts, stock/hook against the original game's own (read from the player's install; no
   // /lua/version.lua, FAF's file). The sim's fixes follow the same test (src/sim/sim.cpp FixesHookFolder).
   const bool stockScripts = !vfs.Exists("/lua/version.lua");
-  if (!ownFolder.empty() && vfs.Mount(ownFolder, "/moho64ui")) cfg.hookDirs.push_back(stockScripts ? "/moho64ui/stock/hook" : "/moho64ui/hook");
+  ownMounted = !ownFolder.empty() && vfs.Mount(ownFolder, "/moho64ui");
+  if (ownMounted) cfg.hookDirs.push_back(stockScripts ? "/moho64ui/stock/hook" : "/moho64ui/hook");
   else Logf(LogLevel::Warning, "moho64ui: this program's own files were not found (--own <folder>): the lobby has no day and weather options");
 #ifdef MOHO64UI_WORLD_PICTURE
   for (const std::string& folder : remastersFolders)
@@ -632,6 +634,26 @@ int main(int argc, char** argv) {
   (void)fafData;
 #endif
 #endif
+  // [supcom-fork] (2026-12-11, builder fact) The support factories' build icons (Reforged mode's own units: <faction>0211
+  // to 0213 and 0311 to 0313, data/fixes-stock/rules/20-factories.lua): each its HQ's icon, read from the player's own
+  // game files and held in memory under the support factory's name (nothing is written to disk).
+  for (const char* fac : {"ueb", "uab", "urb", "xsb"})
+    for (const char* tech : {"2", "3"})
+      for (const char* layer : {"1", "2", "3"}) {
+        const std::string dir = "/textures/ui/common/icons/units/";
+        const std::string support = dir + fac + "0" + tech + "1" + layer + "_icon.dds";
+        if (vfs.Exists(support)) continue;
+        if (auto icon = vfs.ReadFile(dir + fac + "0" + tech + "0" + layer + "_icon.dds")) vfs.MountMemoryFile(support, std::move(*icon));
+      }
+  // [supcom-fork] (2026-12-11, builder fact) The mobile factories' factory modules' icons (Reforged mode's own units
+  // <unit>f, data/fixes-stock/rules/53-mobile-factories.lua): each its unit's icon, read from the player's own game
+  // files and held in memory under the module's name (nothing is written to disk).
+  for (const char* unit : {"uel0401", "ues0401", "uas0401", "uaa0310", "uas0303", "urs0303", "xss0303"}) {
+    const std::string dir = "/textures/ui/common/icons/units/";
+    const std::string module = dir + unit + "f_icon.dds";
+    if (vfs.Exists(module)) continue;
+    if (auto icon = vfs.ReadFile(dir + unit + "_icon.dds")) vfs.MountMemoryFile(module, std::move(*icon));
+  }
   Logf(LogLevel::Info, "moho64ui: %zu search paths, %zu files", vfs.MountCount(), vfs.FileCount());
   // The game's and the mods' part of the report bundle's block (part (b), 2026-11-15: the machine's lines are at the
   // log's head, these come once the files are mounted): whose game files (FAF's, with the version its
@@ -816,7 +838,7 @@ int main(int argc, char** argv) {
   session.waitForWindow = windowed && directWindow;  // (a launched table's picture opens on the window)
   // (the game's time at the PC's clock: a window, or MOHO64UI_REAL_TIME below; then a local game measures its maxSP)
   session.paceByClock = windowed || std::getenv("MOHO64UI_REAL_TIME") != nullptr;
-  // A game in a window: its simulation on all the machine's cores (the engine, Chris's item 20: his snapshot games ran
+  // A game in a window: its simulation on all the machine's cores (the engine, the item 20: his snapshot games ran
   // one thread, as MOHO64_THREADS was unset; the result is the same beat for beat). MOHO64_THREADS, when set, decides.
   if (windowed && !std::getenv("MOHO64_THREADS")) session.simThreads = static_cast<int>(std::thread::hardware_concurrency());  // (0 if unknown: as unset)
   session.sky = sky;
@@ -841,6 +863,12 @@ int main(int argc, char** argv) {
          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
   };
   for (const auto& [folder, at] : modFixes) session.scanMounts.push_back({folder, at});
+  // [replay-scan] (2026-12-11) This program's own files in the scan's copy too, at the same mount point: the sim's fixes
+  // import the Reforged AI from there (data/fixes-stock hook/lua/aibrain.lua: /moho64ui/reforged/ai.lua). Without it a
+  // replay's moments scan, and the score screen's scan of a game just played, ran each Reforged AI army with no AI
+  // ("Unable to find file /moho64ui/reforged/ai.lua" once an army), so the moments it found were not the game's. Only
+  // the mount: the scan's hook folders stay the game's, as the played sim's do (gameHookDirs).
+  if (ownMounted) session.scanMounts.push_back({ownFolder, "/moho64ui"});
   session.scanTicks = scanTicks;
   cfg.launchSession = [&session](lua_State* L, int config, std::string* why) { return session.Launch(L, config, why); };
   cfg.launchNetworkSession = [&session](lua_State* L, int config, net::LobbyCore* lobby, std::string* why) {
@@ -1042,7 +1070,7 @@ int main(int argc, char** argv) {
     if (windowed && !modeGiven) {
       ui::ExecuteConsoleCommand(front->L(), "SC_PrimaryAdapter " + primary);
       fullScreen = display.request != ui::DisplayMode::kWindowed;
-      // (ours, Chris 2026-11-13: the window opens where and as large as the player's last one, never under 1024x768)
+      // (ours, 2026-11-13: the window opens where and as large as the player's last one, never under 1024x768)
       display.placeKept = true;
       ui::ReadWindowPlace(front->L());
       const ui::DisplayScreen& on = display.screens[static_cast<size_t>(fullScreen ? display.screen : 0)];
@@ -1375,7 +1403,7 @@ int main(int argc, char** argv) {
       } else {
         session.prepareInterface = nullptr;
       }
-      // Those beats on the loading thread, while the map still opens (GameSession::aheadInLoad; Chris, 2026-11-07: the
+      // Those beats on the loading thread, while the map still opens (GameSession::aheadInLoad; 2026-11-07: the
       // start held past the load no more). MOHO64UI_AHEAD_IN_LOAD=0: after the load, as before (RunAhead below).
       static const bool aheadAfterLoad = [] {
         const char* v = std::getenv("MOHO64UI_AHEAD_IN_LOAD");
@@ -1701,7 +1729,7 @@ int main(int argc, char** argv) {
   int done = 0;
   if (windowed) {  // live: real time, the mouse, until the window is closed (or for --frames frames)
     // The world is shown by the renderer in the game's window itself, the interface laid over it
-    // on the card (no picture read back and copied again): the renderer track's way, with Chris's
+    // on the card (no picture read back and copied again): the renderer track's way, with the
     // go-ahead (2026-10-15). --gdi: the old way (see directWindow).
     ui::WindowHooks hooks;
     {  // (the window's icon: the game's own, from its exe beside the init file, as an install has them)

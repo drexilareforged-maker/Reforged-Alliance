@@ -100,7 +100,7 @@ ForkThread(function()
         local rays = moho64ui_Looks().rayTracing and f.rayTracingSupported or false
         check("the player's ray tracing in the menu too (bounce light, reflections)", tostring(f.worldBounceLight) .. " " .. tostring(f.worldRayReflections),
             tostring(rays) .. " " .. tostring(rays))
-        -- (its air: 0.4 of the cinematic haze the world was opened with, Chris 2026-11-09 "a bit more clearer")
+        -- (its air: 0.4 of the cinematic haze the world was opened with, 2026-11-09 "a bit more clearer")
         check("its haze thinner than the renderer's (0.4 of it)", near(f.worldCinematicHaze, 0.4 * f.worldOpenedCinematicHaze) and f.worldOpenedCinematicHaze > 0, true)
         data.openedHaze = f.worldOpenedCinematicHaze
         WaitSeconds(3)

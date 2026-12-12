@@ -1,4 +1,4 @@
--- FA Remastered: "Watch after Defeat" (ours; Chris's pick of 2026-11-09, the lobby's option RemasterWatchAfterDefeat,
+-- FA Remastered: "Watch after Defeat" (ours; the pick of 2026-11-09, the lobby's option RemasterWatchAfterDefeat,
 -- on unless chosen). This file is a hook: the program reads it after the game's /lua/ui/game/gameresult.lua, which
 -- stays as it is. The original game changes nothing in the view when the player's army is defeated and the game goes
 -- on (read in the exe: nothing but a SetFocusArmy changes the focus army, docs/engine-answers.md, ui request 58): the
@@ -80,4 +80,37 @@ function DoGameResult(armyIndex, result)
             if GetFocusArmy() ~= -1 then RemasterOwnChange = false end  -- (the view was not freed: nothing of ours to keep back)
         end
     end)
+end
+
+-- [ui3] (ours, 2026-12-11; Q3-ui3, ui.md F-ui-153) The end of the game, in Reforged games. When your own army gets its result, the Score
+-- entry of the menu asks "Are you sure you'd like to exit?" before it opens the score screen (the game opens it at once); a
+-- result that is only the game's internal score ("score ...") is ignored. The game's own announcements, sounds and entries
+-- are as they were. Done by handing the game's own routine a menu-entry function that asks first.
+do
+    local DoGameResultBeforeScore = DoGameResult
+
+    ReforgedScoreAsks = 0   -- (for the tests: how many Score entries were made to ask)
+
+    function DoGameResult(armyIndex, result)
+        local vanilla = true
+        pcall(function() vanilla = import('/moho64ui/reforged/mode.lua').Vanilla() end)
+        if vanilla then return DoGameResultBeforeScore(armyIndex, result) end
+        local word = tostring(result)
+        local blank = string.find(word, " ")
+        if blank then word = string.sub(word, 1, blank - 1) end
+        if word == 'score' then return end
+        local tabs = import('/lua/ui/game/tabs.lua')
+        local AddModeText = tabs.AddModeText
+        tabs.AddModeText = function(text, open)
+            ReforgedScoreAsks = ReforgedScoreAsks + 1
+            return AddModeText(text, function()
+                import('/lua/ui/uiutil.lua').QuickDialog(GetFrame(0), "Are you sure you'd like to exit?",
+                    "<LOC _Yes>Yes", open, "<LOC _No>No", nil, nil, nil, true,
+                    { worldCover = false, enterButton = 1, escapeButton = 2 })
+            end)
+        end
+        local ok, why = pcall(DoGameResultBeforeScore, armyIndex, result)
+        tabs.AddModeText = AddModeText
+        if not ok then error(why) end
+    end
 end

@@ -1,5 +1,5 @@
 -- FA Remastered: "Report a Problem", a report by hand. This program's own (not a hook: the game has no such thing).
--- Chris, 2026-11-20, on the debugger's next step: "I'll let you decide what is the best as in most convenient and
+-- 2026-11-20, on the debugger's next step: "I'll let you decide what is the best as in most convenient and
 -- gets us the best info". The automatic report covers a crash and a freeze (ui/user/report.cpp, AutoCrashReport); this
 -- is for everything else a player sees go wrong while the game runs on: he presses the key (Ctrl-F1 at first), picks
 -- "Report a Problem" in the game's menu or clicks the line on the main menu, types one line of what happened (or

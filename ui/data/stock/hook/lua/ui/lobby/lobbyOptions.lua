@@ -9,7 +9,7 @@
 -- lobby) none of these could be changed. The lobby reads the choice back as the next lobby's default, as it does for the
 -- game's own options; each pref's tooltip is in lua/ui/help/tooltips.lua (the dialog shows it).
 table.insert(globalOpts, 1, {
-    default = 3,  -- (Morning: Chris, 2026-10-18, every remastered look on by default; "Map's Own Light" is the original)
+    default = 3,  -- (Morning: 2026-10-18, every remastered look on by default; "Map's Own Light" is the original)
     label = "Time of Day",
     help = "The hour the game starts at",
     key = 'RemasterDayStart',
@@ -78,7 +78,7 @@ table.insert(globalOpts, 4, {
     key = 'RemasterMapEdge',
     pref = 'Lobby_Remaster_Map_Edge',  -- [flowfield rel51, phase 2]
     values = {
-        -- (Chris, 2026-11-10: "On by default", the renderer's request 71 A: the land sculpted for the map past its edges
+        -- (2026-11-10: "On by default", the renderer's request 71 A: the land sculpted for the map past its edges
         -- (its request 62) is what No Machinery shows on a map that brings one; a map without one is laid out again
         -- mirrored, as before. The key stays 'beyond', so what a profile, a preset or a replay kept as 'beyond' shows
         -- it too; the choice 'surround' of 2026-11-09 is gone: a profile that kept it is given this default by the
@@ -90,7 +90,7 @@ table.insert(globalOpts, 4, {
     },
 })
 
--- The simulation's order (Chris, 2026-10-31, multicore option 2): new games in our own order, made to run on many
+-- The simulation's order (2026-10-31, multicore option 2): new games in our own order, made to run on many
 -- cores and as exact as the original's; the original's order for its own replays (they play in the order they were
 -- recorded in, whatever this says). The program adds the order's version at the launch (ui/app/game_session.cpp).
 table.insert(globalOpts, {
@@ -140,6 +140,40 @@ table.insert(globalOpts, {
     values = {
         { text = "Given to a Teammate", help = "A defeated player's units (all but the commander) go to a teammate still in the game", key = 'allies' },
         { text = "Destroyed", help = "As in the original game: a defeated player's units are destroyed", key = 'off' },
+        -- ([U3] 2026-12-11: the other choices, after the first two so that a value kept in the profile by its place
+        -- stays the same)
+        { text = "Given until Death", help = "What they lent to teammates dies with them, what teammates lent them goes back, the rest is destroyed", key = 'untildeath' },
+        { text = "Partial", help = "Their structures and engineers go to a teammate still in the game, the rest is destroyed", key = 'partial' },
+        { text = "Traitors", help = "Their units (all but the commander and walls) go to the army that killed them", key = 'traitors' },
+        { text = "Defectors", help = "Their units (all but the commander and walls) go to an enemy still in the game", key = 'defectors' },
+        { text = "Civilians", help = "Their units (all but the commander and walls) go to the map's civilians", key = 'civilians' },
+    },
+})
+
+-- [U3] (bugs1, 2026-12-11) The defeated army's unit cap, and giving units to teammates (Reforged, ours; the simulation:
+-- data/fixes-stock/hook/lua/aibrain.lua part 3 and SimCallbacks.lua's give guard). The launcher offers the same options.
+table.insert(globalOpts, {
+    default = 1,
+    label = "Unit Cap on Defeat",
+    help = "What becomes of a defeated army's unit cap",
+    key = 'ReforgedCapShare',
+    pref = 'Lobby_Reforged_Cap_Share',
+    values = {
+        { text = "Shared among Teammates", help = "Shared out among the defeated army's teammates still in the game", key = 'allies' },
+        { text = "Shared among Everyone", help = "Shared out among every army still in the game", key = 'all' },
+        { text = "Nobody's", help = "As in the original game: no army's cap grows", key = 'none' },
+    },
+})
+table.insert(globalOpts, {
+    default = 1,
+    label = "Giving Units",
+    help = "Whether players may give their units to teammates during the game",
+    key = 'ReforgedGive',
+    pref = 'Lobby_Reforged_Give',
+    values = {
+        { text = "Any Unit", help = "Any unit may be given", key = 'all' },
+        { text = "Any but Builders", help = "Engineers, factories and commanders stay with their player", key = 'nobuilders' },
+        { text = "None", help = "No unit may be given", key = 'none' },
     },
 })
 
@@ -159,7 +193,7 @@ table.insert(globalOpts, {
     },
 })
 
--- Watch after Defeat (ours; Chris's pick of 2026-11-09): when the player's army is defeated and the game goes on (an
+-- Watch after Defeat (ours; the pick of 2026-11-09): when the player's army is defeated and the game goes on (an
 -- allied AI still fights, or the others fight each other), the view goes free over the whole map by itself, where
 -- observing is allowed (FAF's lobby allows it in every single-player game). The original changes nothing by itself:
 -- the player sees his dead army's fog until he clicks an army's name in the score list; that is Off. The interface
@@ -173,5 +207,23 @@ table.insert(globalOpts, {
     values = {
         { text = "On", help = "Your view goes free over the whole map by itself; a click on an army's name in the score list shows that army's view", key = 'on' },
         { text = "Off", help = "As in the original game: the view stays your defeated army's until you click an army's name in the score list", key = 'off' },
+    },
+})
+
+-- Disconnection Delay (ours, 2026-12-11, U8; Reforged games only): how long a player who stops answering is waited for
+-- before the others may eject them (the connectivity window's Eject button: 5, 25 or 85 seconds after the window opens)
+-- and before the game ejects them by itself (85, 85 or 170 seconds). The game's own window unlocks after 15 seconds and
+-- never ejects by itself; that is a Vanilla game's. The interface does it (ui/data/stock/hook/lua/ui/dialogs/disconnect.lua).
+-- The launcher offers the same option.
+table.insert(globalOpts, {
+    default = 3,
+    label = "Disconnection Delay",
+    help = "How long a player who stops answering is waited for (Reforged games)",
+    key = 'DisconnectionDelay',
+    pref = 'Lobby_Reforged_Disconnection_Delay',
+    values = {
+        { text = "Tournament", help = "Players may eject a quiet player after 5 seconds; the game ejects them after 85", key = 'tournament' },
+        { text = "Quick", help = "Players may eject a quiet player after 25 seconds; the game ejects them after 85", key = 'quick' },
+        { text = "Regular", help = "Players may eject a quiet player after 85 seconds; the game ejects them after 170", key = 'regular' },
     },
 })

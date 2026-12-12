@@ -1,5 +1,5 @@
 -- The outlines round the player's standing buildings while a building is being placed (the original's build preview
--- pass 0x854b70; ui/maui/worldview.cpp; Chris's second test, 2026-11-04: "No green building outline for existing
+-- pass 0x854b70; ui/maui/worldview.cpp; the second test, 2026-11-04: "No green building outline for existing
 -- buildings like og game"): two power generators made by the cheat callback, the commander in build mode for a third
 -- with the mouse right beside the first, so that its outline is the bright adjacency one and the other the plain one.
 -- For a look: --screenshot (the picture is taken as the program ends, the build mode still on).

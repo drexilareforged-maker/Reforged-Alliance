@@ -12,6 +12,11 @@
 -- map is read and listed exactly as before. A map the lobby names (LoadScenario of the game's own ScenarioFile)
 -- that cannot be read is nil, as one that is not there.
 -- What was left out, for the tests and the LAN screen: SC64MapsLeftOut = { [file] = why }, SC64MapsLeftOutCount.
+-- [B1] (ours, 2026-12-11; a player's report on ui-56: a community map dropped into the maps folder never showed) Also
+-- left out: a map whose scenario names a map, save or script file that is not there. The usual case is a map unzipped
+-- one folder too deep (maps\X\X\...): the list found its scenario file at /maps/X/X/, but its files name /maps/X/, so
+-- Launch failed on it ("cannot load map"). The launcher moves such a folder up (its mapfix.rs) and says what it can't
+-- move; here the game no longer offers a map it cannot load.
 SC64MapsLeftOut = {}
 SC64MapsLeftOutCount = 0
 
@@ -47,5 +52,25 @@ function IsScenarioPlayable(scenario)
         SC64LeaveOut(scenario.file, "it has no name")
         return false
     end
+    -- [B1] (each file it names there, or the map can't start)
+    if playable then
+        for _, key in { 'map', 'save', 'script' } do
+            local f = scenario[key]
+            if type(f) == 'string' and f ~= '' and not DiskGetFileInfo(f) then
+                SC64LeaveOut(scenario.file, "its " .. key .. " file " .. f .. " is not there (is its folder inside another folder?)")
+                return false
+            end
+        end
+    end
     return playable
+end
+
+-- [mapgen] (ours, 2026-12-11) A map that hides its preview (its scenario's hidePreviewMarkers = true: the map
+-- generator's blind and unexplored maps) gives no start spots to the screens that draw them on its picture: the
+-- lobby's map dialog (/lua/ui/dialogs/mapselect.lua) and the lobby (whose own hook leaves them out before asking).
+-- Nothing else of the interface asks for them; the game itself reads the map's own files.
+local SC64GameGetStartPositions = GetStartPositions
+function GetStartPositions(scenario)
+    if type(scenario) == 'table' and scenario.hidePreviewMarkers == true then return {} end
+    return SC64GameGetStartPositions(scenario)
 end

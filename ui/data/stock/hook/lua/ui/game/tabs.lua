@@ -1,6 +1,6 @@
 -- FA Remastered: "Report a Problem" in the game's menu (this file is a hook: the program reads it after the game's
 -- /lua/ui/game/tabs.lua, which stays as it is; the two are one chunk, so the game's own tables `menus` and `actions`
--- are in reach here). Chris, 2026-11-20, on the debugger's next step: "I'll let you decide what is the best as in most
+-- are in reach here). 2026-11-20, on the debugger's next step: "I'll let you decide what is the best as in most
 -- convenient and gets us the best info". The row stands in every kind of the menu (a game one plays, a replay, a
 -- network game) before the rows that leave the game, and opens the report's question (/moho64ui/lua/report.lua: one
 -- line of what happened, then the report's zip onto the Desktop). The menu closes first, as for its other rows.
@@ -48,4 +48,50 @@ do
         end
     end
     function ReforgedPauseForWatcher() return host end  -- (for the tests)
+end
+
+-- [ui3] (ours, 2026-12-11; Q3-ui3, ui.md F-ui-088) The game menu's added rows, in every kind of menu (a game one plays, a
+-- replay, a network game), before the rows that leave the game: Key Bindings, Notify Management and Scenario (the window
+-- of /moho64ui/reforged/scenario.lua, also on its key action). Restart Replay asks first. Reforged games only: a Vanilla
+-- game's menu is the original's.
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local rows = {
+            { action = 'ReforgedKeyBindings', label = 'Key Bindings', tooltip = 'reforged_menu_keybindings' },
+            { action = 'ReforgedNotifyManagement', label = 'Notify Management', tooltip = 'reforged_menu_notify' },
+            { action = 'ReforgedScenario', label = 'Scenario', tooltip = 'reforged_menu_scenario' },
+        }
+        local leaving = { RemasterReport = true, RestartGame = true, RestartReplay = true, EndSPGame = true, EndMPGame = true,
+                          EndGame = true, ExitSPGame = true, ExitMPGame = true, ExitGame = true, Return = true }
+        for _, list in menus.main do
+            local at = table.getn(list) + 1
+            for i, item in list do
+                if leaving[item.action] then
+                    at = i
+                    break
+                end
+            end
+            for _, row in rows do
+                table.insert(list, at, row)
+                at = at + 1
+            end
+        end
+        actions.ReforgedKeyBindings = function()
+            import('/lua/ui/dialogs/keybindings.lua').CreateUI()
+        end
+        actions.ReforgedNotifyManagement = function()
+            import('/moho64ui/reforged/notifyscreen.lua').Open()
+        end
+        actions.ReforgedScenario = function()
+            import('/moho64ui/reforged/scenario.lua').Open()
+        end
+        local RestartReplay = actions.RestartReplay
+        if RestartReplay then
+            actions.RestartReplay = function()
+                import('/lua/ui/uiutil.lua').QuickDialog(GetFrame(0), "Restart the replay from the beginning?",
+                    "<LOC _Yes>Yes", function() RestartReplay() end, "<LOC _No>No", nil, nil, nil, true,
+                    { worldCover = false, enterButton = 1, escapeButton = 2 })
+            end
+        end
+    end
 end

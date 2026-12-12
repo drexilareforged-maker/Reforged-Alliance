@@ -1,4 +1,4 @@
--- FA Remastered: "Report a Problem" in the game's menu (ui/data/hook/lua/ui/game/tabs.lua; Chris 2026-11-20)
+-- FA Remastered: "Report a Problem" in the game's menu (ui/data/hook/lua/ui/game/tabs.lua;, by request)
 Tooltips['esc_remaster_report'] = {
     title = 'Report a Problem',
     description = 'Asks for one line of what happened and writes a report file onto your Desktop: the log, the game so far, your settings and a description of your PC. Nothing is sent anywhere.',
@@ -15,7 +15,7 @@ Tooltips['reforged_drone'] = {
     title = 'Engineering Drone',
     description = 'Builds a helper drone for this commander, at the cost of the UEF commander\'s drone upgrade: 120 mass and 2,400 energy over 40 seconds, while the commander goes on working. The drone assists its commander and can repair, reclaim and capture. Two at most.',
 }
--- FA Remastered: the Options dialog's Tab Defaults button (ui/data/hook/lua/ui/dialogs/options.lua; Chris 2026-11-13)
+-- FA Remastered: the Options dialog's Tab Defaults button (ui/data/hook/lua/ui/dialogs/options.lua;, by request)
 Tooltips['options_tab_defaults'] = {
     title = 'Tab Defaults',
     description = 'Puts the options of the tab shown back to their defaults. Nothing is kept until OK or Apply; Cancel leaves them as they were.',
@@ -67,6 +67,9 @@ Tooltips['Lobby_Remaster_Map_Edge'] = { title = 'Map Edge', description = 'What 
 Tooltips['Lobby_Remaster_Sim_Order'] = { title = 'Simulation Order', description = 'How the game works out each moment. Both give the same game on every player\'s machine.' }
 Tooltips['Lobby_Reforged_Share'] = { title = 'Share on Defeat', description = 'What becomes of a defeated player\'s units.' }
 Tooltips['Lobby_Reforged_Drones'] = { title = 'Engineering Drones', description = 'Which commanders may have the UEF commander\'s helper drones.' }
+-- ([U3] 2026-12-11)
+Tooltips['Lobby_Reforged_Cap_Share'] = { title = 'Unit Cap on Defeat', description = 'What becomes of a defeated army\'s unit cap.' }
+Tooltips['Lobby_Reforged_Give'] = { title = 'Giving Units', description = 'Whether players may give their units to teammates during the game.' }
 Tooltips['Lobby_Remaster_Watch_After_Defeat'] = { title = 'Watch after Defeat', description = 'What your view does when your army is defeated and the game goes on.' }
 -- [cheats] (2026-12-10) the game's own lobby option Cheating (lua/ui/lobby/lobbyOptions.lua, the LAN lobby): how to reach
 -- the cheat tools, which the game's own text never said (the launcher's Skirmish option Cheats says the same)
@@ -77,4 +80,35 @@ Tooltips['Lobby_Gen_CheatsEnabled'] = {
 Tooltips['lob_CheatsEnabled_true'] = {
     title = 'On',
     description = "Cheats on: Alt+F2 opens the create-unit menu.",
+}
+-- Reforged (builder fact, 2026-12-11; clean-room F-sim-385): the Fire Beetle's Detonate button (its blueprint's
+-- order override of the production toggle, data/fixes-stock/rules/51-unit-abilities.lua; a Reforged game only)
+Tooltips['reforged_detonate'] = {
+    title = 'Detonate',
+    description = 'Sets the selected Fire Beetles off at once.',
+}
+-- Reforged (builder fact, 2026-12-11; clean-room F-sim-388): the Salem's stay-in-water switch (its blueprint's order
+-- override of the weapon toggle, data/fixes-stock/rules/55-unit-modes.lua; a Reforged game only)
+Tooltips['reforged_stay_in_water'] = {
+    title = 'Stay in Water',
+    description = 'On: the Salem keeps to the water and goes around land. Off: it walks onto land.',
+}
+
+-- Reforged (ours, 2026-12-11): the automatic overcharge button of the orders panel (ui/data/stock/hook/lua/ui/game/orders.lua)
+Tooltips['reforged_auto_overcharge'] = {
+    title = 'Automatic Overcharge',
+    description = 'While on, the commander fires its overcharge by itself at an enemy in range whenever it has the energy stored, at most once every five seconds. It does not fire while building, repairing, reclaiming, capturing, upgrading or with the manual overcharge armed. Click again to turn it off.',
+}
+-- Reforged (ours, 2026-12-11; ui.md F-ui-088): the game menu's added rows (ui/data/stock/hook/lua/ui/game/tabs.lua)
+Tooltips['reforged_menu_keybindings'] = {
+    title = 'Key Bindings',
+    description = 'Opens the window where every key of the game is set. The same window opens with F1.',
+}
+Tooltips['reforged_menu_notify'] = {
+    title = 'Notify Management',
+    description = 'Opens the window that sets the notices of your allies\' upgrades and builds, their texts and labels.',
+}
+Tooltips['reforged_menu_scenario'] = {
+    title = 'Scenario',
+    description = 'Opens a window with the map, the objective, the players and the game options of this game.',
 }

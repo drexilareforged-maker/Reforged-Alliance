@@ -331,6 +331,7 @@
 "UI_ApplySelectionSet",
 "ui_ArrowKeysScrollView",
 "ui_BuildPlaceTarmacAlpha",
+"ui_ClickSlipPixels",
 "ui_CommandClickScale",
 "ui_CommandGraphMaxNodeUnits",
 "UI_CreateHead1Map",

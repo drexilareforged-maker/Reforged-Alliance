@@ -145,8 +145,10 @@ ForkThread(function()
     local spot = { home[1] + 8, home[2], home[3] + 8 }
     SimCallback({ Func = 'TestSpawn', Args = { army = 3, bp = 'uel0201', x = spot[1], z = spot[3], count = 3, kill = true } })
     WaitSeconds(8)
+    local wrecks = 0   -- (the wrecks' own mass: the Reforged rules value a wreck by its tech, so it differs by mode)
     for dx = 0, 6, 3 do
         local w = moho64ui_ReclaimableAt(spot[1] + dx, spot[3], 3)
+        if w and w.mass then wrecks = wrecks + w.mass end
         local t = w and RL.Told(w.idText)
         LOG("TEST note: at +" .. dx .. ": " .. (w and (w.blueprint .. " " .. w.idText .. " mass " .. tostring(w.mass)) or "nothing") ..
             "; told " .. (t and string.format("%.1f", t[1]) or "nothing"))
@@ -161,7 +163,7 @@ ForkThread(function()
     moho64ui_Key(308, "Shift Ctrl", "down")
     WaitSeconds(0.6)
     check("Ctrl and Shift held: the labels show", RL.Showing(), true)
-    -- (the wrecks' 151 mass is in the labels over them: close up each its own, from higher up one for all, summed with
+    -- (the wrecks' mass is in the labels over them: close up each its own, from higher up one for all, summed with
     -- the trees around them as the zoom has it)
     local function around(radius)
         local mass, labels = 0, 0
@@ -175,7 +177,7 @@ ForkThread(function()
     local closeLabels, closeMass = around(40)
     LOG(string.format("TEST note: close up, %d labels over the wrecks with %.1f mass; %d within 40 with %.1f; %d shown",
         labelsOver, over, closeLabels, closeMass, RL.LabelCount()))
-    check("the labels over the wrecks hold their mass", labelsOver >= 1 and over >= 150, true)
+    check("the labels over the wrecks hold their mass", labelsOver >= 1 and wrecks > 60 and over >= wrecks - 0.5, true)
     -- from higher up: fewer labels round them, for at least the same mass
     GetCamera('WorldCamera'):SnapTo(home, nil, 260)
     WaitSeconds(0.6)
@@ -183,8 +185,14 @@ ForkThread(function()
     LOG(string.format("TEST note: from higher up, %d labels within 40 with %.1f mass; %d shown", farLabels, farMass, RL.LabelCount()))
     -- ([reclaimoverlay] game fix 42: counted for the mass, as the view close up shows only part of the 40 round them,
     -- so from higher up more of the circle, and more labels in it, can be in view while each label holds more)
+    -- [ui3] (closer in than the combining zoom a prop of a few trees has no label and each wreck its own; from higher up
+    -- the props share one label a square of the map, the trees' mass in it. So labels per mass is no measure: the labels
+    -- over the wrecks, and what the 40 round them stand for, are)
+    local farOver = around(12)
+    local props40 = RL.MassNear(spot[1] + 3, spot[3], 40)
+    LOG(string.format("TEST note: from higher up, %d labels over the wrecks (close up %d), %d props within 40", farOver, labelsOver, props40))
     check("from higher up, the props round them share fewer labels, the wrecks' mass in them",
-        farLabels >= 1 and farMass >= 150 and farLabels / farMass < closeLabels / math.max(closeMass, 1), true)
+        farLabels >= 1 and farMass >= wrecks - 0.5 and farOver <= labelsOver and farLabels < props40, true)
     GetCamera('WorldCamera'):SnapTo(home, nil, 90)
     WaitSeconds(0.3)
     LOG("TEST note: " .. RL.LabelCount() .. " labels shown")

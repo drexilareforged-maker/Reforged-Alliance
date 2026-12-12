@@ -45,7 +45,7 @@ end
 -- when it was made, when its first OnFrame ran, and its rectangle's width (Right - Left: its Width stays the bitmap's)
 -- and state after that. The original runs the script
 -- threads before the controls' OnFrame and draws after both (CScApp::Main 0x8d1470), so the arrow is never drawn over
--- the whole view (Chris's snapshot test, 2026-10-25: "Pings flash full screen for a moment").
+-- the whole view (the snapshot test, 2026-10-25: "Pings flash full screen for a moment").
 local made = {}
 local OSM = import("/lua/ui/game/offscreenmarkerindicator.lua")
 local makeIndicator = OSM.CreateOffScreenMarkerIndicatorFromPreset

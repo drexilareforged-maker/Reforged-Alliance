@@ -126,7 +126,7 @@ ForkThread(function()
     end
     check("SetFocusArmy(-1): every army again", GetFocusArmy(), -1)
     -- End Replay (the Esc menu's: tabs.lua EndGame, as its Yes): the replay's game ends, the score the simulation
-    -- sends at its end arrives, and the score screen comes up (Chris's third test, 2026-11-05: it never did)
+    -- sends at its end arrives, and the score screen comes up (the third test, 2026-11-05: it never did)
     import('/lua/ui/game/tabs.lua').EndGame()
     local hotstats = import('/lua/ui/dialogs/hotstats.lua')
     waited = 0

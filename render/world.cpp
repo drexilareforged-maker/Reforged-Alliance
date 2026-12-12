@@ -415,6 +415,7 @@ bool World::UnitList::ListApart(const World& w, uint32_t index, Chunk& out) cons
     kind = w.iconKinds_[u.blueprint];
     const bool isSelected = !w.selected.empty() && w.selected.count(u.id) != 0;
     if (isSelected || u.id == w.hover) return false;  // (its brackets or ring, its bars at any distance)
+    if (kind->commander && w.icons.commanderHighlight >= 2) return false;  // [cmdring] (its ring on the ground: ListUnit's)
     w.icons.AddTo(&out.icons, kind, position, blip && !known ? color : w.IconColor(u.Army(), color), false, blip, known);
   }
   // its model
@@ -1357,6 +1358,17 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     td.dataSize = pixels.size();
     selectionRing_ = device_->CreateTexture(td);
     LoadBrackets();
+    // [cmdring] (ours, 2026-12-11) the ring on the ground under a commander (Commander Highlight: "Icon and Ground"):
+    // gold, a little wider than the selection's, soft at both edges
+    for (int y = 0; y < size; ++y)
+      for (int x = 0; x < size; ++x) {
+        const float dx = (static_cast<float>(x) + 0.5f) / size * 2 - 1, dy = (static_cast<float>(y) + 0.5f) / size * 2 - 1;
+        const float r = std::sqrt(dx * dx + dy * dy);
+        const float a = Clamp((r - 0.80f) / 0.04f, 0, 1) * Clamp((0.98f - r) / 0.04f, 0, 1);
+        uint8_t* q = &pixels[(static_cast<size_t>(y) * size + static_cast<size_t>(x)) * 4];
+        q[0] = 255, q[1] = 200, q[2] = 40, q[3] = static_cast<uint8_t>(a * 230.0f);
+      }
+    commanderRing_ = device_->CreateTexture(td);
   }
   step("sky and the rest");
   batch.open = false;
@@ -4590,6 +4602,11 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
       decals.AddMark(selectionRing_, position, kind->selectionX * 2.2f, kind->selectionZ * 2.2f, std::atan2(forward.x, forward.z));
     } else if (u.id == hover && hoverKind >= 1 && hoverKind <= 3 && haveBrackets_) {
       AddBrackets(hoverKind, position, orientation, *kind, bracketed);
+    }
+    // [cmdring] (ours, 2026-12-11) a commander seen now: a gold ring on the ground under it (Commander Highlight 2)
+    if (icons.commanderHighlight >= 2 && kind->commander && !blip && u.Seen() && selectionMarks && commanderRing_) {
+      if (l.noting) l.leftOnly = true;
+      decals.AddMark(commanderRing_, position, kind->selectionX * 2.6f, kind->selectionZ * 2.6f, 0);
     }
   }
   lc.Mark(3, "units listed: model known, ground under structures");

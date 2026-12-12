@@ -9,8 +9,8 @@
 --      asked and answered No, Assign Key opened and left by Escape; then Close: the dialog gone, the Options' own
 --      capture back, a click on another tab of the Options changes the tab;
 --   4. Open again and Escape: the dialog gone, the Options still open and holding the input (no exit question); then
---      the Options closed (a game: Escape, no capture left; the front end: Escape noted, then their Cancel, the main
---      menu back with no capture left);
+--      the Options closed by Escape, no exit question ([ui-58 follow-up]: the front end too), no capture left (the
+--      front end: the main menu back);
 --   5. (in a game) F1: the dialog holding the input, a row chosen by the mouse, Close by the mouse, no capture left.
 -- Front end: run_test58.ps1 -Front -Test <this file>; a game: run_test58.ps1 -ThreeArmies -Test <this file>.
 -- Every check logs "TEST ok ..." or "TEST FAIL ..."; the last line is "TEST done: <n> failed".
@@ -274,9 +274,8 @@ ForkThread(function()
     click(tabButton('gameplay'))
     check(where .. "the Options take clicks again: another tab chosen", currentTab(), O.options.gameplay)
 
-    -- 4. Open again, Escape: only the dialog goes. Then the Options closed: in a game by Escape; in the front end
-    -- Escape is noted only (there the key map's Escape runs the menu's own handler, the exit question, before the
-    -- Options hear the key: the same with or without Key Bindings), and the Options' Cancel button closes them.
+    -- 4. Open again, Escape: only the dialog goes. Then the Options closed by Escape ([ui-58 follow-up] 2026-12-11: in
+    -- the front end too; the main menu's own Escape, the exit question, waits while they are up: our uimain.lua hook)
     open = openButton()
     click(open)
     check(where .. "Open again: the dialog is up", waitFor(3, function() return panel() ~= nil end), true)
@@ -294,14 +293,14 @@ ForkThread(function()
         escape()
         WaitSeconds(0.5)
         local asked = shownText(LOC("<LOC _Yes>")) ~= nil and shownText(kNo) ~= nil
-        LOG("TEST note: front end: Escape on the Options (Key Bindings closed): the Options " .. (optionsDialog() and "stay" or "closed")
-            .. "; the exit question " .. (asked and "came up" or "did not come"))
+        check(where .. "Escape again closes the Options", waitFor(3, function() return optionsDialog() == nil end), true)
+        check(where .. "no exit question came up with it", asked, false)
         if asked then
             click(shownText(kNo))
             waitFor(2, function() return shownText(kNo) == nil end)
         end
         if optionsDialog() then click(shownText(LOC("<LOC _Cancel>"))) end
-        check(where .. "the Options closed (Cancel)", waitFor(3, function() return optionsDialog() == nil end), true)
+        check(where .. "the Options closed", waitFor(3, function() return optionsDialog() == nil end), true)
         check(where .. "the main menu is back", waitFor(10, function() return shownText(LOC("<LOC _Exit>")) ~= nil end), true)
         check(where .. "no capture left on the main menu", GetInputCapture() == nil, true)
     end

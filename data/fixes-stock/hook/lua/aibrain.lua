@@ -157,37 +157,209 @@ end
 --    the game's own TransferUnitsOwnership (/lua/SimUtils.lua: veterancy, upgrades, health, missiles and shields kept),
 --    before the army is out of the game, since that function refuses a defeated army's units. Only the simulation's
 --    state decides, so every player's game and every replay hands the same units to the same army.
+--    [U3] (bugs1, 2026-12-11; F-ui-126, F-sim-401 to 408, our own build from the clean-room notes) More choices of
+--    ReforgedShare, and the unit cap's (ReforgedCapShare), Reforged games only. The units still go when the army is
+--    defeated (before it is out of the game, as above), the most valuable (mass) first, each to the first receiver that
+--    takes it (one at its unit cap refuses it: the next one gets it); what nobody takes, and what a choice keeps back, is
+--    destroyed by the game's own rule 20 seconds later. The receivers, best first: a human army before an AI, then the
+--    one with the most units, then the lower army number. A gift between allies is marked with its giver
+--    (ReforgedGiver: our SimCallbacks.lua give guard): "lent" below is what this army gave to others, "borrowed" what it
+--    was given by an army still in the game.
+--    - 'allies': every unit but the commanders goes to the teammates; what it lent stays where it is, for good.
+--    - 'untildeath': what it borrowed goes back to its givers; 20 seconds later what it lent dies, and its walls too;
+--      the rest is destroyed as by the game's rule.
+--    - 'partial': what it borrowed goes back; its structures and engineers (not commanders or walls) go to the teammates;
+--      what it lent stays if it is a structure or an engineer and dies 20 seconds later if not.
+--    - 'traitors': what it lent comes back first, then everything but commanders and walls goes to its killer: the army
+--      that last killed one of its commanders (Assassination; with Decapitation the one that killed the latest
+--      commander of its team), else the one that killed its last unit lost. None, or itself: nothing goes.
+--    - 'defectors': as 'traitors', to its enemies still in the game; 'civilians': to the map's civilian armies.
+--    - 'off' (the original game's way), and a value this build does not know: nothing.
+--    The unit cap (ReforgedCapShare, 'allies' unless set): the defeated army's cap is shared out among its teammates
+--    still in the game ('allies'), or among every army still in the game but the civilians ('all'), added to theirs,
+--    before its units are handed over; 'none' leaves every cap as it is. (The game's own UpdateUnitCap, which set every
+--    cap back to the starting one, does nothing in a Reforged game: our share hook of /lua/SimUtils.lua.)
 do
-    local function Teammate(self)
+    local function Count(brain) return table.getn(brain:GetListOfUnits(categories.ALLUNITS, false) or {}) end
+    -- the armies that may receive (`which`: 'allies', 'enemies' or 'civilians'), best first
+    local function Receivers(self, which)
         local me = self:GetArmyIndex()
-        local best, bestHuman, bestCount
+        local list = {}
         for _, brain in ArmyBrains do
             local i = brain:GetArmyIndex()
             -- (ReforgedTeamOut: an army that decapitation is about to defeat with this one: our victory.lua hook)
-            if i ~= me and not brain:IsDefeated() and not brain.ReforgedTeamOut and not ArmyIsCivilian(i) and IsAlly(me, i) then
-                local human = brain.BrainType == 'Human'
-                local count = table.getn(brain:GetListOfUnits(categories.ALLUNITS, false) or {})
-                if not best or (human and not bestHuman) or (human == bestHuman and count > bestCount) then
-                    best, bestHuman, bestCount = brain, human, count
+            if i ~= me and not brain:IsDefeated() and not brain.ReforgedTeamOut then
+                local civilian = ArmyIsCivilian(i)
+                if (which == 'allies' and not civilian and IsAlly(me, i)) or (which == 'enemies' and not civilian and IsEnemy(me, i))
+                    or (which == 'civilians' and civilian) then
+                    table.insert(list, { brain = brain, human = brain.BrainType == 'Human', count = Count(brain), index = i })
                 end
             end
         end
-        return best
+        table.sort(list, function(a, b)
+            if a.human ~= b.human then return a.human end
+            if a.count ~= b.count then return a.count > b.count end
+            return a.index < b.index
+        end)
+        local out = {}
+        for k, r in list do out[k] = r.brain end
+        return out
+    end
+    local function Alive(u) return u and not u.Dead and not u:BeenDestroyed() end
+    -- units handed over, the most valuable first, each to the first of `to` that takes it; a giver mark goes with a
+    -- unit (but not back to its own giver). The number given.
+    local function HandOver(units, to)
+        if not to[1] then return 0 end
+        local SimUtils = import('/lua/SimUtils.lua')
+        local list = {}
+        for _, u in units do
+            if Alive(u) then
+                local e = u:GetBlueprint().Economy
+                table.insert(list, { u = u, mass = e and e.BuildCostMass or 0, id = tonumber(u:GetEntityId()) or 0 })
+            end
+        end
+        table.sort(list, function(a, b) if a.mass ~= b.mass then return a.mass > b.mass end return a.id < b.id end)
+        local given = 0
+        for _, x in list do
+            local u = x.u
+            if Alive(u) then  -- (one carried by a unit handed over before went with it)
+                local mark = u.ReforgedGiver
+                for _, brain in to do
+                    local new = SimUtils.TransferUnitsOwnership({ u }, brain:GetArmyIndex())
+                    if new and new[1] then
+                        if mark ~= brain:GetArmyIndex() then new[1].ReforgedGiver = mark end
+                        given = given + 1
+                        break
+                    end
+                end
+            end
+        end
+        return given
+    end
+    -- what this army lent: units of other armies still in the game marked with it
+    local function Lent(me)
+        local out = {}
+        for _, brain in ArmyBrains do
+            if brain:GetArmyIndex() ~= me and not brain:IsDefeated() then
+                for _, u in brain:GetListOfUnits(categories.ALLUNITS, false) or {} do
+                    if u.ReforgedGiver == me and Alive(u) then table.insert(out, u) end
+                end
+            end
+        end
+        return out
+    end
+    -- what it borrowed, back to each giver still in the game
+    local function GiveBack(self)
+        local back = 0
+        for _, u in self:GetListOfUnits(categories.ALLUNITS, false) or {} do
+            local giver = u.ReforgedGiver and ArmyBrains[u.ReforgedGiver]
+            if giver and Alive(u) and not giver:IsDefeated() and not giver.ReforgedTeamOut then
+                back = back + HandOver({ u }, { giver })
+            end
+        end
+        return back
+    end
+    -- the killer for 'traitors' (above), or nil
+    local function Killer(self)
+        local victory = (ScenarioInfo.Options or {}).Victory
+        local me = self:GetArmyIndex()
+        local by
+        if victory == 'demoralization' then
+            by = self.ReforgedKilledBy  -- (a commander's killer: our commanders hook of /lua/sim/Unit.lua)
+        elseif victory == 'decapitation' then
+            for _, brain in ArmyBrains do
+                local k = brain.ReforgedKilledBy
+                if k and (brain == self or IsAlly(me, brain:GetArmyIndex())) and (not by or k.tick > by.tick) then by = k end
+            end
+        else
+            by = self.ReforgedLastKiller  -- (any unit's: our share hook of /lua/sim/Unit.lua)
+        end
+        local army = by and by.army
+        if not army or army == me or not ArmyBrains[army] or ArmyBrains[army]:IsDefeated() then return nil end
+        return ArmyBrains[army]
+    end
+    -- the cap shared out (above)
+    local function ShareCap(self, rule)
+        if rule == 'none' then return end
+        local me = self:GetArmyIndex()
+        local cap = GetArmyUnitCap(me) or 0
+        local to = {}
+        for _, brain in ArmyBrains do
+            local i = brain:GetArmyIndex()
+            if i ~= me and not brain:IsDefeated() and not brain.ReforgedTeamOut and not ArmyIsCivilian(i) and (rule == 'all' or IsAlly(me, i)) then
+                table.insert(to, i)
+            end
+        end
+        local n = table.getn(to)
+        if n == 0 or cap <= 0 then return end
+        local each, extra = math.floor(cap / n), math.mod(math.floor(cap), n)
+        for k, i in to do SetArmyUnitCap(i, GetArmyUnitCap(i) + each + (k <= extra and 1 or 0)) end
+        LOG(string.format("Reforged: army %d's unit cap of %d shared out among %d armies", me, cap, n))
+    end
+    -- 20 seconds after the defeat (as the game's own rule): what it lent dies, all of it or what `spare` does not hold
+    local function KillLent(me, spare, walls, self)
+        ForkThread(function()
+            WaitSeconds(20)
+            if IsGameOver() then return end
+            for _, u in Lent(me) do
+                if not (spare and EntityCategoryContains(spare, u)) then u:Kill() end
+            end
+            if walls then
+                for _, u in self:GetListOfUnits(categories.WALL, false) or {} do
+                    if Alive(u) then u:Kill() end
+                end
+            end
+        end)
     end
 
+    local Kept = categories.COMMAND + categories.WALL
+    local Base = (categories.STRUCTURE + categories.ENGINEER) - categories.COMMAND - categories.WALL
     local OnDefeatBeforeShare = AIBrain.OnDefeat
     AIBrain.OnDefeat = function(self)
         local options = ScenarioInfo.Options or {}
-        if options.ReforgedShare == 'allies' and options.ReforgedMode ~= 'vanilla' and not self:IsDefeated() and not IsGameOver() then
+        local rule = options.ReforgedShare
+        if options.ReforgedMode ~= 'vanilla' and not self:IsDefeated() and not IsGameOver() then
             local index = self:GetArmyIndex()
             local ok, why = pcall(function()
-                local to = Teammate(self)
-                if not to then return end
-                local units = self:GetListOfUnits(categories.ALLUNITS - categories.COMMAND, false) or {}
-                if not units[1] then return end
-                local given = import('/lua/SimUtils.lua').TransferUnitsOwnership(units, to:GetArmyIndex()) or {}
-                LOG(string.format("Reforged: army %d is defeated at tick %d: %d of its %d units go to its teammate, army %d (%s)",
-                    index, GetGameTick(), table.getn(given), table.getn(units), to:GetArmyIndex(), tostring(to.Nickname)))
+                ShareCap(self, options.ReforgedCapShare or 'allies')
+                -- [U5] (bugs1, 2026-12-11; F-sim-442) an army its team recalled (/moho64ui/reforged/recall_sim.lua): its
+                -- units go to the enemies with 'defectors', to the civilians with 'civilians', and with any other choice
+                -- nowhere (the game's own end of a defeated army); its support commanders are never handed over either.
+                local kept = Kept
+                if self.ReforgedRecalled then
+                    kept = Kept + categories.SUBCOMMANDER
+                    if rule ~= 'defectors' and rule ~= 'civilians' then
+                        LOG(string.format("Reforged: army %d is defeated at tick %d (recalled): nothing handed over", index, GetGameTick()))
+                        return
+                    end
+                end
+                local given, back, units, to = 0, 0, nil, nil
+                if rule == 'allies' then
+                    for _, u in Lent(index) do u.ReforgedGiver = nil end
+                    to = Receivers(self, 'allies')
+                    units = self:GetListOfUnits(categories.ALLUNITS - categories.COMMAND, false) or {}
+                elseif rule == 'untildeath' then
+                    back = GiveBack(self)
+                    KillLent(index, nil, true, self)
+                elseif rule == 'partial' then
+                    back = GiveBack(self)
+                    for _, u in Lent(index) do if EntityCategoryContains(Base, u) then u.ReforgedGiver = nil end end
+                    KillLent(index, Base, false, self)
+                    to = Receivers(self, 'allies')
+                    units = self:GetListOfUnits(Base, false) or {}
+                elseif rule == 'traitors' or rule == 'defectors' or rule == 'civilians' then
+                    local killer = rule == 'traitors' and Killer(self)
+                    to = rule == 'traitors' and (killer and { killer } or {}) or Receivers(self, rule == 'defectors' and 'enemies' or 'civilians')
+                    if to[1] then
+                        HandOver(Lent(index), { self })
+                        units = self:GetListOfUnits(categories.ALLUNITS - kept, false) or {}
+                    end
+                else
+                    return
+                end
+                if units and units[1] and to and to[1] then given = HandOver(units, to) end
+                LOG(string.format("Reforged: army %d is defeated at tick %d (share: %s): %d units handed over to %s, %d given back",
+                    index, GetGameTick(), tostring(rule), given, to and to[1] and ("army " .. to[1]:GetArmyIndex() .. " (" .. tostring(to[1].Nickname) .. ")" .. (to[2] and " and others" or "")) or "nobody", back))
             end)
             if not ok then WARN("Reforged: army " .. index .. "'s units could not all be handed over: " .. tostring(why)) end
         end
@@ -265,4 +437,173 @@ do
         end
         return OnDefeatBeforeHandOn(self)
     end
+end
+
+-- 6. [ui3] (2026-12-11, Q3-ui3) The enemies' economy kept from players while the game goes on (Reforged games). The
+--    game's own score sync (SyncScores, every second) tells every player's interface every army's income, spending and
+--    the mass and energy it has made, where a changed interface could show them. A player's game is now told zeros
+--    there for the armies that are neither theirs nor their allies' (the tables' shape kept, as the score screen reads
+--    them); a watcher's game, a replay, and every game once it is over (victory.lua's gameOver, set 3 s before the game
+--    ends; the score screen shows the figures last told) are told them all. The original keeps no history of these (its
+--    scoreaccum.lua keeps only the last), so the score screen at the end is whole. GetFocusArmy is each player's own,
+--    and the check that the games stay the same leaves out the scripts' memory, so what each game is told may differ.
+--    A Vanilla game: the game's own.
+do
+    local SyncScoresBeforeKept = SyncScores
+    local function Zeroed(t)
+        for k, v in t do
+            if type(v) == 'number' then t[k] = 0 elseif type(v) == 'table' then Zeroed(v) end
+        end
+    end
+    function SyncScores()
+        SyncScoresBeforeKept()
+        if (ScenarioInfo.Options or {}).ReforgedMode == 'vanilla' then return end
+        local focus = GetFocusArmy()
+        if focus == -1 or SessionIsReplay() or IsGameOver() or import('/lua/victory.lua').gameOver then return end
+        for index, s in Sync.Score or {} do
+            if index ~= focus and not IsAlly(focus, index) then
+                if type(s.resources) == 'table' then Zeroed(s.resources) end
+                if type(s.general) == 'table' then s.general.mass, s.general.energy = 0, 0 end
+            end
+        end
+    end
+end
+
+-- 7. [bugs1] (2026-12-11) Watch after Defeat's simulation half (Reforged games). The interface's hook of
+--    /lua/ui/game/gameresult.lua frees a defeated player's view over the whole map (the lobby's RemasterWatchAfterDefeat,
+--    on unless chosen; only where observing is allowed) but the game's own script asks for it in vain while the player's
+--    command source still commands his army: the engine refuses a free view then. So when a human army is defeated in a
+--    game that allows observers, the command sources it began with are taken off it, at this beat on every player's game
+--    and in the replay (the engine's SetCommandSource; no AbandonedByPlayer comes of it). Never for an army an AI or a
+--    teammate holds (2. and 5. above), a campaign, a game that is over, or a Vanilla game.
+do
+    local OnDefeatBeforeSeat = AIBrain.OnDefeat
+    AIBrain.OnDefeat = function(self)
+        local result = OnDefeatBeforeSeat(self)
+        local options = ScenarioInfo.Options or {}
+        if options.ReforgedMode ~= 'vanilla' and options.AllowObservers == true and options.RemasterWatchAfterDefeat ~= 'off'
+            and not ScenarioInfo.campaignInfo and not IsGameOver() and self.BrainType == 'Human'
+            and not self.SC64TakenOver and not self.SC64MateSource then
+            local index = self:GetArmyIndex()
+            local now, own = ReforgedArmySources(index - 1)
+            local present = {}
+            for _, src in now or {} do present[src] = true end
+            for _, src in own or {} do
+                if present[src] then SetCommandSource(index - 1, src, false) end
+            end
+            LOG("SupCom 64: army " .. index .. " (" .. tostring(self.Nickname) .. ") is defeated: its player's seat is off the army (Watch after Defeat)")
+        end
+        return result
+    end
+end
+
+-- 8. [bugs1] (2026-12-11, U6: the end-of-game score screen's Chart, Graph and Dual pages; Reforged games) The score
+--    over the game's time. Every 10 seconds of game time (a first sample at the start, a last one when the game ends)
+--    each army's figures are read from the brain's own statistics, the ones the game's score sync is made of, and kept
+--    in a table of the simulation: 33 numbers an army (score; units killed, built, lost, and their mass; mass and
+--    energy made, income, spent, wasted; killed, built and lost of the commander, land, air, naval, structures and
+--    experimentals). Past 400 samples every second one is dropped and the interval doubles. The table is read only: it
+--    changes nothing of the game. It is handed to the interface once, when the game is over (victory.lua's gameOver, 3
+--    seconds before the game ends, or the game's own end at once: IsGameOver), in Sync.ReforgedScoreHistory: a list of
+--    { army, count, t = the samples' times, f = the 33 lists of the army's numbers }, one army a beat; so every player's
+--    interface, a watcher's and a replay's gets the whole of it, enemies' economy included, only when the game is over.
+--    A Vanilla game: no sampling, no sync.
+do
+    local Hist = { t = {}, a = {}, interval = 10, sent = false }
+    local Classes = { 'COMMAND', 'LAND', 'AIR', 'NAVAL', 'STRUCTURE', 'EXPERIMENTAL' }
+    local Fields = 33
+
+    local function Sample(brain, v)
+        local function S(name) return brain:GetArmyStat(name, 0.0).Value end
+        v[1] = brain:CalculateScore()
+        v[2], v[3], v[4] = S('Enemies_Killed'), S('Units_History'), S('Units_Killed')
+        v[5], v[6], v[7] = S('Enemies_MassValue_Destroyed'), S('Units_MassValue_Built'), S('Units_MassValue_Lost')
+        v[8], v[9], v[10], v[11] = S('Economy_TotalProduced_Mass'), S('Economy_Income_Mass'), S('Economy_TotalConsumed_Mass'), S('Economy_AccumExcess_Mass')
+        v[12], v[13], v[14], v[15] = S('Economy_TotalProduced_Energy'), S('Economy_Income_Energy'), S('Economy_TotalConsumed_Energy'), S('Economy_AccumExcess_Energy')
+        local n = 15
+        for _, name in Classes do
+            local cat = categories[name]
+            v[n + 1] = brain:GetBlueprintStat('Enemies_Killed', cat)
+            v[n + 2] = brain:GetBlueprintStat('Units_History', cat)
+            v[n + 3] = brain:GetBlueprintStat('Units_Killed', cat)
+            n = n + 3
+        end
+    end
+
+    local function Take()
+        local row = {}
+        for index, brain in ArmyBrains do
+            local v = {}
+            Sample(brain, v)
+            row[index] = v
+        end
+        local at = table.getn(Hist.t) + 1
+        Hist.t[at] = GetGameTimeSeconds()
+        for index, v in row do
+            local a = Hist.a[index]
+            if not a then
+                a = {}
+                for k = 1, Fields do a[k] = {} end
+                Hist.a[index] = a
+            end
+            for k = 1, Fields do a[k][at] = v[k] or 0 end
+        end
+        if at > 400 then
+            -- (every second sample goes, the first and the newest stay as far as an odd count allows)
+            local keep = {}
+            for i = 1, at, 2 do table.insert(keep, i) end
+            local t2 = {}
+            for k, i in keep do t2[k] = Hist.t[i] end
+            Hist.t = t2
+            for index, a in Hist.a do
+                for f = 1, Fields do
+                    local l2 = {}
+                    for k, i in keep do l2[k] = a[f][i] end
+                    a[f] = l2
+                end
+            end
+            Hist.interval = Hist.interval * 2
+        end
+    end
+
+    local function Send(index)
+        local a = Hist.a[index]
+        if not a then return end
+        if not Sync.ReforgedScoreHistory then Sync.ReforgedScoreHistory = {} end
+        table.insert(Sync.ReforgedScoreHistory, { army = index, count = table.getn(Hist.t), t = Hist.t, f = a })
+    end
+
+    local function SendAll()
+        if Hist.sent then return end
+        Hist.sent = true
+        pcall(Take)
+        for index, _ in Hist.a do Send(index) end
+        LOG("SupCom 64: the score history is handed to the interface: " .. table.getn(Hist.t) .. " samples, every " .. Hist.interval .. " s at the end")
+    end
+
+    local function Run()
+        local last = -1000
+        while not Hist.sent do
+            local now = GetGameTimeSeconds()
+            if import('/lua/victory.lua').gameOver or IsGameOver() then
+                SendAll()
+                return
+            end
+            if now - last >= Hist.interval then
+                local ok, why = pcall(Take)
+                if not ok then WARN("SupCom 64: the score history could not be sampled: " .. tostring(why)) return end
+                last = now
+            end
+            WaitSeconds(0.1)
+        end
+    end
+
+    local CollectBeforeHistory = CollectCurrentScores
+    function CollectCurrentScores()
+        if (ScenarioInfo.Options or {}).ReforgedMode ~= 'vanilla' then ForkThread(Run) end
+        return CollectBeforeHistory()
+    end
+
+    -- for the tests: the table as it is now
+    ReforgedScoreHistoryState = function() return Hist end
 end

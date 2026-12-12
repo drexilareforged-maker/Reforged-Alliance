@@ -32,7 +32,7 @@ ForkThread(function()
         LOG("TEST done: 0 failed")
         return
     end
-    -- (no mod switched on in the profile first: menu.prefs, the tests' base, is Chris's, and a mod he switched on
+    -- (no mod switched on in the profile first: menu.prefs, the tests' base, is the, and a mod he switched on
     -- would be listed first and switched off by the click)
     SetPreference("active_mods", {})
     local handed

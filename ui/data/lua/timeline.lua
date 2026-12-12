@@ -1,4 +1,4 @@
--- FA Remastered: the replay timeline (Chris's approval of 2026-10-23: "this is severely lacking in the original and
+-- FA Remastered: the replay timeline (the approval of 2026-10-23: "this is severely lacking in the original and
 -- could help people who cast gameplay"). This program's own, not a hook: the game has none. While a replay plays, a
 -- bar of the game's own look (the in-game panels' frame, /game/panel/; the observer panel's slider thumb and its
 -- cyan time; the game's tooltips) shows the replay's length, where it is, the game's moments as markers (hover: what
@@ -7,7 +7,7 @@
 -- bar's X button hides it (so only the game shows), a small handle where it was (shown when the mouse comes near) or
 -- the key "Replay timeline" (Ctrl-T at first: remaster_timeline) brings it back; dragged by its frame it docks at the bottom or the top of the screen or
 -- stays where it is dropped. Docked at the bottom it sits above the game's bottom panels (the construction panel, the
--- unit view), never over them, and moves up and down as they come, grow and go with a selection (Chris, 2026-10-23).
+-- unit view), never over them, and moves up and down as they come, grow and go with a selection (by request).
 -- Shown or not and its place are kept in the preferences (moho64ui_replay_timeline).
 -- It also goes away while the game's panels are put away (the game's own HideGameUI: the photo mode, the player's
 -- key) and comes back with them.
@@ -19,7 +19,7 @@
 -- back: the replay starts over, this interface is made anew, and runs ahead). A jump back keeps the camera and the army watched through the restart
 -- (moho64ui_ReplaySeek's `keep`, moho64ui_ReplayTakeKept). gamemain's OnFirstUpdate (ui/data/hook) calls Create.
 --
--- The player's own bookmarks (Chris, 2026-11-07, "lets do all of those"): named marks on the track, each a thin pole
+-- The player's own bookmarks (2026-11-07, "lets do all of those"): named marks on the track, each a thin pole
 -- with a small flag of its own colour down through the fighting strip, beside the game's moments above the track. One
 -- is added where the replay is now by the key "Replay bookmark: add one at this moment" (Ctrl-Shift-B at first) or the
 -- flag button under the X, or at the moment under the mouse by a right click on the track (then its name can be typed
@@ -597,7 +597,7 @@ ClosePopup = function()
 end
 
 -- The panel of the i-th bookmark (its name to change, Remove); with `newTick` instead the panel of a bookmark not made
--- yet at that beat (Chris, 2026-11-07: a right click opens the name box first): Enter makes it with the name typed (empty:
+-- yet at that beat (requested: a right click opens the name box first): Enter makes it with the name typed (empty:
 -- its time), Escape or a click elsewhere makes none, and it has no Remove.
 function OpenBookmark(i, newTick)
     ClosePopup()

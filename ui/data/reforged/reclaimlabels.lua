@@ -24,14 +24,33 @@
 -- With the Options' "Wrecks appear only once seen" on, a wreck that the player's army and its allies have not seen
 -- gets no label until they have (moho64ui_PropSeen, asked only in the beat's own call, where the simulation stands
 -- still). Only seen: nothing of the game depends on it.
+--
+-- [ui3] (2026-12-11, Q3-ui3, F-ui-060) Finished:
+-- - Colour by value: from green for a few mass to red-orange at 30,000, quickly through the small amounts (as the
+--   square of the mass up to 95) and slowly through the big ones (its logarithm); a label that one piece makes up
+--   mostly is a deeper colour than one summed from many small ones (ColorOf).
+-- - Size by value: 12 points, growing with the square root of the mass times the Options' "Reclaim Label Size by
+--   Value" (0 to 100, 10 at first; 0: all 12), at most 30 (SizeOf). The biggest are drawn on top.
+-- - Combining (the Options' two rows): labels share one only once the camera is farther out than "Combine Reclaim
+--   Labels From Zoom" (150 at first, the farthest a reclaim order is taken from; up to 600); closer in, or with
+--   "Combine Nearby Reclaim Labels" off, every prop has its own label, the biggest first. Each cell of the grid keeps
+--   its biggest prop's mass, so the props worth a label are found without looking at every tree.
+-- - At most 1,000 labels with the view's own labels (the engine's limit), 150 with the MAUI labels of an older engine;
+--   while the camera moves, the biggest 150 (MovingLabels), all of them again once it stops: 500 labels while the
+--   camera moved cost 4 ms a frame (5.5 -> 9.6 ms), standing still nothing (ui/tests/reclaim_labels_ui3_perf.lua). The
+--   engine takes each label's colour and size with it (SetWorldLabels' 5th and 6th entries; an older engine draws
+--   them all in the one colour and size, as before).
 local UIUtil = import('/lua/ui/uiutil.lua')
 local Group = import('/lua/maui/group.lua').Group
 local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
 local LayoutHelpers = import('/lua/maui/layouthelpers.lua')
+local Prefs = import('/lua/user/prefs.lua')
 
 local CellSize = 16       -- the grid's cell, in map units
 local MergePixels = 44    -- props whose labels would be closer than this on the screen share one
-local MaxLabels = 150
+local MaxLabels = 150     -- with MAUI labels (an engine without its own)
+local MostLabels = 1000   -- [ui3] with the view's own labels (SetWorldLabels' limit)
+local MovingLabels = 150  -- [ui3] ... while the camera moves
 local MinLabel = 10       -- no label for less mass than this (a few trees)
 local MostSums = 600      -- sums looked at in one working-out, at most (more in view: a coarser grid's)
 local Levels = 8          -- the coarser grids: 1 for squares of 32 across, 2 for 64 ... 8 for 4096
@@ -42,6 +61,8 @@ local MakeAhead = 10      -- labels made ahead at each look while fewer than Max
 local HeldPerBeat = 300   -- unseen wrecks looked at again in each beat, at most
 local TextColor = 'ffb4e65a'
 local BackColor = 'b4101410'
+local LabelSize = 12      -- [ui3] the smallest label's size, and every label's with "size by value" at 0
+local LargestSize = 30
 
 local Across = { [0] = CellSize }  -- a square's size at each level of the grid
 for lv = 1, Levels do Across[lv] = Across[lv - 1] * 2 end
@@ -87,6 +108,7 @@ local function Enter(id, e)
     c.n, c.m = c.n + 1, c.m + m
     c.sx, c.sy, c.sz = c.sx + m * (e[2] - c.ox), c.sy + m * e[3], c.sz + m * (e[4] - c.oz)
     c.parts = nil
+    if c.big and m > c.big then c.big = m end  -- ([ui3] its biggest prop's mass, when known)
     e.cell = k
     if summed then changedCells[k] = true end
     Touched(e)
@@ -106,6 +128,7 @@ local function Leave(id, e)
         c.m = c.m - m
         c.sx, c.sy, c.sz = c.sx - m * (e[2] - c.ox), c.sy - m * e[3], c.sz - m * (e[4] - c.oz)
         c.parts = nil
+        if c.big and m >= c.big then c.big = nil end  -- ([ui3] found again when next asked)
     end
     if summed then changedCells[k] = true end
     Touched(e)
@@ -259,6 +282,18 @@ local function Parts(c, u)
     return list
 end
 
+-- [ui3] A cell's biggest prop's mass (kept until that prop leaves the cell).
+local function Big(c)
+    if not c.big then
+        local big = 0
+        for _, e in c.at do
+            if e[1] > big then big = e[1] end
+        end
+        c.big = big
+    end
+    return c.big
+end
+
 -- ---- the labels ---------------------------------------------------------------------------------------------------
 
 local layer, layerView = nil, nil
@@ -268,6 +303,7 @@ local shown = {}          -- what the last working-out gave: { mass, x, y, z, sx
 local showing = false
 local fresh = true        -- just shown: worked out at once
 local workedAt, movedSince = -100, false
+local cappedMoving = false  -- [ui3] the last working-out kept to MovingLabels (the camera moving): again once it stops
 local workedMid = nil     -- the ground at the view's middle at the last working-out: the camera is looked at by it
 local cameraKey = {}
 local stats = { works = 0, workSeconds = 0, lastWork = 0, lays = 0, sums = 0, level = '', lastShow = 0, moveSeconds = 0, moves = 0 }
@@ -311,7 +347,7 @@ local function Label(i)
     text.Left:Set(0)
     text.Top:Set(0)
     bg:Hide()
-    l = { bg = bg, text = text, mass = -1, w = 8, h = 2, on = false }
+    l = { bg = bg, text = text, mass = -1, w = 8, h = 2, on = false, size = 12 }
     labels[i] = l
     return l
 end
@@ -320,6 +356,51 @@ local function MassText(m)
     if m >= 10000 then return string.format("%dk", math.floor(m / 1000 + 0.5)) end
     if m >= 1000 then return string.format("%.1fk", m / 1000) end
     return string.format("%d", math.floor(m + 0.5))
+end
+
+-- [ui3] The Options' rows, looked at twice a second (Watch): combining on, the zoom it starts from (150 to 600), the
+-- size by value (0 to 100).
+local opts = { combine = true, zoom = 150, size = 10 }
+local function ReadOptions()
+    local combine = Prefs.GetOption('reforged_reclaim_combine')
+    local zoom = tonumber(Prefs.GetOption('reforged_reclaim_combine_zoom')) or 150
+    local size = tonumber(Prefs.GetOption('reforged_reclaim_size')) or 10
+    local now = { combine = combine ~= 0 and combine ~= false, zoom = math.max(150, math.min(600, zoom)),
+                  size = math.max(0, math.min(100, size)) }
+    local changed = now.combine ~= opts.combine or now.zoom ~= opts.zoom or now.size ~= opts.size
+    opts = now
+    return changed
+end
+
+-- [ui3] A label's colour, "ffRRGGBB": its mass along the way from green to red-orange, quickly through the small amounts
+-- (as the square of the mass, up to 95) and slowly through the big ones (as its logarithm, up to 30,000); deeper when one
+-- piece makes up most of it (`whole`: the biggest piece's share of the label, 0 to 1).
+local LogTop = math.log(30000 / 95)
+function ColorOf(m, whole)
+    local t
+    if m <= 95 then t = 0.15 * (m / 95) * (m / 95) else t = math.min(1, 0.15 + 0.85 * math.log(m / 95) / LogTop) end
+    local h = (100 - 82 * t) / 60  -- (the hue: 100 degrees a green, 18 a red-orange)
+    local sat, val = 0.35 + 0.4 * math.max(0, math.min(1, whole or 1)), 0.95
+    local i = math.floor(h)
+    local f = h - i
+    local p, q, u = val * (1 - sat), val * (1 - sat * f), val * (1 - sat * (1 - f))
+    local r, g, b
+    if i == 0 then r, g, b = val, u, p else r, g, b = q, val, p end
+    return string.format('ff%02x%02x%02x', math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5))
+end
+
+-- [ui3] A label's size: LabelSize, and with "size by value" (`by`, 0 to 100) the square root of its mass beyond 10's
+-- times by/100 more, at most LargestSize (at 10: 15 points at 1,000 mass, 22 at 10,000).
+function SizeOf(m, by)
+    if not (by and by > 0) then return LabelSize end
+    local grow = (by / 100) * (math.sqrt(math.max(m, 10)) - math.sqrt(10))
+    return math.min(LargestSize, math.floor(LabelSize + grow + 0.5))
+end
+
+-- [ui3] The camera's zoom (how far out it is), for when combining starts.
+local function Zoom()
+    local ok, z = pcall(function() return GetCamera('WorldCamera'):GetZoom() end)
+    return ok and type(z) == 'number' and z or 0
 end
 
 -- The part of the map in view (the world under the view's edges, kept to the map), widened by a cell; and the outline
@@ -364,16 +445,81 @@ local function Inside(outline, x, z, d)
     return true
 end
 
+-- [ui3] Every prop its own label (closer in than the zoom combining starts from, or combining off): the biggest `cap`
+-- props of MinLabel or more in the ground in view, from the cells whose biggest prop is one (a cell of trees alone is
+-- passed by). While more than twice `cap` are found, they are cut to the biggest `cap` and the least of those becomes
+-- the bar for the rest.
+local function Singles(x0, z0, x1, z1, outline, cap)
+    local list, n, bar = {}, 0, MinLabel
+    local cx0, cx1 = math.floor(x0 / CellSize), math.floor(x1 / CellSize)
+    local cz0, cz1 = math.floor(z0 / CellSize), math.floor(z1 / CellSize)
+    local function ByMass(p, q) return p[1] > q[1] end
+    local function Look(c, cx, cz)
+        if Big(c) < bar or not Inside(outline, (cx + 0.5) * CellSize, (cz + 0.5) * CellSize, CellSize) then return end
+        for _, e in c.at do
+            if e[1] >= bar and Inside(outline, e[2], e[4], 4) then
+                n = n + 1
+                list[n] = { e[1], e[2], e[3], e[4] }
+            end
+        end
+        if n > cap * 2 then
+            table.sort(list, ByMass)
+            local kept = {}
+            for i = 1, cap do kept[i] = list[i] end
+            list, n, bar = kept, cap, kept[cap][1]
+        end
+    end
+    if (cx1 - cx0 + 1) * (cz1 - cz0 + 1) <= 4096 then
+        for cz = cz0, cz1 do
+            for cx = cx0, cx1 do
+                local c = cells[Key(cx, cz)]
+                if c then Look(c, cx, cz) end
+            end
+        end
+    else  -- (a big part of a big map in view: the cells there are, not every place one could be)
+        for k, c in cells do
+            local cx = math.floor(k / 1024) - 256
+            local cz = k - (cx + 256) * 1024 - 256
+            if cx >= cx0 and cx <= cx1 and cz >= cz0 and cz <= cz1 then Look(c, cx, cz) end
+        end
+    end
+    table.sort(list, ByMass)
+    local out = {}
+    for i = 1, math.min(n, cap) do out[i] = list[i] end
+    return out
+end
+
 -- Which props share which label: the sums in view (the props, parts of cells, or a grid's squares, as many as fit in
 -- MergePixels on the screen at the view's middle, and no more than MostSums of them), the biggest first, each joining
--- the label within MergePixels of it on the screen or getting its own.
-local function Work(view)
+-- the label within MergePixels of it on the screen or getting its own. ([ui3] Only once the camera is farther out than
+-- the Options' zoom, with combining on; else Singles.)
+local function Work(view, moving)
     shown = {}
     local w, h = view.Width(), view.Height()
     if not (w > 0 and h > 0) then return end
     local x0, z0, x1, z1, outline = ViewArea(view, w, h)
     if not x0 then return end
     workedArea = { x0, z0, x1, z1 }
+    local cap = engine and MostLabels or MaxLabels
+    if moving then cap = math.min(cap, MovingLabels) end  -- ([ui3] the camera moving: the biggest 150)
+    local zoom = Zoom()
+    stats.zoom, stats.cap = zoom, cap
+    stats.merging = opts.combine and zoom > opts.zoom
+    if not stats.merging then
+        stats.level = 'singles'
+        shown = Singles(x0, z0, x1, z1, outline, cap)
+        -- (the ground at the view's middle, which CameraMoved watches: without it the camera would seem to move always)
+        local mid = UnProject(view, { w / 2, h / 2 })
+        if mid and mid[1] == mid[1] and mid[3] == mid[3] then workedMid = { mid[1], mid[2], mid[3] } end
+        stats.sums = table.getn(shown)
+        if not engine then  -- (the MAUI labels are laid where the view puts them now)
+            for _, s in shown do
+                local p = view:Project({ s[2], s[3], s[4] })
+                s.sx, s.sy = p.x, p.y
+            end
+        end
+        return
+    end
     -- a cell's size on the screen, at the view's middle (the larger of its two sides)
     local mid = UnProject(view, { w / 2, h / 2 })
     if not (mid and mid[1] == mid[1] and mid[3] == mid[3]) then return end
@@ -474,8 +620,8 @@ local function Work(view)
             end
             if near then
                 near[1] = near[1] + s[1]
-            elseif table.getn(shown) < MaxLabels then
-                local o = { s[1], s[2], s[3], s[4], sx = p.x, sy = p.y }
+            elseif table.getn(shown) < cap then
+                local o = { s[1], s[2], s[3], s[4], sx = p.x, sy = p.y, seed = s[1] }  -- ([ui3] seed: its biggest part)
                 table.insert(shown, o)
                 local key = BucketKey(bx, by)
                 buckets[key] = buckets[key] or {}
@@ -513,13 +659,19 @@ end
 
 -- The labels where the sums are on the screen (`again`: asked of the view anew, the camera having moved). With the
 -- engine's labels the sums are handed to the view, which draws them where they are each frame.
+local laidCount = 0  -- [ui3] how many the view was handed (the biggest last: drawn on top)
+local function Whole(s) return s.seed and s[1] > 0 and s.seed / s[1] or 1 end
 local function Lay(view, again)
     if engine then
         if again then return end
         stats.lays = stats.lays + 1
-        local list = {}
-        for i, s in shown do list[i] = { s[2], s[3], s[4], MassText(s[1]) } end
-        view:SetWorldLabels(list, FontName(), 12, TextColor, BackColor)
+        local list, n = {}, table.getn(shown)
+        for j = 1, n do
+            local s = shown[n - j + 1]
+            list[j] = { s[2], s[3], s[4], MassText(s[1]), ColorOf(s[1], Whole(s)), SizeOf(s[1], opts.size) }
+        end
+        laidCount = n
+        view:SetWorldLabels(list, FontName(), LabelSize, TextColor, BackColor)
         return
     end
     stats.lays = stats.lays + 1
@@ -534,9 +686,15 @@ local function Lay(view, again)
         end
         local x, y = s.sx, s.sy
         if x >= 0 and x <= w and y >= 0 and y <= h then
-            if l.mass ~= s[1] then
-                l.mass = s[1]
+            local color, size = ColorOf(s[1], Whole(s)), SizeOf(s[1], opts.size)  -- ([ui3])
+            if l.mass ~= s[1] or l.color ~= color or l.size ~= size then
+                l.mass, l.color = s[1], color
                 l.text:SetText(MassText(s[1]))
+                l.text:SetColor(color)
+                if l.size ~= size then
+                    l.size = size
+                    l.text:SetFont(UIUtil.bodyFont, size)
+                end
                 l.w, l.h = l.text.Width() + 8, l.text.Height() + 2
                 l.x = nil
             end
@@ -578,10 +736,11 @@ local function Frame()
     local now = GetSystemTimeSeconds()
     local moved = CameraMoved(view)
     if moved then movedSince = true end
-    if fresh or (movedSince and (not moved or now - workedAt >= Moving)) or (propsStale and now - workedAt >= PropsChanged) then
-        fresh, movedSince, propsStale = false, false, false
+    if fresh or (movedSince and (not moved or now - workedAt >= Moving)) or (propsStale and now - workedAt >= PropsChanged)
+        or (cappedMoving and not moved) then
+        fresh, movedSince, propsStale, cappedMoving = false, false, false, moved
         local t0 = GetSystemTimeSeconds()
-        local ok, why = pcall(Work, view)
+        local ok, why = pcall(Work, view, moved)
         if not ok then
             WARN("Reforged reclaim labels: " .. tostring(why))
             shown = {}
@@ -633,10 +792,14 @@ end
 
 -- The keys looked at, and the layer kept on the game's world view (made anew with a new view: a new game). While the
 -- labels are not shown, a few are made ahead each time, so that none need making when the keys go down.
-local watchGeneration, lastLook = 0, -100
+local watchGeneration, lastLook, lastOptions = 0, -100, -100
 local function Watch(generation)
     while generation == watchGeneration do
         lastLook = GetSystemTimeSeconds()
+        if lastLook - lastOptions >= 0.5 then  -- ([ui3] the Options' rows: changed, worked out again)
+            lastOptions = lastLook
+            if ReadOptions() then fresh = true end
+        end
         local view = TheView()
         if view ~= layerView then
             SetShowing(false)
@@ -674,6 +837,8 @@ function Showing() return showing end
 function LabelCount() return showing and table.getn(shown) or 0 end
 function Count() return count end
 function Shown() return shown end
+-- [ui3] the Options' rows as last read, and reading them now (for the tests)
+function OptionsNow() ReadOptions() fresh = true return opts end
 -- how often the labels were worked out and laid, and what the last working-out took (for the tests)
 function Stats() return stats end
 function LabelsMade() return table.getn(labels) end
@@ -684,8 +849,11 @@ function Laid()
         local ok, drawn = pcall(function() return layerView:WorldLabelsDrawn() end)
         if showing and ok and drawn then
             for _, d in drawn do
-                local s = shown[d.i]
-                if s then table.insert(out, { text = d.text, x = d.x, y = d.y, mass = s[1], at = { s[2], s[3], s[4] } }) end
+                local s = shown[laidCount - d.i + 1]  -- ([ui3] handed over the biggest last)
+                if s then
+                    table.insert(out, { text = d.text, x = d.x, y = d.y, mass = s[1], at = { s[2], s[3], s[4] },
+                        color = ColorOf(s[1], Whole(s)), size = SizeOf(s[1], opts.size), h = d.y1 - d.y0, w = d.x1 - d.x0 })
+                end
             end
         end
         return out

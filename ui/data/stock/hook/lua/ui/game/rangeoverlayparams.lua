@@ -34,6 +34,8 @@ do
             if cat == 'COMMAND' or cat == 'ENGINEER' or cat == 'SUBCOMMANDER' then builder = true end
             if cat == 'AIR' then flies = true end
         end
+        -- (a flier without the AIR category, as the Cybran commander's build drone in a Reforged game)
+        if type(bp.Physics) == 'table' and bp.Physics.MotionType == 'RULEUMT_Air' then flies = true end
         if not builder or flies then return nil end
         -- (the footprint as the engine derives it: the blueprint's, else its size rounded up, 1 at least)
         local f = type(bp.Footprint) == 'table' and bp.Footprint or {}
@@ -58,4 +60,37 @@ do
         end
     end)
     if not ok then WARN("Reforged build range: " .. tostring(err)) end
+end
+
+-- [ui3] (ours, 2026-12-11; Q3-ui3, ui.md F-ui-082) The range filters, in Reforged games: each military filter lists only the units
+-- that carry its own range category (the original listed every unit for each), the combined one all of them; Miscellaneous,
+-- which here is the build range, is named Build Range and drawn in gold. The two key actions of multifunction.lua's hook
+-- (reforged_weapon_ranges_all, reforged_intel_ranges_all) turn a whole set on or off.
+do
+    local ok, err = pcall(function()
+        if import('/moho64ui/reforged/mode.lua').Vanilla() or not RangeOverlayParams then return end
+        local c = categories
+        local own = {
+            AntiAir = c.OVERLAYANTIAIR, AntiNavy = c.OVERLAYANTINAVY, Defense = c.OVERLAYDEFENSE,
+            DirectFire = c.OVERLAYDIRECTFIRE, IndirectFire = c.OVERLAYINDIRECTFIRE,
+        }
+        local all = nil
+        for name, cat in own do
+            if not cat or not RangeOverlayParams[name] then return end
+            all = all and (all + cat) or cat
+        end
+        for name, cat in own do RangeOverlayParams[name].Categories = cat end
+        local misc = RangeOverlayParams.Miscellaneous
+        if RangeOverlayParams.AllMilitary then
+            RangeOverlayParams.AllMilitary.Categories = misc and misc.Categories and (all + misc.Categories) or all
+        end
+        if misc then
+            misc.Label = '<LOC reforged_range_build>Build Range'
+            misc.NormalColor = '00ffc82c'
+            misc.SelectColor = '08ffd653'
+            misc.RolloverColor = '10ffdc63'
+        end
+        ReforgedRangeCategories = true   -- (for the tests)
+    end)
+    if not ok then WARN("Reforged range filters: " .. tostring(err)) end
 end

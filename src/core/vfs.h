@@ -2,6 +2,11 @@
 // each a host directory or a zip archive mounted at a virtual directory. Virtual paths are
 // lower case with forward slashes ("/lua/system/blueprints.lua"). When several search paths
 // hold the same virtual file, the one mounted first wins.
+// [supcom-fork] (2026-12-11, maps added while the game runs) Every call may come from any thread: the ones that
+// change the search paths or their files (Mount, MountMemoryFile, SetMemoryFile, Rescan) hold the lock alone, the
+// others share it. No call holds the lock while it calls anything that could come back into this class (the log
+// and the host's file calls only), and none takes it twice: the public calls lock, the private ones below
+// (AddFile, ListFolder) never do and are only called with the lock held.
 #pragma once
 #include <atomic>
 #include <cstdint>
@@ -9,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <shared_mutex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -70,9 +76,16 @@ class Vfs {
   // does: mounted before the init file's paths, it wins over a file of the same path in them, and the other files
   // of their folder stay visible. Returns false when an earlier search path already provides `vpath`.
   bool MountMemoryFile(std::string_view vpath, std::string text);
-  // Replace the bytes of a file MountMemoryFile mounted; false when `vpath` is no such file. Not while another
-  // thread may read that file.
+  // Replace the bytes of a file MountMemoryFile mounted; false when `vpath` is no such file. ([supcom-fork]
+  // 2026-12-11: another thread may now read it meanwhile: it reads the old bytes or the new.)
   bool SetMemoryFile(std::string_view vpath, std::string text);
+
+  // [supcom-fork] (2026-12-11, maps added while the game runs) Look at the files under the virtual folder `dir`
+  // ("/maps/") again: what each search path has there now, in the search paths' order, as if they had all been
+  // mounted again (a folder's files read from the disk again; an archive's and a memory file's as they were). A file
+  // added to a mounted folder since is seen, one taken away is not, and nothing outside `dir` changes. Returns how
+  // many virtual paths under `dir` came or went (0: the same files as before).
+  size_t Rescan(std::string_view dir);
 
   bool Exists(std::string_view vpath) const;
   bool IsFolder(std::string_view vpath) const;
@@ -88,8 +101,8 @@ class Vfs {
   // The chunk name the original gives a script: "@" + display host path of the file.
   std::string ChunkName(std::string_view vpath) const;
 
-  size_t MountCount() const { return mounts_.size(); }
-  size_t FileCount() const { return files_.size(); }
+  size_t MountCount() const;
+  size_t FileCount() const;
 
  private:
   struct MountPoint {
@@ -99,6 +112,7 @@ class Vfs {
     std::unique_ptr<ZipArchive> zip;
     bool memory = false;     // MountMemoryFile: the one file's bytes are `text`
     std::string text;
+    std::string file;        // [supcom-fork] (a memory file's own virtual path: Rescan)
   };
   struct FileRef {
     uint32_t mount = 0;
@@ -110,8 +124,14 @@ class Vfs {
   std::vector<MountPoint> mounts_;
   std::map<std::string, FileRef> files_;  // first mount wins
   std::set<std::string> dirs_;
+  mutable std::shared_mutex mutex_;  // [supcom-fork] (the three above; see the top of this file)
 
+  // (both only with mutex_ held alone, and neither takes it)
   void AddFile(const std::string& vpath, FileRef ref);
+  // The files of the folder mount `idx` (its host folder `root`, mounted at `mp`) below `start` (root or a folder in
+  // it), each with its virtual path, sorted by it: Mount's walk, which Rescan makes again.
+  static std::vector<std::pair<std::string, FileRef>> ListFolder(const std::string& root, const std::string& start,
+                                                                 uint32_t idx, const std::string& mp);
 };
 
 }  // namespace moho

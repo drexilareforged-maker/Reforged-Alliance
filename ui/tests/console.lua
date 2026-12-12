@@ -123,7 +123,7 @@ check("a string (the exe's spelling)", take(), "string ui_CutsomNameFont == Aria
 ConExecute("graphics_Fidelity " .. moho64ui_Looks().fidelity)
 check("a value set says nothing", take(), "")
 
--- the variables FAF's gamemain.lua sets at a game's start (Chris's tour log of 2026-10-19 had them "not built"): the
+-- the variables FAF's gamemain.lua sets at a game's start (the tour log of 2026-10-19 had them "not built"): the
 -- original's own machinery this host does not have is kept with its starting values (their TConVars' values:
 -- 0xf58da4, 0xf58da8, 0xf57db0, 0xf57db4, 0xf579c0, 0x10a636e, 0x10a645f) and reads back what is set
 ConExecute("res_PrefetcherActivityDelay")

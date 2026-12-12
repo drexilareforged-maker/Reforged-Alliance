@@ -83,6 +83,12 @@ function ReforgedKeyLines()
         -- ([hotbuild layout] the Hotbuild preset's families next)
         table.insert(order, 'reforged_hotbuild_layout')
         table.insert(order, 'reforged_hotunit_layout')
+        -- ([Q3-ui2] the Alternative hotbuild preset's own families)
+        table.insert(order, 'reforged_hotbuild_altlayout')
+        table.insert(order, 'reforged_hotunit_altlayout')
+        -- ([Q3-ui2] one building or one unit role each)
+        table.insert(order, 'reforged_hotbuild_single')
+        table.insert(order, 'reforged_hotunit_single')
     end
     for _, c in cats.keyCategoryOrder or {} do
         if c ~= 'none' then table.insert(order, c) end
@@ -412,7 +418,8 @@ function CreateUI()
             local preset = name
             local b = RKButton(panel, hk.Presets[preset].name, function() ReforgedKeyPreset(preset) end)
             b.preset = preset
-            LayoutHelpers.RightOf(b, prev, 10)
+            -- (six presets: 6 px between the buttons keeps the row inside the panel)
+            LayoutHelpers.RightOf(b, prev, (prev == label) and 10 or 6)
             LayoutHelpers.AtTopIn(b, panel, nextTop)
             table.insert(ReforgedKB.presetButtons, b)
             prev = b

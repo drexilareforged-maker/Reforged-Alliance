@@ -1,4 +1,4 @@
--- A report by hand after a time without frames that passed (ours; the freeze's dump, ui/user/freeze_dump.h, Chris's
+-- A report by hand after a time without frames that passed (ours; the freeze's dump, ui/user/freeze_dump.h, the
 -- debugger of 2026-11-20): the run's main loop stood for longer than ten seconds (MOHO64UI_FREEZE_TEST), the freeze
 -- watch had a dump written from outside, the frames came again; a report made now takes that dump in as
 -- dump_freeze_now.dmp. What is inside the zip is read by the lab's runner (suite/freeze_dump.sh).

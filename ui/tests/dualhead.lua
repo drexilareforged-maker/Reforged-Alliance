@@ -1,4 +1,4 @@
--- The original's second head (docs/ui-dualscreen.md; Chris's approval of 2026-11-01): a root frame per head, each at
+-- The original's second head (docs/ui-dualscreen.md; the approval of 2026-11-01): a root frame per head, each at
 -- its own size from 0,0 (FA exe 0x84cc50), the mouse by head (UiEvent::head, maui/input.cpp), FAF's multihead.lua on
 -- frame 1 (ShowLogoInHead1 in the menus, CreateSecondView in a game: a world view of the camera CameraHead2), the
 -- world cover on every frame (uiutil.CreateWorldCover). Headless: the second head is made by MOHO64UI_HEADS=2 and

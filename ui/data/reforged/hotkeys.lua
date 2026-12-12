@@ -36,6 +36,17 @@
 --             nearest land factory (in place of Ctrl-L and Ctrl-Shift-L), Ctrl-Alt-R the reclaim labels, Shift-Z
 --             spread orders, Ctrl-Shift-K self-destruct at once, Shift-Esc soft stop, Ctrl-Q fighters, F9 network
 --             statistics, and the community preset's Alt-Period, Ctrl-Alt-F1, Shift-F9 and F12.
+--   alternative ([Q3-ui2] 2026-12-11) Alternative hotbuild, the community's alternative hotbuild preset as a whole:
+--             with builders Z factory, V radar, B sonar, J stealth, H shield, U missile defense, N experimental, X
+--             extractor and fabricator, C power, A template, M engineering station, G point defense (with buildings
+--             selected: their upgrade), D anti-air, F torpedo, S artillery, Y missile launcher; at a factory each letter
+--             a role, the highest tier first (Z engineers, V scouts, X tanks and bombers and the line ships, C bots and
+--             gunships, D anti-air, F submarines and torpedo bombers...). Its orders: W Move, R Attack, Q Reclaim, T
+--             Repair, E Overcharge, Alt-W Patrol, Alt-Q Capture, Alt-R spread orders, Esc Stop, Shift-Esc soft stop, Tab
+--             Pause, Tilde repeat build, Ctrl-K destroy at once (once the game has it), Ctrl-D land units, Ctrl-Q
+--             fighters, Shift-Tab and Ctrl-Tab the camera spots. The game's orders it has on no key are off their keys
+--             (Assist, Ferry, Dive, Transport, Tactical and Nuke launch, Build Mode, the zoom keys, Reset and Follow
+--             camera, the nearest factory, Make template, Health bars): a letter with nothing to build then refuses.
 -- The player's own keys: every family and every action can be put on any key (Bind, Unbind, Reset; the dialog is our
 -- hook of /lua/ui/dialogs/keybindings.lua). Each preset keeps the player's changes apart: switching presets and back
 -- finds them again. The game's own UserKeyMap holds the active preset's orders, as the game's key mapper reads it.
@@ -44,7 +55,7 @@
 local Prefs = import('/lua/user/prefs.lua')
 local HB = import('/moho64ui/reforged/hotbuild.lua')
 
-PresetOrder = { 'original', 'community', 'alt', 'single', 'hotbuild' }
+PresetOrder = { 'original', 'community', 'alt', 'single', 'hotbuild', 'alternative' }
 
 -- Normalized key names: "Ctrl-Shift-Alt-E" (the modifiers in that order; the game's files write them so)
 function Normalize(key)
@@ -62,6 +73,12 @@ function Normalize(key)
 end
 
 local function HasShift(key) return string.find(key, 'Shift%-') ~= nil end
+local function HasAlt(key) return string.find(key, 'Alt%-') ~= nil end
+-- ([Q3-ui2] a family key's Alt companion: Alt and the key, the family's previous choice; Key below)
+local function AltOf(key)
+    if HasAlt(key) or HasShift(key) then return nil end
+    return Normalize('Alt-' .. key)
+end
 local function Unshift(key) return (string.gsub(key, 'Shift%-', '')) end
 local function ShiftOf(key)
     if HasShift(key) then return key end
@@ -91,13 +108,13 @@ Presets = {
         orders = {
             ['Alt-R'] = 'reforged_reclaim_labels',
             G = 'reforged_distribute_orders', ['Shift-G'] = 'reforged_distribute_orders_shift',
-            Tab = 'reforged_context_template_next', ['Shift-Tab'] = 'reforged_context_template_previous',
+            Tab = 'reforged_cycle_templates', ['Shift-Tab'] = 'reforged_context_template_previous',
             ['Alt-Period'] = 'reforged_select_idle_t1_engineer',
             ['Ctrl-Alt-F1'] = 'reforged_notify_settings',
             ['Shift-F9'] = 'reforged_quick_load',
             F12 = 'reforged_objectives',
         },
-        unbind = { ['Ctrl-Tab'] = 'reforged_context_template_next' },
+        unbind = { ['Ctrl-Tab'] = 'reforged_cycle_templates' },
     },
     alt = {
         name = 'Reforged (Alt)',
@@ -159,12 +176,56 @@ Presets = {
         unbind = { ['Ctrl-L'] = true, ['Ctrl-Shift-L'] = true },
         alternates = true,
     },
+    -- ([Q3-ui2] 2026-12-11) the community's alternative hotbuild preset: see the top of this file
+    alternative = {
+        name = 'Alternative hotbuild',
+        tip = "The community's alternative hotbuild keyboard. With engineers: Z factory, V radar, B sonar, J stealth, H shield, U missile defense, N experimental, X extractor and fabricator, C power, A template, M engineering station, G point defense (buildings selected: their upgrade), D anti-air, F torpedo, S artillery, Y missile launcher. At a factory each letter is a role, the highest tier first. W Move, R Attack, Q Reclaim, T Repair, E Overcharge, Alt-W Patrol, Alt-Q Capture, Esc Stop, Tab Pause, Tilde Repeat build.",
+        build = {
+            Z = 'reforged_hb_factory', V = 'reforged_ha_radar', B = 'reforged_ha_sonar', J = 'reforged_ha_stealth',
+            H = 'reforged_ha_shield', U = 'reforged_hb_antimissile', N = 'reforged_hotbuild_experimental',
+            X = 'reforged_ha_mass', C = 'reforged_hb_power', A = 'reforged_hb_template', M = 'reforged_hb_station',
+            G = 'reforged_ha_defense', D = 'reforged_hb_antiair', F = 'reforged_hb_torpedo', S = 'reforged_hb_artillery',
+            Y = 'reforged_hb_missile',
+        },
+        unit = {
+            Z = 'reforged_hau_builders', V = 'reforged_hau_scouts', B = 'reforged_hau_hover', J = 'reforged_hau_stealth',
+            H = 'reforged_hau_shields', N = 'reforged_hau_bomb', X = 'reforged_hau_main', C = 'reforged_hau_bots',
+            M = 'reforged_hau_field', D = 'reforged_hau_antiair', F = 'reforged_hau_navy', S = 'reforged_hau_artillery',
+            Y = 'reforged_hau_missiles', A = 'reforged_hau_templates',
+        },
+        orders = {
+            W = 'move', ['Shift-W'] = 'shift_move', R = 'attack', ['Shift-R'] = 'shift_attack',
+            Q = 'reclaim', ['Shift-Q'] = 'shift_reclaim', T = 'repair', ['Shift-T'] = 'shift_repair',
+            E = 'overcharge', ['Shift-E'] = 'shift_overcharge',
+            ['Alt-W'] = 'patrol', ['Shift-Alt-W'] = 'shift_patrol', ['Alt-Q'] = 'capture', ['Shift-Alt-Q'] = 'shift_capture',
+            ['Alt-R'] = 'reforged_distribute_orders', ['Shift-Alt-R'] = 'reforged_distribute_orders_shift',
+            Esc = 'reforged_stop_or_escape', ['Shift-Esc'] = 'reforged_soft_stop', Tab = 'pause_unit',
+            Tilde = 'reforged_repeat_build', ['Ctrl-K'] = 'reforged_self_destruct_instant',
+            ['Ctrl-D'] = 'select_land', ['Ctrl-Shift-D'] = 'select_nearest_land_factory',
+            ['Ctrl-Q'] = 'reforged_select_fighters', F9 = 'reforged_network_stats',
+            ['Alt-Period'] = 'reforged_select_idle_t1_engineer', ['Ctrl-Alt-F1'] = 'reforged_notify_settings',
+            ['Shift-F9'] = 'reforged_quick_load', F12 = 'reforged_objectives',
+        },
+        -- (the game's orders this preset has on no key, and the keys it moved away)
+        unbind = {
+            A = true, ['Shift-A'] = true, C = true, ['Shift-C'] = true, S = true, ['Shift-S'] = true,
+            D = true, ['Shift-D'] = true, F = true, ['Shift-F'] = true, I = true, ['Shift-I'] = true,
+            U = true, ['Shift-U'] = true, L = true, ['Shift-L'] = true, O = true, ['Shift-O'] = true,
+            M = true, ['Shift-M'] = true, N = true, ['Shift-N'] = true, P = true, ['Shift-P'] = true,
+            B = true, Z = true, H = true, V = true, ['Alt-L'] = true,
+            ['Ctrl-L'] = true, ['Ctrl-Shift-L'] = true,
+        },
+    },
 }
 for _, f in HB.Families do
     if f.key then
         if f.kind == 'unit' then Presets.alt.unit[f.key] = f.action else Presets.alt.build[f.key] = f.action end
     end
 end
+-- [cmd] (2026-12-11, task AQ item 3) Self-Destruct at Once on Ctrl-Shift-K in the Hotbuild preset, as that layout has
+-- it (free in the game's own keys; Ctrl-K stays the countdown). The other presets leave it unbound: Key Bindings puts
+-- it on any key.
+Presets.hotbuild.orders['Ctrl-Shift-K'] = 'reforged_self_destruct_instant'
 
 -- The profile's record: which preset the game's UserKeyMap belongs to, and each preset's changes
 local REC = 'ReforgedHotkeys'
@@ -445,7 +506,7 @@ local function BuildsNow()
     return function(action)
         local f = HB.Family(action)
         if not f or not active then return false end
-        if f.kind == 'upgrade' or f.kind == 'template' then return HB.CanBuild(f, sel) end
+        if f.kind == 'upgrade' or f.kind == 'template' or f.kind == 'queuetemplate' then return HB.CanBuild(f, sel) end
         if not can then
             can = {}
             local ok, buildable = pcall(function() local _, _, b = GetUnitCommandData(sel); return b end)
@@ -534,6 +595,14 @@ function EngineTable(includeDebugKeys)
             Dispatch(ShiftOf(key))
         end
     end
+    -- ([Q3-ui2] 2026-12-11; keys.md 9a) each family key's Alt companion, where nothing else is on Alt and the key: the
+    -- family's previous choice (the Alternative hotbuild preset; the others give their orders there)
+    for _, layer in { L.build, L.unit } do
+        for key in layer do
+            local ak = AltOf(key)
+            if ak and not out[ak] and not L.orders[ak] and not L.build[ak] and not L.unit[ak] then Dispatch(ak) end
+        end
+    end
     return out
 end
 
@@ -578,6 +647,12 @@ function Changed()
     version = version + 1
     cache = {}
     ApplyToEngine()
+    RefreshLabels()
+end
+
+-- The build icons' keys and the order buttons' labels made again (after a change of the keys; [ui-58 follow-up] and
+-- after the Options' "Hotkey Labels" changed: shown or taken off at once, not at the next selection)
+function RefreshLabels()
     pcall(function()
         local C = import('/lua/ui/game/construction.lua')
         if C.controls and C.controls.choices and not C.controls.choices:IsHidden() then C.controls.choices:CalcVisible() end
@@ -790,6 +865,13 @@ function Key(key)
     local b = L.build[key] or (shift and L.build[base]) or nil
     local u = L.unit[key] or (shift and L.unit[base]) or nil
     local order = L.orders[key]
+    -- ([Q3-ui2] Alt and a family's key, nothing else there: the family backwards)
+    local backwards = false
+    if not b and not u and not order and HasAlt(key) and not shift then
+        local plain = string.gsub(key, 'Alt%-', '')
+        b, u = L.build[plain], L.unit[plain]
+        backwards = (b or u) and true or false
+    end
     if held and held.key == key then
         Last = { key = key, did = 'held' }
         return
@@ -798,7 +880,7 @@ function Key(key)
         local selection = GetSelectedUnits()
         if selection and selection[1] then
             for _, fam in { b, u } do
-                if fam and HB.Try(fam, selection, shift) then
+                if fam and HB.Try(fam, selection, shift, backwards) then
                     Last = { key = key, did = (fam == b) and 'build' or 'unit', action = fam }
                     local actions = import('/lua/keymap/keymapper.lua').GetKeyActions()
                     if order and actions[order] and actions[order].keyRepeat then Hold(key) end
@@ -858,7 +940,7 @@ function LabelFor(id)
         local best
         for key, action in layer do
             local f = HB.Family(action)
-            if f and f.kind ~= 'upgrade' and f.kind ~= 'template' and HB.Holds(f, id) and not (f.noUpgrade and IsUpgrade())
+            if f and f.kind ~= 'upgrade' and f.kind ~= 'template' and f.kind ~= 'queuetemplate' and HB.Holds(f, id) and not (f.noUpgrade and IsUpgrade())
                 and Better(key, best) then
                 best = key
             end
@@ -889,7 +971,8 @@ function StopOrEscape()
     local sel = GetSelectedUnits()
     if not placing and not handler and sel and sel[1] and HB.Active() then
         Last = { key = 'Esc', did = 'order', action = 'stop' }
-        IssueCommand("Stop")
+        -- ([Q3-ui2] orderkeys.lua: a missile silo's part-built missile kept)
+        import('/moho64ui/reforged/orderkeys.lua').Stop(sel)
         return
     end
     Last = { key = 'Esc', did = 'order', action = 'escape' }

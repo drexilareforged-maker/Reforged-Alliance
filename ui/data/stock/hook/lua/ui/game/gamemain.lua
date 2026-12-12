@@ -1,4 +1,4 @@
--- FA Remastered: the first-start graphics check (Chris, 2026-10-18: "if the PC can't hold 60 fps, turn ray tracing
+-- FA Remastered: the first-start graphics check (requested: "if the PC can't hold 60 fps, turn ray tracing
 -- off first, then step the preset down, and say so once"; "Make sure it does a pop up asking if the player wants to
 -- lower settings"). This program's own, not the original's (this file is a hook: the program reads it after the
 -- game's /lua/ui/game/gamemain.lua, which stays as it is). Every remastered look starts on at its highest; once per
@@ -136,7 +136,7 @@ function RemasterFirstStartCheck()
 end
 
 -- FA Remastered: a game whose first beats ran behind the loading screen (the host sets moho64ui_aheadTick, the tick
--- the game's screen came at: Chris, 2026-10-28, "move the AI's work into the load"; ui/app/game_session.h Aheadable).
+-- the game's screen came at: 2026-10-28, "move the AI's work into the load"; ui/app/game_session.h Aheadable).
 -- FAF's StartupSequence (the rumble, a second's look at the start, the camera's one-second glide to the commander,
 -- then tries to select it until game tick 50) was made for a screen at tick 1, its glide over before the commander
 -- warps in at tick 30. Here it starts at once: the rumble and the glide as the screen comes, so the glide ends as the
@@ -268,6 +268,17 @@ do
     end
 end
 
+-- [selectthreshold] How far from a unit a click still selects it, for this game (ours, 2026-12-11;
+-- /moho64ui/reforged/selectthreshold.lua): the Options' rows in a Reforged game, the engine's own 10 in a Vanilla one.
+do
+    local OnFirstUpdateBeforeThreshold = OnFirstUpdate
+    function OnFirstUpdate()
+        OnFirstUpdateBeforeThreshold()
+        local ok, why = pcall(function() import('/moho64ui/reforged/selectthreshold.lua').Start() end)
+        if not ok then WARN("Selection threshold: " .. tostring(why)) end
+    end
+end
+
 -- [birdsgrass] Birds and Grass (the Options' Remastered tab, ui/data/stock/hook/lua/options/options.lua) at each game's
 -- start: Off in a Vanilla game (/moho64ui/reforged/mode.lua), whatever the profile says (the rows turn them on again for
 -- that game); in the others as the player's profile has them, On where it has none. (The front end writes every row's
@@ -291,16 +302,127 @@ do
     end
 end
 
+-- [cmdring] (ours, 2026-12-11) Commander Highlight (the Options' row, options.lua hook) at each game's start: Off in a
+-- Vanilla game whatever the profile says; in the others as the profile has it, Icon where it has none (as Birds and
+-- Grass above: the program keeps its looks from one game to the next).
+do
+    local OnFirstUpdateBeforeCommanderHighlight = OnFirstUpdate
+    function OnFirstUpdate()
+        local ok, why = pcall(function()
+            local value = (import('/lua/user/prefs.lua').GetFromCurrentProfile('options') or {}).reforged_commander_highlight
+            if value ~= 0 and value ~= 1 and value ~= 2 then value = 1 end
+            if import('/moho64ui/reforged/mode.lua').Vanilla() then value = 0 end
+            ConExecute("ui_CommanderHighlight " .. tostring(value))
+        end)
+        if not ok then WARN("Commander Highlight: " .. tostring(why)) end
+        OnFirstUpdateBeforeCommanderHighlight()
+    end
+end
+
 -- [supcom-fork] Reforged's chat rules for what comes in (ours, 2026-12-01; /moho64ui/reforged/chat.lua): a muted
 -- player's chat and taunts, and lines faster than the chat's cooldown, are not shown. The engine hands every message
 -- to this module's ReceiveChat (ui/user/session_bindings.cpp), which the game's own hands on by its tag.
 do
     local ReceiveChatBeforeReforged = ReceiveChat
     function ReceiveChat(sender, data)
+        -- ([U7] 2026-12-11: a watcher's stroke on the map, from another watcher; not a chat line)
+        if type(data) == 'table' and data.ReforgedPaint then
+            local ok, why = pcall(function()
+                if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+                    import('/moho64ui/reforged/paint.lua').ReceivedWatcher(sender, data.ReforgedPaint)
+                end
+            end)
+            if not ok then WARN("Reforged map painting: " .. tostring(why)) end
+            return
+        end
         local hidden = false
         local ok, why = pcall(function() hidden = import('/moho64ui/reforged/chat.lua').Hidden(sender, data) end)
         if not ok then WARN("Reforged chat: " .. tostring(why)) end
         if hidden then return end
         return ReceiveChatBeforeReforged(sender, data)
+    end
+end
+
+-- [supcom-fork] (2026-12-11, builder fact) Mobile factories (/moho64ui/reforged/mobilefactories.lua): a Fatboy's,
+-- carrier's, Atlantis', Tempest's or CZAR's build orders, queue and repeat go to its own factory (not in a Vanilla game).
+do
+    local OnFirstUpdateBeforeMobileFactories = OnFirstUpdate
+    function OnFirstUpdate()
+        OnFirstUpdateBeforeMobileFactories()
+        local ok, why = pcall(function() import('/moho64ui/reforged/mobilefactories.lua').Start() end)
+        if not ok then WARN("Reforged mobile factories: " .. tostring(why)) end
+    end
+end
+
+-- [U3] (bugs1, 2026-12-11; F-ui-125) Revealed start positions: with the launcher's revealed spawn values, every army's
+-- name over its start for the battle's first minute (/moho64ui/reforged/revealstarts.lua; Reforged games only).
+do
+    local OnFirstUpdateBeforeReveal = OnFirstUpdate
+    function OnFirstUpdate()
+        OnFirstUpdateBeforeReveal()
+        local ok, why = pcall(function() import('/moho64ui/reforged/revealstarts.lua').Show() end)
+        if not ok then WARN("Revealed starts: " .. tostring(why)) end
+    end
+end
+
+-- [ui3] (ours, 2026-12-11; ui.md F-ui-089) Pause and resume rules in a multiplayer game, in a Reforged game
+-- (/moho64ui/reforged/pauserules.lua): the player who paused may resume at any time, another only after 10 seconds, and
+-- before that the chat is told so and nothing else happens. The program's pause comes to the interface by OnPause
+-- and OnResume; the resume itself is the global SessionResume, which every button and key that resumes calls, so that
+-- is where the rule stands (once: a state reading this file again does not put a second one over it).
+do
+    local OnPauseBeforeRules = OnPause
+    function OnPause(pausedBy, timeoutsRemaining)
+        if type(pausedBy) == 'number' then
+            pcall(function() import('/moho64ui/reforged/pauserules.lua').Paused(pausedBy) end)
+        end
+        return OnPauseBeforeRules(pausedBy, timeoutsRemaining)
+    end
+
+    local OnResumeBeforeRules = OnResume
+    function OnResume()
+        pcall(function() import('/moho64ui/reforged/pauserules.lua').Resumed() end)
+        return OnResumeBeforeRules()
+    end
+
+    local G = getfenv(0)
+    -- (the game traps a read of a global nobody has set: rawget; the mark says the wrapper stands, whatever the load order)
+    if not rawget(G, 'ReforgedSessionResume') then
+        local Engine = G.SessionResume
+        rawset(G, 'ReforgedSessionResume', Engine)
+        G.SessionResume = function()
+            local ok, may, left = pcall(function() return import('/moho64ui/reforged/pauserules.lua').MayResume() end)
+            if ok and not may then
+                pcall(function() import('/moho64ui/reforged/pauserules.lua').Denied(left) end)
+                return
+            end
+            return Engine()
+        end
+    end
+end
+
+-- [ui3] (ours, 2026-12-11; ui.md F-ui-148) Watchers see the players' cursors (/moho64ui/reforged/cursors.lua): the line that
+-- sends a client's own cursor to the watchers starts with the first update (Reforged games only), and the messages come
+-- in through ReceiveChat. They are no chat lines.
+do
+    local ReceiveChatBeforeCursors = ReceiveChat
+    function ReceiveChat(sender, data)
+        if type(data) == 'table' and data.ReforgedCursor then
+            local ok, why = pcall(function()
+                import('/moho64ui/reforged/cursors.lua').Received(sender, data.ReforgedCursor)
+            end)
+            if not ok then WARN("Reforged cursors: " .. tostring(why)) end
+            return
+        end
+        return ReceiveChatBeforeCursors(sender, data)
+    end
+
+    local OnFirstUpdateBeforeCursors = OnFirstUpdate
+    function OnFirstUpdate()
+        local ok, why = pcall(function()
+            if not import('/moho64ui/reforged/mode.lua').Vanilla() then import('/moho64ui/reforged/cursors.lua').Start() end
+        end)
+        if not ok then WARN("Reforged cursors: " .. tostring(why)) end
+        OnFirstUpdateBeforeCursors()
     end
 end

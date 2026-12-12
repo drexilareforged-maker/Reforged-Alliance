@@ -654,6 +654,35 @@ do
     end
 end
 
+-- [cmd] Reforged's self-destruct (2026-12-11, task AQ item 3; /lua/selfdestruct.lua's hook): ReforgedSelfDestruct
+-- { instant = bool } with the selection, the countdown key's and the instant key's. Not taken in a Vanilla game (as the
+-- block above, which this one wraps: its check comes after this one's).
+do
+    local DoCallbackBeforeSelfDestruct = DoCallback
+    function DoCallback(name, data, units)
+        if name == 'ReforgedSelfDestruct' then
+            if (ScenarioInfo.Options or {}).ReforgedMode == 'vanilla' then return end
+            return import('/lua/selfdestruct.lua').ReforgedSelfDestruct(data, units)
+        end
+        return DoCallbackBeforeSelfDestruct(name, data, units)
+    end
+end
+
+-- [cmd] Ringing a structure with engineers (2026-12-11, task AQ item 4; /lua/BuildingTemplates.lua's hook):
+-- ReforgedRing { target = entity id, kind = 'storages' | 'fabricators4' | 'fabricators8' | 'power1' | 'power3',
+-- clear = bool } with the selection, sent by the interface after an assist order on a structure or by the cap key.
+-- Not taken in a Vanilla game.
+do
+    local DoCallbackBeforeRing = DoCallback
+    function DoCallback(name, data, units)
+        if name == 'ReforgedRing' then
+            if (ScenarioInfo.Options or {}).ReforgedMode == 'vanilla' then return end
+            return import('/lua/BuildingTemplates.lua').ReforgedRing(data, units)
+        end
+        return DoCallbackBeforeRing(name, data, units)
+    end
+end
+
 -- [ui3] (ours, 2026-12-11; Q3-ui3) Giving to an ally, checked by the simulation (the game's Diplomacy panel sends these,
 -- and Reforged's score board; a changed interface could send anything). The game's own GiveResourcesToPlayer and
 -- GiveUnitsToPlayer are carried out only when:
@@ -674,15 +703,164 @@ do
         if type(v) ~= 'number' or not (v > 0) then return 0 end
         return v < 1 and v or 1
     end
-    -- the giver and the ally when giving between them is allowed, else nil
+    -- the giver and the ally when giving between them is allowed, else nil ([U5]: Pair is the part a queued gift
+    -- shares, below; an army a recall vote has sent home neither gives nor takes)
+    local function Pair(from, to)
+        if not (from and to) or from == to then return nil end
+        if ArmyIsCivilian(to) or not IsAlly(from, to) then return nil end
+        local giver, taker = GetArmyBrain(from), GetArmyBrain(to)
+        if giver:IsDefeated() or taker:IsDefeated() or giver.ReforgedRecalled or taker.ReforgedRecalled then return nil end
+        return from, to
+    end
     local function Allies(data)
         if type(data) ~= 'table' then return nil end
         local from, to = Army(data.From), Army(data.To)
-        if not (from and to) or from == to or not OkayToMessWithArmy(from) then return nil end
-        if ArmyIsCivilian(to) or not IsAlly(from, to) then return nil end
-        if GetArmyBrain(from):IsDefeated() or GetArmyBrain(to):IsDefeated() then return nil end
-        return from, to
+        if not (from and to) or not OkayToMessWithArmy(from) then return nil end
+        return Pair(from, to)
     end
+    -- [U3] (bugs1, 2026-12-11; F-ui-126 "Players may give units", F-sim-402) Two more for a gift of units, in Reforged
+    -- games only (the lobby's ReforgedMode; a Vanilla game gives as above):
+    -- - the lobby's ReforgedGive: 'all' (or none set) gives any unit; 'nobuilders' keeps engineers, factories,
+    --   commanders and support commanders with the giver; 'none' keeps every unit. The giver is told what was kept
+    --   (their own interface alone: GetFocusArmy is this client's, the game's state is not changed by it).
+    -- - every unit given is marked with the giver's army (ReforgedGiver), for Share on defeat (aibrain.lua part 3): what a
+    --   defeated player lent to a teammate, and what a teammate lent them. The units given are the receiver's new ones
+    --   after the game's own hand-off (the game's transfer makes a new unit of each, its carried units too).
+    -- Only the simulation's state decides which units go and which are marked: every player's game the same.
+    local Builders = categories.ENGINEER + categories.FACTORY + categories.COMMAND + categories.SUBCOMMANDER
+    local function Reforged() return (ScenarioInfo.Options or {}).ReforgedMode ~= 'vanilla' end
+    local function GiveRule(from, own)
+        local rule = (ScenarioInfo.Options or {}).ReforgedGive
+        if rule ~= 'none' and rule ~= 'nobuilders' then return own end
+        local kept = {}
+        if rule == 'nobuilders' then
+            for _, u in own do
+                if not EntityCategoryContains(Builders, u) then table.insert(kept, u) end
+            end
+        end
+        local held = table.getn(own) - table.getn(kept)
+        if held > 0 and GetFocusArmy() == from then
+            print(rule == 'none' and "Giving units is off in this game." or
+                string.format("Builders can't be given in this game: %d kept.", held))
+        end
+        return kept
+    end
+    local function Marked(from, to, handOff)
+        local brain = GetArmyBrain(to)
+        local before = {}
+        for _, u in brain:GetListOfUnits(categories.ALLUNITS, false) or {} do before[u] = true end
+        local result = handOff()
+        for _, u in brain:GetListOfUnits(categories.ALLUNITS, false) or {} do
+            if not before[u] then u.ReforgedGiver = from end
+        end
+        return result
+    end
+    -- the giver's own living units of a list, each once
+    local function Own(from, units)
+        local own, seen = {}, {}
+        for _, u in (type(units) == 'table' and units or {}) do
+            if type(u) == 'table' and u.BeenDestroyed and not seen[u] and not u:BeenDestroyed() and not u.Dead and u:GetArmy() == from then
+                seen[u] = true
+                table.insert(own, u)
+            end
+        end
+        return own
+    end
+
+    -- [U5] (bugs1, 2026-12-11; clean-room sim.md F-sim-436, F-sim-101, ui.md F-ui-152) Reforged games only: the one way
+    -- units are given. The callback's gift (after Allies: the sender's check) and a queued gift (ReforgedQueuedGift
+    -- below, after Pair: there the engine's order check stands for the sender's, as a player can give an order only to
+    -- units of an army it may command) both come here, and nothing else gives units on a player's word:
+    -- - the giver's own living units (Own), then the lobby's rule ([U3] GiveRule);
+    -- - not given: commanders; a unit still being built, being captured, or carried by another (it goes with its
+    --   carrier); one of no weight in the game (the category INSIGNIFICANTUNIT, where the game has it);
+    -- - the rest the most valuable (mass) first, so that an ally at the unit cap is given the best of it (the engine's
+    --   transfer refuses a unit past the cap, one at a time), by the game's own TransferUnitsOwnership, each marked with
+    --   the giver ([U3] Marked);
+    -- - "<giver> sent <receiver> N units" (or engineers, when every one is) to the giver's team
+    --   (Sync.ReforgedGifts; every army's to a watcher, in a replay and after the game: ReforgedSeenHere).
+    -- Returns the units given (the receiver's new ones).
+    local Insignificant = categories.INSIGNIFICANTUNIT
+    local Engineers = categories.ENGINEER - categories.COMMAND - categories.SUBCOMMANDER
+    local function Movable(u)
+        if EntityCategoryContains(categories.COMMAND, u) then return false end
+        if Insignificant and EntityCategoryContains(Insignificant, u) then return false end
+        if u:GetFractionComplete() < 1 or u:IsUnitState('BeingCaptured') or u:IsUnitState('Attached') then return false end
+        local carrier = u:GetParent()
+        return not carrier or carrier == u
+    end
+    local function ByValue(list)
+        local rows = {}
+        for _, u in list do
+            local e = u:GetBlueprint().Economy
+            table.insert(rows, { u = u, mass = e and e.BuildCostMass or 0, id = tonumber(u:GetEntityId()) or 0 })
+        end
+        table.sort(rows, function(a, b) if a.mass ~= b.mass then return a.mass > b.mass end return a.id < b.id end)
+        local out = {}
+        for k, r in rows do out[k] = r.u end
+        return out
+    end
+    local function Told(from, to, given)
+        if not ReforgedSeenHere({ [from] = true })[from] then return end
+        local engineers = true
+        for _, u in given do
+            if not EntityCategoryContains(Engineers, u) then
+                engineers = false
+                break
+            end
+        end
+        if not Sync.ReforgedGifts then Sync.ReforgedGifts = {} end
+        table.insert(Sync.ReforgedGifts, { from = from, to = to, count = table.getn(given), engineers = engineers })
+    end
+    local function GiveChecked(from, to, units)
+        local own = GiveRule(from, Own(from, units))
+        local list = {}
+        for _, u in own do
+            if Movable(u) then table.insert(list, u) end
+        end
+        if not list[1] then return {} end
+        list = ByValue(list)
+        local given = {}
+        Marked(from, to, function() given = import('/lua/SimUtils.lua').TransferUnitsOwnership(list, to) or {} end)
+        LOG(string.format("Reforged: army %d gave army %d %d of %d units", from, to, table.getn(given), table.getn(list)))
+        if given[1] then Told(from, to, given) end
+        return given
+    end
+
+    -- [U5] (F-sim-101) A queued gift: a unit that reaches its gift order (the give package's hook of
+    -- /lua/sim/ScriptTask.lua: { TaskName = 'ReforgedGive', ReforgedGiveTo = army }) is collected; a tick later every
+    -- unit collected for the same giver and receiver goes together through GiveChecked (a unit that died or changed
+    -- hands meanwhile is left out there), and the receiver's team sees an alert ping where the first one given stands.
+    local Batches = {}
+    local function Ping(to, u)
+        local p = u:GetPosition()
+        local ok, why = pcall(function()
+            import('/lua/SimPing.lua').SpawnPing({ Owner = to - 1, Type = 'alert', Location = { p[1], p[2], p[3] }, Lifetime = 10,
+                Mesh = 'alert_marker', Ring = '/game/marker/ring_yellow02-blur.dds', ArrowColor = 'yellow', Sound = 'UEF_Select_Radar' })
+        end)
+        if not ok then WARN("Reforged: a queued gift's ping: " .. tostring(why)) end
+    end
+    function ReforgedQueuedGift(unit, to)
+        if not Reforged() or type(unit) ~= 'table' or not unit.BeenDestroyed or unit:BeenDestroyed() or unit.Dead then return end
+        local from = unit:GetArmy()
+        to = Army(to)
+        if not Pair(from, to) then return end
+        local key = from .. ':' .. to
+        local batch = Batches[key]
+        if not batch then
+            batch = { units = {} }
+            Batches[key] = batch
+            ForkThread(function()
+                WaitTicks(1)
+                Batches[key] = nil
+                if not Pair(from, to) then return end
+                local given = GiveChecked(from, to, batch.units)
+                if given[1] then Ping(to, given[1]) end
+            end)
+        end
+        table.insert(batch.units, unit)
+    end
+
     local DoCallbackBeforeGiving = DoCallback
     function DoCallback(name, data, units)
         if name == 'GiveResourcesToPlayer' then
@@ -692,16 +870,83 @@ do
         elseif name == 'GiveUnitsToPlayer' then
             local from, to = Allies(data)
             if not from then return end
-            local own = {}
-            for _, u in (type(units) == 'table' and units or {}) do
-                if type(u) == 'table' and u.BeenDestroyed and not u:BeenDestroyed() and not u.Dead and u:GetArmy() == from then
-                    table.insert(own, u)
-                end
-            end
+            if Reforged() then return GiveChecked(from, to, units) end  -- [U3], [U5] (above)
+            local own = Own(from, units)
             if table.getn(own) == 0 then return end
             return DoCallbackBeforeGiving(name, { From = from, To = to }, own)
         end
         return DoCallbackBeforeGiving(name, data, units)
+    end
+end
+
+-- [U5] (bugs1, 2026-12-11; clean-room sim.md F-sim-442, ui.md F-ui-151) Reforged's team recall vote:
+--   ReforgedRecall { Army = the sender's army, Vote = true | false }
+-- sent by /moho64ui/reforged/recall.lua; every rule (the sender must command Army, the team, the times, the count) is
+-- /moho64ui/reforged/recall_sim.lua's. Not taken in a Vanilla game.
+do
+    local DoCallbackBeforeRecall = DoCallback
+    function DoCallback(name, data, units)
+        if name == 'ReforgedRecall' then
+            if (ScenarioInfo.Options or {}).ReforgedMode == 'vanilla' then return end
+            return import('/moho64ui/reforged/recall_sim.lua').Order(data)
+        end
+        return DoCallbackBeforeRecall(name, data, units)
+    end
+end
+
+-- [supcom-fork] Reforged's target priorities, the simulation's half (ours, 2026-12-11; built
+-- from the clean-room notes only). The interface's half is /moho64ui/reforged/targeting.lua: snipe mode (a right click
+-- on the Attack button), the type under the cursor first, back to default, each sends
+--   ReforgedTargetPriority { Preset = 'default' | 'snipe' | 'unit' | 'custom', ... }   with the selected units.
+-- The lists and the rules are /moho64ui/reforged/targeting_sim.lua's. Not taken in a Vanilla game. Only the order's
+-- data and the simulation's state decide, so every player's game and every replay does the same.
+do
+    local DoCallbackBeforeTargeting = DoCallback
+    function DoCallback(name, data, units)
+        if name == 'ReforgedTargetPriority' then
+            if (ScenarioInfo.Options or {}).ReforgedMode == 'vanilla' then return end
+            return import('/moho64ui/reforged/targeting_sim.lua').Apply(SC64Secure(units), data)
+        end
+        return DoCallbackBeforeTargeting(name, data, units)
+    end
+end
+
+-- [supcom-fork] Reforged's orders spread over a selection, the simulation's half (ours, 2026-12-11; built from the
+-- clean-room notes only). The interface's half is /moho64ui/reforged/distribute.lua; each with
+-- the selected units:
+--   ReforgedDistributeOrders    { Source = id, Clear = bool }   the source's queue spread over the selection
+--   ReforgedCopyOrders          { Source = id, Clear = bool }   the source's queue given whole to the selection
+--   ReforgedDistributeAssisters { }                             shields, stealth and scouts guard the rest, shared out
+-- The rules are /moho64ui/reforged/distribute_sim.lua's (the source must be a live unit of the sender's army). Not
+-- taken in a Vanilla game. Only the order's data and the simulation's state decide, so every player's game and every
+-- replay does the same.
+do
+    local Spreads = { ReforgedDistributeOrders = 'Distribute', ReforgedCopyOrders = 'Copy', ReforgedDistributeAssisters = 'Assisters' }
+    local DoCallbackBeforeDistribute = DoCallback
+    function DoCallback(name, data, units)
+        local f = Spreads[name]
+        if f then
+            if (ScenarioInfo.Options or {}).ReforgedMode == 'vanilla' then return end
+            return import('/moho64ui/reforged/distribute_sim.lua')[f](SC64Secure(units), type(data) == 'table' and data or {})
+        end
+        return DoCallbackBeforeDistribute(name, data, units)
+    end
+end
+
+-- [supcom-fork] Reforged's area attack, the simulation's half (ours, 2026-12-11; built from the
+-- clean-room notes only). The interface's half is /moho64ui/reforged/areaattack.lua: after its click's attack on the
+-- ground, a ring of at least 4 world units sends
+--   ReforgedAreaAttack { Radius = world units }   with the selected units.
+-- The points and the rules are /moho64ui/reforged/areaattack_sim.lua's. Not taken in a Vanilla game. Only the order's
+-- data and the simulation's state decide, so every player's game and every replay does the same.
+do
+    local DoCallbackBeforeAreaAttack = DoCallback
+    function DoCallback(name, data, units)
+        if name == 'ReforgedAreaAttack' then
+            if (ScenarioInfo.Options or {}).ReforgedMode == 'vanilla' then return end
+            return import('/moho64ui/reforged/areaattack_sim.lua').Apply(SC64Secure(units), data)
+        end
+        return DoCallbackBeforeAreaAttack(name, data, units)
     end
 end
 

@@ -8,6 +8,7 @@
 
 #include <cctype>
 #include <filesystem>
+#include <sstream>
 #include <system_error>
 
 #include "core/hostfs.h"
@@ -56,6 +57,33 @@ std::string FolderKey(const std::string& folder) {
   return d;
 }
 
+// [reforged-units] (2026-12-11, builder bal) The build icons of Reforged's own units (the new units of a Reforged
+// game, data/fixes-stock/rules/11-new-units.lua). The interface finds a unit's icon by its id, as the file
+// /textures/ui/common/icons/units/<id>_icon.dds, in many places of the original's scripts; so each unit of the list gets
+// that file in memory, its bytes those of the original game's own icon that the list names for it, read from the
+// player's install here (nothing is copied to disk or shipped). The list, data/art/unit_icons.txt: "<our id> <the id
+// whose icon it shows>" a line, '#' a comment. In a Vanilla game no unit has these ids, so nothing reads the files.
+void MountUnitIcons(const std::string& list, Vfs& vfs) {
+  auto text = hostfs::ReadFile(list);
+  if (!text) return;
+  const std::string dir = "/textures/ui/common/icons/units/";
+  std::istringstream in(*text);
+  std::string line;
+  size_t n = 0;
+  while (std::getline(in, line)) {
+    std::istringstream words(line);
+    std::string id, from;
+    if (!(words >> id >> from) || id[0] == '#') continue;
+    auto bytes = vfs.ReadFile(dir + from + "_icon.dds");
+    if (!bytes) {
+      Logf(LogLevel::Warning, "unit icons: no icon of %s for %s", from.c_str(), id.c_str());
+      continue;
+    }
+    if (vfs.MountMemoryFile(dir + id + "_icon.dds", std::move(*bytes))) ++n;
+  }
+  if (n) Logf(LogLevel::Info, "moho64: %zu build icon(s) of Reforged's own units", n);
+}
+
 }  // namespace
 
 bool MountFromInitFile(const std::string& initFile, const std::map<std::string, std::string>& folders, Vfs& vfs,
@@ -93,12 +121,16 @@ bool MountFromInitFile(const std::string& initFile, const std::map<std::string, 
   // from a folder here, render/display_models.h). Until ui-51 it was mounted at / before the init file's folders, so the
   // simulation posed the community skeleton. Here, so every program that mounts the game mounts it the same way.
   // Beside the program (a build: <build>/../data/art) or in its source tree; none there, nothing mounted.
+  std::string artDir;  // ([reforged-units] its unit_icons.txt, once the game's files are mounted)
   {
     std::string programDir = hostfs::ProgramFolder();
     if (programDir.empty()) programDir = ".";
     for (const std::string& art : {programDir + "/../data/art", programDir + "/data/art"}) {
       if (!hostfs::IsDirectory(art)) continue;
-      if (!skipped(art)) vfs.Mount(art, "/reforged-art");
+      if (!skipped(art)) {
+        vfs.Mount(art, "/reforged-art");
+        artDir = art;
+      }
       break;
     }
   }
@@ -134,6 +166,7 @@ bool MountFromInitFile(const std::string& initFile, const std::map<std::string, 
     }
   }
   lua_pop(L, 1);
+  if (!artDir.empty()) MountUnitIcons(artDir + "/unit_icons.txt", vfs);  // [reforged-units]
   lua_getglobal(L, "hook");
   if (lua_istable(L, -1)) {
     for (int i = 1;; ++i) {

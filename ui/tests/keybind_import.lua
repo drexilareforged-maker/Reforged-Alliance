@@ -1,4 +1,4 @@
--- "Import from FAF" in the Key Bindings dialog (ui/data/hook/lua/ui/dialogs/keybindings.lua; Chris's third test,
+-- "Import from FAF" in the Key Bindings dialog (ui/data/hook/lua/ui/dialogs/keybindings.lua; the third test,
 -- 2026-11-05): the original's current profile's bindings read from its file (here the made-up one --import-prefs
 -- names: profile 3 "Fixture Pilot Two"), the dialog's button, and after the import and the dialog's close the bindings
 -- saved in this profile and the key working.
@@ -41,7 +41,7 @@ ForkThread(function()
         if n == 'popup' then popup = v end
     end
     check("the dialog has the Import from FAF button", popup and popup.remasterImportButton ~= nil, true)
-    -- (Chris's state of 2026-11-08: a note saying every own action was seen already, from an earlier save)
+    -- (The state of 2026-11-08: a note saying every own action was seen already, from an earlier save)
     local allOwn = {}
     for _, own in KeyMapper.RemasterOwnKeys do table.insert(allOwn, own.action) end
     Prefs.SetToCurrentProfile("UserKeyMapRemasterActions", allOwn)
@@ -54,7 +54,7 @@ ForkThread(function()
     check("with its preset", Prefs.GetFromCurrentProfile("UserKeyMapName"), "/lua/keymap/hotbuildKeyMap.lua")
     local mapping = KeyMapper.GetKeyMappings()["Ctrl-Q"]
     check("and the key does the action", mapping and mapping.action, "UI_Lua LOG('fixture action')")
-    -- this program's own keys came into the imported map where free (Chris's test 2026-11-08: they did not)
+    -- this program's own keys came into the imported map where free (the test 2026-11-08: they did not)
     check("the bookmark key is in the imported map", saved["Ctrl-Shift-B"], "remaster_bookmark_add")
     check("camera spot 1 saved by Ctrl-Alt-1", saved["Ctrl-Alt-1"], "SaveCameraPosition1")
     check("and recalled by Alt-9", saved["Alt-9"], "RestoreCameraPosition9")

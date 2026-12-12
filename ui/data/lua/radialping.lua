@@ -1,4 +1,4 @@
--- FA Remastered: the radial ping menu (Chris, 2026-10-28, the AI design talk: pings our own AI understands, given by
+-- FA Remastered: the radial ping menu (2026-10-28, the AI design talk: pings our own AI understands, given by
 -- a radial menu; docs/ai-design-goals.md, docs/ui-answers.md). This program's own, not a hook. Its key action
 -- "Radial ping menu" (Y at first, where Y is free: ui/data/hook/lua/keymap) runs Open here. While the key is held a ring
 -- of seven pings stands round the place the key went down; the mouse's way from there lights one (a small middle

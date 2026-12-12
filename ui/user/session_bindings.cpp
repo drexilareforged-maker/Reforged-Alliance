@@ -1054,6 +1054,7 @@ void UserState::DeliverSync(const std::string& blob) {
   RefreshUserUnits(L);
   prof.Lap(0);
   CopyFromSimulation();
+  NotifyFocusArmyDamage(L);  // [battle-music] (the focus army's hurt units, as the original's sync tells them)
   prof.Lap(1);
   int top = lua_gettop(L);
   lua_pushcfunction(L, ScriptTraceback);

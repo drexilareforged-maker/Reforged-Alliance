@@ -1385,6 +1385,7 @@ class World {
   View screenView_;  // the view at the screen's size (icons and bars are drawn by it)
   bool haveMap_ = false;
   gfx::Texture environment_, sky_, selectionRing_;
+  gfx::Texture commanderRing_;  // [cmdring] (ours) the gold ring on the ground under a commander (icons.commanderHighlight 2)
   std::vector<PlacedProp> props_;  // the map's, by their index in the map file's list
   // [restart] (RestartGame) the map's heights and props as Open left them, the number of the last of the map's own decals
   // then (Decals::LastAdded) and how many deposits' marks there were; the heights put back, drawn so by the next Begin

@@ -171,6 +171,9 @@ struct UnitStore : UserState::Extra {
   // the map or takes them out; empty: not kept (made anew from the map when next wanted).
   std::vector<UserUnit*> order;
   std::vector<uint32_t> orderIds;
+  // [battle-music] The focus army's units whose health went down in the last refresh, by id in the views' order
+  // (RefreshUserUnits); handed to gamemain.OnFocusArmyUnitDamaged by NotifyFocusArmyDamage.
+  std::vector<uint32_t> damaged;
   std::vector<UserUnit*> selection;
   std::vector<UserUnit*> capsOwn;  // (RightClickOrder's list of the selection's own units, kept for its room)
   // GetRolloverInfo's last answer (a registry reference, LUA_NOREF for none) and for which unit.
@@ -3956,6 +3959,17 @@ void BoxSelect(lua_State* L, const std::vector<uint32_t>& ids, bool shift) {
   SetSelection(L, chosen);
 }
 
+// [selection] Whether a box over these units would select any: one of them the mouse may select (BoxSelect's own
+// first test; it then keeps those of the best priority, of which there is always one).
+bool BoxSelectsAny(lua_State* L, const std::vector<uint32_t>& ids) {
+  if (!UserState::From(L)->HasSim()) return false;
+  for (uint32_t id : ids) {
+    UserUnit* u = LiveUnit(L, id);
+    if (u && CanSelectUnit(L, u)) return true;
+  }
+  return false;
+}
+
 // A double click (HandleDoubleClickSelection 0x865e20) on one of the player's units: the units in
 // view of its kind that may be selected, not a building being upgraded, join the selection. False
 // when the unit is not the player's. (A wall too: the test for walls is taken out, FAF's patch.)
@@ -6102,7 +6116,7 @@ RefreshProfile& TheRefreshProfile() {
 // as before. MOHO64UI_CHECK_REFRESH: the store before and the beat's views are kept, and after it every unit's view,
 // its flags and the two lists are compared with what the walk's rules give from them; counts in the log.)
 constexpr size_t kRefreshOnWorkers = 4096, kRefreshChunk = 1024;
-enum : uint8_t { kRefreshAttached = 1, kRefreshNewCreator = 2, kRefreshByWalk = 4 };
+enum : uint8_t { kRefreshAttached = 1, kRefreshNewCreator = 2, kRefreshByWalk = 4, kRefreshDamaged = 8 };
 
 bool SameView(const UnitView& a, const UnitView& b) {
   auto bits = [](const auto& x, const auto& y) { return std::memcmp(&x, &y, sizeof x) == 0; };
@@ -6143,6 +6157,17 @@ void RefreshUserUnits(lua_State* L) {
   std::vector<std::unique_ptr<UserUnit>> retired;
   std::vector<UserUnit*> newCreator;  // (units whose creator changed: UserUnit::AddToSelectionSet below)
   std::vector<UserUnit*> nowAttached;  // (units that hang on something since this beat: they leave the selection, below)
+  // [battle-music] (a player's report on ui-56, 2026-12-11: the music never turned to the battle's) The original's
+  // UserEntity::UpdateEntityData (FA exe 0x8bec60, UserUnit's vtable slot 9, READ 2026-12-11: 0x8bed59..0x8beda5) tests
+  // each unit as the beat's sync reaches it: when its health before (+0x68) is above the synced one (the var data's
+  // +0x18) and its army is the session's focus army (+0x49c; none: -1, so no unit), it notes the beat (+0x40) and
+  // calls its vtable slot 14 (0x8c70f0), which calls /lua/ui/game/gamemain.lua OnFocusArmyUnitDamaged(unit): the
+  // original's UserMusic.NotifyBattle, so 21 of them, none more than 3 s after the one before, start the battle
+  // music. Ours had no such call at all. Here: the units of the focus army (an observer's too: the army watched)
+  // whose health went down are noted by id, in the views' order, and told after the copies (NotifyFocusArmyDamage).
+  // A new unit, or an id gone to another unit, has no health before: not noted.
+  store.damaged.clear();
+  const int damageArmy = sim->focusArmy >= 0 ? sim->focusArmy + 1 : -1;  // (1-based as UnitView::army; -1: none)
   // ([supcom-fork] the walk's lines for one view and its place in the store, as they were: for the walk below, and for
   // the views RefreshStoreOnWorkers' workers leave to this thread, above)
   auto byWalk = [&](UnitView& v, std::unique_ptr<UserUnit>& slot) {
@@ -6158,6 +6183,7 @@ void RefreshUserUnits(lua_State* L) {
     } else {
       oldCreator = slot->view.creator;
       if (!slot->view.attached && v.attached) nowAttached.push_back(slot.get());
+      if (v.army == damageArmy && slot->view.health > v.health) store.damaged.push_back(v.id);  // [battle-music]
     }
     // ([supcom-fork] G3: 50,000 units) the beat's view swapped in, not copied: `views` is filled again whole next beat
     // (UnitViews sets every field of what each place holds), so the store holds the same views; a copy of each view's
@@ -6234,6 +6260,7 @@ void RefreshUserUnits(lua_State* L) {
           uint8_t note = 0;
           const uint32_t oldCreator = u->view.creator;
           if (!u->view.attached && v.attached) note |= kRefreshAttached;
+          if (v.army == damageArmy && u->view.health > v.health) note |= kRefreshDamaged;  // [battle-music]
           const uint32_t creator = v.creator;
           std::swap(u->view, v);
           u->gone = false;
@@ -6251,6 +6278,7 @@ void RefreshUserUnits(lua_State* L) {
         if (unitOf[i] && !(notes[i] & kRefreshByWalk)) {
           if (notes[i] & kRefreshAttached) nowAttached.push_back(unitOf[i]);
           if (notes[i] & kRefreshNewCreator) newCreator.push_back(unitOf[i]);
+          if (notes[i] & kRefreshDamaged) store.damaged.push_back(viewIds[i]);  // [battle-music]
           continue;
         }
         UnitView& v = views[i];
@@ -6413,6 +6441,50 @@ void CheckForNecessaryUIRefresh(lua_State* L) {
   }
   if (refresh || store.selection.size() < store.selectionSetSize || kept.size() < store.selection.size())
     SetSelection(L, kept, true);
+}
+
+// [battle-music] gamemain.OnFocusArmyUnitDamaged(unit) for each unit RefreshUserUnits found hurt (see there), once the
+// beat's copies are taken (GameTick is this beat's) and before OnSync, as the original calls it while the sync is
+// taken in. Only once the game's interface is up (gamemain's OnFirstUpdate starts the peace music). Ours: at most
+// kDamagedTold units a beat, the first by id (the original tells every one; its only listener, UserMusic.NotifyBattle,
+// counts calls and needs 21 within 3 s gaps, so a big battle's thousands of hurt units a beat would only cost time).
+// The function is looked up each beat, so a hook of gamemain.lua that replaces it is the one called.
+void NotifyFocusArmyDamage(lua_State* L) {
+  constexpr size_t kDamagedTold = 200;
+  UserState* user = UserState::From(L);
+  if (!user->units) return;
+  UnitStore& store = Store(L);
+  if (store.damaged.empty() || !user->gameInterface) {
+    store.damaged.clear();
+    return;
+  }
+  const std::vector<uint32_t> ids = std::move(store.damaged);
+  store.damaged.clear();
+  const int top = lua_gettop(L);
+  lua_pushcfunction(L, ScriptTraceback);
+  lua_getglobal(L, "import");
+  lua_pushstring(L, "/lua/ui/game/gamemain.lua");
+  if (lua_pcall(L, 1, 1, top + 1) != 0 || !lua_istable(L, -1)) {
+    lua_settop(L, top);
+    return;
+  }
+  const int module = lua_gettop(L);
+  size_t told = 0;
+  for (uint32_t id : ids) {
+    if (told >= kDamagedTold) break;
+    auto it = store.units.find(id);
+    if (it == store.units.end() || it->second->gone) continue;
+    lua_pushstring(L, "OnFocusArmyUnitDamaged");
+    lua_gettable(L, module);
+    if (!lua_isfunction(L, -1)) break;
+    PushObject(L, it->second.get());
+    ++told;
+    if (lua_pcall(L, 1, 0, top + 1) != 0) {
+      LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "(error object is not a string)");
+      break;
+    }
+  }
+  lua_settop(L, top);
 }
 
 void RegisterUserUnitBindings(lua_State* L) {

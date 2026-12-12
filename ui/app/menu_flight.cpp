@@ -174,6 +174,17 @@ bool MenuFlight::Describe(lua_State* L) {
         lua_pushstring(L, "RemasterSimOrderVersion");
         lua_pushnumber(L, Sim::kSimOrderVersion);
         lua_rawset(L, -3);
+        // [reforged-rules] (2026-12-11, builder bal) the menu's battle keeps the game's own blueprints, as it was made
+        // with them (and its rules load once): a Vanilla session unless its file says otherwise
+        lua_pushstring(L, "ReforgedMode");
+        lua_rawget(L, -2);
+        const bool modeGiven = !lua_isnil(L, -1);
+        lua_pop(L, 1);
+        if (!modeGiven) {
+          lua_pushstring(L, "ReforgedMode");
+          lua_pushstring(L, "vanilla");
+          lua_rawset(L, -3);
+        }
       }
       lua_pop(L, 1);
       LaunchParams params;

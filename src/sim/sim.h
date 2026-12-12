@@ -196,6 +196,20 @@ class Sim {
   // A fix in the blueprints is for one of the game's mods (today the stock campaign mod, deviations.md 4): with
   // `fixes`, Start(SessionDescription) loads the rules again with the fix files.
   bool RulesFixesWanted() const;
+  // [reforged-rules] (2026-12-11, builder bal) A Reforged game (the lobby's ReforgedMode is not 'vanilla', with the fixes
+  // on the original game's own scripts): decided by Start(SessionDescription) from the session's scenario, the same on
+  // every client and in the replay. Its rules are loaded again with the fix files (RulesFixesWanted), and both the
+  // rules state and the sim state get the global __reforged_rules = true before their first script, the one gate the
+  // Reforged blueprint layer (data/fixes-stock/hook/lua/system/Blueprints.lua) and the sim's Reforged rules test.
+  bool ReforgedRules() const { return reforgedRules_; }
+  // The Reforged rules for a rules state about to run /lua/ruleinit.lua (nothing unless ReforgedRules()): the global
+  // __reforged_rules = true; every .lua file of data/fixes-stock/rules (beside the fix files' hook folder) as the
+  // state's own scripts at /lua/reforged/rules/<path>; and __reforged_rules_files, their paths in sorted order, which
+  // the layer runs. For LoadRulesState and a host's own rules state (the interface's, game_session.cpp).
+  void PrepareRulesState(ScriptState& st) const;
+  // The Reforged hook packages (data/fixes-stock/reforged-hook/<package>/...) joined to a state's hooks after the fix
+  // files' own, in package name order: the sim state's and every rules state's of a Reforged game (nothing otherwise).
+  void JoinReforgedHooks(ScriptState& st) const;
   // The rules state for a host's own state (ui REQUESTS 46). The original makes one RRuleGameRules per session
   // (func_WorldSessionUserLoad 0x885de0, at 0x885e53) and exports it to the sim's state and to the interface's
   // (0x885fe6). Set keepRules before Start: Start then leaves the rules state alive after copying the blueprints
@@ -1003,6 +1017,7 @@ class Sim {
   std::vector<std::string> hookDirs_;
   std::vector<std::string> modUids_;
   std::unique_ptr<ScriptState> rules_;
+  bool reforgedRules_ = false;  // [reforged-rules] (ReforgedRules: set by Start(SessionDescription))
   std::unique_ptr<ScriptState> state_;
   std::unique_ptr<ThreadScheduler> threads_;
   std::unique_ptr<TerrainMap> map_;

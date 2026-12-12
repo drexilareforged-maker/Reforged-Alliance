@@ -1,6 +1,6 @@
 -- FA Remastered: the Options dialog's tab buttons narrowed so that five fit (this file is a hook: the program reads it
 -- after the game's /lua/ui/dialogs/options.lua, which stays as it is). Our Remastered tab (ui/data/hook/lua/options/
--- options.lua; Chris, 2026-11-08) makes a fifth; the game's dialog lays its tabs for four: each 178 wide (the button's
+-- options.lua;, by request) makes a fifth; the game's dialog lays its tabs for four: each 178 wide (the button's
 -- texture, /scx_menu/tab_btn/tab_btn_up.dds), the first at 10 in the panel, each next one overlapping the one before
 -- by 10, so four end at 692 in the panel's 698 (/scx_menu/options/panel_bmp.dds; both widths as the game's textures
 -- have them, measured by ui/tests/options_tabs.lua), and a fifth would end 162 outside. Five get 145 each.
@@ -37,7 +37,7 @@ do
     -- SetNewTexture on a destroyed control ("Game object has been destroyed"). The game's own options have no button
     -- row, so it never shows there; ours have two (Interface: Import from FAF..., Remastered: Go to Section's Show),
     -- and the score screen sets the skin first thing (score.lua CreateSkirmishScreen): after one look at those tabs in
-    -- a game, End Game brought no score screen (Chris's playtest, 2026-11-09: "End game doesn't work anymore").
+    -- a game, End Game brought no score screen (the playtest, 2026-11-09: "End game doesn't work anymore").
     -- Here the row's own OnDestroy runs, then Bitmap's. (The factory table is a local of the module, read through the
     -- functions that use it; if a later dialog changes that, a warning says so.)
     do
@@ -84,7 +84,7 @@ do
         return out
     end
 
-    -- "Tab Defaults" (ours, Chris 2026-11-13): the options of ONE tab put back to their defaults. The game's Reset
+    -- "Tab Defaults" (ours, by request): the options of ONE tab put back to their defaults. The game's Reset
     -- puts back every option of every tab at once (the sound's and the gameplay's with the graphics') and closes the
     -- dialog. Ours changes each row of the tab shown as a hand would (the dialog's own item.change: the control, the
     -- dialog's working set, and an option's own update, a slider's preview), so nothing is kept until OK or Apply, and
@@ -196,7 +196,7 @@ do
             gameSetNewPage(tabControl)
             FitLit()
         end
-        -- The graphics-memory strip under the dialog, on its Video and Remastered tabs (ours; Chris's wish of 2026-11-14,
+        -- The graphics-memory strip under the dialog, on its Video and Remastered tabs (ours; the wish of 2026-11-14,
         -- /moho64ui/lua/memory_strip.lua): it reads the tab shown and the dialog's working set, both locals of the
         -- game's module, through the functions that use them.
         local attached, why = pcall(function()

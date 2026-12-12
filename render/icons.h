@@ -52,6 +52,10 @@ class StrategicIcons {
     // missile launchers): its "work" is that cycle, which the original shows only on the unit under
     // the mouse or selected, not always as a build's.
     bool fireClock = false;
+    // [cmdring] (ours, 2026-12-11) A commander: the blueprint's Categories hold COMMAND and not SUBCOMMANDER (any support
+    // commander, preset or not, by its category: it keeps the plain icon it shares with the commander). Its symbol gets
+    // the highlight ring while commanderHighlight is on.
+    bool commander = false;
   };
   // The kind a unit blueprint file describes ("/units/uel0201/uel0201_unit.bp"); read once.
   // Never null.
@@ -145,6 +149,12 @@ class StrategicIcons {
   std::function<float(float, float)> groundHeight;
   int drawn = 0;  // symbols in the last Draw
   bool showSymbols = true;  // false: Draw leaves the symbols out (the life bars are still drawn)
+  // [cmdring] (ours, 2026-12-11; the Options' Commander Highlight, console ui_CommanderHighlight) 0 off; 1 a ring of our
+  // own drawing (gold, a dark edge: kept out of the army's colour by the shader's grey rule) around every commander's
+  // symbol, own and enemy, on the screen and on the minimap (not on a radar blip whose kind is not known); 2 that, and a
+  // gold ring on the ground under a commander seen close up (World's). Set per game: off in a Vanilla game.
+  int commanderHighlight = 0;
+  int ringsDrawn = 0;  // [cmdring] (tests) the commanders' rings in the last Draw
 
  private:
   bool OnScreen(Vec3 position, float* x, float* y) const;
@@ -156,6 +166,7 @@ class StrategicIcons {
     int icon;
     uint32_t color;  // 0xAABBGGRR; alpha: how far it has come in
     int priority;
+    bool ring = false;  // [cmdring] the commander's highlight ring drawn under it
   };
   struct Vertex {
     float x, y, u, v;
@@ -202,6 +213,9 @@ class StrategicIcons {
  private:
   int Icon(const std::string& name, const char* suffix = "_rest");
   int Load(const std::string& key, const std::string& path, int size = 0);  // into the symbols' texture; known by `key`
+  // ([cmdring] Load's own: rgba rows put into the shared texture; the rect's index, -1 when there is no room)
+  int Place(const std::string& what, const uint8_t* pixels, int width, int height);
+  int ringIcon_ = -1;  // [cmdring] the highlight ring, drawn here at Init (no file)
 
   gfx::Device* device_;
   const moho::Vfs* vfs_;

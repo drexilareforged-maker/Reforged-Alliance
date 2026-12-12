@@ -1,4 +1,4 @@
--- The Options' sliders show their effect while they are dragged (Chris's pick of 2026-11-09; ui/data/hook/lua/options/
+-- The Options' sliders show their effect while they are dragged (the pick of 2026-11-09; ui/data/hook/lua/options/
 -- options.lua Preview / RemasterEndPreview, the dialog's hook): Unit Glow at Night, Haze & Mist and Sharpen send
 -- their look at every step of a drag; Cancel puts the kept value back, also for a slider on a tab the player has
 -- left; OK keeps the new one. In the front end:

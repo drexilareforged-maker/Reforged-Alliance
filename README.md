@@ -7,7 +7,7 @@ repositories of their own. Download Reforged from [reforgedalliance.com](https:/
 Releases. You need your own copy of Forged Alliance
 (Steam; GOG should work too): no game files are included, and the game's are read from your install.
 
-This source matches game build **ui-58.4**, the one the Reforged launcher installs.
+This source matches game build **ui-59**, the one the Reforged launcher installs.
 
 ## Built on FA Remastered
 

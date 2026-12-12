@@ -137,6 +137,23 @@ int ScenarioSimOrder(const std::string& scenario, int* version) {
   return order;
 }
 
+std::string ScenarioOptionString(const std::string& scenario, const char* key) {
+  lua_State* L = lua_open();
+  if (!L) return std::string();
+  std::string value;
+  if (PushSerializedLua(L, scenario) && lua_istable(L, -1)) {
+    lua_pushstring(L, "Options");
+    lua_rawget(L, -2);
+    if (lua_istable(L, -1)) {
+      lua_pushstring(L, key);
+      lua_rawget(L, -2);
+      if (lua_type(L, -1) == LUA_TSTRING) value = lua_tostring(L, -1);
+    }
+  }
+  lua_close(L);
+  return value;
+}
+
 int ScenarioHumanArmies(const ReplayHeader& header) {
   lua_State* L = lua_open();
   if (!L) return -1;

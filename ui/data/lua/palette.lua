@@ -1,4 +1,4 @@
--- FA Remastered: the command palette. This program's own (Chris, 2026-10-23: "lets add it"), not a hook: the game has
+-- FA Remastered: the command palette. This program's own (requested: "lets add it"), not a hook: the game has
 -- no such thing. Its key action "Command palette" (Ctrl-Shift-P at first: ui/data/hook/lua/keymap) runs the console command
 -- remaster_palette (ui/user/keymap.cpp), which calls Command here; in the front end and in a game. A search line near
 -- the top of the screen; typing filters, as it is typed, across

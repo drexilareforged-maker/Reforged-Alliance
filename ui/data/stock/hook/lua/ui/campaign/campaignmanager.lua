@@ -1,4 +1,4 @@
--- FA Remastered: the campaign is played the original game's way, from the Campaign menu (Chris,
+-- FA Remastered: the campaign is played the original game's way, from the Campaign menu (
 -- 2026-10-16), so an operation's end is kept as the original kept it: the operation is noted in the
 -- player's profile (its 'campaign' table: campaign, operation, difficulty -> allPrimary,
 -- allSecondary), which makes the next operation selectable, and back in the menu the next

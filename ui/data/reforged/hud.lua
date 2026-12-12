@@ -9,12 +9,14 @@
 --   The rows in the score panel's order (by team, then army number). Above them the game speed line: the speed asked
 --   for and the real one (shown with the board turned off too).
 -- - Economy panel: under the economy bar, the focus army's mass extractors by tier (how many of each are upgrading),
---   and buttons that upgrade every idle tech 1 or tech 2 extractor at once. The counts are the simulation's (our hook
+--   and buttons that upgrade idle tech 1 or tech 2 extractors: one a click, five with Shift, nearest the commander
+--   first, only while the economy can carry them (since 2026-12-11; before: all at once). The counts are the simulation's (our hook
 --   of /lua/simInit.lua, Sync.ReforgedEconomy, every 2 seconds).
 -- - Stall warning: when mass or energy runs dry while more is wanted than comes in, a sound and a note (at most every
 --   15 seconds for each); the game's own economy bar flashes as it always has (its option econ_warnings).
 -- - Notify: a commander's upgrade starting, finishing or stopping, told to the army's allies (our hook of
---   /lua/sim/Unit.lua, Sync.ReforgedNotify).
+--   /lua/sim/Unit.lua, Sync.ReforgedNotify; shown by /moho64ui/reforged/notify.lua with the constructions' notices
+--   and the labels over upgrading commanders).
 -- - Notices: a few lines of text near the top of the screen that fade: the above, the chat commands' answers, and
 --   what the launcher passes on from the server (a maintenance warning: GPGNet's ReforgedNotice).
 -- The Options' Interface tab turns each on or off.
@@ -92,27 +94,16 @@ end
 
 local function Nickname(army)
     local a = GetArmiesTable().armiesTable[army]
+    -- ([ui3] F-ui-091: with Show Player Names on "Allies Only", an enemy is "Player <n>")
+    local ok, shown = pcall(function() return import('/moho64ui/reforged/chat.lua').ShownName(army, a and a.nickname) end)
+    if ok and shown then return shown end
     return a and a.nickname or ('Army ' .. tostring(army))
 end
 
-local function EnhancementName(unit, work)
-    local bp = __blueprints and (__blueprints[unit] or __blueprints[string.lower(unit or '')])
-    local e = bp and bp.Enhancements and bp.Enhancements[work]
-    local name = e and e.Name and LOC(e.Name)
-    return name and name ~= '' and name or work
-end
-
--- Sync.ReforgedNotify of a beat
+-- Sync.ReforgedNotify of a beat. ([ui3] 2026-12-11: the notices, the constructions' and the labels over the commanders
+-- are /moho64ui/reforged/notify.lua's)
 function Notify(list)
-    if type(list) ~= 'table' or not OptionOn('reforged_notify') then return end
-    local focus = GetFocusArmy()
-    for _, n in list do
-        if type(n) == 'table' and n.army and n.army ~= focus and (focus == -1 or IsAlly(focus, n.army)) then
-            local what = n.what == 'start' and 'started' or n.what == 'done' and 'finished' or 'stopped'
-            local color = n.what == 'done' and 'ff8fe388' or n.what == 'stopped' and 'ffe0a060' or 'ffe8eef2'
-            Notice(string.format("%s's commander: %s upgrade %s", Nickname(n.army), EnhancementName(n.unit, n.work), what), color)
-        end
-    end
+    import('/moho64ui/reforged/notify.lua').Notify(list)
 end
 
 -- ---- the economy panel -----------------------------------------------------------------------------------------------
@@ -126,33 +117,140 @@ function Economy(all)
     if controls.eco then controls.eco:Refresh() end
 end
 
--- Every idle extractor of the tier (1 or 2) told to upgrade, each to what its blueprint upgrades to; the selection is
--- put back as it was. Returns how many were told.
-function UpgradeExtractors(tier)
-    if SessionIsReplay() or GetFocusArmy() == -1 then return 0 end
+-- [extractor-upgrade] (a player's report on ui-56, 2026-12-11: one click upgraded every idle extractor of the tier at
+-- once and stalled the economy) A click on Upgrade T1 / Upgrade T2 starts ONE upgrade, Shift and a click five
+-- (ExtractorUpgradeCount). They are taken in a fixed order (ExtractorOrder): the lowest tier first, then the nearest to
+-- the commander (the army's start when it has none), then the lowest entity id, so the same click on the same game
+-- gives the same orders. An upgrade starts only while the economy can carry it to its end (Spare): its mass and its
+-- energy a second no more than the income less what is asked for, plus what is stored spread over the upgrade's time;
+-- each one started takes its share before the next is weighed, and so do upgrades told in the last seconds that the
+-- simulation does not show under way yet (pending), so quick clicks cannot start more than the economy carries.
+
+ExtractorUpgradeCount = { click = 1, shift = 5 }
+
+local pending = {}    -- entity id -> { mass, energy (a second), tick (GameTick when told) }
+local startSpot = nil -- where the focus army's commander was first seen (the army's start), and for which army
+
+-- What the extractor upgrades to, and what that takes: mass and energy a second, and seconds. nil: no upgrade.
+function UpgradeCost(u)
+    local bp = u:GetBlueprint()
+    local to = bp.General and bp.General.UpgradesTo
+    local tbp = to and to ~= '' and __blueprints[to]
+    if not tbp then return nil end
+    local e = tbp.Economy or {}
+    local rate = (bp.Economy and bp.Economy.BuildRate) or 1
+    local seconds = (e.BuildTime or 1) / math.max(rate, 0.01)
+    return { to = to, seconds = seconds, mass = (e.BuildCostMass or 0) / seconds, energy = (e.BuildCostEnergy or 0) / seconds }
+end
+
+-- The place the order counts distance from: the focus army's commander; without one, where it was first seen.
+local function Home()
+    local focus = GetFocusArmy()
+    for _, c in GetArmyAvatars() or {} do
+        if not c:IsDead() and EntityCategoryContains(categories.COMMAND, c) then
+            local p = c:GetPosition()
+            if not startSpot or startSpot.army ~= focus then startSpot = { army = focus, p[1], p[3] } end
+            return p[1], p[3]
+        end
+    end
+    if startSpot and startSpot.army == focus then return startSpot[1], startSpot[2] end
+    return nil
+end
+
+local function TierOf(u)
+    for t = 1, 3 do
+        if EntityCategoryContains(categories['TECH' .. t], u) then return t end
+    end
+    return 4
+end
+
+-- The extractors in the button's order: lowest tier, nearest to Home, lowest entity id.
+function ExtractorOrder(units)
+    local hx, hz = Home()
+    local rows = {}
+    for _, u in units do
+        local p = u:GetPosition()
+        local d = hx and ((p[1] - hx) * (p[1] - hx) + (p[3] - hz) * (p[3] - hz)) or 0
+        table.insert(rows, { u = u, tier = TierOf(u), d = d, id = tonumber(u:GetEntityId()) or 0 })
+    end
+    table.sort(rows, function(a, b)
+        if a.tier ~= b.tier then return a.tier < b.tier end
+        if a.d ~= b.d then return a.d < b.d end
+        return a.id < b.id
+    end)
+    local out = {}
+    for i, r in rows do out[i] = r.u end
+    return out
+end
+
+-- What the economy has to spare a second for an upgrade of `seconds` (mass, energy): income less what is asked for,
+-- plus what is stored spread over the upgrade's time, less what upgrades told but not yet under way will take.
+function Spare(seconds)
+    local econ = GetEconomyTotals()
+    local perTick = GetSimTicksPerSecond and GetSimTicksPerSecond() or 10
+    local function of(kind)
+        local income = (econ.income and econ.income[kind] or 0) * perTick
+        local asked = (econ.lastUseRequested and econ.lastUseRequested[kind] or 0) * perTick
+        local stored = econ.stored and econ.stored[kind] or 0
+        return income - asked + stored / math.max(seconds, 1)
+    end
+    local mass, energy = of('MASS'), of('ENERGY')
+    for _, p in pending do
+        mass = mass - p.mass
+        energy = energy - p.energy
+    end
+    return mass, energy
+end
+
+-- Orders told that the simulation now shows (the unit busy, or gone), or older than 5 s, leave `pending`.
+local function DropPending()
+    local now = GameTick()
+    for id, p in pending do
+        local u = GetUnitById(id)
+        if not u or u:IsDead() or not u:IsIdle() or now - p.tick > 50 then pending[id] = nil end
+    end
+end
+
+-- Up to `count` (1 when not given) idle extractors of the tier (1 or 2) told to upgrade, in ExtractorOrder, each only
+-- while the economy carries it; the selection is put back as it was. Returns how many were told and the list of them.
+function UpgradeExtractors(tier, count)
+    count = count or ExtractorUpgradeCount.click
+    if SessionIsReplay() or GetFocusArmy() == -1 then return 0, {} end
+    DropPending()
     local before = GetSelectedUnits() or {}
     UISelectionByCategory('MASSEXTRACTION STRUCTURE TECH' .. tier, false, false, false, true)
     local found = GetSelectedUnits() or {}
-    local groups, n = {}, 0
+    local idle = {}
     for _, u in found do
-        local to = u:GetBlueprint().General and u:GetBlueprint().General.UpgradesTo
-        if to and to ~= '' and u:IsIdle() then
-            groups[to] = groups[to] or {}
-            table.insert(groups[to], u)
-        end
+        if u:IsIdle() and not pending[u:GetEntityId()] and UpgradeCost(u) then table.insert(idle, u) end
     end
-    for to, units in groups do
-        SelectUnits(units)
-        IssueBlueprintCommand("UNITCOMMAND_Upgrade", to, 1, false)
-        n = n + table.getn(units)
+    local told, short = {}, nil
+    for _, u in ExtractorOrder(idle) do
+        if table.getn(told) >= count then break end
+        local cost = UpgradeCost(u)
+        local mass, energy = Spare(cost.seconds)
+        if mass < cost.mass or energy < cost.energy then
+            short = { mass = mass, energy = energy, cost = cost }
+            break
+        end
+        SelectUnits({ u })
+        IssueBlueprintCommand("UNITCOMMAND_Upgrade", cost.to, 1, false)
+        pending[u:GetEntityId()] = { mass = cost.mass, energy = cost.energy, tick = GameTick() }
+        table.insert(told, u)
     end
     SelectUnits(before)
+    local n = table.getn(told)
     if n > 0 then
         Notice(string.format("%d tech %d extractor%s upgrading", n, tier, n == 1 and '' or 's'), 'ff8fe388', 4)
-    else
+    end
+    if short then
+        local what = short.mass < short.cost.mass and string.format("mass %+.0f/s of %.0f/s", short.mass, short.cost.mass)
+            or string.format("energy %+.0f/s of %.0f/s", short.energy, short.cost.energy)
+        Notice(string.format("Not enough to spare for %s tech %d upgrade (%s)", n > 0 and 'another' or 'a', tier, what), 'ffffb060', 4)
+    elseif n == 0 then
         Notice(string.format("No idle tech %d extractor to upgrade", tier), nil, 4)
     end
-    return n
+    return n, told
 end
 
 local function SmallButton(parent, text, onClick)
@@ -171,7 +269,7 @@ local function SmallButton(parent, text, onClick)
             self:SetSolidColor('cc1c2a33')
         elseif event.Type == 'ButtonPress' then
             PlaySound(Sound({ Cue = 'UI_Economy_Click', Bank = 'Interface' }))
-            onClick()
+            onClick(event)
             return true
         end
         return false
@@ -323,13 +421,31 @@ local function CreateEconomyPanel()
     g.back = Bitmap(g)
     g.back:SetSolidColor('a0081014')
     g.back:DisableHitTest()
+    -- [selection] (2026-12-11, a player's report on ui-56: "Units often fail to be selected") The group is 300 pixels wide
+    -- whatever shows of it, and took every click there: on the world beside the panel too. Only what shows takes one now:
+    -- its back (as far as the buttons reach) and the buttons; the back at the group's depth, under the buttons.
+    g:DisableHitTest()
+    g.back:EnableHitTest()
+    g.back.Depth:Set(function() return g.Depth() end)
     g.text = UIUtil.CreateText(g, '', 11, UIUtil.bodyFont)
     g.text:SetColor('ffb8d8e8')
     g.text:DisableHitTest()
     LayoutHelpers.AtLeftIn(g.text, g, 6)
     LayoutHelpers.AtVerticalCenterIn(g.text, g)
-    g.up1 = SmallButton(g, 'Upgrade T1', function() UpgradeExtractors(1) end)
-    g.up2 = SmallButton(g, 'Upgrade T2', function() UpgradeExtractors(2) end)
+    -- (a click: one extractor; Shift and a click: five; see UpgradeExtractors)
+    local function Press(tier)
+        return function(event)
+            local shift = event and event.Modifiers and event.Modifiers.Shift
+            UpgradeExtractors(tier, shift and ExtractorUpgradeCount.shift or ExtractorUpgradeCount.click)
+        end
+    end
+    g.up1 = SmallButton(g, 'Upgrade T1', Press(1))
+    g.up2 = SmallButton(g, 'Upgrade T2', Press(2))
+    local Tooltip = import('/lua/ui/game/tooltip.lua')
+    for tier, b in { g.up1, g.up2 } do
+        Tooltip.AddControlTooltip(b, { text = string.format('Upgrade T%d extractors', tier),
+            body = string.format('Click: upgrade one idle tech %d mass extractor. Shift+click: upgrade %d. The nearest to your commander go first. An upgrade starts only while your spare mass and energy can carry it.', tier, ExtractorUpgradeCount.shift) })
+    end
     LayoutHelpers.RightOf(g.up1, g.text, 8)
     LayoutHelpers.AtVerticalCenterIn(g.up1, g)
     LayoutHelpers.RightOf(g.up2, g.up1, 4)
@@ -359,6 +475,12 @@ local function CreateEconomyPanel()
     controls.eco = g
 end
 
+-- (for the tests: the panel's two buttons, Upgrade T1 and Upgrade T2, once the panel is made)
+function EconomyButtons()
+    if not controls.eco then return nil end
+    return controls.eco.up1, controls.eco.up2
+end
+
 -- ---- the score board -------------------------------------------------------------------------------------------------
 
 local Columns = { { 'Mass', 44 }, { 'Energy', 50 }, { 'Units', 40 }, { 'Value', 46 }, { 'Kills', 46 } }
@@ -384,10 +506,200 @@ local function Shown(army)
     return army == focus or IsAlly(focus, army)
 end
 
+-- [ui3] (ours, 2026-12-11; Q3-ui3, F-ui-063 to 065) What the score board's mass and energy columns show, and what a
+-- click on a line does.
+-- - The columns show one of three things, chosen with the small switch in their heading (I, B, S; kept in the
+--   profile, reforged_board_eco): income a second, reclaim left out (I); income less spending (B); what is stored
+--   (S). While the mouse is over a mass or energy figure every line shows what is stored. The figures are the
+--   simulation's, every second, each army's average over the last second (our hook of /lua/simInit.lua,
+--   Sync.ReforgedBoard); until the first comes, income is the game's own score figure.
+-- - Clicks on a line (a player's, not a watcher's or in a replay; only the player's own line and allies' are shown):
+--   Shift+click on an ally's mass or energy sends them what fills their storage, at most a quarter of what you have
+--   stored; Ctrl+click asks them for it in the team chat. On your own line, Shift+click asks the team who needs it and
+--   Ctrl+click asks for it. Shift+click on an ally's units gives them the units you have selected (your commander
+--   stays yours); Ctrl+click asks them for an engineer.
+-- - Your own line first, then your allies' (in the steady order below), an ally's line faintly green, a line under the
+--   mouse brighter; a defeated army's square black and its line grey. Under the lines, the map line: what happens to a
+--   defeated player's units (the lobby's Share Units option), the map's size and its name (its description and more in
+--   its tip). Once a game, "Unit cap reached" when your army can build no more.
+local EcoModes = { 'income', 'balance', 'storage' }
+local EcoLetter = { income = 'I', balance = 'B', storage = 'S' }
+local figures = {}          -- army -> { mi, mo, ms, mm, ei, eo, es, em }: a second's income (reclaim left out), spending, stored, storage
+local hoverStorage = false  -- the mouse is over a mass or energy figure
+local capSaid = false
+
+-- the columns' mode: 'income', 'balance' or 'storage'
+function EcoMode()
+    local m = Prefs.GetFromCurrentProfile('reforged_board_eco')
+    for _, k in EcoModes do
+        if k == m then return m end
+    end
+    return 'income'
+end
+
+-- the next mode (the switch's click); returns it
+function NextEcoMode()
+    local now = EcoMode()
+    local nextMode = EcoModes[1]
+    for i, k in EcoModes do
+        if k == now then nextMode = EcoModes[math.mod(i, table.getn(EcoModes)) + 1] end
+    end
+    Prefs.SetToCurrentProfile('reforged_board_eco', nextMode)
+    if controls.board then controls.board:Refresh() end
+    return nextMode
+end
+
+-- Sync.ReforgedBoard: the armies' figures of the last second
+function Board(all)
+    if type(all) ~= 'table' then return end
+    for army, f in all do
+        if type(f) == 'table' then figures[army] = f end
+    end
+    State.figures = figures
+end
+
+local function Signed(v)
+    v = tonumber(v) or 0
+    local a, s = math.abs(v), v < 0 and '-' or '+'
+    if a >= 1000 then return string.format('%s%.1fk', s, a / 1000) end
+    if a >= 100 then return string.format('%s%d', s, math.floor(a + 0.5)) end
+    return string.format('%s%.1f', s, a)
+end
+
+-- the mass and energy cells of an army, as the mode (or the mouse) asks
+local function EcoCells(index, res)
+    local f = figures[index]
+    local mode = hoverStorage and 'storage' or EcoMode()
+    if mode == 'storage' then
+        if not f then return '-', '-' end
+        return Short(f.ms), Short(f.es)
+    elseif mode == 'balance' then
+        if not f then return '-', '-' end
+        return Signed(f.mi - f.mo), Signed(f.ei - f.eo)
+    end
+    if f then return Signed(f.mi), Signed(f.ei) end
+    return Rate(res.massin and res.massin.rate), Rate(res.energyin and res.energyin.rate)
+end
+
+local function SetHoverStorage(on)
+    if hoverStorage == on then return end
+    hoverStorage = on
+    State.hoverStorage = on
+    if controls.board then controls.board:Refresh() end
+end
+
+-- a line in the team chat (the game's own: its allies' clients)
+function SayToTeam(text)
+    State.said = text
+    local chat = import('/lua/ui/game/chat.lua')
+    SessionSendChatMessage(chat.FindClients(), { to = 'allies', Chat = true, text = text })
+end
+
+local function Playing()
+    return GetFocusArmy() ~= -1 and not SessionIsReplay()
+end
+
+-- Shift+click on an ally's mass or energy: what fills their storage, at most a quarter of what the player has stored
+-- (kind: 'mass' or 'energy'). Returns the amount sent.
+function GiveResources(army, kind)
+    local focus = GetFocusArmy()
+    if not Playing() or army == focus or not IsAlly(focus, army) then return 0 end
+    local key = kind == 'mass' and 'MASS' or 'ENERGY'
+    local e = GetEconomyTotals()
+    local mine = e and e.stored and e.stored[key] or 0
+    local f = figures[army]
+    local stored = f and (kind == 'mass' and f.ms or f.es)
+    local most = f and (kind == 'mass' and f.mm or f.em)
+    local room = (stored and most) and math.max(0, most - stored) or 0
+    local amount = math.floor(math.min(room, mine * 0.25))
+    if amount < 1 then
+        Notice(room < 1 and string.format("%s has no room for more %s", Nickname(army), kind)
+            or string.format("You have no %s stored to send", kind), nil, 4)
+        return 0
+    end
+    local share = amount / mine
+    SimCallback({ Func = 'GiveResourcesToPlayer', Args = { From = focus, To = army,
+        Mass = kind == 'mass' and share or 0, Energy = kind == 'energy' and share or 0 } })
+    -- (shown at once: the next figures come within a second)
+    if kind == 'mass' then f.ms = stored + amount else f.es = stored + amount end
+    -- ([ui3] F-ui-144: the chat options can hide this notice)
+    local hide = false
+    pcall(function() hide = import('/moho64ui/reforged/chat.lua').Option('hide_resources_given') and true or false end)
+    if not hide then Notice(string.format("%d %s sent to %s", amount, kind, Nickname(army)), 'ff8fe388', 4) end
+    if controls.board then controls.board:Refresh() end
+    return amount
+end
+
+-- Shift+click on an ally's units: the selected units given to them, the commander kept. Returns how many.
+-- ([U5] 2026-12-11: and the lobby's Players May Give Units: /moho64ui/reforged/gift.lua's rule)
+function GiveUnits(army)
+    local focus = GetFocusArmy()
+    if not Playing() or army == focus or not IsAlly(focus, army) then return 0 end
+    local gift = import('/moho64ui/reforged/gift.lua')
+    local off = gift.Off()
+    if off then
+        Notice(off, nil, 4)
+        return 0
+    end
+    local give, kept = gift.Giveable(GetSelectedUnits() or {})
+    local n = table.getn(give)
+    if n == 0 then
+        Notice("Select the units to give first (your commander stays yours)", nil, 4)
+        return 0
+    end
+    SelectUnits(give)
+    SimCallback({ Func = 'GiveUnitsToPlayer', Args = { From = focus, To = army } }, true)
+    SelectUnits(kept)
+    Notice(string.format("%d unit%s given to %s", n, n == 1 and '' or 's', Nickname(army)), 'ff8fe388', 4)
+    return n
+end
+
+-- a click on a line's column (1 mass, 2 energy, 3 units); true when it did something
+function LineClick(army, column, shift, ctrl)
+    if not Playing() or not army or not (shift or ctrl) then return false end
+    local own = army == GetFocusArmy()
+    if column == 3 then
+        if own then return false end
+        if shift then GiveUnits(army) else SayToTeam(string.format("%s, give me an engineer", Nickname(army))) end
+        return true
+    end
+    local kind = column == 1 and 'mass' or column == 2 and 'energy'
+    if not kind then return false end
+    if own then
+        SayToTeam(shift and string.format("Who needs %s?", kind) or string.format("Give me %s", kind))
+    elseif shift then
+        GiveResources(army, kind)
+    else
+        SayToTeam(string.format("%s, give me %s", Nickname(army), kind))
+    end
+    return true
+end
+
+-- the column under x on a line (1 to 5), or nil
+local function ColumnAt(r, x)
+    local right = r.Left() + 16 + NameWidth
+    for i, c in Columns do
+        if x > right - 4 and x <= right + c[2] then return i end
+        right = right + c[2]
+    end
+    return nil
+end
+
+local function PaintLine(r)
+    local color = '00000000'
+    if r.army and r.army == GetFocusArmy() then color = r.hover and '30ffd090' or '14ffd090'
+    elseif r.ally then color = r.hover and '3854c86a' or '1c54c86a'
+    elseif r.hover then color = '28ffffff' end
+    r.back:SetSolidColor(color)
+end
+
 local function BoardRow(parent)
     local r = Group(parent)
     r.Height:Set(14)
     r.Width:Set(parent.Width)
+    r.back = Bitmap(r)
+    LayoutHelpers.FillParent(r.back, r)
+    r.back:SetSolidColor('00000000')
     r.color = Bitmap(r)
     r.color.Width:Set(8)
     r.color.Height:Set(10)
@@ -409,6 +721,25 @@ local function BoardRow(parent)
         r.cells[i] = t
     end
     r:DisableHitTest(true)
+    -- ([ui3] the line's own events: the mouse over it, over a mass or energy figure, and its clicks)
+    r.back:EnableHitTest()
+    r.back.HandleEvent = function(self, event)
+        if event.Type == 'MouseEnter' then
+            r.hover = true
+            PaintLine(r)
+        elseif event.Type == 'MouseExit' then
+            r.hover = false
+            PaintLine(r)
+            SetHoverStorage(false)
+        elseif event.Type == 'MouseMotion' then
+            local c = ColumnAt(r, event.MouseX)
+            SetHoverStorage(c == 1 or c == 2)
+        elseif event.Type == 'ButtonPress' and r.army then
+            local m = event.Modifiers or {}
+            return LineClick(r.army, ColumnAt(r, event.MouseX), m.Shift, m.Ctrl)
+        end
+        return false
+    end
     return r
 end
 
@@ -475,6 +806,80 @@ local function CreateScoreBoard()
     g.head.name:SetColor('ff7fa8bf')
     g.rows = {}
     g:DisableHitTest(true)
+    -- ([ui3] the heading is no line to click: its own events off again, its titles with their tips)
+    g.head.back:DisableHitTest()
+    local Tooltip = import('/lua/ui/game/tooltip.lua')
+    local clicks = "\n\nOn an ally's line: Shift+click sends them what fills their storage, at most a quarter of yours; Ctrl+click asks them for it in the team chat. On your own line: Shift+click asks who needs it, Ctrl+click asks for it."
+    local tips = {
+        { text = "Mass", body = "Income a second, reclaim left out (I), income less spending (B), or what is stored (S): the switch beside it. With the mouse over a figure every line shows what is stored." .. clicks },
+        { text = "Energy", body = "Income a second, reclaim left out (I), income less spending (B), or what is stored (S): the switch beside the mass. With the mouse over a figure every line shows what is stored." .. clicks },
+        { text = "Units", body = "Units the army has now.\n\nOn an ally's line: Shift+click gives them the units you have selected (your commander stays yours); Ctrl+click asks them for an engineer." },
+        { text = "Value", body = "The mass of what the army built, less what it lost." },
+        { text = "Kills", body = "The mass of what the army destroyed." },
+    }
+    for i, t in tips do
+        g.head.cells[i]:EnableHitTest()
+        Tooltip.AddControlTooltip(g.head.cells[i], t)
+    end
+    -- the switch of the mass and energy columns: I, B, S
+    g.mode = Bitmap(g.head)
+    g.mode.Width:Set(14)
+    g.mode.Height:Set(12)
+    g.mode.Right:Set(function() return g.head.Left() + 16 + NameWidth + 2 end)
+    LayoutHelpers.AtVerticalCenterIn(g.mode, g.head)
+    g.mode:SetSolidColor('cc1c2a33')
+    g.mode.label = UIUtil.CreateText(g.mode, 'I', 10, UIUtil.bodyFont)
+    g.mode.label:SetColor('ffd8e6ee')
+    g.mode.label:DisableHitTest()
+    LayoutHelpers.AtCenterIn(g.mode.label, g.mode)
+    g.mode:EnableHitTest()
+    g.mode.HandleEvent = function(self, event)
+        if event.Type == 'MouseEnter' then
+            self:SetSolidColor('ee2e4757')
+        elseif event.Type == 'MouseExit' then
+            self:SetSolidColor('cc1c2a33')
+        elseif event.Type == 'ButtonPress' then
+            PlaySound(Sound({ Cue = 'UI_Economy_Click', Bank = 'Interface' }))
+            NextEcoMode()
+            return true
+        end
+        return false
+    end
+    -- the map line: what happens to a defeated player's units, the map's size, its name (its tip says more)
+    g.mapLine = UIUtil.CreateText(g, '', 11, UIUtil.bodyFont)
+    g.mapLine:SetColor('ff9fb8c8')
+    g.mapLine.Right:Set(function() return g.Right() - 6 end)
+    g.mapLine:SetClipToWidth(true)
+    g.mapLine.Left:Set(function() return g.Left() + 6 end)
+    do
+        local info = SessionGetScenarioInfo() or {}
+        local options = info.Options or {}
+        -- ([U3] 2026-12-11: the lobby's other choices, our fixes' aibrain.lua part 3)
+        local shares = {
+            allies = { "Units to a teammate", "A defeated player's units, all but the commander, go to a teammate still in the game (the lobby's Share Units)." },
+            untildeath = { "Units until death", "A defeated player's units are destroyed, what they lent to teammates too; what teammates lent them goes back (the lobby's Share Units)." },
+            partial = { "Bases to a teammate", "A defeated player's structures and engineers go to a teammate still in the game; the rest is destroyed (the lobby's Share Units)." },
+            traitors = { "Units to the killer", "A defeated player's units, all but the commander, go to the army that killed them (the lobby's Share Units)." },
+            defectors = { "Units to an enemy", "A defeated player's units, all but the commander, go to an enemy still in the game (the lobby's Share Units)." },
+            civilians = { "Units to civilians", "A defeated player's units, all but the commander, go to the map's civilians (the lobby's Share Units)." },
+        }
+        local s = shares[options.ReforgedShare] or { "Units destroyed", "A defeated player's units are destroyed, as in the original game (the lobby's Share Units)." }
+        local share, shareTip = s[1], s[2]
+        local size = info.size or {}
+        local w, h = tonumber(size[1]) or 0, tonumber(size[2]) or 0
+        local km = (w > 0 and h > 0) and string.format("%dx%d km", math.floor(w / 51.2 + 0.5), math.floor(h / 51.2 + 0.5)) or ''
+        local name = info.name and LOC(info.name) or ''
+        local parts = {}
+        for _, p in { share, km, name } do if p ~= '' then table.insert(parts, p) end end
+        g.mapLine:SetText(table.concat(parts, '  ·  '))
+        State.mapLine = g.mapLine:GetText()
+        local description = info.description and LOC(info.description) or ''
+        if description == '' then description = "No description set by its maker." end
+        local body = shareTip .. "\n\n" .. description
+        if info.map_version then body = body .. "\n\nMap version " .. tostring(info.map_version) end
+        g.mapLine:EnableHitTest()
+        Tooltip.AddControlTooltip(g.mapLine, { text = name ~= '' and name or "The map", body = body })
+    end
     g.Refresh = function(self)
         local scorePanel = import('/lua/ui/game/score.lua')
         local scores = scorePanel.currentScores
@@ -501,10 +906,26 @@ local function CreateScoreBoard()
         -- (the score panel's own steady order, by team then army number, since 2026-12-08: by score the rows changed
         -- places every second, "like a Christmas tree")
         local before = scorePanel.ReforgedArmyOrder and scorePanel.ReforgedArmyOrder()
+        -- ([ui3] a player's own line first, then the rest in that order)
+        local focus = GetFocusArmy()
         table.sort(list, function(x, y)
+            if x.index == focus or y.index == focus then return x.index == focus and y.index ~= focus end
             if before then return before(x.index, y.index) end
             return x.index < y.index
         end)
+        -- ([ui3] the mode switch's letter: S while the mouse is over a figure)
+        local mode = EcoMode()
+        State.ecoMode = mode
+        self.mode.label:SetText(hoverStorage and 'S' or EcoLetter[mode])
+        -- ([ui3] once a game: the player's army can build no more)
+        local own = focus ~= -1 and type(scores) == 'table' and scores[focus]
+        local g0 = own and own.general
+        if not capSaid and g0 and g0.currentcap and (g0.currentcap.count or 0) > 0 and g0.currentunits
+            and (g0.currentunits.count or 0) >= g0.currentcap.count and not SessionIsReplay() then
+            capSaid = true
+            State.capSaid = true
+            Notice("Unit cap reached", 'ffffa040', 8)
+        end
         State.board = {}
         for i, e in list do
             local r = self.rows[i]
@@ -517,32 +938,42 @@ local function CreateScoreBoard()
             local s, gen, res = e.s, e.s.general or {}, e.s.resources or {}
             local built = gen.built and gen.built.mass or 0
             local lost = gen.lost and gen.lost.mass or 0
+            local mass, energy = EcoCells(e.index, res)
             local values = {
-                Rate(res.massin and res.massin.rate),
-                Rate(res.energyin and res.energyin.rate),
+                mass,
+                energy,
                 Short(gen.currentunits and gen.currentunits.count),
                 Short(math.max(0, built - lost)),
                 Short(gen.kills and gen.kills.mass),
             }
-            r.color:SetSolidColor(e.army.color or 'ffffffff')
-            r.name:SetText(e.army.nickname or '')
             local out = e.army.outOfGame
-            local color = out and 'ff808080' or (e.index == GetFocusArmy() and 'ffffc060' or 'ffe8eef2')
+            r.color:SetSolidColor(out and 'ff000000' or (e.army.color or 'ffffffff'))
+            r.name:SetText(Nickname(e.index))
+            local color = out and 'ff808080' or (e.index == focus and 'ffffc060' or 'ffe8eef2')
             r.name:SetColor(color)
             for k, t in r.cells do
                 t:SetText(values[k])
-                t:SetColor(k == 1 and 'ffb7e75f' or k == 2 and 'fff7e75f' or color)
+                local c = k == 1 and 'ffb7e75f' or k == 2 and 'fff7e75f' or color
+                if out then c = 'ff808080' elseif (k == 1 or k == 2) and string.sub(values[k], 1, 1) == '-' and values[k] ~= '-' then c = 'ffff7a5a' end
+                t:SetColor(c)
             end
-            table.insert(State.board, { name = e.army.nickname, values = values })
+            r.army = e.index
+            r.ally = e.index ~= focus and focus ~= -1 and IsAlly(focus, e.index)
+            PaintLine(r)
+            table.insert(State.board, { name = e.army.nickname, values = values, army = e.index })
         end
         local n = table.getn(list)
-        -- (no rows, as with the board turned off: the speed line alone, narrower)
+        -- (no rows, as with the board turned off: the speed line alone, narrower; [ui3] with rows, the map line under them)
         self.Width:Set(n > 0 and BoardWidth or SpeedWidth)
-        self.Height:Set(n > 0 and (SpeedLine + 2 + 14 * (n + 1)) or (SpeedLine + 2))
+        self.Height:Set(n > 0 and (SpeedLine + 2 + 14 * (n + 2)) or (SpeedLine + 2))
+        LayoutHelpers.AtTopIn(self.mapLine, self, SpeedLine + 14 * (n + 1) + 1)
         self:Show()
         -- (after the Show, which shows every child again: the rows not used now hidden. Before 2026-12-08 they were
         -- hidden first and so came back: a watcher looking through one army still saw every army's row)
-        if n == 0 then self.head:Hide() end
+        if n == 0 then
+            self.head:Hide()
+            self.mapLine:Hide()
+        end
         for i = n + 1, table.getn(self.rows) do self.rows[i]:Hide() end
         local limit = IconsLeft(self.Top() + self.Height())
         if self.limit() ~= limit then self.limit:Set(limit) end

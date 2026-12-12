@@ -1,4 +1,4 @@
--- The interface's last events (ours: ui/user/events.h, the report bundle's first part, Chris 2026-11-14: logs
+-- The interface's last events (ours: ui/user/events.h, the report bundle's first part, 2026-11-14: logs
 -- "extremely detailed so we don't have to keep coming back and forth"): a ring of what the player did last, written
 -- into the log by remaster_events [n] and at the program's end. Checked here, in a game: the game's begin, a mouse
 -- press with the control it landed on, a key that ran a key-map action (one event, not a second "console" one), a
