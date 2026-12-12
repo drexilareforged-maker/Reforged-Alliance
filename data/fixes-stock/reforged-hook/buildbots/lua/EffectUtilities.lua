@@ -4,7 +4,7 @@
 -- builder (builder.ReforgedBuildBots), not put in its build effects bag:
 --   * SpawnBuildBots makes only the drones missing from the number asked, and sends them all to guard the new job;
 --     they cannot be hurt or killed, are not targets and cannot be selected.
---   * A builder with no job calls them back; each one that reaches it (within 2) is gone.
+--   * A builder with no job and no order waiting calls them back; each one that reaches it (within 2) is gone.
 --   * When the builder dies or is removed they blow up one after another over about a second.
 --   * CreateCybranEngineerBuildEffects joins a beam to every drone, the builder's build bones taken in turn when there
 --     are more drones than bones.
@@ -39,7 +39,8 @@ do
                     builder.ReforgedBotWatch = nil
                     return
                 end
-                if builder:GetFocusUnit() or builder:IsUnitState('Building') then
+                -- (a builder with an order waiting, such as the next job it is walking to, is not idle: its drones stay)
+                if builder:GetFocusUnit() or builder:IsUnitState('Building') or (builder:GetCommandQueue() or {})[1] then
                     builder.ReforgedBotsCalled = nil
                 else
                     local p = builder:GetPosition()

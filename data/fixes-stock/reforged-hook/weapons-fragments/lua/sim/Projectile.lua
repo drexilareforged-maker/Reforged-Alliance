@@ -19,9 +19,11 @@
 --   the fragments take to fall H = DetonateBelowHeight (vy per second, negative falling); every fragment gets the
 --   ballistic acceleration that drops the central one H in t, and the others a sideways speed radius / t (times a random
 --   0.9 to 1.1) along an angle: evenly spaced from a random start, each moved by up to `var` spacings. Speeds are then
---   set to InitialSpeed (the central one) or InitialSpeed +- InitialSpeedRange (the others). Not built: the second
---   stage's quirk of keeping t and the acceleration from its first split of the game; and its "vertical speed lifted by
---   2" is taken as 2 per second.
+--   set to InitialSpeed (the central one) or InitialSpeed +- InitialSpeedRange (the others). The second stage's quirk
+--   (clarifications.md Q26): its time, ballistic acceleration and sideways speed are worked out for the first shell of
+--   it that splits in the game and kept for every later one (the cut of the velocity, vMult, is each shell's own);
+--   `once` in its style. Its "vertical speed lifted by 2" is taken as 2 per second (the unit is an open question,
+--   reader-queue.md).
 --   No ReforgedFragments, no change. A shell with the fields but no entry below takes the UEF sensor shell's numbers;
 --   without ReforgedFragmentRadius the original's fixed sideways push (spread, per tick) is used.
 do
@@ -40,12 +42,14 @@ do
         aiffragmentationsensorshell01 = { fx = 'Aeon_QuanticClusterFrag01', bone = true, speed = 16, vy = 0.8,
                                           spread = 0.8, var = 8, lift = 0 },
         aiffragmentationsensorshell02 = { fx = 'Aeon_QuanticClusterFrag02', bone = true, speed = 12, vy = 0.8,
-                                          spread = 0.4, var = 13, shield = true, lift = 2 },
+                                          spread = 0.4, var = 13, shield = true, lift = 2, once = true },
         aifquanticcluster01 = { speed = 6, spread = 10 },
         aifquanticcluster02 = { speed = 6, spread = 5 },
         sifthunthoartilleryshell01 = { fx = 'SThunderStormCannonProjectileSplitFx', speed = 18, straight = false,
                                        spread = 0.15, var = 0.8 },
     }
+
+    local FirstSplit = nil   -- { acceleration, sideways speed per tick } of the first second-stage split of the game
 
     local function StyleOf(self)
         local id = self:GetBlueprint().BlueprintId or ''
@@ -85,7 +89,13 @@ do
                 local mult = speed / now
                 local t = ((vys + math.sqrt(vys * vys + 9.8 * H)) / 4.9) / mult
                 if t > 0 then
-                    ballistic = { 2 * (-H - vys * mult * t) / (t * t), radius / t / 10, mult, speed, ph.InitialSpeedRange or 0 }
+                    local acceleration, sideways = 2 * (-H - vys * mult * t) / (t * t), radius / t / 10
+                    if st.once then
+                        -- (the quirk: the first shell of this kind to split sets them for the whole game)
+                        if not FirstSplit then FirstSplit = { acceleration, sideways } end
+                        acceleration, sideways = FirstSplit[1], FirstSplit[2]
+                    end
+                    ballistic = { acceleration, sideways, mult, speed, ph.InitialSpeedRange or 0 }
                     vx, vy, vz = vxs * mult / 10, vys * mult / 10, vzs * mult / 10
                 end
             end
