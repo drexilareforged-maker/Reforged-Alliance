@@ -4039,6 +4039,7 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
     before = [looks, sky](render::World& w) {
       WorldLooks(w, looks, true);
       SkyOnWorld(w, sky.edge, sky.startHour, sky.weather);
+      w.energy.merge = !sky.vanilla;  // [shieldmerge] (overlapping shields as one: Reforged games only)
     };
   } else if (wp.shows == Kind::Game) {
     // (behind a game's world that is over, ServeWindowMap: the menus' lighting bundles held for the map, so that it
@@ -4959,6 +4960,7 @@ void GameSession::RedressGameWorld(Picture& pic) {
   // (the game's sky and the map's edge, as DressGamePicture's: a map opened behind had them in its `before` too, which
   // the renderer has run again, but a picture of its own and the menu flight's world taken over have them from here)
   SkyOnWorld(*w, skyNow_.edge, skyNow_.startHour, skyNow_.weather);
+  w->energy.merge = !skyNow_.vanilla;  // [shieldmerge] (overlapping shields as one: Reforged games only)
   // (the player's looks as the picture last had them, the Photographic Look's grade with them: SetScene gives the
   // grade only when it changes, and it has not. The rest it gives again with every scene, as the deposits' icons, but
   // a frame drawn while a beat runs has no scene: all of it here, so that the first frame shown is right.)
@@ -5161,6 +5163,7 @@ void GameSession::PushDeviceState(lua_State* L) {
     boolean("waterRipples", w->waterRipples);
     boolean("battleEffects", w->blastWaves && w->litSmoke && w->hotMetal && w->remasteredBuild);
     boolean("energyShields", w->energyShields);
+    boolean("shieldMerge", w->energy.merge);  // [shieldmerge] (tests) overlapping shields drawn as one (Reforged games)
     boolean("lampsTeamColour", w->lampsTeamColour);
     boolean("stormCells", w->stormCells);
     boolean("starryNight", w->starryNight);
@@ -5249,7 +5252,10 @@ void GameSession::DressGamePicture(Picture& pic) {
   // The picture is the player's: other armies' units show as the player's army knows them.
   pic.picture.SetFocusArmy(sim_->focusArmy + 1);
   pictureFocus_ = sim_->focusArmy;
-  if (render::World* w = pic.picture.world()) SkyOnWorld(*w, skyNow_.edge, skyNow_.startHour, skyNow_.weather);
+  if (render::World* w = pic.picture.world()) {
+    SkyOnWorld(*w, skyNow_.edge, skyNow_.startHour, skyNow_.weather);
+    w->energy.merge = !skyNow_.vanilla;  // [shieldmerge] (overlapping shields as one: Reforged games only, the lobby's ReforgedMode)
+  }
   Logf(LogLevel::Info, "moho64ui: session: the map's edge: %s",
        skyNow_.edge == "frame" ? "the original's frame of machinery"
        : skyNow_.edge == "mirror" ? "no machinery, the map laid out again mirrored beyond"

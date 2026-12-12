@@ -679,13 +679,17 @@ void Precipitation::Fall(const View& view, const Camera& camera, float rain, flo
     f.velocity[0] = speed * (flakes ? 0.25f : 0.18f);
     f.velocity[1] = -speed;
     f.velocity[2] = speed * 0.08f;
-    f.velocity[3] = flakes ? 0.0f : 0.05f;
+    // [finerain] (PR-25, a player: "rain is far too large, a T1 tank is house-sized next to the drops") a drop's streak was
+    // 0.05 s of its fall (1.5 world units at the playing zoom: as long as a tank, about 19 pixels at every zoom) and 1.8
+    // pixels wide; now 0.012 s (0.36 units, about 5 pixels, never under the shader's 3) and 1.4 pixels wide, a little more of
+    // the light each so that the finer drop still shows. The fall's pace and the number of drops are as they were.
+    f.velocity[3] = flakes ? 0.0f : 0.012f;
     // [fallsize] its width in the window's pixels (windowShare: under an upscaler the picture's pixels are larger), at
     // least 0.9 of the picture's own to each side
-    const float halfWidth = flakes ? 1.6f : 0.9f;
+    const float halfWidth = flakes ? 1.6f : 0.7f;
     f.shape[0] = std::max(halfWidth * std::clamp(windowShare, 0.25f, 1.0f), std::min(halfWidth, 0.9f));
     f.shape[1] = perPixel;
-    f.shape[2] = flakes ? 0.8f : 0.2f;
+    f.shape[2] = flakes ? 0.8f : 0.55f;
     // ([fallpace] the sway as wide as the flake's own box asks: by the zoom of the moment every flake moved with the zoom)
     f.shape[3] = !flakes ? 0.0f : steadyPace ? size * (low ? 0.02f : 0.01f) : edge * 0.01f;
     const float bright = flakes ? 2.0f : 1.2f;

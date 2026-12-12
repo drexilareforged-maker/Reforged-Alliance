@@ -864,6 +864,38 @@ do
 
     ReforgedLastUpgradeSteps = nil   -- (for the tests: the steps the last click queued)
 
+    -- [upg] (ours, 2026-12-12; players' report PR-35 "When upgrading, a T1 extractor goes straight to T3") The game opens a new
+    -- selection on its highest tier's tab (defaultTabOrder t3, t2, t1). A structure's menu used to have the next tier only, so
+    -- that was the upgrade; with the chain above a T1 extractor's menu has the T2 and the T3 tab, the game opened the T3 one, and
+    -- its single icon, clicked as "the upgrade", queued T2 and T3. A new selection whose menu was widened now opens on the lowest
+    -- tier's tab (the next upgrade); the T3 icon is one tab over, as a deliberate choice. A refresh keeps the player's own tab.
+    local CreateTabsBeforeLowest = CreateTabs
+    function CreateTabs(type)
+        local fresh = (activeTab == nil)
+        CreateTabsBeforeLowest(type)
+        if type == 'construction' and fresh and wideCategories ~= nil and Reforged() then
+            local ok, why = pcall(function()
+                local lowest = nil
+                for _, id in { 't1', 't2', 't3', 't4' } do
+                    for _, tab in controls.tabs do
+                        if tab.ID == id and not tab:IsDisabled() then lowest = tab break end
+                    end
+                    if lowest then break end
+                end
+                if lowest and not lowest:IsChecked() then lowest:SetCheck(true) end
+            end)
+            if not ok then WARN("Reforged build menu: the upgrade chain's first tab: " .. tostring(why)) end
+        end
+    end
+
+    -- (for the tests) the tab the build menu shows now and the blueprints listed on it
+    function ReforgedShownTab()
+        local id = activeTab and activeTab.ID
+        local list = {}
+        for _, bp in (id and sortedOptions and sortedOptions[id]) or {} do table.insert(list, bp) end
+        return id, list
+    end
+
     -- (for the tests) the units the build menu lists now, as one set { [id] = true }
     function ReforgedBuildMenuIds()
         local out = {}

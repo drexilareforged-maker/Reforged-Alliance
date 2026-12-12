@@ -104,6 +104,13 @@ class EnergyShields {
   // (the hits read as before). Also since then: the Aeon's, the Cybran's and the Seraphim's far sides at farSide as the
   // UEF's hex shell's, and the Seraphim's base look adding its light, hiding nothing behind it (original_shield.h).
   float opacity = 1;
+  // [shieldmerge] (2026-12-12, a player's report: many shields close together hid everything behind them; they should read as
+  // one shield) Overlapping bubbles drawn as the one surface they make together: the part of a bubble's shell that lies inside
+  // another bubble is not drawn (softly over its last half unit), nor its bending, nor its line on the ground there, and the
+  // light on what is inside them is the deepest bubble's, not the sum of all. Each keeps its own colour, and its hits where
+  // it is the outer surface. A bubble wholly inside another is not seen. False: each bubble whole, laid over the others (as
+  // before; a Vanilla game's: GameSession, the lobby's ReforgedMode).
+  bool merge = true;
   void Classic1028() {
     bend = 1, veil = restLines = farSide = restShimmer = contactGlow = 1, weakFlicker = 0.85f, weakFlickerRate = 9;
     rainSparks = 1, rainShimmer = 0, steadyUnits = softHorizon = false;
@@ -139,8 +146,12 @@ class EnergyShields {
     int hits = 0;
     bool hex = false;  // [litshell]
     float hit[8][4];  // toward, age
+    int others = 0;           // [shieldmerge] the bubbles overlapping it (Neighbours), the most overlapping kept
+    float other[16][4] = {};  // their centres and radii
   };
   bool Init();
+  void Neighbours();  // [shieldmerge] each bubble's overlapping others, once a frame (Begin forgets them)
+  bool neighboursLaid_ = false;
   bool Lay(const View& view, float* frame);
   void Dome(const Bubble& b, Vec3 eye);
   gfx::Device* device_;

@@ -57,6 +57,8 @@ cbuffer Bubble : register(b2) {
                             // the lit shell: its hex's steps to an icosahedron's edge, or -(1 + whose) from the base game's
                             // look of whose shield it is (0 UEF, 1 Aeon, 2 Cybran, 3 Seraphim); 0: the plain shell
   float4 hits[8];           // xyz: the way from its centre to where it was struck; w: how many seconds ago
+  float4 others[16];        // [shieldmerge] the bubbles overlapping it: their centres and radii
+  float4 merging;           // [shieldmerge] x: how many in `others` (0: none, or merging off); y: 1 = merging on
 };
 Texture2D albedoMap : register(t0);  // the dome's texture (its faction's pattern)
 Texture2D normalsMap : register(t3);    // [basepattern] (ShellPS) its other textures, for the base game's look of it
@@ -104,6 +106,17 @@ static const float kWidth = 0.035;   // a crest's width, radians
 // [shieldlook] what the energy shield shows at rest at the Shield Opacity of 100: 0.28 of the look as first made (a player's
 // report on ui-57: it hid too much of what is under it); the hit's light is not scaled
 static const float kRestShown = 0.28;
+
+// [shieldmerge] How much of a place lies outside every other bubble overlapping this one (EnergyShields::merge): 1 outside
+// them, 0 inside, softly over the last kMergeBand world units inside one (no hard seam where two shells meet). With merging
+// off, or no others, 1.
+static const float kMergeBand = 0.5;
+float Uncovered(float3 p) {
+  float f = 1;
+  int count = (int)(merging.x + 0.5);
+  for (int k = 0; k < count; ++k) f *= smoothstep(-kMergeBand, 0, length(p - others[k].xyz) - others[k].w);
+  return f;
+}
 
 // At a point of the shell (n: its way out from the centre): how high the rings stand there (h), which way the shell
 // leans along itself there (lean: away from a hit where a crest rises toward the point, unit-less), and how much
@@ -477,6 +490,8 @@ float4 InsidePS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   float3 v = normalize(cameraPosition - i.world);
   // (from outside, its near side only; from inside, all of it: a ray meets it once)
   if (info.y < 0.5 && dot(n, v) < 0) discard;
+  // [shieldmerge] not where the shell lies inside another bubble: that one's shell, nearer the eye, takes the place
+  if (Uncovered(i.world) < 0.5) discard;
   // where in the pixel the scene lies behind the shell (a nearer thing has the larger depth)
   int2 pixel = int2(i.position.xy);
   coverage = 0;
@@ -532,6 +547,7 @@ float4 InsidePS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     float4 p = mul(fromScreen, float4(uv.x * 2 - 1, 1 - uv.y * 2, depth, 1));
     float3 P = p.xyz / p.w;
     int count = (int)(frameInfo.x + 0.5);
+    float deepest = 1, deepestStrength = 0;  // [shieldmerge]
     for (int b = 0; b < count; ++b) {
       float4 ball = lit[b * 2], t = lit[b * 2 + 1];
       float r = length(P - ball.xyz) / ball.w;
@@ -540,7 +556,11 @@ float4 InsidePS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
       float w = t.w * (0.05 + 0.95 * toward * toward) * (1 - smoothstep(0.94, 1.0, r));
       light += t.rgb * w;
       strength += w;
+      if (r < deepest) deepest = r, deepestStrength = w;
     }
+    // [shieldmerge] as one shield: as strong as the bubble the place lies deepest in throws there (stronger toward the merged
+    // shell, none at a rim inside another bubble), not the sum of every bubble's; the colour still each one's share
+    if (merging.y > 0.5) strength = deepestStrength;
   }
   // (its colour over what is there, keeping that's light and dark, and a little brighter: as a light it would only
   // brighten in its colour what is lit already, and the ground's own colours turn a blue light green; by night, when
@@ -560,6 +580,7 @@ float4 InsidePS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     float side = dot(normalize(q.xyz / q.w - sphere.xyz), normalize(cameraPosition - sphere.xyz));
     float far = info.y < 0.5 ? lerp(shellRest.x, 1, smoothstep(-0.25, 0.25, side)) : 1;
     contact = tintHealth.rgb * (exp(-off / (0.15 + 0.008 * sphere.w)) * shellLook.z * 0.5 * dim * far * shellGlint.w * kRestShown);  // ([shieldlook])
+    contact *= Uncovered(q.xyz / q.w);  // [shieldmerge] (none inside another bubble)
   }
   return float4(lerp(seen, dot(seen, luma) * hue, amount) * (1 + 0.3 * amount) + light * (0.01 * night * frameInfo.z) + contact, 1);
 }
@@ -568,7 +589,10 @@ float4 InsidePS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
 float4 ShellPS(VOut i) : SV_Target {
   float3 n = normalize(i.world - sphere.xyz);
   float3 v = normalize(cameraPosition - i.world);
-  [branch] if (abs(info.w) > 0.5) return LitShell(i, n, v);  // [litshell]
+  // [shieldmerge] none of it where it lies inside another bubble, less over the last half unit before (one surface together)
+  float merged = Uncovered(i.world);
+  if (merged <= 0) discard;
+  [branch] if (abs(info.w) > 0.5) return LitShell(i, n, v) * merged;  // [litshell]
   float rim = pow(1 - abs(dot(n, v)), 2.5);
   float pattern = saturate(albedoMap.Sample(samplerLinear, i.uv * 3 + float2(0.01, 0.03) * time).r *
                            albedoMap.Sample(samplerLinear, i.uv * 7 - float2(0.02, 0.013) * time).g * 2.5);
@@ -591,7 +615,7 @@ float4 ShellPS(VOut i) : SV_Target {
   // (half as much of it where the shell is seen face on: that is where the units inside are looked at)
   float faceOn = abs(dot(n, v));
   glow *= 1 - 0.5 * faceOn * faceOn;
-  return float4((plain * alpha * shellGlint.w + glow) * (1 - 0.6 * stutter), saturate(alpha * shellGlint.w));  // ([shieldlook] Shield Opacity)
+  return float4((plain * alpha * shellGlint.w + glow) * (1 - 0.6 * stutter), saturate(alpha * shellGlint.w)) * merged;  // ([shieldlook] Shield Opacity)
 }
 
 #if FX_MIRROR
@@ -708,6 +732,48 @@ void EnergyShields::Begin() {
   bubbles_.clear();
   hits_.clear();
   owners_.clear();
+  neighboursLaid_ = false;  // [shieldmerge]
+}
+
+// [shieldmerge] Each bubble's others that overlap it (EnergyShields::merge), from all the frame's bubbles, in view or not: the
+// most overlapping kMostOthers kept. Swept along x, so that only those near enough are looked at. Once a frame (the main view
+// and the water's mirror share it).
+void EnergyShields::Neighbours() {
+  constexpr int kMostOthers = 16;
+  if (neighboursLaid_) return;
+  neighboursLaid_ = true;
+  for (Bubble& b : bubbles_) b.others = 0;
+  if (!merge || bubbles_.size() < 2) return;
+  std::vector<int> byX(bubbles_.size());
+  float widest = 0;
+  for (size_t k = 0; k < byX.size(); ++k) byX[k] = static_cast<int>(k), widest = std::max(widest, bubbles_[k].radius);
+  std::sort(byX.begin(), byX.end(), [&](int a, int b) { return bubbles_[a].centre.x < bubbles_[b].centre.x; });
+  auto offer = [&](Bubble& to, const Bubble& from, float by) {
+    int slot = to.others;
+    if (slot >= kMostOthers) {  // (full: in place of the least overlapping, if this one overlaps more)
+      slot = 0;
+      float least = 1e30f;
+      for (int k = 0; k < kMostOthers; ++k) {
+        const float o = to.radius + to.other[k][3] - Length(Vec3{to.other[k][0], to.other[k][1], to.other[k][2]} - to.centre);
+        if (o < least) least = o, slot = k;
+      }
+      if (least >= by) return;
+    } else {
+      ++to.others;
+    }
+    to.other[slot][0] = from.centre.x, to.other[slot][1] = from.centre.y, to.other[slot][2] = from.centre.z, to.other[slot][3] = from.radius;
+  };
+  for (size_t i = 0; i < byX.size(); ++i) {
+    Bubble& a = bubbles_[byX[i]];
+    for (size_t j = i + 1; j < byX.size(); ++j) {
+      Bubble& c = bubbles_[byX[j]];
+      if (c.centre.x - a.centre.x >= a.radius + widest) break;
+      const float by = a.radius + c.radius - Length(a.centre - c.centre);
+      if (by <= 0) continue;
+      offer(a, c, by);
+      offer(c, a, by);
+    }
+  }
 }
 
 void EnergyShields::AddBubble(const Model* model, const Mat4& world, bool hex) {
@@ -739,6 +805,7 @@ void EnergyShields::AddOwner(Vec3 position, float shieldRatio) { owners_.push_ba
 // for the mirrored view before it: laid anew each time.)
 bool EnergyShields::Lay(const View& view, float* frame) {
   const Vec3 eye{view.constants.cameraPosition[0], view.constants.cameraPosition[1], view.constants.cameraPosition[2]};
+  Neighbours();  // [shieldmerge]
   order_.clear();
   for (Bubble& b : bubbles_) {
     b.hits = 0;
@@ -841,9 +908,15 @@ void EnergyShields::Dome(const Bubble& b, Vec3 eye) {
                                      : -1.0f - static_cast<float>(std::clamp(b.model->lods[0].faction, 0, 3));  // [basepattern]
     for (int k = 0; k < kMostHits; ++k)
       for (int j = 0; j < 4; ++j) out[24 + k * 4 + j] = k < b.hits ? b.hit[k][j] : 0.0f;
+    // [shieldmerge] the bubbles overlapping it, and how many (none with merging off: as before)
+    float* o = out + 24 + kMostHits * 4;
+    const int others = merge ? b.others : 0;
+    for (int k = 0; k < 16; ++k)
+      for (int j = 0; j < 4; ++j) o[k * 4 + j] = k < others ? b.other[k][j] : 0.0f;
+    o[64] = static_cast<float>(others), o[65] = merge ? 1.0f : 0.0f, o[66] = o[67] = 0;
   };
   const ModelLod& lod = b.model->lods[0];
-  float constants[24 + kMostHits * 4];
+  float constants[24 + kMostHits * 4 + 16 * 4 + 4];
   bubbleConstants(b, constants);
   device_->SetConstants(2, constants, sizeof constants);
   device_->SetTexture(0, lod.albedo);

@@ -1628,6 +1628,31 @@ void TryToBuild(Sim& sim, lua_State* L, const Army* army, const int r[4], int fl
   for (Unit* b : blockers) GroundFreeRect(sim, b);
 }
 
+// [reforged] (2026-12-12, builder cmd2, PR-27) In a Reforged game (Sim::ReforgedRules) a ground builder's walk to
+// its build site ends as soon as the site is within its build radius: the nearest point of the structure's
+// footprint rect at most Economy.MaxBuildDistance from the builder's centre (the radius the player sees), together
+// with state 0's own test of whether it must walk at all (InBuildRange; it fits where it stands; it does not stand
+// on the site's skirt), asked every beat of the walk. The original walks on to the free spot beside the site that
+// state 0's PrepareMove chose (3.2-3.4 from the footprint, whatever the builder's radius) and starts there. Air
+// builders and Vanilla games: the original's walk.
+static float FootprintEdgeDistance(float x, float z, float cx, float cz, int sizeX, int sizeZ) {
+  const float ex = std::max(std::fabs(x - cx) - sizeX * 0.5f, 0.0f);
+  const float ez = std::max(std::fabs(z - cz) - sizeZ * 0.5f, 0.0f);
+  return std::sqrt(ex * ex + ez * ez);
+}
+static bool ReforgedSiteInReach(Sim& sim, lua_State* L, Unit* u, const BuildTask& t) {
+  if (!sim.ReforgedRules() || !t.bp || !u->bpData || !u->motion.bp || u->motion.air || u->motion.bp->motionType == kMotionAir)
+    return false;
+  const NamedFootprint& sf = Footprint(*t.bp);
+  if (FootprintEdgeDistance(u->position.x, u->position.z, t.site.x, t.site.z, sf.sizeX, sf.sizeZ) >
+      u->bpData->maxBuildDistance)
+    return false;
+  if (!InBuildRange(u, *t.bp, t.site) || !UnitFitsAt(sim, u, u->position.x, u->position.z)) return false;
+  const FRect sr = SkirtRect(*t.bp, GetUnitBpData(L, *t.bp), t.site.x, t.site.z);
+  const FRect ur = SkirtRect(*u->blueprint, *u->bpData, u->position.x, u->position.z);
+  return !(ur.x0 <= sr.x1 && sr.x0 <= ur.x1 && ur.z0 <= sr.z1 && sr.z0 <= ur.z1);
+}
+
 // CUnitMobileBuildTask::Tick 0x5f7440 (engine-ref mobile_build.md): states 1 -> 2 -> 3 run in one beat (the
 // original's return 0), so a builder whose arm is already on target creates the structure the beat after the
 // order; joining a structure at the site works in the same beat.
@@ -1690,7 +1715,9 @@ int TickMobileBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       return kTaskRunning;
     case 1:
       if (t.moving) {  // the move child: state 1 runs in the beat it ends
-        if (u->motion.hasGoal && !u->motion.arrived && !u->motion.failed) return kTaskRunning;
+        if (u->motion.hasGoal && !u->motion.arrived && !u->motion.failed &&
+            !ReforgedSiteInReach(sim, L, u, t))  // [reforged] (PR-27) or once the site is in build range
+          return kTaskRunning;
         t.moving = false;
         EndWalk(u);
         // The cell state 0 reserved (ReserveOgridRect 0x6ab6f0 at 0x5f7723) stays reserved while the builder works:
@@ -2854,6 +2881,24 @@ Unit* FactoryOf(Sim& sim, Unit* t) {  // a unit being built inside a factory: th
   return c && Cat(sim, c, "FACTORY") ? c : nullptr;
 }
 
+// [reforged] (2026-12-12, builder cmd2, PR-27) ReforgedSiteInReach's rule for a repair or assist walk: in a Reforged
+// game a ground repairer's walk (state 0 sent it, state 1 is next) ends as soon as the target (or the factory it is
+// being built in) has its footprint within Economy.MaxBuildDistance of the repairer's centre and state 1's own range
+// test passes (RepairGap) where it fits. (Assisting a structure under way is this task too.)
+static bool ReforgedRepairInReach(Sim& sim, Unit* u, const BuildTask& t) {
+  if (!sim.ReforgedRules() || t.noMove || t.state != 1 || !u->bpData || !u->motion.bp || u->motion.air ||
+      u->motion.bp->motionType == kMotionAir)
+    return false;
+  Unit* tg = FindUnitAny(sim, t.goalId);
+  if (!tg || tg == u || !tg->bpData) return false;
+  Unit* R = FactoryOf(sim, tg);
+  if (!R) R = tg;
+  const NamedFootprint& rf = Fp(R);
+  return FootprintEdgeDistance(u->position.x, u->position.z, R->position.x, R->position.z, rf.sizeX, rf.sizeZ) <=
+             u->bpData->maxBuildDistance &&
+         RepairGap(u, R) <= u->bpData->maxBuildDistance && UnitFitsAt(sim, u, u->position.x, u->position.z);
+}
+
 // TaskTick 0x5f9370. "return 0" (go on in the same dispatch) is the loop; return 1 / 10 wait.
 int TickRepair(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
   // a walk under way when the command's event set state 0 (GuardRepairChildrenCommandEvent): the woken move task ends
@@ -2863,7 +2908,7 @@ int TickRepair(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
     if (u->walkPrepared) GroundFreeRect(sim, u);  // (the dtor's +0x92 free, 0x618891)
   }
   if (t.moving) {  // the move child: the task runs again when it ends
-    if (u->motion.hasGoal) return kTaskRunning;
+    if (u->motion.hasGoal && !ReforgedRepairInReach(sim, u, t)) return kTaskRunning;  // [reforged] (PR-27) or in range
     t.moving = false;
     EndWalk(u);
   } else if (sim.tick() < t.waitUntil) {
