@@ -295,6 +295,7 @@ void StrategicIcons::Begin(const View& view) {
   marks_.clear();
   under_.clear();
   bars_.clear();
+  shots_.clear();  // [shoticons]
   // [iconsize] the screen's size times the player's (before 2026-12-10 the larger of the two: icons.h playerScale); the
   // bars by the screen's, as thick as before up to a player's 200%
   const float screen = ScreenScale(view.height), player = std::clamp(playerScale, 1.0f, 4.0f);
@@ -452,6 +453,15 @@ void StrategicIcons::AddUnder(int icon, Vec3 position, float alpha) {
   under_.push_back({x, y, icon, (static_cast<uint32_t>(std::min(alpha, 1.0f) * 255.0f + 0.5f) << 24) | 0xffffffu, 0});
 }
 
+// [shoticons] (icons.h) Kept at the screen's place of the projectile, rounded down to a whole pixel as the original does
+// (0x8682dd: its projected x and y floored, the quad round them).
+void StrategicIcons::AddShot(Vec3 position, int icon, float size, uint32_t color) {
+  float x, y;
+  if (!OnScreen(position, &x, &y)) return;
+  if (x < -40 || y < -40 || x > static_cast<float>(view_.width) + 40 || y > static_cast<float>(view_.height) + 40) return;
+  shots_.push_back({std::floor(x), std::floor(y), icon, size, color});
+}
+
 // [supcom-fork] (Add's body as it was: what it lists made in `out`, for Add and AddTo, icons.h)
 bool StrategicIcons::MakeListed(Listed* out, const Kind* kind, Vec3 position, Vec3 color, bool selected, bool blip, bool known) const {
   if (kind->icon < 0) return false;
@@ -506,7 +516,8 @@ void StrategicIcons::Draw() {
   if (!showSymbols) listed_.clear();
   drawn = static_cast<int>(listed_.size());
   ringsDrawn = 0;
-  if (listed_.empty() && bars_.empty() && marks_.empty() && under_.empty()) return;
+  shotsDrawn = static_cast<int>(shots_.size());  // [shoticons]
+  if (listed_.empty() && bars_.empty() && marks_.empty() && under_.empty() && shots_.empty()) return;
   if (atlasChanged_) {  // symbols were added: the texture is made anew (a game uses a few dozen, early on)
     if (atlas_) device_->Destroy(atlas_);
     gfx::TextureDesc td;
@@ -570,6 +581,24 @@ void StrategicIcons::Draw() {
     // building's bar on his 4K screen, showed at once. Life and shield keep it: a unit near death still shows its red.)
     const float filled = bar.kind == 1 ? std::floor(2 * half * bar.fraction + 0.5f) : std::max(2 * barPixel_, 2 * half * bar.fraction);
     if (bar.fraction > 0 && filled > 0) rect(x0, y0, x0 + filled, y0 + high, color);
+  }
+  // [shoticons] the projectiles' marks, over everything: the original's square of StrategicIconSize pixels (half of it
+  // each side of the projectile's pixel) or its StrategicIconName picture at the picture's size; here both at the
+  // symbols' scale (pixel_: the screen's size times the player's icon size), as every symbol is, whole pixels across
+  for (const Shot& s : shots_) {
+    if (s.icon < 0) {
+      const float wide = std::max(1.0f, std::round(s.size * pixel_));
+      const float x0 = std::floor(s.x - wide * 0.5f + 0.5f), y0 = std::floor(s.y - wide * 0.5f + 0.5f);
+      rect(x0, y0, x0 + wide, y0 + wide, s.color);
+      continue;
+    }
+    const Rect& r = rects_[static_cast<size_t>(s.icon)];
+    const float wide = std::max(1.0f, std::round(static_cast<float>(r.width) * pixel_)), high = std::max(1.0f, std::round(static_cast<float>(r.height) * pixel_));
+    const float x0 = std::floor(s.x - wide * 0.5f + 0.5f), y0 = std::floor(s.y - high * 0.5f + 0.5f);
+    const float u0 = static_cast<float>(r.x) * texel, v0 = static_cast<float>(r.y) * texel;
+    const float u1 = static_cast<float>(r.x + r.width) * texel, v1 = static_cast<float>(r.y + r.height) * texel;
+    const Vertex a{x0, y0, u0, v0, s.color}, b{x0 + wide, y0, u1, v0, s.color}, c{x0 + wide, y0 + high, u1, v1, s.color}, d{x0, y0 + high, u0, v1, s.color};
+    for (const Vertex& v : {a, b, c, a, c, d}) vertices_.push_back(v);
   }
   device_->SetPipeline(pipeline_);
   device_->SetConstants(0, &view_.constants, sizeof view_.constants);

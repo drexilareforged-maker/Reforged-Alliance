@@ -949,6 +949,7 @@ void SimFrames::Beat(const moho::Sim& sim) {
   std::lock_guard<std::mutex> lock(mutex_);
   for (std::string& n : fresh) names_.push_back(std::move(n));
   for (FrameEffectEvent& f : events) effectEvents_.push_back(std::move(f));
+  if (effectEvents_.size() > effectsCutAt_) CompactEffectEvents(sim.tick());  // [crash1]
   for (FrameGroundChange& g : ground) groundChanges_.push_back(std::move(g));
   combatKept_[0] = sim.collectHits;
   combatKept_[1] = sim.collectImpacts;
@@ -1414,6 +1415,33 @@ void SimFrames::TakeEffectEvents(std::vector<FrameEffectEvent>* out) {
   std::lock_guard<std::mutex> lock(mutex_);
   out->clear();
   out->swap(effectEvents_);
+  effectsCutAt_ = kMostEffects;  // [crash1]
+}
+
+// [crash1] (mutex_ held) The effect events nobody took, cut to what a late taker still needs, in their order: of an effect
+// made and ended in the list nothing (it came and went unseen); of one ended there but made before (the taker has it) the
+// Destroy alone; a flash (CreateLightParticle: made and never ended, it goes out by itself within seconds) once 100 beats
+// old. The rest stays as it was: the effects still there and what was done to them. A host that takes the list every
+// frame never comes near this.
+void SimFrames::CompactEffectEvents(uint32_t tick) {
+  std::unordered_set<uint32_t> made, ended;
+  for (const FrameEffectEvent& f : effectEvents_) {
+    if (f.kind == FrameEffectEvent::Create) made.insert(f.id);
+    else if (f.kind == FrameEffectEvent::Destroy) ended.insert(f.id);
+  }
+  const size_t before = effectEvents_.size();
+  auto gone = [&](const FrameEffectEvent& f) {
+    if (ended.count(f.id)) return f.kind != FrameEffectEvent::Destroy || made.count(f.id) != 0;
+    return f.kind == FrameEffectEvent::Create && f.tick + 100 < tick &&
+           (f.name == "CreateLightParticle" || f.name == "CreateLightParticleIntel");
+  };
+  effectEvents_.erase(std::remove_if(effectEvents_.begin(), effectEvents_.end(), gone), effectEvents_.end());
+  effectsCutAt_ = std::max(kMostEffects, effectEvents_.size() * 2);
+  static std::atomic<int> cuts{0};
+  const int told = cuts++;
+  if (told < 5 || told % 100 == 0)
+    printf("render: effect events not taken (no frame drawn): beat %u: %zu cut to %zu%s\n", tick, before, effectEvents_.size(),
+           told == 4 ? " (told again every 100th time)" : "");
 }
 
 std::vector<Vec3> SimFrames::ArmyColors() const {

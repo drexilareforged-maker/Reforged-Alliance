@@ -1,7 +1,7 @@
 -- [Q3-ui2] (2026-12-11) Hotbuild as the community's hotbuild has it (ui.md F-ui-017, F-ui-018, F-ui-019), keys pressed
 -- as a player presses them, in the Alternative hotbuild preset (and Hotbuild's M):
 --   1. the Options' rows: "Enable Cycle Preview for Hotbuild" (on) and "Cycle Reset Time (ms)" (1,100);
---   2. builders (a tech 2 engineer): X places an extractor, X again the family's next (the tech 2 extractor), Alt-X
+--   2. builders (a tech 2 engineer): X places the tech 2 extractor (the highest tier the engineer builds), X again the next (the tech 1 extractor), Alt-X
 --      back to the first; the preview strip shows the family's choices with the pick lit and fades; after the reset time X starts at the extractor again; the placing cancelled starts
 --      it again too; the preview off: no strip;
 --   3. factories: one unit of the family queued at once (5 with Shift); several (a tech 2 land factory's X): the
@@ -89,26 +89,26 @@ ForkThread(function()
     local choices = HB.Choices(HB.Family('reforged_ha_mass'), eng)
     LOG("TEST note: the mass family for a tech 2 engineer: " .. table.concat(choices, ','))
     local second = choices[2]
-    check("the family: the extractors first, then the fabricator", choices[1] == 'ueb1103' and choices[table.getn(choices)] == 'ueb1104', true)
+    check("the family: the highest tier extractor first, then the fabricator", choices[1] == 'ueb1202' and choices[table.getn(choices)] == 'ueb1104', true)
     press('x')
-    check("X: an extractor", placing(), 'ueb1103')
+    check("X: an extractor", placing(), 'ueb1202')
     check("the strip: the family's choices", PV.State and table.concat(PV.State.ids, ','), table.concat(choices, ','))
     check("the strip: the first lit, fading", PV.State and (PV.State.index .. tostring(PV.State.fading)), '1true')
     press('x')
     check("X again: the next", placing(), second)
     check("the strip: the second lit", PV.State and PV.State.index, 2)
     press('x', 'Alt')
-    check("Alt-X: back to the extractor", placing(), 'ueb1103')
+    check("Alt-X: back to the extractor", placing(), 'ueb1202')
     WaitSeconds(1.3)
     check("the strip gone after the reset time", PV.Shown(), false)
     press('x')
-    check("X after the reset time: the extractor again", placing(), 'ueb1103')
+    check("X after the reset time: the extractor again", placing(), 'ueb1202')
     press('x')
     check("X: the next", placing(), second)
     CM.EndCommandMode(true)
     WaitSeconds(0.2)
     press('x')
-    check("the placing cancelled: X starts at the extractor again", placing(), 'ueb1103')
+    check("the placing cancelled: X starts at the extractor again", placing(), 'ueb1202')
     CM.EndCommandMode(true)
     Prefs.SetOption('reforged_hotbuild_cycle_ms', 3000)
     check("the reset time set to 3 s", HB.CycleSeconds(), 3)
@@ -122,7 +122,7 @@ ForkThread(function()
     PV.Hide()
     press('x')
     check("the preview off: no strip", PV.Shown(), false)
-    check("the preview off: X still places", placing(), 'ueb1103')
+    check("the preview off: X still places", placing(), 'ueb1202')
     CM.EndCommandMode(true)
     Prefs.SetOption('reforged_hotbuild_preview', 1)
 

@@ -3225,6 +3225,50 @@ int R17Mode(const char* var) {
   return !v ? 0 : std::strcmp(v, "old") == 0 ? 1 : std::strcmp(v, "ab") == 0 ? 2 : 0;
 }
 
+// [pr03] (players' report PR-03, 2026-12-12) MOHO64_CANPATH_STATS=1: the classic answers' times, per beat with 20
+// calls or more (a burst: its calls, total and longest call) and in all every 2,000 calls (a measurement switch only).
+static void CanPathStats(Sim& sim, double ms, bool ok) {
+  static const bool on = [] {
+    const char* v = std::getenv("MOHO64_CANPATH_STATS");
+    return v && *v == '1';
+  }();
+  if (!on) return;
+  static uint32_t tick = ~0u;
+  static uint64_t n = 0, trues = 0, all = 0, bursts = 0;
+  static double sum = 0, top = 0, allMs = 0, worstBurst = 0, worstCall = 0;
+  if (sim.tick() != tick) {
+    if (n >= 20) {
+      ++bursts;
+      worstBurst = std::max(worstBurst, sum);
+      Logf(LogLevel::Info, "canpath burst tick %u: %llu calls (%llu true), %.2f ms, longest call %.3f ms", tick,
+           (unsigned long long)n, (unsigned long long)trues, sum, top);
+    }
+    tick = sim.tick();
+    n = trues = 0;
+    sum = top = 0;
+  }
+  ++n;
+  trues += ok ? 1 : 0;
+  sum += ms;
+  top = std::max(top, ms);
+  allMs += ms;
+  worstCall = std::max(worstCall, ms);
+  if (++all % 2000 == 0) {
+    const uint64_t* e = sim.navigation().reachExits;
+    Logf(LogLevel::Info,
+         "canpath stats: tick %u calls %llu, %.1f ms (%.3f a call), longest call %.2f ms, bursts %llu (longest %.1f ms); "
+         "exits start %llu goal %llu component %llu sight %llu reached %llu not %llu outside %llu few %llu bound %llu; "
+         "regions made %llu (%.1f ms), distances made %llu (%.1f ms); ab calls %llu known %llu differ %llu",
+         sim.tick(), (unsigned long long)all, allMs, allMs / all, worstCall, (unsigned long long)bursts, worstBurst,
+         (unsigned long long)e[0], (unsigned long long)e[1], (unsigned long long)e[2], (unsigned long long)e[3],
+         (unsigned long long)e[4], (unsigned long long)e[5], (unsigned long long)e[6], (unsigned long long)e[7],
+         (unsigned long long)e[8], (unsigned long long)PathGrid::regionBuilds, sim.navigation().regionMs,
+         (unsigned long long)sim.navigation().fieldBuilds, sim.navigation().fieldMs,
+         (unsigned long long)sim.navigation().reachAbCalls,
+         (unsigned long long)sim.navigation().reachAbKnown, (unsigned long long)sim.navigation().reachAbDiffer);
+  }
+}
+
 bool CanPath(Sim& sim, Unit* u, const Vec3& to) {
   if (!u->motion.bp || !u->motion.bp->mobile()) return false;
   if (u->motion.bp->motionType == kMotionAir) return true;
@@ -3250,7 +3294,9 @@ bool CanPath(Sim& sim, Unit* u, const Vec3& to) {
       }
       if (mode == 2) R17CanPathAB(sim, u, to, ok, prof::NowMs() - p0);
     }
-    LandNavCountCanPath(sim, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    LandNavCountCanPath(sim, secs);
+    CanPathStats(sim, secs * 1000.0, ok);  // [pr03]
     return ok;
   };
   // [flowfield] a flow-field game answers from the flow tables' islands where it can (LandFlowCanPath);

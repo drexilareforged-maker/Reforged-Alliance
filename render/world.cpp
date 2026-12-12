@@ -557,7 +557,7 @@ bool World::UnitList::ListApart(const World& w, uint32_t index, Chunk& out) cons
       out.outlines.push_back({index, static_cast<uint32_t>(entry), w.outlines.Strength(ball, away, w.camera.fovY, icon), w.IconColor(u.Army(), color), building});
     }
     if (veiled) {
-      const Vec3 tint{0.35f, 0.62f, 0.78f};
+      const Vec3 tint{0.66f, 0.54f, 0.82f};  // ([veilcolour] a violet haze, no shield's colour)
       w.meshes.AddTo(&out.meshes, model, Mat4::FromTRS(drawAt, drawTurn, model->scale * 1.035f), color, 1.375f, &pose, &tint, nullptr, 0);
       MeshRenderer::SeeThroughGhostIn(&out.meshes);
     }
@@ -4902,7 +4902,7 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
     if (outlinesNow_ && u.Seen() && !asRemembered && fractionComplete >= 1 && !allHidden)
       MarkOutline(model, drawAt, IconColor(u.Army(), color), building, u.id, u.blueprint < iconKinds_.size() ? iconKinds_[u.blueprint] : nullptr);
     if (veiled) {  // ([stealthlook] its veil, after its wear: Wear takes the model added last)
-      const Vec3 tint{0.35f, 0.62f, 0.78f};
+      const Vec3 tint{0.66f, 0.54f, 0.82f};  // ([veilcolour] a violet haze, no shield's colour)
       // ([veilshake] no key of its own: the second test, 2026-11-04, "stealth overlay shakes units and structures up and
       // down very fast". The veil is the unit's own model again, so with the unit's key it took the unit's place in the
       // motion's memory (MeshRenderer::Prepare keeps one place per key, the last model added under it: the veil, 1.035 the
@@ -5557,10 +5557,25 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   // (debris, blastDebris: a death's debris shells are the debris's to draw, as torn pieces of what threw them; debris.h)
   const bool debrisShells = blastDebris && look == Look::Modern && haveMap_ && !sidePicture;
   if (debrisShells) debris.BeginShells();
+  // [shoticons] (world.h) from far out the projectiles' marks: the zoom is the view's width at what it looks at (the game
+  // camera's zoom: twice its distance times the tangent of half its field of view across the longer side)
+  const float shotZoom = 2.0f * camera.distance * std::tan(camera.fovY * 0.5f) *
+                         std::max(1.0f, screenHeight_ > 0 ? static_cast<float>(screenWidth_) / static_cast<float>(screenHeight_) : 1.0f);
+  const bool shotMarks = iconsOn && !camera.cinematic && !extraView && shotZoom >= strategicProjectileLod;
   for (const FrameProjectile& p : frame.projectiles) {
     if (!p.seen) continue;
     const Vec3 position{p.position[0], p.position[1], p.position[2]};
     const std::string& blueprint = (*frame.blueprints)[p.blueprint];
+    if (shotMarks) {  // [shoticons]
+      const ShotIconKnown& mark = ShotIconOf(p.blueprint, frame.blueprints->size(), blueprint);
+      if (mark.projectile) {
+        if (mark.icon >= 0) {
+          if (projectileIcons) icons.AddShot(position, mark.icon, 0, 0xffffffffu);
+        } else if (p.army != 0xff) {
+          icons.AddShot(position, -1, mark.size, 0xff00ffffu);  // (0xAABBGGRR: the original's 0xffffff00 ARGB, yellow)
+        }
+      }
+    }
     // (a shot's model is an effect's: the remastered look takes the visuals track's where there is one)
     if (shotsLook_ != effectsLook) {
       shotModels_.clear();
@@ -7335,4 +7350,28 @@ void World::UnitsIn(float x0, float y0, float x1, float y1, std::vector<uint32_t
   }
 }
 
+}  // namespace render
+
+namespace render {
+// [shoticons] (world.h) A projectile blueprint's mark, read once from its file: the original tests the blueprint against
+// the category PROJECTILE (0x867f64) and reads its StrategicIconName (a top-level field: a name under Display is not
+// it) and Display.StrategicIconSize (1 when not given).
+const World::ShotIconKnown& World::ShotIconOf(uint32_t index, size_t count, const std::string& blueprint) {
+  if (shotIcons_.size() < count) shotIcons_.resize(count);
+  static const ShotIconKnown kNone;
+  if (index >= shotIcons_.size()) return kNone;
+  ShotIconKnown& k = shotIcons_[index];
+  if (k.known) return k;
+  k.known = true;
+  BpValue bp;
+  std::optional<std::string> file;
+  if (!blueprint.empty()) file = textures.ReadFile(blueprint);
+  if (!file || !ReadBlueprintFile(*file, &bp)) return k;
+  for (const BpValue& c : bp["Categories"].items)
+    if (c.StringOr("") == "PROJECTILE") k.projectile = true;
+  k.size = static_cast<float>(bp["Display"]["StrategicIconSize"].NumberOr(1));
+  const std::string name = bp["StrategicIconName"].StringOr("");
+  if (!name.empty()) k.icon = icons.Picture(name);
+  return k;
+}
 }  // namespace render

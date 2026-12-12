@@ -156,6 +156,14 @@ class SimFrames {
   int sightEverOf_ = 0;
   bool sightNew_ = false, sightWasOn_ = false;
   std::vector<FrameEffectEvent> effectEvents_;  // not yet taken
+  // [crash1] A host that never takes the effect events (a run without a window: its picture is never drawn) let this list
+  // grow by every beat's events for good, some 500 bytes each: in X1CA_002's second mission (some 500 events a beat) the
+  // program ran out of memory (std::bad_alloc thrown as the list grew: exception 0x20474343, then abort) between beats
+  // 4,800 and 23,000, as the machine's free memory went. Past kMostEffects not taken, the list is cut to what a late
+  // taker still needs (CompactEffectEvents), and cut again each time it has doubled since.
+  static constexpr size_t kMostEffects = 100000;
+  size_t effectsCutAt_ = kMostEffects;
+  void CompactEffectEvents(uint32_t tick);  // (mutex_ held)
   std::vector<FramePropEvent> propEvents_;      // not yet taken
   std::vector<FrameGroundChange> groundChanges_;  // not yet taken
   size_t groundSeen_ = 0;  // how many of the map's height changes have been read (the simulation's thread only)

@@ -135,6 +135,22 @@ class PathGrid {
   // ApplyTerrainChanges turned a cell's caps to or from 0.
   int32_t Component(int x, int z) const;
   inline static uint64_t componentBuilds = 0, componentDrops = 0;  // [r17-perf] (all grids: made, dropped by a change)
+  // [pr03] (players' report PR-03, 2026-12-12) the 4-connected regions of the cells that can be stood on now
+  // (Passable: terrain AND structures), for Navigation::CanReach's answer without its search. PassStamp changes
+  // whenever a cell's Passable may have changed (Block, a terrain change taken); the regions hold while it stays.
+  // Single-threaded (not from a parallel task).
+  uint64_t PassStamp() const {
+    if (pendingAny_) ApplyTerrainChanges();
+    return passStamp_;
+  }
+  bool RegionsValid() const { return regionStamp_ == PassStamp(); }
+  void MakeRegions() const;                                       // (W x H flood fill)
+  int32_t Region(int x, int z) const {                            // -1: off the map or not Passable (valid regions)
+    return (x < 0 || z < 0 || x >= w_ || z >= h_) ? -1 : region_[static_cast<size_t>(z) * w_ + x];
+  }
+  int64_t RegionSize(int32_t r) const { return regionSize_[static_cast<size_t>(r)]; }
+  mutable uint64_t regionDebt = 0, regionDebtStamp = 0;  // search work since the stamp (CanReach: when to make them)
+  inline static uint64_t regionBuilds = 0;                // (all grids)
   const NamedFootprint& footprint() const { return fp_; }  // the footprint it was made from
   int sizeX = 1, sizeZ = 1;
   bool ignoreStructures = false;  // the footprint's IgnoreStructures flag (Flags & 1)
@@ -153,6 +169,9 @@ class PathGrid {
   mutable std::vector<uint8_t> cells_;
   mutable std::vector<int32_t> comp_;  // [r17-perf] Component's numbers (valid while compValid_)
   mutable bool compValid_ = false;
+  mutable uint64_t passStamp_ = 1, regionStamp_ = 0;  // [pr03] (PassStamp, RegionsValid)
+  mutable std::vector<int32_t> region_;               // [pr03] Region's numbers
+  mutable std::vector<int64_t> regionSize_;           // [pr03] cells per region
   std::vector<uint16_t> blocked_;       // land grid
   std::vector<uint16_t> blockedWater_;  // water grid
 };
@@ -210,8 +229,20 @@ class Navigation {
   // goal in another PathGrid::Component; else FindPath's line of sight, then its A* (the same expansions in the same
   // order, the same cap) on buffers kept between calls, true when it reaches the goal. reachExits counts the answers:
   // the start's cell, a goal off the map or not standable, another component, line of sight, reached, not reached.
+  // [pr03] (players' report PR-03, 2026-12-12) before that search, the answer it would give where it is known for
+  // certain (ReachKnown): the search's cells are those it can step to from the start (PathGrid::Region, structures
+  // counted), so a goal outside them is false; one inside them is true unless the search's cap (400,000 expansions)
+  // stops it first, which it cannot when the cells number 400,001 or fewer, nor when the cells it may expand before
+  // the goal number at most 400,000 (an A* with a consistent heuristic expands only cells c with cost(start, c) +
+  // heuristic(c) at most the shortest path's cost; the costs bounded from the start's distances, ReachField, kept
+  // while the start and the grid stay). Regions and distances are made only after the searches since the grid last
+  // changed have cost about as much. MOHO64_CANPATH_FAST=off: the search always; =ab: both, the search's answer given,
+  // every difference logged. reachExits: the start's cell, a goal off the map or not standable, another component,
+  // line of sight, reached, not reached; [pr03] outside the start's cells, inside few cells, inside the bound.
   bool CanReach(const NamedFootprint& fp, const Vec3& from, const Vec3& to);
-  uint64_t reachExits[6] = {};
+  uint64_t reachExits[9] = {};
+  uint64_t reachAbCalls = 0, reachAbDiffer = 0, reachAbKnown = 0, fieldBuilds = 0;  // [pr03] (MOHO64_CANPATH_FAST=ab)
+  double regionMs = 0, fieldMs = 0;  // [pr03] the regions' and distances' making (measurement only)
   // Structures: their footprints block movement (and building) until they are gone. fpCaps: the footprint's
   // OccupancyCaps, which pick the occupancy grids (OccLayersOf); none: nothing is held.
   // The original's COGrid keeps one BIT per cell and layer (BitArray2D at ogrid+0x38 land / +0x48 water): occupying
@@ -259,6 +290,10 @@ class Navigation {
   std::unique_ptr<GridScratch> scratch_;  // the grids' terrain changes (one thread)
   struct ReachScratch;                    // [r17-perf] CanReach's search buffers (navigation.cpp; one thread)
   std::unique_ptr<ReachScratch> reach_;
+  struct ReachField;                      // [pr03] the start's distances (navigation.cpp; one thread)
+  std::unique_ptr<ReachField> field_;
+  // [pr03] CanReach's answer without the search where it is certain: 1 / 0, else -1 (navigation.h CanReach).
+  int ReachKnown(const PathGrid* g, int sx, int sz, int gx, int gz);
   std::map<std::string, std::pair<uint64_t, uint64_t>> cellCounts_;  // MOHO64_DEBUG_GRIDCHECK: CellCaps (grid, none)
   std::vector<OccupiedRect> structures_;
   std::vector<uint8_t> occ_;       // land grid: the occupancy bit of each map cell

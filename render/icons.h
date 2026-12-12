@@ -112,6 +112,12 @@ class StrategicIcons {
   // there: the icon the original shows on a mass or hydrocarbon deposit from far up (a unit's
   // symbol on the spot covers it). Shown whether the symbols are or not.
   void AddUnder(int icon, Vec3 position, float alpha);
+  // [shoticons] (engine batch 5, players' report PR-06) A projectile's mark seen from far out, as the original draws them
+  // over the picture (its world view's projectile icons, FA exe 0x867d90, READ 2026-12-12): `icon` >= 0 (Picture) that
+  // picture at its own size, in its own colours; -1 a filled square `size` symbol pixels across in `color` (0xAABBGGRR).
+  // Drawn over the symbols and the bars, whether the symbols are shown or not. Cleared by Begin.
+  void AddShot(Vec3 position, int icon, float size, uint32_t color);
+  int shotsDrawn = 0;  // [shoticons] (tests) the projectile marks in the last Draw
   // The same symbol drawn into plain pixels (0xAARRGGBB rows from the top, `width` x `height`), its
   // middle at (x, y): for pictures made without the graphics card (a minimap).
   void Blit(const Kind* kind, Vec3 color, bool selected, int x, int y, uint32_t* pixels, int width, int height, bool blip = false, bool known = false) const;
@@ -178,6 +184,13 @@ class StrategicIcons {
     float thick;
   };
   std::vector<Bar> bars_;
+  struct Shot {  // [shoticons]
+    float x, y;
+    int icon;
+    float size;
+    uint32_t color;
+  };
+  std::vector<Shot> shots_;
   // [supcom-fork] (Add's, AddBar's and AddMark's own: what each lists, in `out`; false: nothing, as they list nothing)
   bool MakeListed(Listed* out, const Kind* kind, Vec3 position, Vec3 color, bool selected, bool blip, bool known) const;
   bool MakeBar(Bar* out, Vec3 position, float fraction, float widthPixels, int kind, float drop, float thick) const;

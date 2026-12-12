@@ -2063,6 +2063,15 @@ uint32_t ReconBitsOf(lua_State* L, const UserUnit* u) {
   return u->reconCopy;
 }
 
+uint32_t UserUnitRecon(lua_State* L, uint32_t id) {  // [b5blip] (user_state.h)
+  UserState* user = UserState::From(L);
+  if (!user->units) return 0;
+  UnitStore& store = static_cast<UnitStore&>(*user->units);
+  auto it = store.units.find(id);
+  if (it == store.units.end() || it->second->gone || it->second->view.dead) return 0;
+  return ReconBitsOf(L, it->second.get());
+}
+
 int HoverKindOf(lua_State* L, uint32_t entity) {
   UserState* user = UserState::From(L);
   if (!user->HasSim() || !user->units) return 0;

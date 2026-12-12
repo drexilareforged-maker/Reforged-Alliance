@@ -6,6 +6,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <limits>
 #include <string>
 #include <queue>
 
@@ -280,6 +283,7 @@ void PathGrid::ApplyTerrainChanges() const {
   }
   pending_.clear();
   pendingAny_ = false;
+  ++passStamp_;  // [pr03] (a cell's Passable may have changed: the regions go)
 }
 
 void Navigation::TerrainChanged(int vx0, int vz0, int vx1, int vz1) {
@@ -406,10 +410,48 @@ int32_t PathGrid::Component(int x, int z) const {
   return comp_[static_cast<size_t>(z) * w_ + x];
 }
 
+// [pr03] the 4-connected regions of the Passable cells (navigation.h).
+void PathGrid::MakeRegions() const {
+  const uint64_t stamp = PassStamp();
+  const size_t n = static_cast<size_t>(w_) * h_;
+  region_.assign(n, -1);
+  regionSize_.clear();
+  std::vector<int32_t> stack;
+  for (size_t i = 0; i < n; ++i) {
+    if (region_[i] >= 0 || !Passable(static_cast<int>(i % w_), static_cast<int>(i / w_))) continue;
+    const int32_t next = static_cast<int32_t>(regionSize_.size());
+    int64_t size = 1;
+    region_[i] = next;
+    stack.push_back(static_cast<int32_t>(i));
+    while (!stack.empty()) {
+      const int32_t c = stack.back();
+      stack.pop_back();
+      const int cx = c % w_, cz = c / w_;
+      auto visit = [&](int nx, int nz) {
+        if (nx < 0 || nz < 0 || nx >= w_ || nz >= h_) return;
+        const size_t j = static_cast<size_t>(nz) * w_ + nx;
+        if (region_[j] < 0 && Passable(nx, nz)) {
+          region_[j] = next;
+          ++size;
+          stack.push_back(static_cast<int32_t>(j));
+        }
+      };
+      visit(cx + 1, cz);
+      visit(cx - 1, cz);
+      visit(cx, cz + 1);
+      visit(cx, cz - 1);
+    }
+    regionSize_.push_back(size);
+  }
+  regionStamp_ = stamp;
+  ++regionBuilds;
+}
+
 void PathGrid::Block(int x0, int z0, int x1, int z1, int delta, uint8_t occ) {
   // origins o with [o, o+size) overlapping [x0, x1)
   int ox0 = std::max(0, x0 - sizeX + 1), oz0 = std::max(0, z0 - sizeZ + 1);
   int ox1 = std::min(w_ - 1, x1 - 1), oz1 = std::min(h_ - 1, z1 - 1);
+  ++passStamp_;  // [pr03] (the regions go)
   for (int z = oz0; z <= oz1; ++z)
     for (int x = ox0; x <= ox1; ++x) {
       const size_t i = static_cast<size_t>(z) * w_ + x;
@@ -733,6 +775,173 @@ struct Navigation::ReachScratch {
   std::vector<ReachNode> heap;  // the open list
 };
 
+// [pr03] (players' report PR-03, 2026-12-12) ReachKnown (navigation.h CanReach). The search's cap, its 400,000
+// expansions; a goal is reached unless the cap stops the search first.
+namespace {
+constexpr int kReachCap = 400000;
+constexpr int kFieldBlock = 16;  // the start's distances summed per block of 16 x 16 cells
+// The octile distance with a diagonal factor below the search's 0.41421356f: never more than its heuristic.
+inline double OctileLow(double dx, double dz) { return dx >= dz ? dx + dz * 0.4142 : dz + dx * 0.4142; }
+}  // namespace
+
+// The start's distances over the cells the search can step to, kept while the grid's stamp and the start stay;
+// `debt`: the searches' expansions from that start meanwhile. They are the shortest paths with steps of 5 (straight)
+// and 7 (diagonal), the search's own steps (8 neighbours, a diagonal only past two side cells that can be stood on),
+// found with a bucket queue: a cell's path cost in the search's steps (1 and 1.41421356) is at least d / 5 (7 / 5 is
+// less than 1.41421356) and the goal's shortest at most d / 5 * 1.0102 (1.41421356 * 5 / 7).
+struct Navigation::ReachField {
+  const PathGrid* g = nullptr;
+  uint64_t stamp = 0;
+  int64_t start = -1;
+  uint64_t debt = 0;
+  bool made = false;
+  std::vector<uint32_t> d;  // UINT32_MAX: not one of the start's cells
+  int bw = 0, bh = 0;       // blocks per row, per column
+  std::vector<int32_t> count;
+  std::vector<uint32_t> lo, hi;  // per block: its cells of the start's, their smallest and largest d
+  std::vector<int32_t> bucket[8];
+  std::vector<int32_t> between;  // (ReachKnown's count: the blocks taken cell by cell if need be)
+};
+
+int Navigation::ReachKnown(const PathGrid* g, int sx, int sz, int gx, int gz) {
+  const int W = g->width(), H = g->height();
+  const uint64_t stamp = g->PassStamp();
+  if (!g->RegionsValid()) {
+    // (made once the searches since the grid's last change cost about as much as a flood fill of it)
+    if (g->regionDebtStamp != stamp) g->regionDebtStamp = stamp, g->regionDebt = 0;
+    if (g->regionDebt < static_cast<uint64_t>(W) * H / 32) return -1;
+    const double t0 = prof::NowMs();
+    g->MakeRegions();
+    regionMs += prof::NowMs() - t0;
+  }
+  // the cells the search can step to: the start's region, or (a start that cannot be stood on) the start and the
+  // regions of its four neighbours (a diagonal step needs both side cells, which are such neighbours)
+  int32_t regions[4];
+  int nr = 0;
+  int64_t cells = 0;
+  const int32_t own = g->Region(sx, sz);
+  if (own >= 0) {
+    regions[nr++] = own;
+    cells = g->RegionSize(own);
+  } else {
+    cells = 1;
+    const int NX[4] = {sx + 1, sx - 1, sx, sx}, NZ[4] = {sz, sz, sz + 1, sz - 1};
+    for (int k = 0; k < 4; ++k) {
+      const int32_t r = g->Region(NX[k], NZ[k]);
+      if (r < 0 || std::find(regions, regions + nr, r) != regions + nr) continue;
+      regions[nr++] = r;
+      cells += g->RegionSize(r);
+    }
+  }
+  const int32_t goal = g->Region(gx, gz);
+  if (goal < 0 || std::find(regions, regions + nr, goal) == regions + nr) {
+    ++reachExits[6];
+    return 0;  // (the search closes all its cells, the goal not among them)
+  }
+  if (cells - 1 <= kReachCap) {
+    ++reachExits[7];
+    return 1;  // (it expands at most cells - 1 others than the goal)
+  }
+  // many cells: the start's distances
+  if (!field_) field_ = std::make_unique<ReachField>();
+  ReachField& F = *field_;
+  const int64_t s = static_cast<int64_t>(sz) * W + sx;
+  if (F.g != g || F.stamp != stamp || F.start != s) {
+    F.g = g, F.stamp = stamp, F.start = s, F.debt = 0, F.made = false;
+  }
+  if (!F.made) {
+    if (F.debt < static_cast<uint64_t>(cells) / 16) return -1;
+    const double t0 = prof::NowMs();
+    const size_t N = static_cast<size_t>(W) * H;
+    const uint32_t kNone = std::numeric_limits<uint32_t>::max();
+    F.d.assign(N, kNone);
+    F.bw = (W + kFieldBlock - 1) / kFieldBlock;
+    F.bh = (H + kFieldBlock - 1) / kFieldBlock;
+    const size_t nb = static_cast<size_t>(F.bw) * F.bh;
+    F.count.assign(nb, 0);
+    F.lo.assign(nb, kNone);
+    F.hi.assign(nb, 0);
+    for (auto& b : F.bucket) b.clear();
+    // (regions valid: a cell can be stood on exactly when its region is not -1)
+    auto can = [&](int x, int z) { return g->Region(x, z) >= 0; };
+    static const int DX[8] = {1, -1, 0, 0, 1, 1, -1, -1};
+    static const int DZ[8] = {0, 0, 1, -1, 1, -1, 1, -1};
+    F.d[static_cast<size_t>(s)] = 0;
+    F.bucket[0].push_back(static_cast<int32_t>(s));
+    size_t pending = 1;
+    for (uint32_t cur = 0; pending > 0; ++cur) {
+      std::vector<int32_t>& b = F.bucket[cur & 7];
+      for (size_t k = 0; k < b.size(); ++k) {  // (a step of 5 or 7 lands in another bucket: b does not grow here)
+        const size_t i = static_cast<size_t>(b[k]);
+        --pending;
+        if (F.d[i] != cur) continue;  // (a longer entry of a cell already done)
+        const int x = static_cast<int>(i % W), z = static_cast<int>(i / W);
+        const size_t blk = static_cast<size_t>(z / kFieldBlock) * F.bw + x / kFieldBlock;
+        ++F.count[blk];
+        F.lo[blk] = std::min(F.lo[blk], cur);
+        F.hi[blk] = std::max(F.hi[blk], cur);
+        // (the four straight neighbours first: a diagonal step needs the two of them at its sides)
+        const bool side[4] = {can(x + 1, z), can(x - 1, z), can(x, z + 1), can(x, z - 1)};
+        for (int k8 = 0; k8 < 8; ++k8) {
+          const int nx = x + DX[k8], nz = z + DZ[k8];
+          if (k8 < 4 ? !side[k8]
+                     : !(side[DX[k8] > 0 ? 0 : 1] && side[DZ[k8] > 0 ? 2 : 3] && can(nx, nz)))
+            continue;
+          const size_t j = static_cast<size_t>(nz) * W + nx;
+          const uint32_t c = cur + (k8 >= 4 ? 7u : 5u);
+          if (c < F.d[j]) {
+            F.d[j] = c;
+            F.bucket[c & 7].push_back(static_cast<int32_t>(j));
+            ++pending;
+          }
+        }
+      }
+      b.clear();
+    }
+    F.made = true;
+    ++fieldBuilds;
+    fieldMs += prof::NowMs() - t0;
+  }
+  // Every cell c the search expands before the goal has (its cost) + (its heuristic) at most the shortest path's cost,
+  // give or take the float sums' rounding (margin 1% + 1): so d(c) / 5 + OctileLow(c, goal) <= bound. The cells
+  // that may are counted: a block whose smallest d leaves it out counts none, any other all of its cells; only when
+  // that is over the cap are the blocks in between (some cells in, some out) taken cell by cell.
+  const uint32_t dg = F.d[static_cast<size_t>(gz) * W + gx];
+  if (dg == std::numeric_limits<uint32_t>::max()) return -1;  // (cannot be: the goal is in the start's cells)
+  const double bound = dg / 5.0 * 1.0102 * 1.01 + 1.0;
+  int64_t count = 0;
+  std::vector<int32_t>& between = F.between;
+  between.clear();
+  for (int bz = 0; bz < F.bh; ++bz) {
+    const int z0 = bz * kFieldBlock, z1 = std::min(H, z0 + kFieldBlock) - 1;
+    const double dzNear = std::max({0, z0 - gz, gz - z1}), dzFar = std::max(std::abs(gz - z0), std::abs(gz - z1));
+    for (int bx = 0; bx < F.bw; ++bx) {
+      const size_t blk = static_cast<size_t>(bz) * F.bw + bx;
+      if (!F.count[blk]) continue;
+      const int x0 = bx * kFieldBlock, x1 = std::min(W, x0 + kFieldBlock) - 1;
+      const double dxNear = std::max({0, x0 - gx, gx - x1}), dxFar = std::max(std::abs(gx - x0), std::abs(gx - x1));
+      if (F.lo[blk] / 5.0 + OctileLow(dxNear, dzNear) > bound) continue;
+      count += F.count[blk];
+      if (F.hi[blk] / 5.0 + OctileLow(dxFar, dzFar) > bound) between.push_back(static_cast<int32_t>(blk));
+    }
+  }
+  for (size_t k = 0; k < between.size() && count > kReachCap; ++k) {
+    const int bx = between[k] % F.bw, bz = between[k] / F.bw;
+    const int x0 = bx * kFieldBlock, x1 = std::min(W, x0 + kFieldBlock) - 1;
+    const int z0 = bz * kFieldBlock, z1 = std::min(H, z0 + kFieldBlock) - 1;
+    for (int z = z0; z <= z1; ++z)
+      for (int x = x0; x <= x1; ++x) {
+        const uint32_t dc = F.d[static_cast<size_t>(z) * W + x];
+        if (dc != std::numeric_limits<uint32_t>::max() &&
+            dc / 5.0 + OctileLow(std::abs(x - gx), std::abs(z - gz)) > bound)
+          --count;  // (one of the block's cells, out)
+      }
+  }
+  if (count > kReachCap) return -1;
+  ++reachExits[8];
+  return 1;  // (at most kReachCap cells expanded, the goal among them)
+}
+
 bool Navigation::CanReach(const NamedFootprint& fp, const Vec3& from, const Vec3& to) {
   MOHO_ZONE("CanReach (grid)");
   const PathGrid* g = Grid(fp);
@@ -790,6 +999,27 @@ bool Navigation::CanReach(const NamedFootprint& fp, const Vec3& from, const Vec3
     ++reachExits[3];
     return true;
   }
+  // [pr03] the search's answer where it is certain without it (ReachKnown; not for a start inside a structure, whose
+  // escape cells it does not count, nor inside a parallel task, as its regions and distances are shared)
+  static const int fastMode = [] {
+    const char* v = std::getenv("MOHO64_CANPATH_FAST");
+    return !v ? 0 : std::strcmp(v, "off") == 0 ? 1 : std::strcmp(v, "ab") == 0 ? 2 : 0;
+  }();
+  const bool fast = fastMode != 1 && escape.empty() && !InParallelTask();
+  int known = -1;
+  if (fast) {
+    known = ReachKnown(g, sx, sz, gx, gz);
+    if (known >= 0 && fastMode == 0) return known == 1;
+  }
+  // the search's work counted towards the regions and the start's distances (ReachKnown's when to make them)
+  uint64_t counted = 0;
+  auto addDebt = [&](uint64_t work) {
+    if (!g->RegionsValid() && g->regionDebtStamp == g->PassStamp()) g->regionDebt += work;
+    if (field_ && field_->g == g && field_->stamp == g->PassStamp() &&
+        field_->start == static_cast<int64_t>(sz) * W + sx)
+      field_->debt += work;
+    counted += work;
+  };
   ReachScratch local;  // (a call inside a parallel task: buffers of its own)
   if (!reach_) reach_ = std::make_unique<ReachScratch>();
   ReachScratch& r = InParallelTask() ? local : *reach_;
@@ -820,7 +1050,7 @@ bool Navigation::CanReach(const NamedFootprint& fp, const Vec3& from, const Vec3
   r.g[s] = 0;
   r.mark[s] = open;
   push({heur(sx, sz), heur(sx, sz), static_cast<int32_t>(s)});
-  const int kMaxExpand = 400000;
+  const int kMaxExpand = kReachCap;  // [pr03] (the same 400,000; ReachKnown reads it)
   int expandedHere = 0;
   bool reached = false;
   static const int DX[8] = {1, -1, 0, 0, 1, 1, -1, -1};
@@ -837,6 +1067,18 @@ bool Navigation::CanReach(const NamedFootprint& fp, const Vec3& from, const Vec3
       break;
     }
     if (++expandedHere > kMaxExpand) break;
+    // [pr03] every 8,192 expansions, while the answer is not known: the work so far counted and ReachKnown asked
+    // again (it makes the regions or distances once the work since the grid's change is enough). Known: given at once
+    // (=ab: the search goes on to compare). The search's own state is untouched, so going on changes nothing.
+    if (fast && known < 0 && (expandedHere & 8191) == 0) {
+      addDebt(static_cast<uint64_t>(expandedHere) - counted);
+      known = ReachKnown(g, sx, sz, gx, gz);
+      if (known >= 0 && fastMode == 0) {
+        expanded += expandedHere;
+        lastWork += static_cast<uint64_t>(expandedHere);
+        return known == 1;
+      }
+    }
     const int x = static_cast<int>(i % W), z = static_cast<int>(i / W);
     for (int k = 0; k < 8; ++k) {
       const int nx = x + DX[k], nz = z + DZ[k];
@@ -856,6 +1098,18 @@ bool Navigation::CanReach(const NamedFootprint& fp, const Vec3& from, const Vec3
   expanded += expandedHere;
   lastWork += static_cast<uint64_t>(expandedHere);
   ++reachExits[reached ? 4 : 5];
+  if (fast) {  // [pr03]
+    addDebt(static_cast<uint64_t>(expandedHere) + 1 - counted);
+    if (fastMode == 2) {
+      ++reachAbCalls;
+      if (known >= 0) {
+        ++reachAbKnown;
+        if ((known == 1) != reached && ++reachAbDiffer <= 50)
+          Logf(LogLevel::Warning, "canpath fast ab DIFFER %s from cell (%d, %d) to (%d, %d): search %d known %d",
+               fp.name.c_str(), sx, sz, gx, gz, reached ? 1 : 0, known);
+      }
+    }
+  }
   return reached;
 }
 

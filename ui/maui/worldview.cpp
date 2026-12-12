@@ -147,6 +147,18 @@ class Camera : public ScriptObject {
   float shakeOffset[3] = {0, 0, 0};
 };
 
+// [b5water] (engine batch 5, players' report PR-10; both modes, interface only) The height of the camera's focus at a
+// place: the ground's, or the water's surface where it lies above the ground. The original keeps its camera's focus on
+// the surface (the water's level over a lake), so zooming down over water stops at the water; ours took the terrain's
+// height alone, and the nearest zoom over a deep lake put the eye under the water, down at the lakebed.
+float FocusHeightAt(lua_State* L, float x, float z) {
+  UserState* user = UserState::From(L);
+  const auto& ground = user->config().groundHeight;
+  float h = ground ? ground(x, z) : 0.0f;
+  if (user->hasWaterCopy && user->waterElevationCopy > h) h = user->waterElevationCopy;
+  return h;
+}
+
 // The ground the camera may show: the playable rectangle once one is set, else the whole map.
 void PlayRect(const Camera* c, float* x0, float* z0, float* x1, float* z1) {
   if (c->play[2] < 0) *x0 = 0, *z0 = 0, *x1 = c->mapW, *z1 = c->mapH;
@@ -1100,6 +1112,8 @@ class WorldView : public Control {
   // Every building ghost handed to the picture with the scene as it was last made, and the frame it was made in (for
   // tests: moho64ui_HandedGhosts).
   std::vector<WorldGhost> handedGhosts_;
+  int handedOutlines_ = 0;  // [b5water] (tests)
+  float handedOutlineLow_ = 0, handedOutlineHigh_ = 0;
   uint32_t handedFrame_ = 0;
 
   // The camera's farthest zoom and its field of view go by the shape of the view that shows it.
@@ -1120,7 +1134,7 @@ class WorldView : public Control {
   WorldCamera PictureCameraFor(lua_State* L) {
     WorldCamera cam = CameraFor(L);
     const auto& ground = UserState::From(L)->config().groundHeight;
-    if (ground) cam.target[1] = ground(cam.target[0], cam.target[2]);
+    if (ground) cam.target[1] = FocusHeightAt(L, cam.target[0], cam.target[2]);  // [b5water] (the water's surface over a lake)
     return cam;
   }
   // Make sure the picture is the one for this frame, this camera and this size; false when there
@@ -1363,6 +1377,14 @@ class WorldView : public Control {
     if (Camera* jumped = GetCameraObject(L, cameraName)) scene.cameraCut = jumped->cut, jumped->cut = false;
     lap("(the picture's scene: meshes)");
     handedGhosts_ = scene.ghosts, handedFrame_ = user->frame();  // (for tests: moho64ui_HandedGhosts)
+    // [b5water] (for tests: moho64ui_HandedGhosts' third) the heights of the building outlines handed (SiteOutline's 4-wide lines)
+    handedOutlines_ = 0, handedOutlineLow_ = 1e30f, handedOutlineHigh_ = -1e30f;
+    for (const WorldLine& l : scene.lines)
+      if (l.width == 4) {
+        ++handedOutlines_;
+        handedOutlineLow_ = std::min({handedOutlineLow_, l.a[1], l.b[1]});
+        handedOutlineHigh_ = std::max({handedOutlineHigh_, l.a[1], l.b[1]});
+      }
     source->SetScene(scene);
     lap("(the picture's scene: SetScene)");
     pixels_ = source->Draw(cam, drawW, drawH);
@@ -2318,8 +2340,11 @@ class WorldView : public Control {
         WorldLine line;
         line.a[0] = ax + (bx - ax) * t0, line.a[2] = az + (bz - az) * t0;
         line.b[0] = ax + (bx - ax) * t1, line.b[2] = az + (bz - az) * t1;
-        line.a[1] = height ? height(line.a[0], line.a[2]) : site.position[1];
-        line.b[1] = height ? height(line.b[0], line.b[2]) : site.position[1];
+        // [b5water] (engine batch 5, players' report PR-11; both modes, interface only) on the water's surface over water,
+        // as the ghost of a building that floats stands there: the outline took the terrain's height alone and lay on
+        // the lakebed under the ghost (the original draws its outlines at the map's elevation, the water's where higher)
+        line.a[1] = height ? FocusHeightAt(L, line.a[0], line.a[2]) : site.position[1];
+        line.b[1] = height ? FocusHeightAt(L, line.b[0], line.b[2]) : site.position[1];
         line.color = color;
         line.width = 4;  // (bold, as the original draws its guide: about four pixels in the pictures of it)
         lines->push_back(line);
@@ -3236,11 +3261,12 @@ void AdvanceCamera(lua_State* L, Camera* c, float seconds) {
   }
   // A script's focus onto the ground along the view (ClampFocusPos 0x7a9470: the line through the
   // focus in the view's direction, met with the ground; forward only during a timed command).
-  // INFERRED: the terrain's height only (the original takes the water's surface where it is
-  // higher). Not while cam_Free is on (FAF 3840's ClampFocusPos skips it while the flag 0x10a645f is 1, so the free
+  // [b5water] The ground's height, or the water's surface where it is higher (FocusHeightAt: the original's; before
+  // engine batch 5 the terrain's alone). Not while cam_Free is on (FAF 3840's ClampFocusPos skips it while the flag
+  // 0x10a645f is 1, so the free
   // camera no longer snaps behind the terrain: engine-ref/specs/faf3840.md 7).
   if (c->focusFromScript && !CameraKeys().camFree && UserState::From(L)->config().groundHeight) {
-    const auto& ground = UserState::From(L)->config().groundHeight;
+    const auto ground = [L](float x, float z) { return FocusHeightAt(L, x, z); };  // [b5water]
     const float pitch = PitchOf(c), d[3] = {std::sin(c->heading) * std::cos(pitch), -std::sin(pitch), std::cos(c->heading) * std::cos(pitch)};
     auto above = [&](float t) { return c->focus[1] + d[1] * t - ground(c->focus[0] + d[0] * t, c->focus[2] + d[2] * t); };
     const bool forwardOnly = c->moveSeconds > 0;
@@ -3268,7 +3294,7 @@ void AdvanceCamera(lua_State* L, Camera* c, float seconds) {
   } else if (UserState::From(L)->config().groundHeight) {
     // (the player's focus: on the ground below it, so GetFocusPosition tells its height as the
     // original's, which keeps its focus on the surface)
-    c->focus[1] = UserState::From(L)->config().groundHeight(c->focus[0], c->focus[2]);
+    c->focus[1] = FocusHeightAt(L, c->focus[0], c->focus[2]);  // [b5water] (on the water over a lake)
   }
   // (the zoom is brought into bounds only while the camera is not held in a turn: the original's)
   if (!c->turned) c->targetZoom = ClampZoom(c, c->targetZoom);
@@ -3573,7 +3599,18 @@ int l_HandedGhostsForTests(lua_State* L) {
     lua_rawseti(L, -2, ++n);
   }
   lua_pushnumber(L, v->handedFrame_);
-  return 2;
+  // [b5water] third: the building outlines in that scene, {count =, low =, high =} (their lowest and highest point)
+  lua_newtable(L);
+  lua_pushstring(L, "count");
+  lua_pushnumber(L, v->handedOutlines_);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "low");
+  lua_pushnumber(L, v->handedOutlineLow_);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "high");
+  lua_pushnumber(L, v->handedOutlineHigh_);
+  lua_rawset(L, -3);
+  return 3;
 }
 // moho64ui_MapBorders() -> the list as it stands (for tests)
 int l_MapBorders(lua_State* L) {
@@ -3624,7 +3661,7 @@ bool CameraListener(lua_State* L, float eye[3], float focus[3], float right[3], 
   }
   const auto& ground = user->config().groundHeight;  // (the copy after each beat: no waiting)
   focus[0] = c->focus[0], focus[2] = c->focus[2];
-  focus[1] = ground ? ground(focus[0], focus[2]) : c->focus[1];
+  focus[1] = ground ? FocusHeightAt(L, focus[0], focus[2]) : c->focus[1];  // [b5water]
   // (The eye by the picture's source's rule: back from the focus by heading and pitch.)
   float turn = c->heading - kPi, pitch = PitchOf(c), distance = EyeDistance(c);
   float sh = std::sin(turn), ch = std::cos(turn), sp = std::sin(pitch), cp = std::cos(pitch);

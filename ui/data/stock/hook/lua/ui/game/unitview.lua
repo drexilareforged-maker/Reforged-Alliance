@@ -35,6 +35,18 @@ do
     end
 end
 
+-- [Q3-ui2] (2026-12-12, players' report PR-05) No range ring for a radar blip that is not identified: GetRolloverInfo, as
+-- this module sees it, is told to /moho64ui/reforged/ringguard.lua each time the panel asks (both game modes). This
+-- block comes before the single unit one below, so that it sees what the mouse is over, not the selected unit.
+do
+    local GetRolloverInfoBeforeRings = GetRolloverInfo
+    function GetRolloverInfo()
+        local info = GetRolloverInfoBeforeRings()
+        pcall(function() import('/moho64ui/reforged/ringguard.lua').Update(info) end)
+        return info
+    end
+end
+
 -- [ui3] (2026-12-11, Q3-ui3, F-ui-072) The panel for the one unit selected, and the work bar (/moho64ui/reforged/singleinfo.lua; the
 -- Options' Single Unit Selected Info, Reforged games only): GetRolloverInfo, as this module sees it, answers with the
 -- selected unit when the mouse is over none.

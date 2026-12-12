@@ -462,6 +462,14 @@ class World {
   // OURS (Reforged, 2026-12-02: the QoL list's mass marker size): the deposits' icons' size times this, 1 to 3
   // (ui_DepositIconScale, the Options' Mass Marker Size).
   float depositIconScale = 1.0f;
+  // [shoticons] (engine batch 5, players' report PR-06) The projectiles' marks from far out, the original's (its world
+  // view's projectile icons, FA exe 0x867d90, READ 2026-12-12): drawn while the camera's zoom is at least
+  // strategicProjectileLod (UI_StrategicProjectileLOD, 128: the zoom, the view's width in map units), for every projectile
+  // seen whose blueprint's Categories hold PROJECTILE: a yellow square of Display.StrategicIconSize pixels for one of an
+  // army (UI_forceWeaponsToYellow, on: the army's colour is not used), or its StrategicIconName picture
+  // (projectileIcons: UI_RenProjectileIcons, on). Left out: the named pictures' pulsing glow (UI_RenProjectileGlow).
+  bool projectileIcons = true;
+  float strategicProjectileLod = 128;
   // The world beyond the map's edge (modern look): land and sea go on past the edge, a shade
   // dimmer, and are lost in the distance, so the map lies in a world and not on a tray. Nothing
   // is out there for the game: no unit goes there. `borders` (the original's frame of machinery)
@@ -1522,6 +1530,15 @@ class World {
     bool known = false;
   };
   std::vector<KnownModel> unitModels_, shotModels_, entityModels_;
+  // [shoticons] each frame blueprint's projectile mark, read once from its file: a PROJECTILE at all, its picture (-1: the
+  // square) and the square's size
+  struct ShotIconKnown {
+    bool known = false, projectile = false;
+    int icon = -1;
+    float size = 1;
+  };
+  std::vector<ShotIconKnown> shotIcons_;
+  const ShotIconKnown& ShotIconOf(uint32_t index, size_t count, const std::string& blueprint);
   // (the ground cover's lists, kept from frame to frame: what stands on the ground - x, z, radius each - and how far each
   // is from what the camera looks at)
   std::vector<float> coverDiscs_, coverNearest_;

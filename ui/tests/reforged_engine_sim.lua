@@ -433,3 +433,142 @@ do
         T.clear({ g })
     end
 end
+
+-- (batch 5, players' reports PR-10, PR-11, PR-13) water: the deepest water near the start, where the interface looks
+-- (camera, the cursor's ghost, an ordered site's ghost) while an order waits there, then what is built under water.
+do
+    local function Depth(x, z) return GetSurfaceHeight(x, z) - GetTerrainHeight(x, z) end
+    Q3Tests['engine 11 water'] = function(T)
+        local o = T.origin
+        local mw, mh = GetMapSize()
+        local spot = nil
+        for r = 16, 400, 8 do
+            for a = 0, 345, 15 do
+                local x = o[1] + r * math.cos(a * math.pi / 180)
+                local z = o[3] + r * math.sin(a * math.pi / 180)
+                if x > 24 and z > 24 and x < mw - 24 and z < mh - 24 and Depth(x, z) >= 6 and Depth(x + 9, z + 9) >= 5 and
+                    Depth(x - 9, z - 9) >= 5 and Depth(x + 9, z - 9) >= 5 and Depth(x - 9, z + 9) >= 5 then
+                    spot = { math.floor(x) + 0.5, math.floor(z) + 0.5 }
+                    break
+                end
+            end
+            if spot then break end
+        end
+        T.check('deep water near the start', spot ~= nil, true)
+        if not spot then return end
+        local x, z = spot[1], spot[2]
+        local ter, sur = GetTerrainHeight(x, z), GetSurfaceHeight(x, z)
+        T.note(string.format('water at %.1f, %.1f: bed %.2f, surface %.2f (depth %.2f), %.0f from the start', x, z, ter, sur,
+            sur - ter, VDist2(x, z, o[1], o[3])))
+        -- an order that waits: a land engineer far away, ordered to put a floating anti-air tower there
+        local far = T.spawn('uel0105', -8, -8)
+        WaitTicks(2)
+        IssueStop({ far })
+        IssueBuildMobile({ far }, { x, sur, z }, 'ueb2104', {})
+        WaitTicks(5)
+        Sync.EngineWater = { x = x, z = z, terrain = ter, surface = sur, far = far:GetEntityId() }
+        WaitSeconds(12)
+        T.clear({ far })
+        -- what is built there, by whom: the being-built's height and layer
+        for _, c in { { 'url0309', 'url0402' }, { 'uel0309', 'ueb2104' }, { 'uel0309', 'ueb0103' }, { 'url0309', 'xrl0403' },
+                      { 'uel0309', 'uel0401' } } do
+            local eng = CreateUnitHPR(c[1], T.army, x + 7, sur, z + 7, 0, 0, 0)
+            WaitTicks(5)
+            IssueBuildMobile({ eng }, { x, sur, z }, c[2], {})
+            local u = nil
+            T.waitFor(function()
+                u = not T.gone(eng) and eng:GetFocusUnit() or nil
+                return u ~= nil
+            end, 30)
+            if u then
+                WaitSeconds(2)
+                local p = u:GetPosition()
+                local ep = eng:GetPosition()
+                T.note(string.format('%s built by %s (layer %s, y %.2f): at %.2f, %.2f, %.2f, layer %s; bed %.2f, surface %.2f',
+                    c[2], c[1], eng:GetCurrentLayer(), ep[2], p[1], p[2], p[3], u:GetCurrentLayer(), GetTerrainHeight(p[1], p[3]),
+                    GetSurfaceHeight(p[1], p[3])))
+                local bed, top = GetTerrainHeight(p[1], p[3]), GetSurfaceHeight(p[1], p[3])
+                if c[2] == 'ueb2104' or c[2] == 'ueb0103' then
+                    T.check('a floating ' .. c[2] .. ' is built on the surface', math.abs(p[2] - top) < 0.01 and u:GetCurrentLayer() == 'Water', true)
+                else
+                    -- PR-13: an amphibious unit begun under water stands on the seabed (the original's site rule)
+                    T.check('PR-13: the amphibious ' .. c[2] .. ' is begun on the seabed', math.abs(p[2] - bed) < 0.05 and u:GetCurrentLayer() == 'Seabed', true)
+                end
+            else
+                T.check(c[2] .. ' by ' .. c[1] .. ' is begun', false, true)
+            end
+            T.clear({ u, eng })
+            WaitTicks(5)
+        end
+    end
+end
+
+-- (batch 5, PR-06) shells in flight for the interface's projectile marks: four mobile artillery on a target that takes no
+-- damage, for 14 seconds
+Q3Tests['engine 12 shot marks'] = function(T)
+    local target = T.spawn('ueb1101', 26, 42, T.enemy)
+    local arty = {}
+    for i = 1, 4 do table.insert(arty, T.spawn('uel0103', 20 + i * 3, 18)) end
+    WaitTicks(5)
+    if target.SetCanTakeDamage then target:SetCanTakeDamage(false) end
+    IssueAttack(arty, target)
+    local q = target:GetPosition()
+    Sync.EngineShots = { x = q[1], y = q[2], z = q[3] }
+    WaitSeconds(14)
+    T.clear(arty)
+    T.clear({ target })
+end
+
+-- (batch 5, PR-05) the range rings of a blip: an enemy Striker on our radar alone (never seen) is hovered by the
+-- interface and must give no rings; once a scout of ours sees it, it gives them. Sync.EngineBlip = {x, y, z, step}
+Q3Tests['engine 13 blip rings'] = function(T)
+    -- a dry spot on the map 60 to 75 from the commander, for the enemy; our radar a third of the way out
+    local sx, sz = ScenarioInfo.size[1], ScenarioInfo.size[2]
+    local dx, dz
+    for r = 60, 75, 5 do
+        for a = 0, 345, 15 do
+            local ax, az = r * math.cos(a * math.pi / 180), r * math.sin(a * math.pi / 180)
+            local p = T.pos(ax, az)
+            if not dx and p[1] > 10 and p[1] < sx - 10 and p[3] > 10 and p[3] < sz - 10
+                and GetSurfaceHeight(p[1], p[3]) <= p[2] + 0.01 then
+                dx, dz = ax, az
+            end
+        end
+    end
+    if not dx then
+        T.check('a dry spot for the blip case', false, true)
+        return
+    end
+    local radar = T.spawn('ueb3101', dx * 0.3, dz * 0.3)
+    local foe = T.spawn('uel0201', dx, dz, T.enemy)
+    IssueStop({ foe })
+    if foe.SetCanTakeDamage then foe:SetCanTakeDamage(false) end
+    local function Flags()
+        local b = foe:GetBlip(T.army)
+        if not b then return false, false, false end
+        return b:IsOnRadar(T.army), b:IsSeenNow(T.army), b:IsSeenEver(T.army)
+    end
+    T.waitFor(function()
+        local radarOn = Flags()
+        return radarOn
+    end, 10)
+    local onRadar, seenNow, seenEver = Flags()
+    T.note(string.format('blip case: enemy at %.1f, %.1f from the commander; on radar %s, seen now %s, seen ever %s',
+        dx, dz, tostring(onRadar), tostring(seenNow), tostring(seenEver)))
+    T.check('the enemy is on our radar and never seen', onRadar and not seenEver, true)
+    local q = foe:GetPosition()
+    Sync.EngineBlip = { x = q[1], y = q[2], z = q[3], step = 'radar' }
+    WaitSeconds(5)
+    local scout = T.spawn('uel0101', dx + 5, dz)
+    if scout.SetCanTakeDamage then scout:SetCanTakeDamage(false) end
+    T.waitFor(function()
+        local _, now = Flags()
+        return now
+    end, 6)
+    local _, now2 = Flags()
+    T.check('the scout sees the enemy', now2, true)
+    q = foe:GetPosition()
+    Sync.EngineBlip = { x = q[1], y = q[2], z = q[3], step = 'seen' }
+    WaitSeconds(5)
+    T.clear({ radar, foe, scout })
+end

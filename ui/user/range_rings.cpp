@@ -470,6 +470,10 @@ void Passes(lua_State* L, RangeStore& store, const RangeView& view, std::vector<
     if (!store.highlighted || !store.highlightedAll || view.rollover == 0xffffffffu) return;
     const UnitView* u = UserUnitView(L, view.rollover);
     if (!u || u->army == own || u->beingBuilt) return;
+    // [b5blip] (engine batch 5, players' report PR-05; both modes: a leak) a blip the army has not identified (on
+    // radar, sonar or omni alone, never seen) gets no rings: they would tell what it is, where its rollover tells
+    // only whose it is ("unknown", user_units.cpp). The original's pass 4 is the focus army's units alone.
+    if (!(UserUnitRecon(L, view.rollover) & (kReconSeenNow | kReconSeenEver))) return;
     const std::vector<Unit> one = {{view.rollover, u, &kindOf(u->blueprint)}};
     for (size_t i = 0; i < entries.size(); ++i)
       if (!isCombo(entries[i]->first)) ringsOf("highlighted", i, entries[i]->second.rollover, one, nullptr, out);

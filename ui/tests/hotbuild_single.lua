@@ -161,9 +161,9 @@ ForkThread(function()
     pick('uel0208')
     if mexKey then
         press(mexKey)
-        check("a tech 2 engineer, the extractor key: the tech 1 extractor", placing(), 'ueb1103')
+        check("a tech 2 engineer, the extractor key: the tech 2 extractor first", placing(), 'ueb1202')
         press(mexKey)
-        check("again: the tech 2 extractor", placing(), 'ueb1202')
+        check("again: the tech 1 extractor", placing(), 'ueb1103')
         CM.EndCommandMode(true)
         WaitSeconds(0.3)
     end

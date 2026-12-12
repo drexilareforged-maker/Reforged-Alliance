@@ -26,6 +26,9 @@ ForkThread(function()
     WaitSeconds(5)
     local phase, placement, idle, heights, wreck = nil, nil, nil, nil, nil
     local pausedBy, resumedBy = nil, nil
+    local water, didWater = nil, false
+    local shots, didShots = nil, false
+    local blip, blipDone, blipSteps = nil, nil, 0
     local onSync = OnSync
     OnSync = function()
         onSync()
@@ -34,6 +37,9 @@ ForkThread(function()
         if Sync.EngineIdle then idle = Sync.EngineIdle end
         if Sync.EngineHeights then heights = Sync.EngineHeights end
         if Sync.EngineWreck then wreck = Sync.EngineWreck end
+        if Sync.EngineWater then water = Sync.EngineWater end
+        if Sync.EngineShots then shots = Sync.EngineShots end
+        if Sync.EngineBlip then blip = Sync.EngineBlip end
         if Sync.PausedBy then pausedBy = Sync.PausedBy end
         if Sync.ResumedBy then resumedBy = Sync.ResumedBy end
     end
@@ -86,6 +92,138 @@ ForkThread(function()
                 check('Vanilla: the cursor refuses nothing on the wreck', same and aside and other, true)
             end
         end
+        -- (batch 5) water: the camera's lowest point, the cursor's ghost and an ordered site's ghost over it
+        if water and not didWater then
+            didWater = true
+            local w = water
+            local cam = GetCamera('WorldCamera')
+            local view = import('/lua/ui/game/worldview.lua').viewLeft
+            -- the nearest zoom over the water, by a script (SnapTo) and then by the player's wheel
+            cam:SnapTo({ w.x, w.surface, w.z }, { 0, 0.7, 0 }, 5)
+            WaitSeconds(0.5)
+            local f = cam:GetFocusPosition()
+            note(string.format('camera by script at zoom %.1f over water: focus y %.2f (bed %.2f, surface %.2f)', cam:GetZoom(), f[2],
+                w.terrain, w.surface))
+            check('PR-10: a script camera over water looks at the surface, not the lakebed', f[2] >= w.surface - 0.01, true)
+            cam:SnapTo({ w.x, w.surface, w.z }, { 0, 1.2, 0 }, 60)
+            WaitSeconds(0.3)
+            cam:RevertRotation()
+            local cx, cy = view.Left() + view.Width() / 2, view.Top() + view.Height() / 2
+            moho64ui_MouseMove(cx, cy)
+            for i = 1, 12 do
+                moho64ui_MouseWheel(cx, cy, 3)
+                WaitSeconds(0.1)
+            end
+            WaitSeconds(1.5)
+            f = cam:GetFocusPosition()
+            note(string.format('camera by the wheel at zoom %.1f over water: focus y %.2f (bed %.2f, surface %.2f)', cam:GetZoom(), f[2],
+                w.terrain, w.surface))
+            check('PR-10: zoomed down by the wheel over water, the focus stays on the surface', f[2] >= w.surface - 0.01, true)
+            check('PR-10: the wheel took the camera down to the nearest zoom', cam:GetZoom() < 10, true)
+            -- the cursor's ghost over the water, and the ordered site's
+            cam:SnapTo({ w.x, w.surface, w.z }, { 0, 1.0, 0 }, 60)
+            WaitSeconds(0.5)
+            local commandmode = import('/lua/ui/game/commandmode.lua')
+            UISelectionByCategory('ENGINEER', false, false, false, false)
+            note('selected for the build mode: ' .. table.getn(GetSelectedUnits() or {}))
+            for _, id in { 'ueb2104', 'ueb0103', 'url0402' } do
+                commandmode.StartCommandMode('build', { name = id })
+                local m0 = commandmode.GetCommandMode() or {}
+                local at = view:Project({ w.x + 4, w.surface, w.z + 4 })
+                moho64ui_MouseMove(at.x, at.y)
+                WaitSeconds(0.5)
+                local m1 = commandmode.GetCommandMode() or {}
+                note(string.format('build mode %s: started %s %s, after the wait %s %s; mouse %.0f, %.0f', id, tostring(m0[1]),
+                    tostring(m0[2] and m0[2].name), tostring(m1[1]), tostring(m1[2] and m1[2].name), at.x, at.y))
+                -- (the picture's scene is made again only between beats: a few tries, each asking for a picture)
+                local ghosts, skirts, tries = nil, nil, 0
+                for i = 1, 60 do
+                    tries = i
+                    moho64ui_RangeRings()
+                    ghosts, skirts = moho64ui_BuildGhosts()
+                    local _, _, o = moho64ui_HandedGhosts()
+                    if ghosts and ghosts[1] and o and (o.count or 0) > 0 then break end
+                    WaitSeconds(0.1)
+                end
+                note('scene with the cursor ghost after ' .. tries .. ' tries')
+                local g = ghosts and ghosts[1]
+                note(string.format('cursor ghost %s: %s; mouse at the surface point %.1f, %.1f', id,
+                    g and string.format('%.2f, %.2f, %.2f, free %s', g.x, g.y, g.z, tostring(g.free)) or 'none', w.x + 4, w.z + 4))
+                for _, s in skirts or {} do note(string.format('ordered site %s at %.2f, %.2f, %.2f', s.blueprint, s.x, s.y, s.z)) end
+                local handed, _, outlines = moho64ui_HandedGhosts()
+                for _, h in handed or {} do
+                    note(string.format('handed ghost %s at %.2f, %.2f, %.2f placing %s', h.blueprint, h.x, h.y, h.z, tostring(h.placing)))
+                end
+                outlines = outlines or {}
+                note(string.format('outlines %s, lowest %.2f, highest %.2f', tostring(outlines.count), outlines.low or 0, outlines.high or 0))
+                check('PR-11: a ghost under the cursor over water (' .. id .. ')', g ~= nil, true)
+                if g then
+                    if id == 'url0402' then
+                        -- (an amphibious unit's site is the seabed's: the original's rule, unchanged)
+                        check('the amphibious experimental ghost stands on the seabed', g.y < w.surface - 1, true)
+                    else
+                        check('PR-11: the ghost of the floating ' .. id .. ' on the surface', math.abs(g.y - w.surface) < 0.01, true)
+                    end
+                end
+                check('PR-11: the building outlines over water lie on the surface (' .. id .. ')',
+                    (outlines.count or 0) > 0 and outlines.low >= w.surface - 0.01, true)
+                commandmode.EndCommandMode(true)
+                WaitSeconds(0.2)
+            end
+        end
+        -- (batch 5, PR-06) the projectiles' marks from far out: artillery firing; zoomed out (300) some, close (60) none
+        if shots and not didShots and IsFn(moho64ui_DeviceState) then
+            didShots = true
+            local cam = GetCamera('WorldCamera')
+            local function Most(seconds)
+                local most = 0
+                for i = 1, seconds * 10 do
+                    WaitSeconds(0.1)
+                    local ds = moho64ui_DeviceState()
+                    most = math.max(most, ds and ds.world and ds.world.projectileMarks or 0)
+                end
+                return most
+            end
+            cam:SnapTo({ shots.x, shots.y, shots.z }, { 0, 1.5, 0 }, 300)
+            local far = Most(3)
+            cam:SnapTo({ shots.x, shots.y, shots.z }, { 0, 1.0, 0 }, 60)
+            WaitSeconds(0.3)
+            local near = Most(2)
+            note('projectile marks: zoom 300 at most ' .. far .. ', zoom 60 at most ' .. near)
+            check('PR-06: shells in flight show their marks from far out', far > 0, true)
+            check('PR-06: and none close up (below the zoom of 128)', near, 0)
+        end
+        -- (batch 5, PR-05) a blip's range rings: hovered while on radar alone none, once seen its own
+        if blip and blip.step ~= blipDone then
+            local b = blip
+            blipDone = b.step
+            local cam = GetCamera('WorldCamera')
+            local view = import('/lua/ui/game/worldview.lua').viewLeft
+            cam:SnapTo({ b.x, b.y, b.z }, { 0, 1.0, 0 }, 50)
+            WaitSeconds(0.5)
+            local at = view:Project({ b.x, b.y, b.z })
+            moho64ui_MouseMove(at.x, at.y)
+            WaitSeconds(0.5)
+            local info = GetRolloverInfo()
+            -- (switched on in this same frame: the script guard of PR-05 cannot turn it off in between)
+            ConExecute('range_RenderHighlighted true')
+            ConExecute('range_RenderHighlightedAll true')
+            local rings, all = 0, 0
+            for _, r in moho64ui_RangeRings() or {} do
+                all = all + 1
+                if r.pass == 'highlighted' then rings = rings + 1 end
+            end
+            note(string.format('blip %s: hovered %s, rings of the unit under the mouse %d (all %d)', b.step,
+                tostring(info and info.blueprintId), rings, all))
+            if b.step == 'radar' then
+                check('PR-05: the hovered blip on radar alone reads as unknown', info and info.blueprintId, 'unknown')
+                check('PR-05: no range rings for a blip not identified', rings, 0)
+            else
+                check('PR-05: the enemy seen now reads as itself', info and info.blueprintId, 'uel0201')
+                check('PR-05: its range rings once seen', rings > 0, true)
+            end
+            blipSteps = blipSteps + 1
+        end
         if idle and not didIdle then
             didIdle = true
             WaitSeconds(1)
@@ -108,6 +246,9 @@ ForkThread(function()
     check('the placement case reached the interface', didPlace, reforged)
     check('the idle case reached the interface', didIdle, true)
     check('the wreck case reached the interface', didWreck, true)
+    check('the water case reached the interface', didWater, true)
+    check('the projectile marks case reached the interface', didShots, true)
+    check('both steps of the blip case reached the interface', blipSteps, 2)
     -- (batch 4, E20) the network statistics: a game with no network has the one local client, all 0
     check('moho64ui_NetworkStats exists', IsFn(moho64ui_NetworkStats), true)
     if IsFn(moho64ui_NetworkStats) then

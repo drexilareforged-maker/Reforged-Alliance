@@ -1328,6 +1328,9 @@ bool UserUnitFacts(lua_State* L, uint32_t id, std::string* blueprint, float posi
 // its toggles now (UnitStateView::scriptBits; false when not known): for range_rings.cpp (user_units.cpp).
 const UnitView* UserUnitView(lua_State* L, uint32_t id);
 bool UserUnitScriptBits(lua_State* L, uint32_t id, uint32_t* bits);
+// [b5blip] (engine batch 5, PR-05) what the focus army knows of that unit as of the last sync: ReconBitsOf's
+// (sim_view.h ReconBits; its own and its allies' units, and an observer's, everything); 0 when none.
+uint32_t UserUnitRecon(lua_State* L, uint32_t id);
 // Range rings (range_rings.cpp): SetOverlayFilter / SetOverlayFilters; the console variables
 // range_RenderSelected / range_RenderHighlighted / range_RenderBuild / range_Fill /
 // range_InnerThicknessCoeff / range_OuterThicknessCoeff / ren_Ranges (the name in upper case; false: not one

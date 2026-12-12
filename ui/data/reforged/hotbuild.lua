@@ -1,6 +1,6 @@
 -- Reforged's hotbuild keys (ours, 2026-12-02; the QoL list's "Hotbuild keys" and "keys on the build icons"; requested: the
 -- mass marker and build-icon key items). One key per family of buildings: with builders selected, the key starts placing the
--- family's lowest tier they can build; pressed again soon (the cycle's reset time), the next tier, and so on round. With
+-- family's highest tier they can build; pressed again soon (the cycle's reset time), the next tier down, and so on round. With
 -- factories selected, a unit family's key queues the family's lowest tier unit (5 with Shift), and pressed again the
 -- next. Every build icon shows its family's key in its corner (our hook of /lua/ui/game/construction.lua), as the
 -- order buttons show theirs.
@@ -27,8 +27,8 @@
 -- 'template': the player's saved build templates), their name, what is in them (categories, worked out when first
 -- asked: the interface's categories exist only once the game is up: pieces joined by ',', each piece's names all held;
 -- `no` takes out what holds any of its names; and/or `ids`, blueprints by name), and `key`, the key the Reforged (Alt)
--- preset gives them (hotkeys.lua; Alt and a letter, as at first). The order a press takes them in: the lowest tier
--- first, a unit family's heaviest of a tier first; `ordered`: the pieces' order before the tier; `high`: the highest
+-- preset gives them (hotkeys.lua; Alt and a letter, as at first). The order a press takes them in: a building
+-- family's highest tier first (2026-12-12), a unit family's lowest tier first, its heaviest of a tier first; `ordered`: the pieces' order before the tier; `high`: the highest
 -- tier first; `ids`: their order within a tier. `noUpgrade`: the family never upgrades the selected buildings (its key
 -- passes to the unit family or the order instead).
 Families = {
@@ -537,7 +537,7 @@ local function QueueTemplates(selection)
 end
 
 -- what the selection can build of a family, lowest tier first (a unit family: the heaviest of a tier first, which
--- is the tier's main unit; a building family: by blueprint, as at first); [hotbuild layout] `ordered`, `high`, `ids`
+-- is the tier's main unit; a building family: the highest tier first, by blueprint within a tier); [hotbuild layout] `ordered`, `high`, `ids`
 -- and `noUpgrade` as the families' list says. A template family: the templates (tables), not blueprints.
 function Choices(f, selection)
     if not f or not selection or not selection[1] then return {} end
@@ -581,7 +581,9 @@ function Choices(f, selection)
         end
         local ta, tb = Tier(a), Tier(b)
         if ta ~= tb then
-            if f.high then return ta > tb end
+            -- ([Q3-ui2] 2026-12-12, players' report PR-09) a structure family starts at the highest tier the builder can
+            -- build and the next press goes down (a tech 3 engineer's anti-air key: tech 3, then 2, then 1)
+            if f.high or f.kind == 'build' then return ta > tb end
             return ta < tb
         end
         if index then

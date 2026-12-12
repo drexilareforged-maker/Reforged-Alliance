@@ -304,9 +304,12 @@ local function Words(list)
 end
 
 -- the armies (from 1) this player commands now, the ones out of the game left out
+-- [camp] (2026-12-12, players' report PR-04) A teammate's army is taken over only in a network game: in a
+-- single-player session (a campaign operation, a skirmish) the one player's command source is given to every army
+-- by the session, which is no takeover, so none is listed there and the bar of army buttons never shows.
 function Commanded()
     local f = rawget(_G, 'moho64ui_CommandedArmies')
-    if not f or SessionIsReplay() then return {} end
+    if not f or SessionIsReplay() or not SessionIsMultiplayer() then return {} end
     local armies = (GetArmiesTable() or {}).armiesTable or {}
     local list = {}
     for _, army in f() or {} do
