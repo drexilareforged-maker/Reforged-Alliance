@@ -5562,6 +5562,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   const float shotZoom = 2.0f * camera.distance * std::tan(camera.fovY * 0.5f) *
                          std::max(1.0f, screenHeight_ > 0 ? static_cast<float>(screenWidth_) / static_cast<float>(screenHeight_) : 1.0f);
   const bool shotMarks = iconsOn && !camera.cinematic && !extraView && shotZoom >= strategicProjectileLod;
+  const float shotGlow = shotMarks ? ProjectileGlowNow() : 0.0f;  // [shotglow]
   for (const FrameProjectile& p : frame.projectiles) {
     if (!p.seen) continue;
     const Vec3 position{p.position[0], p.position[1], p.position[2]};
@@ -5570,7 +5571,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       const ShotIconKnown& mark = ShotIconOf(p.blueprint, frame.blueprints->size(), blueprint);
       if (mark.projectile) {
         if (mark.icon >= 0) {
-          if (projectileIcons) icons.AddShot(position, mark.icon, 0, 0xffffffffu);
+          if (projectileIcons) icons.AddShot(position, mark.icon, 0, 0xffffffffu, shotGlow);
         } else if (p.army != 0xff) {
           icons.AddShot(position, -1, mark.size, 0xff00ffffu);  // (0xAABBGGRR: the original's 0xffffff00 ARGB, yellow)
         }
@@ -7373,5 +7374,28 @@ const World::ShotIconKnown& World::ShotIconOf(uint32_t index, size_t count, cons
   const std::string name = bp["StrategicIconName"].StringOr("");
   if (!name.empty()) k.icon = icons.Picture(name);
   return k;
+}
+
+// [shotglow] (world.h)
+bool World::ShotMark(uint32_t index, size_t count, const std::string& blueprint, int* icon, float* size) {
+  const ShotIconKnown& k = ShotIconOf(index, count, blueprint);
+  *icon = k.icon;
+  *size = k.size;
+  return k.projectile;
+}
+
+// [shotglow] (world.h) The original's pulse (FA exe 0x868469..0x8684fd, READ 2026-12-12): a time kept from frame to frame
+// goes from 0 to UI_RenProjectileGlowPeriod (2 s; past it, 0 again); in the first half the alpha rises from
+// UI_RenProjectileGlowMin (0.01) to UI_RenProjectileGlowMax (0.15), in the second it falls back. Here the PC's steady
+// clock gives the time (the pulse goes on in a pause, as the original's frame time does); the halo's strength is the
+// alpha over the maximum (0.07 to 1), times projectileGlowStrength.
+float World::ProjectileGlowNow() const {
+  if (!projectileGlow || projectileGlowPeriod <= 0 || projectileGlowMax <= 0) return 0.0f;
+  const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+  const float t = static_cast<float>(std::fmod(now, static_cast<double>(projectileGlowPeriod)));
+  const float half = projectileGlowPeriod * 0.5f;
+  const float alpha = t > half ? projectileGlowMax + (projectileGlowMin - projectileGlowMax) * (t - half) / half
+                               : projectileGlowMin + (projectileGlowMax - projectileGlowMin) * t / half;
+  return std::clamp(alpha / projectileGlowMax, 0.0f, 1.0f) * projectileGlowStrength;
 }
 }  // namespace render

@@ -572,3 +572,35 @@ Q3Tests['engine 13 blip rings'] = function(T)
     WaitSeconds(5)
     T.clear({ radar, foe, scout })
 end
+
+-- (seventh shift, PR-19) a strategic missile of ours in flight onto an enemy anti-nuke that a scout of ours watches: the
+-- interface checks the pictures of their StrategicIconName (the nuke's radiation sign, the interceptor's), the halo on
+-- them. Sync.EngineNuke = {x, y, z} halfway; the commander takes no damage meanwhile. Named to run last: the launcher's
+-- next missile takes the army's energy, which the cases after it would miss.
+Q3Tests['engine 99 nuke marks'] = function(T)
+    local sx, sz = ScenarioInfo.size[1], ScenarioInfo.size[2]
+    local dx, dz = sx / 2 - T.origin[1], sz / 2 - T.origin[3]
+    local l = math.sqrt(dx * dx + dz * dz)
+    dx, dz = dx / l, dz / l
+    local cdr = ArmyBrains[T.army]:GetListOfUnits(categories.COMMAND, false)[1]
+    if cdr and cdr.SetCanTakeDamage then cdr:SetCanTakeDamage(false) end
+    local launcher = T.spawn('ueb2305', -20 * dx + 25 * dz, -20 * dz - 25 * dx)
+    local anti = T.spawn('ueb4302', 150 * dx, 150 * dz, T.enemy)
+    local scout = T.spawn('uel0101', 150 * dx + 6, 150 * dz + 6)
+    WaitTicks(5)
+    for _, u in { launcher, anti, scout } do
+        if u and u.SetCanTakeDamage then u:SetCanTakeDamage(false) end
+    end
+    if scout then IssueStop({ scout }) end
+    anti:GiveTacticalSiloAmmo(2)
+    launcher:GiveNukeSiloAmmo(1)
+    IssueNuke({ launcher }, T.pos(160 * dx, 160 * dz))
+    local q = T.pos(75 * dx, 75 * dz)
+    Sync.EngineNuke = { x = q[1], y = q[2], z = q[3] }
+    local fired = T.waitFor(function() return launcher:GetNukeSiloAmmoCount() == 0 end, 40)
+    local caught = T.waitFor(function() return anti:GetTacticalSiloAmmoCount() < 2 end, 60)
+    T.note('nuke marks case: launched ' .. tostring(fired) .. ', interceptor launched ' .. tostring(caught))
+    WaitSeconds(12)
+    T.clear({ launcher, anti, scout })
+    if cdr and cdr.SetCanTakeDamage and not T.gone(cdr) then cdr:SetCanTakeDamage(true) end
+end

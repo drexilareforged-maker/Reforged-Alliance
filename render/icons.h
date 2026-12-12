@@ -116,8 +116,16 @@ class StrategicIcons {
   // over the picture (its world view's projectile icons, FA exe 0x867d90, READ 2026-12-12): `icon` >= 0 (Picture) that
   // picture at its own size, in its own colours; -1 a filled square `size` symbol pixels across in `color` (0xAABBGGRR).
   // Drawn over the symbols and the bars, whether the symbols are shown or not. Cleared by Begin.
-  void AddShot(Vec3 position, int icon, float size, uint32_t color);
+  // [shotglow] (PR-19) a picture's `icon` is drawn in its own colours (the original's PrimBatcherPS: the texture times
+  // white); `glow` > 0: the original's pulsing glow on it (UI_RenProjectileGlow), here a soft halo of the picture's own
+  // colours under it at that strength (0..1).
+  void AddShot(Vec3 position, int icon, float size, uint32_t color, float glow = 0);
   int shotsDrawn = 0;  // [shoticons] (tests) the projectile marks in the last Draw
+  int shotPictures = 0, shotGlows = 0;  // [shotglow] (tests) of them, the pictures and the halos drawn in the last Draw
+  // [shotglow] (PR-19, the minimap) a projectile's mark drawn into plain pixels (0xAARRGGBB rows from the top), its middle
+  // at (x, y) as Blit's: `icon` >= 0 that picture at its own size in its own colours, -1 a square `size` pixels across
+  // in `color` (0xAABBGGRR, as AddShot's).
+  void BlitShot(int icon, float size, uint32_t color, int x, int y, uint32_t* pixels, int width, int height) const;
   // The same symbol drawn into plain pixels (0xAARRGGBB rows from the top, `width` x `height`), its
   // middle at (x, y): for pictures made without the graphics card (a minimap).
   void Blit(const Kind* kind, Vec3 color, bool selected, int x, int y, uint32_t* pixels, int width, int height, bool blip = false, bool known = false) const;
@@ -189,7 +197,12 @@ class StrategicIcons {
     int icon;
     float size;
     uint32_t color;
+    float glow;  // [shotglow] the halo's strength (0: none) and the halo's picture
+    int halo;
   };
+  // [shotglow] each picture's halo (made once from it: GlowOf), -1 where none could be made
+  std::unordered_map<int, int> glowOf_;
+  int GlowOf(int icon);
   std::vector<Shot> shots_;
   // [supcom-fork] (Add's, AddBar's and AddMark's own: what each lists, in `out`; false: nothing, as they list nothing)
   bool MakeListed(Listed* out, const Kind* kind, Vec3 position, Vec3 color, bool selected, bool blip, bool known) const;

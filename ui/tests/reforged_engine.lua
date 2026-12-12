@@ -28,6 +28,7 @@ ForkThread(function()
     local pausedBy, resumedBy = nil, nil
     local water, didWater = nil, false
     local shots, didShots = nil, false
+    local nuke, didNuke = nil, false
     local blip, blipDone, blipSteps = nil, nil, 0
     local onSync = OnSync
     OnSync = function()
@@ -39,6 +40,7 @@ ForkThread(function()
         if Sync.EngineWreck then wreck = Sync.EngineWreck end
         if Sync.EngineWater then water = Sync.EngineWater end
         if Sync.EngineShots then shots = Sync.EngineShots end
+        if Sync.EngineNuke then nuke = Sync.EngineNuke end
         if Sync.EngineBlip then blip = Sync.EngineBlip end
         if Sync.PausedBy then pausedBy = Sync.PausedBy end
         if Sync.ResumedBy then resumedBy = Sync.ResumedBy end
@@ -193,6 +195,35 @@ ForkThread(function()
             check('PR-06: shells in flight show their marks from far out', far > 0, true)
             check('PR-06: and none close up (below the zoom of 128)', near, 0)
         end
+        -- (seventh shift, PR-19) a strategic missile and an interceptor from far out: their pictures, the halo, the minimap
+        if nuke and not didNuke and IsFn(moho64ui_DeviceState) then
+            didNuke = true
+            pcall(function()
+                local mm = import('/lua/ui/game/minimap.lua')
+                if not mm.GetMinimapState() then mm.ToggleMinimap() end
+            end)
+            local cam = GetCamera('WorldCamera')
+            cam:SnapTo({ nuke.x, nuke.y, nuke.z }, { 0, 1.5, 0 }, 400)
+            local pics, glows, mini, both, marks = 0, 0, 0, 0, 0
+            for i = 1, 400 do
+                WaitSeconds(0.1)
+                local w = (moho64ui_DeviceState() or {}).world or {}
+                pics = math.max(pics, w.projectilePictures or 0)
+                glows = math.max(glows, w.projectileGlows or 0)
+                mini = math.max(mini, w.minimapProjectileMarks or 0)
+                marks = math.max(marks, w.projectileMarks or 0)
+                if (w.projectilePictures or 0) >= 2 then both = both + 1 end
+                if both >= 3 and i > 50 then break end
+            end
+            note('nuke marks: at most ' .. pics .. ' picture(s), ' .. glows .. ' halo(s), ' .. marks .. ' mark(s), ' .. mini ..
+                ' on the minimap; ' .. both .. ' sample(s) with two pictures')
+            check('PR-19: a strategic missile in flight shows its picture from far out', pics >= 1, true)
+            check('PR-19: and the interceptor its own at the same time', both > 0, true)
+            check('PR-19: the pictures glow', glows >= 1, true)
+            -- (the minimap is drawn only with the interface: a run without a window draws none, so this is told, not
+            -- checked; the hidden picture runs of D:\sc64-build\engine\pr19 show it)
+            note('PR-19: marks on the minimap in this run (none without a window): ' .. mini)
+        end
         -- (batch 5, PR-05) a blip's range rings: hovered while on radar alone none, once seen its own
         if blip and blip.step ~= blipDone then
             local b = blip
@@ -248,6 +279,7 @@ ForkThread(function()
     check('the wreck case reached the interface', didWreck, true)
     check('the water case reached the interface', didWater, true)
     check('the projectile marks case reached the interface', didShots, true)
+    check('the nuke marks case reached the interface', didNuke, true)
     check('both steps of the blip case reached the interface', blipSteps, 2)
     -- (batch 4, E20) the network statistics: a game with no network has the one local client, all 0
     check('moho64ui_NetworkStats exists', IsFn(moho64ui_NetworkStats), true)

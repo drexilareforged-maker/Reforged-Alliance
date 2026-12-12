@@ -470,6 +470,17 @@ class World {
   // (projectileIcons: UI_RenProjectileIcons, on). Left out: the named pictures' pulsing glow (UI_RenProjectileGlow).
   bool projectileIcons = true;
   float strategicProjectileLod = 128;
+  // [shotglow] (PR-19) the named pictures' pulsing glow (UI_RenProjectileGlow, on; UI_RenProjectileGlowMin 0.01,
+  // UI_RenProjectileGlowMax 0.15, UI_RenProjectileGlowPeriod 2 s: the original's values), drawn as a halo of the picture
+  // (icons.h AddShot) at ProjectileGlowNow's strength; projectileGlowStrength (ours) its strength at the pulse's top.
+  bool projectileGlow = true;
+  float projectileGlowMin = 0.01f, projectileGlowMax = 0.15f, projectileGlowPeriod = 2.0f, projectileGlowStrength = 0.8f;
+  float ProjectileGlowNow() const;
+  // [shotglow] (the minimap: world_picture.cpp) a frame blueprint's projectile mark, as the world view draws it: false
+  // when it is no PROJECTILE; `icon` its StrategicIconName picture (-1: the square), `size` the square's
+  // (Display.StrategicIconSize)
+  bool ShotMark(uint32_t index, size_t count, const std::string& blueprint, int* icon, float* size);
+  int minimapShotMarks = 0;  // [shotglow] (tests) the projectile marks on the minimap's last picture
   // The world beyond the map's edge (modern look): land and sea go on past the edge, a shade
   // dimmer, and are lost in the distance, so the map lies in a world and not on a tray. Nothing
   // is out there for the game: no unit goes there. `borders` (the original's frame of machinery)

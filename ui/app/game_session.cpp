@@ -5177,6 +5177,9 @@ void GameSession::PushDeviceState(lua_State* L) {
     num("commanderHighlight", w->icons.commanderHighlight);  // [cmdring] (tests) the world's, and its rings in the last frame
     num("commanderRings", w->icons.ringsDrawn);
     num("projectileMarks", w->icons.shotsDrawn);  // [shoticons] (tests) the projectiles' marks in the last frame
+    num("projectilePictures", w->icons.shotPictures);  // [shotglow] (tests) of them the pictures, their halos, and the
+    num("projectileGlows", w->icons.shotGlows);        // marks on the minimap's last picture
+    num("minimapProjectileMarks", w->minimapShotMarks);
     num("bloomIntensity", w->bloomIntensity);
     num("sharpen", w->post.sharpen);
     num("hazeMist", w->hazeMist);

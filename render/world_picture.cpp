@@ -2649,6 +2649,26 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
       w.icons.Blit(kind, color, w.selected.count(u.id) != 0, static_cast<int>(x), static_cast<int>(y), m.mapPixels.data(), width, height, u.Blip() && !remembered, u.SeenBefore());
     }
   }
+  // [shotglow] (PR-19) the projectiles' marks over the icons, as on the world view from far out (world.h
+  // strategicProjectileLod: the minimap's zoom always is): the original draws them in every world view, the minimap's
+  // too (FA exe 0x8749e0: after the resources and the strategic icons, 0x867d90 for any view; its option
+  // UI_forceWeaponsToYellow, "Force all minimap weapon fire to yellow"). A seen PROJECTILE: its StrategicIconName
+  // picture at its own size, or for one of an army a yellow square of Display.StrategicIconSize pixels, at its place
+  // rounded down to the pixel. The pulsing glow is the world view's only here.
+  w.minimapShotMarks = 0;
+  if (m.frame.blueprints) {
+    for (const FrameProjectile& p : m.frame.projectiles) {
+      if (!p.seen || w.OutsidePlayable(p.position[0], p.position[2])) continue;
+      int icon = -1;
+      float size = 1;
+      if (!w.ShotMark(p.blueprint, m.frame.blueprints->size(), (*m.frame.blueprints)[p.blueprint], &icon, &size)) continue;
+      if (icon >= 0 ? !w.projectileIcons : p.army == 0xff) continue;
+      float x, y;
+      if (!MinimapProject({p.position[0], p.position[1], p.position[2]}, &x, &y)) continue;
+      w.icons.BlitShot(icon, size, 0xff00ffffu, static_cast<int>(std::floor(x)), static_cast<int>(std::floor(y)), m.mapPixels.data(), width, height);
+      ++w.minimapShotMarks;
+    }
+  }
   return m.mapPixels;
 }
 

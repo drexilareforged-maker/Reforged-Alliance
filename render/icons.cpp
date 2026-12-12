@@ -36,31 +36,37 @@ VOut VS(VIn i) {
   o.color = i.color;
   return o;
 }
-float4 Tinted(float4 c, float3 army) {
+float4 Tinted(float4 c, float3 army, bool plain) {
   float3 d = c.rgb - 0.5;
-  if (dot(d, d) < 0.25) c.rgb = army;
+  if (plain) c.rgb *= army;  // [shotglow] (the texture times the colour)
+  else if (dot(d, d) < 0.25) c.rgb = army;
   return c;
 }
 float4 PS(VOut i) : SV_Target {
+  // [shotglow] (PR-19) a projectile's picture comes with its texture place moved 2 along u: drawn in its own colours, as
+  // the original draws it (primbatcher.fx PrimBatcherPS: the texture times white), not by the grey rule below
+  const bool plain = i.uv.x >= 1.5;
+  const float2 uv = plain ? i.uv - float2(2, 0) : i.uv;
+  const float3 army = i.color.rgb;
   // [iconsize] (2026-12-10) How many screen pixels a symbol pixel takes here, each way (the quads lie on whole pixels).
   // A whole number (100% on 1080 or 2160 lines, 200%, ...), or a bar (one texel: no change across it): the symbol's
   // pixel under the screen pixel's middle, as before, bit for bit. Otherwise sharp scaling: each symbol pixel a flat
   // square, the screen pixel on the seam between two of them a blend of both by how much of it each covers (their
   // colours tinted first, by their alpha), so no symbol pixel is a screen pixel wider than its neighbour.
-  float2 t = i.uv * ATLAS_SIZE;
+  float2 t = uv * ATLAS_SIZE;
   float2 span = fwidth(t);
   float2 k = 1.0 / max(span, 1e-6);
   float4 c;
   if (any(span <= 1e-6) || all(abs(k - round(k)) < 0.01)) {
-    c = Tinted(symbols.SampleLevel(samplerPointClamp, i.uv, 0), i.color.rgb);
+    c = Tinted(symbols.SampleLevel(samplerPointClamp, uv, 0), army, plain);
   } else {
     float2 seam = floor(t + 0.5);
     float2 s = seam + clamp((t - seam) * k, -0.5, 0.5) - 0.5;  // (texel middles at whole numbers)
     float2 a = floor(s);
     float2 f = s - a;
     int2 n = int2(a);
-    float4 c00 = Tinted(symbols.Load(int3(n, 0)), i.color.rgb), c10 = Tinted(symbols.Load(int3(n + int2(1, 0), 0)), i.color.rgb);
-    float4 c01 = Tinted(symbols.Load(int3(n + int2(0, 1), 0)), i.color.rgb), c11 = Tinted(symbols.Load(int3(n + int2(1, 1), 0)), i.color.rgb);
+    float4 c00 = Tinted(symbols.Load(int3(n, 0)), army, plain), c10 = Tinted(symbols.Load(int3(n + int2(1, 0), 0)), army, plain);
+    float4 c01 = Tinted(symbols.Load(int3(n + int2(0, 1), 0)), army, plain), c11 = Tinted(symbols.Load(int3(n + int2(1, 1), 0)), army, plain);
     float4 sum = float4(c00.rgb * c00.a, c00.a) * (1 - f.x) * (1 - f.y) + float4(c10.rgb * c10.a, c10.a) * f.x * (1 - f.y) +
                  float4(c01.rgb * c01.a, c01.a) * (1 - f.x) * f.y + float4(c11.rgb * c11.a, c11.a) * f.x * f.y;
     c = float4(sum.a > 0 ? sum.rgb / sum.a : float3(0, 0, 0), sum.a);
@@ -455,11 +461,85 @@ void StrategicIcons::AddUnder(int icon, Vec3 position, float alpha) {
 
 // [shoticons] (icons.h) Kept at the screen's place of the projectile, rounded down to a whole pixel as the original does
 // (0x8682dd: its projected x and y floored, the quad round them).
-void StrategicIcons::AddShot(Vec3 position, int icon, float size, uint32_t color) {
+void StrategicIcons::AddShot(Vec3 position, int icon, float size, uint32_t color, float glow) {
   float x, y;
   if (!OnScreen(position, &x, &y)) return;
   if (x < -40 || y < -40 || x > static_cast<float>(view_.width) + 40 || y > static_cast<float>(view_.height) + 40) return;
-  shots_.push_back({std::floor(x), std::floor(y), icon, size, color});
+  // ([shotglow] the halo made here, before Draw lays the symbols' texture on the card)
+  const int halo = icon >= 0 && glow > 0 ? GlowOf(icon) : -1;
+  shots_.push_back({std::floor(x), std::floor(y), icon, size, color, halo >= 0 ? glow : 0.0f, halo});
+}
+
+// [shotglow] (icons.h) A picture's halo, made once: the picture with a border of a third of its size (3 pixels at least)
+// each side, blurred (four box passes, colours weighed by their alpha), its alpha doubled so the glow reads round the
+// picture's edge, in the picture's own colours. OURS, INFERRED: the original writes its pulsing alpha into the frame's
+// alpha (primbatcher.fx TCommandGlow, AlphaBlend_Disable_Write_A), where its bloom pass makes the glow; this stands in.
+int StrategicIcons::GlowOf(int icon) {
+  if (icon < 0 || static_cast<size_t>(icon) >= rects_.size()) return -1;
+  auto known = glowOf_.find(icon);
+  if (known != glowOf_.end()) return known->second;
+  const Rect r = rects_[static_cast<size_t>(icon)];
+  const int pad = std::max(3, std::max(r.width, r.height) / 3);
+  const int w = r.width + 2 * pad, h = r.height + 2 * pad;
+  std::vector<float> premul(static_cast<size_t>(w) * static_cast<size_t>(h) * 4, 0.0f), next(premul.size());
+  for (int y = 0; y < r.height; ++y)
+    for (int x = 0; x < r.width; ++x) {
+      const uint8_t* s = &atlasPixels_[(static_cast<size_t>(r.y + y) * kAtlasSize + static_cast<size_t>(r.x + x)) * 4];
+      float* d = &premul[(static_cast<size_t>(y + pad) * static_cast<size_t>(w) + static_cast<size_t>(x + pad)) * 4];
+      const float a = static_cast<float>(s[3]) / 255.0f;
+      for (int c = 0; c < 3; ++c) d[c] = static_cast<float>(s[c]) / 255.0f * a;
+      d[3] = a;
+    }
+  const int radius = std::max(1, pad / 2);
+  for (int pass = 0; pass < 4; ++pass) {  // (across, down, across, down)
+    const bool across = (pass & 1) == 0;
+    for (int y = 0; y < h; ++y)
+      for (int x = 0; x < w; ++x) {
+        float sum[4] = {0, 0, 0, 0};
+        for (int k = -radius; k <= radius; ++k) {
+          const int qx = across ? x + k : x, qy = across ? y : y + k;
+          if (qx < 0 || qy < 0 || qx >= w || qy >= h) continue;
+          const float* s = &premul[(static_cast<size_t>(qy) * static_cast<size_t>(w) + static_cast<size_t>(qx)) * 4];
+          for (int c = 0; c < 4; ++c) sum[c] += s[c];
+        }
+        float* d = &next[(static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4];
+        for (int c = 0; c < 4; ++c) d[c] = sum[c] / static_cast<float>(2 * radius + 1);
+      }
+    premul.swap(next);
+  }
+  std::vector<uint8_t> out(static_cast<size_t>(w) * static_cast<size_t>(h) * 4, 0);
+  for (size_t i = 0; i < out.size(); i += 4) {
+    const float a = premul[i + 3];
+    if (a <= 1e-4f) continue;
+    for (size_t c = 0; c < 3; ++c) out[i + c] = static_cast<uint8_t>(std::clamp(premul[i + c] / a, 0.0f, 1.0f) * 255.0f + 0.5f);
+    out[i + 3] = static_cast<uint8_t>(std::clamp(a * 2.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
+  }
+  const int index = Place("projectile glow " + std::to_string(icon), out.data(), w, h);
+  glowOf_.emplace(icon, index);
+  return index;
+}
+
+void StrategicIcons::BlitShot(int icon, float size, uint32_t color, int cx, int cy, uint32_t* pixels, int width, int height) const {
+  auto put = [&](int px, int py, uint32_t r, uint32_t g, uint32_t b, uint32_t a) {
+    if (px < 0 || py < 0 || px >= width || py >= height || a == 0) return;
+    uint32_t& to = pixels[static_cast<size_t>(py) * static_cast<size_t>(width) + static_cast<size_t>(px)];
+    const uint32_t ia = 255 - a;
+    to = 0xff000000u | ((r * a + ((to >> 16) & 0xff) * ia) / 255) << 16 | ((g * a + ((to >> 8) & 0xff) * ia) / 255) << 8 | ((b * a + (to & 0xff) * ia) / 255);
+  };
+  if (icon < 0) {  // (a square `size` pixels across round the pixel, as AddShot's; at least one pixel)
+    const int wide = std::max(1, static_cast<int>(std::lround(size)));
+    const int x0 = cx - wide / 2, y0 = cy - wide / 2;
+    for (int y = y0; y < y0 + wide; ++y)
+      for (int x = x0; x < x0 + wide; ++x) put(x, y, color & 0xff, (color >> 8) & 0xff, (color >> 16) & 0xff, color >> 24);
+    return;
+  }
+  if (static_cast<size_t>(icon) >= rects_.size()) return;
+  const Rect& r = rects_[static_cast<size_t>(icon)];
+  for (int y = 0; y < r.height; ++y)
+    for (int x = 0; x < r.width; ++x) {
+      const uint8_t* s = &atlasPixels_[(static_cast<size_t>(r.y + y) * kAtlasSize + static_cast<size_t>(r.x + x)) * 4];
+      put(cx - r.width / 2 + x, cy - r.height / 2 + y, s[0], s[1], s[2], s[3]);
+    }
 }
 
 // [supcom-fork] (Add's body as it was: what it lists made in `out`, for Add and AddTo, icons.h)
@@ -517,6 +597,7 @@ void StrategicIcons::Draw() {
   drawn = static_cast<int>(listed_.size());
   ringsDrawn = 0;
   shotsDrawn = static_cast<int>(shots_.size());  // [shoticons]
+  shotPictures = shotGlows = 0;  // [shotglow]
   if (listed_.empty() && bars_.empty() && marks_.empty() && under_.empty() && shots_.empty()) return;
   if (atlasChanged_) {  // symbols were added: the texture is made anew (a game uses a few dozen, early on)
     if (atlas_) device_->Destroy(atlas_);
@@ -585,6 +666,16 @@ void StrategicIcons::Draw() {
   // [shoticons] the projectiles' marks, over everything: the original's square of StrategicIconSize pixels (half of it
   // each side of the projectile's pixel) or its StrategicIconName picture at the picture's size; here both at the
   // symbols' scale (pixel_: the screen's size times the player's icon size), as every symbol is, whole pixels across
+  // [shotglow] (PR-19) a picture in its own colours (its texture place 2 along u: the shader's plain path), its halo under it
+  auto picture = [&](int icon, float x, float y, uint32_t color) {
+    const Rect& r = rects_[static_cast<size_t>(icon)];
+    const float wide = std::max(1.0f, std::round(static_cast<float>(r.width) * pixel_)), high = std::max(1.0f, std::round(static_cast<float>(r.height) * pixel_));
+    const float x0 = std::floor(x - wide * 0.5f + 0.5f), y0 = std::floor(y - high * 0.5f + 0.5f);
+    const float u0 = static_cast<float>(r.x) * texel + 2, v0 = static_cast<float>(r.y) * texel;
+    const float u1 = static_cast<float>(r.x + r.width) * texel + 2, v1 = static_cast<float>(r.y + r.height) * texel;
+    const Vertex a{x0, y0, u0, v0, color}, b{x0 + wide, y0, u1, v0, color}, c{x0 + wide, y0 + high, u1, v1, color}, d{x0, y0 + high, u0, v1, color};
+    for (const Vertex& v : {a, b, c, a, c, d}) vertices_.push_back(v);
+  };
   for (const Shot& s : shots_) {
     if (s.icon < 0) {
       const float wide = std::max(1.0f, std::round(s.size * pixel_));
@@ -592,13 +683,12 @@ void StrategicIcons::Draw() {
       rect(x0, y0, x0 + wide, y0 + wide, s.color);
       continue;
     }
-    const Rect& r = rects_[static_cast<size_t>(s.icon)];
-    const float wide = std::max(1.0f, std::round(static_cast<float>(r.width) * pixel_)), high = std::max(1.0f, std::round(static_cast<float>(r.height) * pixel_));
-    const float x0 = std::floor(s.x - wide * 0.5f + 0.5f), y0 = std::floor(s.y - high * 0.5f + 0.5f);
-    const float u0 = static_cast<float>(r.x) * texel, v0 = static_cast<float>(r.y) * texel;
-    const float u1 = static_cast<float>(r.x + r.width) * texel, v1 = static_cast<float>(r.y + r.height) * texel;
-    const Vertex a{x0, y0, u0, v0, s.color}, b{x0 + wide, y0, u1, v0, s.color}, c{x0 + wide, y0 + high, u1, v1, s.color}, d{x0, y0 + high, u0, v1, s.color};
-    for (const Vertex& v : {a, b, c, a, c, d}) vertices_.push_back(v);
+    if (s.glow > 0 && s.halo >= 0) {
+      picture(s.halo, s.x, s.y, (static_cast<uint32_t>(std::clamp(s.glow, 0.0f, 1.0f) * 255.0f + 0.5f) << 24) | 0xffffffu);
+      ++shotGlows;
+    }
+    picture(s.icon, s.x, s.y, s.color);
+    ++shotPictures;
   }
   device_->SetPipeline(pipeline_);
   device_->SetConstants(0, &view_.constants, sizeof view_.constants);
