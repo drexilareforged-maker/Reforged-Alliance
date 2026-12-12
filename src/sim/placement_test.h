@@ -16,6 +16,8 @@
 //   bool LiveStructureSkirtOverlaps(R)      0x57cda3..0x57cf9f with relation 3 (every army's units count)
 //   bool ObstructingPropIn(x0, z0, x1, z1)  [engine] a prop of OBSTRUCTSBUILDING meets the footprint [x0, x1) x [z0, z1)
 //                                 (its collision shape against the footprint's box); always false in a Vanilla game
+//     (batch 2: + rebuild, cx, cz) a wreck whose AssociatedBP is in `rebuild` lying on the site centre (cx, cz) is no
+//                                 obstruction (the rebuild exception, F-sim-305)
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -248,7 +250,9 @@ bool LocationIsFree(W& w, const NamedFootprint& fp, const D& d, float x, float z
   // blueprint has OBSTRUCTSBUILDING ("blocks building on its spot") on the footprint refuses the site. Both worlds
   // answer false in a Vanilla game, so the original's test is unchanged there. (A build order given all the same, by
   // a script, still clears the site by reclaim first: sim/build.cpp FindSiteProp, the original engine's way.)
-  return !w.ObstructingPropIn(ox, oz, ox + fp.sizeX, oz + fp.sizeZ);
+  // (batch 2, E12, F-sim-305: except the wreck the structure is rebuilt on, lying on the snapped site's centre)
+  return !w.ObstructingPropIn(ox, oz, ox + fp.sizeX, oz + fp.sizeZ, d.rebuildWrecks, ox + fp.sizeX * 0.5f,
+                              oz + fp.sizeZ * 0.5f);
 }
 
 // CAiBrain::CanBuildStructureAt 0x57cbb0 with relation 3 (sim/build.cpp CanBuildStructureAt).

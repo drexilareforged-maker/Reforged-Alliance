@@ -86,7 +86,7 @@ Q3Tests['props 1 placement over props'] = function(T)
         return w ~= nil
     end, 8)
     WaitTicks(10)
-    -- (sim.md wants a wreck to refuse it; the engine's placement test lets it stand there in both modes: engine batch)
+    -- (a unit's wreck is the default wreck blueprint, which carries no OBSTRUCTSBUILDING in the table: it does not refuse; the engine's own wreck test, reforged_engine_sim, gives the category to every wreck blueprint)
     T.note('a wreck refuses a structure (10 ticks after it was made): ' .. tostring(not Try('wreck', w)))
     -- an engineer starts a power generator on a prop: a single tree (none of the categories) goes in Reforged; a tree
     -- group or rock with OBSTRUCTSBUILDING (or the balance's earlier REFORGEDBLOCKSBUILD) is not crushed by the start

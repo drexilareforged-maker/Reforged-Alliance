@@ -153,11 +153,11 @@ ForkThread(function()
     local fake = {}
     fake[me] = 'CLN'
     fake[ally] = ' [a]b c '
-    fake[enemy] = '123456789012'
+    fake[enemy] = '12345678901'
     hud.State.clanTags = fake
     check("the tag as given", hud.ClanTagOf(me), 'CLN')
     check("brackets and edge spaces cleaned", hud.ClanTagOf(ally), 'ab c')
-    check("at most 8 long", hud.ClanTagOf(enemy), '12345678')
+    check("at most 6 bytes long", hud.ClanTagOf(enemy), '123456')
     check("no tag for a name with none", hud.ClanTagOf('Nobody'), nil)
     fake[me] = '[]'
     check("a tag that is nothing but brackets is none", hud.ClanTagOf(me), nil)
@@ -228,7 +228,7 @@ ForkThread(function()
     G.SessionSendChatMessage = function(msg) table.insert(sent, msg) end
     local chatModule = import('/lua/ui/game/taunt.lua')
     if vanilla then
-        check("Vanilla: the table is the game's (nothing merged)", taunts.Live, nil)
+        check("Vanilla: the table is the game's (nothing merged)", rawget(taunts, 'Live'), nil)
         check("Vanilla: /64 is a taunt", chatModule.CheckForAndHandleTaunt('/64'), true)
         check("Vanilla: /64 is sent", table.getn(sent), 1)
         chatModule.CheckForAndHandleTaunt('/65')

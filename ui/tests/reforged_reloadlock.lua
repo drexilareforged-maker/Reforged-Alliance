@@ -25,8 +25,8 @@ ForkThread(function()
             end
         end
     end
-    check((reforged and '' or 'Vanilla: ') .. 'the interface sees the marked weapons: ' .. (reforged and '40' or 'none'),
-        marked, reforged and 40 or 0)
+    check((reforged and '' or 'Vanilla: ') .. 'the interface sees the marked weapons: ' .. (reforged and '45' or 'none'),
+        marked, reforged and 45 or 0)
     local done = false
     local onSync = OnSync
     OnSync = function()

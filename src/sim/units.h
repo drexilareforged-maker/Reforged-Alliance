@@ -96,6 +96,9 @@ struct UnitBpData {
   float capCost = 1;
   float initialRallyX = 0, initialRallyZ = 0;
   bool hasBuilder = false;          // it can build (non-empty BuildableCategory)
+  // [engine] (2026-12-12, builder engine; F-sim-305/320) the wrecks it is rebuilt on (their AssociatedBP): its own id
+  // and Economy.RebuildBonusIds. Read by a Reforged game's placement test only (sim/build.cpp ObstructingPropIn).
+  std::vector<std::string> rebuildWrecks;
 };
 const UnitBpData& GetUnitBpData(lua_State* L, const BlueprintInfo& bp);
 // While one lives, a host's view is reading (sim/sim_view.cpp BuildSiteOf): GetUnitBpData reads a blueprint the sim
@@ -313,6 +316,9 @@ class Unit : public Entity {
   uint32_t guardedId = 0;               // unit+0x4e0 (SetGuardedUnit only)
   std::vector<uint32_t> guarders;
   int capturers = 0;               // u+0x690: capture tasks at work on this unit
+  // [engine] (2026-12-12, builder engine, batch 2; E13, F-sim-303) a Reforged game: the highest capture progress
+  // (a fraction) among its capturers; 0 again when the last one leaves (sim/build.cpp CaptureStep)
+  float capShared = 0;
   // u+0x560: the unit occupies ground (Unit::Unit 0x6a5f71 after ExecuteOccupyGround; cleared by ReleaseOccupyGround
   // 0x6a7b81 and by a finished upgrade's dtor 0x5f8581 on the old unit). Unit::OnDestroy frees the o-grid reservation
   // only while it is set (0x6a8905).

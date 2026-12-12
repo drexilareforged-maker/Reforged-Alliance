@@ -112,14 +112,15 @@ do
         Hit(t2, 1, 'Force')
         WaitTicks(1)
         T.check('a knocked tree lets things pass', not t2:BeenDestroyed() and t2:OnCollisionCheck(cdr), false)
-        local before = Burning()
+        -- (the trees of this group are looked at one by one: the count of all burning trees also moves with trees the
+        --  other armies set alight on the map)
         for i = 1, 60 do Hit(t2, 1, 'Fire') WaitTicks(1) end
-        T.check('a fallen tree does not burn', Burning() == before, true)
+        T.check('a fallen tree does not burn', t2.ReforgedBurning == nil, true)
         -- fire: a standing tree catches, a tank beside it loses nothing
         local lit = false
         for i = 1, 400 do
             Hit(t3, 1, 'Fire') WaitTicks(1)
-            if Burning() > before then lit = true break end
+            if t3.ReforgedBurning then lit = true break end
         end
         T.check('fire sets a standing tree burning', lit, true)
         local tx, ty, tz = t3:GetPositionXYZ()

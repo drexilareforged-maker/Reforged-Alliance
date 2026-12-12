@@ -170,3 +170,266 @@ do
         T.clear({ fb, f })
     end
 end
+
+-- Engine batch 2 (builder engine, 2026-12-12): E12 the wreck rebuild exception, E14 the energy storage floor, E13
+-- captors share their progress, E15 the aim point follows a unit's own box. Same kit; same runner.
+do
+    local function HasCat(p, name)
+        for _, c in p:GetBlueprint().Categories or {} do
+            if c == name then return true end
+        end
+        return false
+    end
+    local function Feed(army, ticks)
+        local brain = ArmyBrains[army]
+        brain:GiveStorage('ENERGY', 50000)
+        ForkThread(function()
+            for i = 1, ticks do
+                brain:GiveResource('ENERGY', 50000)
+                brain:GiveResource('MASS', 5000)
+                WaitTicks(1)
+            end
+        end)
+    end
+
+    -- E12: a wreck (OBSTRUCTSBUILDING by the test rules, as bal's rows will give it) refuses a structure, except the
+    -- one it is the wreck of, centred on it; that rebuild keeps the wreck (no reclaim) and starts
+    Q3Tests['engine 6 wreck rebuild'] = function(T)
+        local brain = ArmyBrains[T.army]
+        local site = nil
+        for _, d in { { 24, -24 }, { -24, -24 }, { 24, 24 }, { 0, -30 }, { 30, 0 }, { -30, 0 } } do
+            if brain:CanBuildStructureAt('ueb0101', T.pos(d[1], d[2])) then site = d break end
+        end
+        T.check('a free site for a land factory', site ~= nil, true)
+        if not site then return end
+        -- (on a snapped site, as every structure an engineer builds stands: the footprint on whole cells)
+        local fp = __blueprints['ueb0101'].Footprint or {}
+        local sx, sz = fp.SizeX or 1, fp.SizeZ or 1
+        local cx = math.floor(T.origin[1] + site[1] - sx / 2 + 0.5) + sx / 2
+        local cz = math.floor(T.origin[3] + site[2] - sz / 2 + 0.5) + sz / 2
+        local g = CreateUnitHPR('ueb0101', T.army, cx, GetTerrainHeight(cx, cz), cz, 0, 0, 0)
+        WaitTicks(2)
+        local at = g:GetPosition()
+        at = { at[1], at[2], at[3] }
+        g:Kill(nil, 'Normal', 0)
+        T.waitFor(function() return g:BeenDestroyed() end, 10)
+        WaitTicks(2)
+        local w = nil
+        for _, e in GetReclaimablesInRect(at[1] - 1, at[3] - 1, at[1] + 1, at[3] + 1) or {} do
+            if IsProp(e) and not e:BeenDestroyed() and type(e.AssociatedBP) == 'string' and string.lower(e.AssociatedBP) == 'ueb0101' then
+                w = e
+                break
+            end
+        end
+        T.check('the factory left a wreck', w ~= nil, true)
+        if not w then return end
+        local wp = w:GetPosition()
+        T.note(string.format('wreck %s at %.2f, %.2f (site %.2f, %.2f), OBSTRUCTSBUILDING %s', tostring(w:GetBlueprint().BlueprintId),
+            wp[1], wp[3], at[1], at[3], tostring(HasCat(w, 'OBSTRUCTSBUILDING'))))
+        if T.reforged then T.check('Reforged (test rules): the wreck has OBSTRUCTSBUILDING', HasCat(w, 'OBSTRUCTSBUILDING'), true) end
+        local off = { at[1] + 1, at[2], at[3] }
+        local same = brain:CanBuildStructureAt('ueb0101', at)
+        local aside = brain:CanBuildStructureAt('ueb0101', off)
+        local other = brain:CanBuildStructureAt('ueb1101', at)
+        T.note('on its own wreck ' .. tostring(same) .. ', one aside ' .. tostring(aside) .. ', another structure ' .. tostring(other))
+        if T.reforged then
+            T.check('Reforged: the factory may be rebuilt on its own wreck', same, true)
+            T.check('Reforged: one cell aside (the wreck under the footprint) is refused', aside, false)
+            T.check('Reforged: another structure on the wreck is refused', other, false)
+        else
+            T.check('Vanilla: the wreck refuses nothing (as before)', same and aside and other, true)
+        end
+        Sync.EngineWreck = { at = at, off = off }
+        WaitSeconds(3)  -- (the interface's cursor checks)
+        local e = T.spawn('uel0105', site[1] + 9, site[2])
+        local reclaimed = false
+        local was = w.OnReclaimed
+        w.OnReclaimed = function(self, by)
+            reclaimed = true
+            if was then return was(self, by) end
+        end
+        IssueBuildMobile({ e }, at, 'ueb0101', {})
+        local started = nil
+        T.waitFor(function()
+            local f = not T.gone(e) and e:GetFocusUnit()
+            if f and f:GetUnitId() == 'ueb0101' then started = f end
+            return started ~= nil
+        end, 20)
+        T.note('rebuild: started ' .. tostring(started ~= nil) .. ', wreck reclaimed ' .. tostring(reclaimed) .. ', wreck gone ' .. tostring(w:BeenDestroyed()))
+        if T.reforged then
+            T.check('Reforged: the rebuild starts on the wreck without reclaiming it', started ~= nil and not reclaimed, true)
+        end
+        WaitTicks(3)
+        T.clear({ e, started })
+        if not w:BeenDestroyed() then w:Destroy() end
+    end
+
+    -- E14: every army has at least 100 energy storage (Reforged)
+    Q3Tests['engine 7 storage floor'] = function(T)
+        local brain = ArmyBrains[T.army]
+        local function MaxE() return brain:GetArmyStat('Economy_MaxStorage_Energy', 0).Value end
+        brain:GiveStorage('ENERGY', 0)
+        WaitTicks(2)
+        local units = MaxE()
+        brain:GiveStorage('ENERGY', -units)
+        for i = 1, 4 do
+            brain:GiveResource('ENERGY', 5000)
+            WaitTicks(1)
+        end
+        local max, stored, ratio = MaxE(), brain:GetEconomyStored('ENERGY'), brain:GetEconomyStoredRatio('ENERGY')
+        T.note(string.format('units\' energy storage %s; with it all taken away: max %s, stored %.1f, ratio %.3f', tostring(units), tostring(max), stored, ratio))
+        if T.reforged then
+            T.check('Reforged: the maximum energy storage is 100', max, 100)
+            T.near('Reforged: 100 energy stored', stored, 100, 0.5)
+            T.near('Reforged: the stored ratio is full', ratio, 1, 0.01)
+        else
+            T.check('Vanilla: no energy storage at all', max, 0)
+            T.near('Vanilla: nothing stored', stored, 0, 0.01)
+        end
+        brain:GiveStorage('ENERGY', 0)
+        WaitTicks(2)
+    end
+
+    -- E13: two engineers capture one target a second apart: in Reforged both show the highest progress and finish
+    -- together; in Vanilla each keeps its own
+    Q3Tests['engine 8 capture share'] = function(T)
+        Feed(T.army, 300)
+        local tgt = T.spawn('ueb1101', 40, -40, T.enemy)
+        WaitTicks(2)
+        local bt = tgt:GetBlueprint().Economy.BuildTime or 10
+        local rate = bt / 12  -- (one alone: 6 s)
+        local e1 = T.spawn('uel0105', 44, -40)
+        local e2 = T.spawn('uel0105', 44, -36)
+        e1:SetBuildRate(rate)
+        e2:SetBuildRate(rate)
+        WaitTicks(2)
+        IssueCapture({ e1 }, tgt)
+        WaitSeconds(1)
+        IssueCapture({ e2 }, tgt)
+        local ok = T.waitFor(function() return not T.gone(e2) and e2:GetWorkProgress() > 0 end, 5)
+        WaitTicks(3)
+        local p1 = not T.gone(e1) and e1:GetWorkProgress() or -1
+        local p2 = not T.gone(e2) and e2:GetWorkProgress() or -1
+        T.note(string.format('second engineer at work %s; progress first %.3f, second %.3f', tostring(ok), p1, p2))
+        local last1, last2 = p1, p2
+        local done = T.waitFor(function()
+            if tgt:BeenDestroyed() then return true end
+            last1 = not T.gone(e1) and e1:GetWorkProgress() or last1
+            last2 = not T.gone(e2) and e2:GetWorkProgress() or last2
+            return false
+        end, 15)
+        T.note(string.format('captured %s; last progress seen: first %.3f, second %.3f', tostring(done), last1, last2))
+        T.check('the target was captured', done, true)
+        if T.reforged then
+            T.near('Reforged: both show the same progress', p2, p1, 0.05)
+            T.near('Reforged: the second finishes with the first', last2, last1, 0.05)
+        else
+            T.check('Vanilla: the second keeps its own, lower progress', p2 < p1 - 0.05, true)
+        end
+        T.clear({ e1, e2 })
+        for _, u in ArmyBrains[T.army]:GetUnitsAroundPoint(categories.ueb1101, T.pos(40, -40), 4, 'Ally') or {} do
+            if not u:BeenDestroyed() then u:Destroy() end
+        end
+        T.clear({ tgt })
+    end
+
+    -- E15: a unit given a box of its own is aimed at that box's centre (Reforged); the blueprint's point again after
+    -- RevertCollisionShape
+    Q3Tests['engine 9 aim at box'] = function(T)
+        local g = T.spawn('ueb1101', 20, 50, T.enemy)
+        local tank = T.spawn('uel0201', 20, 40)
+        WaitTicks(3)
+        local w = tank:GetWeapon(1)
+        local gp0 = g:GetPosition()
+        local gp = { gp0[1], gp0[2], gp0[3] }  -- (a copy: the table GetPosition gives is not kept as it was)
+        local bp = g:GetBlueprint()
+        local cy = (bp.SizeY or 1) * 0.5 + (bp.CollisionOffsetY or 0)
+        local function Aim()
+            w:SetTargetEntity(g)
+            local p = w:GetCurrentTargetPos()
+            return p and p[2]
+        end
+        local y0 = Aim()
+        T.note(string.format('aim y %s, the blueprint centre %.3f', tostring(y0), gp[2] + cy))
+        local boneLess = y0 and math.abs(y0 - (gp[2] + cy)) < 0.01
+        T.check('the generator is aimed at its blueprint centre (no target bones)', boneLess, true)
+        if not boneLess then T.clear({ g, tank }) return end
+        g:SetCollisionShape('Box', bp.CollisionOffsetX or 0, cy - 2, bp.CollisionOffsetZ or 0, 0.5, 0.5, 0.5)
+        local y1 = Aim()
+        T.note('aim y with its box 2 lower: ' .. tostring(y1))
+        if T.reforged then
+            T.near('Reforged: aimed at its own box\'s centre', y1, gp[2] + cy - 2, 0.01)
+        else
+            T.near('Vanilla: still aimed at the blueprint centre', y1, gp[2] + cy, 0.01)
+        end
+        g:SetCollisionShape('Sphere', 0, cy - 2, 0, 1)
+        T.near('a sphere keeps the last aim point', Aim(), T.reforged and gp[2] + cy - 2 or gp[2] + cy, 0.01)
+        g:RevertCollisionShape()
+        T.near('after RevertCollisionShape: the blueprint centre', Aim(), gp[2] + cy, 0.01)
+        T.clear({ g, tank })
+    end
+
+    -- E16: tanks whose weapon range a script changed (ChangeMaxRadius, as an enhancement or a buff does) are ordered
+    -- to attack a structure on flat land. The approach's goal square is the weapon's range wide (SetWeaponGoal): in
+    -- Reforged the range the script set, in Vanilla the blueprint's. Raised: the tank stops near its new range in both
+    -- modes (the weapon reports in reach by the range the script set; its shells keep the blueprint range's lifetime,
+    -- so they do not reach). Lowered: in Reforged it drives into its new range and hits; in Vanilla it first brakes at the
+    -- blueprint range's square, out of its reach, and only then goes on (the original).
+    local function Approach(T, g, gx, gz, dz, range)
+        local tank = T.spawn('uel0201', 10, 65 - dz, nil, 0)
+        WaitTicks(3)
+        tank:GetWeapon(1):ChangeMaxRadius(range)
+        local function Dist()
+            local p = tank:GetPosition()
+            return VDist2(p[1], p[3], gx, gz), p[1], p[3]
+        end
+        local d0, lx, lz = Dist()
+        IssueAttack({ tank }, g)
+        local hp0 = g:GetHealth()
+        local still, n, trace, hitAt, minStep = 0, 0, {}, nil, nil
+        local stopped = T.waitFor(function()
+            if T.gone(tank) or T.gone(g) then return true end
+            local dd, x, z = Dist()
+            if not hitAt and g:GetHealth() < hp0 then hitAt = dd end
+            if math.abs(x - lx) + math.abs(z - lz) < 0.01 then still = still + 1 else still = 0 end
+            -- (the slowest beat on the way: after it is at speed, while still 1.5 beyond its reach)
+            if dd < d0 - 5 and dd > range + 1.5 then
+                local step = math.abs(x - lx) + math.abs(z - lz)
+                if not minStep or step < minStep then minStep = step end
+            end
+            lx, lz = x, z
+            n = n + 1
+            if math.mod(n, 10) == 0 then table.insert(trace, string.format('%.1f', dd)) end
+            return still >= 30 and dd < d0 - 5
+        end, 40)
+        local d = not T.gone(tank) and Dist() or -1
+        T.note(string.format('range %.1f: start %.2f, stood at %.2f (stopped %s), first hit at %s, slowest beat on the way %s; each second %s',
+            range, d0, d, tostring(stopped), hitAt and string.format('%.2f', hitAt) or 'none',
+            minStep and string.format('%.3f', minStep) or 'none', table.concat(trace, ' ')))
+        T.clear({ tank })
+        if not T.gone(g) then g:SetHealth(g, g:GetMaxHealth()) end
+        return stopped and d or -1, hitAt, minStep
+    end
+    Q3Tests['engine 10 approach range'] = function(T)
+        local g = T.spawn('ueb1101', 10, 65, T.enemy)
+        WaitTicks(2)
+        local q = g:GetPosition()
+        local gx, gz = q[1], q[3]
+        local r0 = g:GetBlueprint() and __blueprints['uel0201'].Weapon[1].MaxRadius
+        local up, down = r0 + 14, r0 - 12
+        T.note(string.format('blueprint range %.1f; raised %.1f, lowered %.1f', r0, up, down))
+        local d1 = Approach(T, g, gx, gz, up + 25, up)
+        T.check('raised: the tank stopped and stands', d1 > 0, true)
+        T.check('raised: it stands near its new range (within 6, beyond the blueprint range)', d1 > up - 6 and d1 <= up + 0.5, true)
+        local d2, hit2, step2 = Approach(T, g, gx, gz, r0 + 20, down)
+        T.check('lowered: the tank stopped and stands', d2 > 0, true)
+        T.check('lowered: it stands within its new range', d2 > 0 and d2 <= down + 0.5, true)
+        T.check('lowered: it hits', hit2 ~= nil, true)
+        if T.reforged then
+            T.check('Reforged lowered: it drives straight into its new range (no slowing on the way)', step2 ~= nil and step2 > 0.2, true)
+        else
+            T.check('Vanilla lowered: it slows down on the way at the blueprint range square first (the original)', step2 ~= nil and step2 < 0.2, true)
+        end
+        T.clear({ g })
+    end
+end

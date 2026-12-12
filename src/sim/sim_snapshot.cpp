@@ -26,6 +26,7 @@
 #include "core/fpenv.h"
 #include "core/log.h"
 #include "sim/blueprints.h"
+#include "sim/build.h"  // [engine] (batch 2: the rebuild exception's parts)
 #include "sim/collision.h"
 #include "sim/combat.h"  // [engine] (BpInCategory)
 #include "sim/entity_grid.h"
@@ -67,6 +68,8 @@ struct PlacedUnit {
 struct ObstructEntry {
   WorldShape ws;
   Vec3 mn, mx;
+  float px = 0, pz = 0;  // (batch 2, E12) its place, and its AssociatedBP ("" none): the rebuild exception
+  std::string assoc;
 };
 
 struct ReclaimEntry {
@@ -220,13 +223,17 @@ struct SnapPlaceWorld {
     });
     return hit;
   }
-  bool ObstructingPropIn(int x0, int z0, int x1, int z1) const {  // [engine] sim/build.cpp ObstructingPropIn
+  // [engine] sim/build.cpp ObstructingPropIn (batch 2: with its rebuild exception)
+  bool ObstructingPropIn(int x0, int z0, int x1, int z1, const std::vector<std::string>& rebuild, float cx,
+                         float cz) const {
     if (!s.obstructs) return false;
     const Vec3 mn{static_cast<float>(x0), -100000.0f, static_cast<float>(z0)};
     const Vec3 mx{static_cast<float>(x1), 100000.0f, static_cast<float>(z1)};
     for (const ObstructEntry& e : *s.obstructs) {
       if (e.mn.x > mx.x || e.mx.x < mn.x || e.mn.z > mx.z || e.mx.z < mn.z) continue;
-      if (ShapeOverlapsAABox(e.ws, mn, mx)) return true;
+      if (!ShapeOverlapsAABox(e.ws, mn, mx)) continue;
+      if (OnSiteCentre(e.px, e.pz, cx, cz) && RebuildsOnWreck(rebuild, e.assoc)) continue;
+      return true;
     }
     return false;
   }
@@ -287,6 +294,7 @@ struct SyncSnapshots::Builder {
   // prop of that category, was noted (made, moved, destroy-queued); shared by the snapshots in between
   std::shared_ptr<const std::vector<ObstructEntry>> obstructs;
   std::unordered_set<uint32_t> obstructHandles;
+  std::unordered_map<uint32_t, std::string> obstructAssoc;  // (batch 2) the AssociatedBP read of each listed prop
   bool obstructWalked = false;
   CellOps& OpsAt(int c) {
     if (!opsMark[static_cast<size_t>(c)]) opsMark[static_cast<size_t>(c)] = 1, touched.push_back(c);
@@ -319,14 +327,23 @@ void SyncSnapshots::Builder::Obstructs(Sim& sim, PlacementSnapshot& out) {
     obstructWalked = true;
     auto list = std::make_shared<std::vector<ObstructEntry>>();
     obstructHandles.clear();
+    // (batch 2, E12) each prop's AssociatedBP read from its Lua table once, when it first enters the list (the wreck
+    // scripts write it in the beat that makes the wreck, before this sync point)
+    std::unordered_map<uint32_t, std::string> assocNow;
     for (Prop* p : sim.props) {
       if (!p->blueprint || !BpInCategory(sim, p->blueprint, "OBSTRUCTSBUILDING")) continue;
       obstructHandles.insert(p->handle);  // (a destroy-queued one too: it is still there until the drain)
       ObstructEntry e;
       if (p->destroyQueued || !GetWorldShape(p, &e.ws)) continue;
       ShapeBounds(e.ws, &e.mn, &e.mx);
-      list->push_back(e);
+      e.px = p->position.x;
+      e.pz = p->position.z;
+      auto seen = obstructAssoc.find(p->handle);
+      e.assoc = seen != obstructAssoc.end() ? seen->second : WreckAssociatedBp(sim, p);
+      assocNow.emplace(p->handle, e.assoc);
+      list->push_back(std::move(e));
     }
+    obstructAssoc = std::move(assocNow);
     obstructs = std::move(list);
   }
   out.obstructs = obstructs;

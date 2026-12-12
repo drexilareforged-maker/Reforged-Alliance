@@ -688,7 +688,8 @@ Entity* PatrolReclaimTarget(Sim& sim, Unit* u, PatrolData& p) {
   if (p.aggressive && CommandOrSacuOf(u)) return nullptr;
   if (!u->army) return nullptr;
   const ArmyEconomy& eco = u->army->econ;
-  const bool energyHigh = eco.stored[kEnergy] > static_cast<float>(static_cast<double>(eco.maxStorage[kEnergy]) * 0.75);
+  const bool energyHigh =  // ([engine] batch 2, E14: the Reforged floor of 100)
+      eco.stored[kEnergy] > static_cast<float>(static_cast<double>(eco.MaxStorage(kEnergy, sim.ReforgedRules())) * 0.75);
   const bool massHigh = eco.stored[kMass] > static_cast<float>(static_cast<double>(eco.maxStorage[kMass]) * 0.75);
   // the search box (RecomputePatrolSearchBox 0x61b2f0): side = dir turned 90 degrees about +Y, up, dir
   const PatrolBox& b = p.box;

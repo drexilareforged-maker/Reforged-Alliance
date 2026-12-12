@@ -306,6 +306,7 @@ int l_SetCollisionShape(lua_State* L) {
   if (!strncasecmp(type, "None", 4) && t.size() == 4) {
     e->shape = CollisionShape{};
     GridUpdate(*Sim::From(L), e, false);
+    if (Sim::From(L)->ReforgedRules()) Sim::From(L)->NotePropTouched(e);  // [engine] (batch 2: see below)
     return 0;
   }
   auto num = [&](int i) { return static_cast<float>(luaL_checknumber(L, i)); };
@@ -313,6 +314,12 @@ int l_SetCollisionShape(lua_State* L) {
     e->shape.type = ShapeType::Box;
     e->shape.center = {num(3), num(4), num(5)};
     e->shape.half = {num(6), num(7), num(8)};
+    // [engine] (2026-12-12, builder engine, batch 2; E15) A Reforged game: a unit given a box of its own is aimed at
+    // that box's centre (the point "bone -1" weapons take on a unit without target bones: Entity::bpCenter), so a
+    // structure whose script moves its box (the HARMS sinking into place, F-sim-393) is shot where it now is.
+    // RevertCollisionShape gives the blueprint's centre back. (A sphere, such as the falling package's for a landed
+    // aircraft, keeps the blueprint's aim point; Vanilla keeps it always, as the original.)
+    if (e->kind == Entity::Kind::Unit && Sim::From(L)->ReforgedRules()) e->bpCenter = e->shape.center;
   } else if (!strcasecmp(type, "Sphere")) {
     e->shape.type = ShapeType::Sphere;
     e->shape.center = {num(3), num(4), num(5)};
@@ -321,6 +328,9 @@ int l_SetCollisionShape(lua_State* L) {
     return luaL_error(L, "Unknown shape type %s; should be None, Box, or Sphere", type);
   }
   GridUpdate(*Sim::From(L), e, false);
+  // [engine] (2026-12-12, builder engine, batch 2; E12) A Reforged game: a prop's new shape is news for the cursor's
+  // placement copy (sim/sim_snapshot.cpp Obstructs): the wreck scripts give a wreck its box after CreateProp.
+  if (Sim::From(L)->ReforgedRules()) Sim::From(L)->NotePropTouched(e);
   return 0;
 }
 

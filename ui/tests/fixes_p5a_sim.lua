@@ -165,10 +165,16 @@ do
                 if not m.gone or life > 17 then slow = slow + 1 end
             end
         end
-        T.note(string.format('538 %s: %d missiles from %.0f away, %d flare shells, %d asks, %d turned (beats from turn to gone: %s), %d hits on the structure',
-            tag, table.getn(missiles), range, table.getn(shells), asks, turned, table.concat(lives, ' '), hits))
+        -- (a missile that reaches its goal does several damage calls of 100 or more: the missiles that reached it are
+        --  counted, the ones no flare turned and that ended within 20 of it; the calls are only noted)
+        local reached, gp = 0, goal:GetPosition()
+        for _, m in missiles do
+            if m.gone and not m.turned and m.last and dist(m.last, gp) <= 20 then reached = reached + 1 end
+        end
+        T.note(string.format('538 %s: %d missiles from %.0f away, %d flare shells, %d asks, %d turned (beats from turn to gone: %s), %d reached it (%d damage calls)',
+            tag, table.getn(missiles), range, table.getn(shells), asks, turned, table.concat(lives, ' '), reached, hits))
         T.clear(lu)
-        return table.getn(missiles), turned, hits, late, slow
+        return table.getn(missiles), turned, reached, late, slow
     end
 
     FixTests['p5a1_flare_tmd'] = function(T)

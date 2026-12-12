@@ -206,10 +206,11 @@ do
         -- a Kennel drone
         local cx, cz = dry(T, spots, 6)
         local drone = at(T, 'xea3204', cx, cz)
-        WaitTicks(5)
+        -- (a drone made with no station dies by itself on the next tick, in the original too, and in Reforged its body
+        --  is gone a few ticks later: the position and the wrecks are taken at once, and it is killed only if it lives)
         local dp = copy(drone:GetPosition())
         local b2 = wrecks(dp, 10)
-        drone:Kill()
+        if alive(drone) then drone:Kill() end
         WaitSeconds(5)
         T.check('565: a Kennel drone leaves no wreck', newWreck(b2, dp, 10) == nil, true)
         -- the UEF battlecruiser

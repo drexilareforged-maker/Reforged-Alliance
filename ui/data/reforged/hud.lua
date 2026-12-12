@@ -488,7 +488,7 @@ local NameWidth = 96
 
 -- [ui3] (2026-12-11; F-ui-065 and 120's clan tag) A player's clan tag, from the game's option ClanTags (the lobby puts
 -- each player's tag there, by their name): the tag as the board shows it, "[TAG]" before the name, or nil. A tag is text
--- without brackets or control characters, at most 8 long. `State.clanTags` stands in for the option (for the tests).
+-- without brackets or control characters, at most 6 bytes long (the lobby refuses a longer one). `State.clanTags` stands in for the option (for the tests).
 function ClanTagOf(nickname)
     if type(nickname) ~= 'string' then return nil end
     local tags = State.clanTags
@@ -502,7 +502,7 @@ function ClanTagOf(nickname)
     tag = string.gsub(tag, '^%s+', '')
     tag = string.gsub(tag, '%s+$', '')
     if tag == '' then return nil end
-    return string.sub(tag, 1, 8)
+    return string.sub(tag, 1, 6)
 end
 
 -- the name a board line shows: the clan tag in brackets before the name (when the name is the player's own, not the

@@ -196,6 +196,21 @@ ForkThread(function()
             WaitSeconds(0.2)
             SelectUnits(g.units)
             WaitSeconds(0.6)
+            -- (the order buttons of a selection come a little at a time, later under load: wait until the same ones
+            --  have been there twice in a row, at most 5 seconds)
+            do
+                local last, same = nil, 0
+                for _ = 1, 20 do
+                    local now = {}
+                    for name in buttonsNow() do table.insert(now, name) end
+                    table.sort(now)
+                    local sig = table.concat(now, ',')
+                    if sig == last then same = same + 1 else same = 0 end
+                    last = sig
+                    if same >= 2 then break end
+                    WaitSeconds(0.25)
+                end
+            end
             local buttons, full = buttonsNow()
             local names = {}
             for name in buttons do table.insert(names, name) end

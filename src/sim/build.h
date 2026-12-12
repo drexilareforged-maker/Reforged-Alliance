@@ -92,6 +92,11 @@ bool LiveStructureSkirtOverlaps(Sim& sim, const BlueprintInfo& bp, float x, floa
                                 const std::function<bool(const Unit*)>& skip = nullptr);
 // [engine] (F-sim-307) a Reforged game's order for a unit the builder's army may not build (sim/build.cpp)
 bool ReforgedRestrictedOrder(Sim& sim, const Unit* u, const std::string& blueprintId);
+// [engine] (E12, F-sim-305) the placement test's rebuild exception (sim/build.cpp): a point on the site's centre; a
+// wreck's AssociatedBP among a structure's rebuildWrecks; a prop's AssociatedBP field ("" when none)
+bool OnSiteCentre(float px, float pz, float cx, float cz);
+bool RebuildsOnWreck(const std::vector<std::string>& rebuild, const std::string& assoc);
+std::string WreckAssociatedBp(Sim& sim, Entity* p);
 bool UnitCanBuild(const Unit* u, const BlueprintInfo& bp);
 void OccupyStructure(Sim& sim, Unit* u);
 void ReleaseStructure(Sim& sim, Unit* u);

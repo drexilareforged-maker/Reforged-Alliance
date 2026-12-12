@@ -77,6 +77,12 @@ struct ArmyEconomy {
   void ChangeStorage(int sign, const float amount[2]) {
     for (int i = 0; i < 2; ++i) maxStorage[i] += static_cast<int64_t>(sign) * static_cast<int64_t>(amount[i]);
   }
+  // [engine] (2026-12-12, builder engine, batch 2; E14, F-sim-328) the maximum storage the game uses: in a Reforged
+  // game (reforged: Sim::ReforgedRules()) every army has at least 100 energy storage, whatever its units and
+  // GiveStorage give (maxStorage itself, their sum, is kept as it is: the fingerprint's)
+  int64_t MaxStorage(int i, bool reforged) const {
+    return reforged && i == kEnergy && maxStorage[kEnergy] < 100 ? 100 : maxStorage[i];
+  }
 };
 
 // CreateEconomyEvent(unit, energy, mass, seconds [, callback]): a timed drain on the unit's army.

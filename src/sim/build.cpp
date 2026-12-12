@@ -63,6 +63,35 @@
 #include <set>
 
 namespace moho {
+
+// [engine] (2026-12-12, builder engine, batch 2; E12, F-sim-305) The rebuild exception's parts (sim/build.h).
+bool OnSiteCentre(float px, float pz, float cx, float cz) {
+  const float dx = cx - px, dz = cz - pz;
+  return dx * dx + dz * dz < 1e-6f;  // (FindSiteProp's test of the kept wreck)
+}
+bool RebuildsOnWreck(const std::vector<std::string>& rebuild, const std::string& assoc) {
+  if (assoc.empty()) return false;
+  for (const std::string& id : rebuild)
+    if (!strcasecmp(id.c_str(), assoc.c_str())) return true;
+  return false;
+}
+// The prop's own Lua field AssociatedBP (what the wreck scripts write as prop.AssociatedBP = id; a raw read, no
+// __index), "" when it has none.
+std::string WreckAssociatedBp(Sim& sim, Entity* p) {
+  lua_State* L = sim.L();
+  if (!L || !p || !p->HasLuaObject()) return std::string();
+  const int top = lua_gettop(L);
+  PushObject(L, p);
+  std::string r;
+  if (lua_istable(L, -1)) {
+    lua_pushstring(L, "AssociatedBP");
+    lua_rawget(L, -2);
+    if (lua_type(L, -1) == LUA_TSTRING) r = lua_tostring(L, -1);
+  }
+  lua_settop(L, top);
+  return r;
+}
+
 namespace {
 
 Sim* S(lua_State* L) { return Sim::From(L); }
@@ -198,7 +227,13 @@ bool LiveSkirtScan(Sim& sim, const FRect& R, const std::function<bool(const Unit
 // box, not destroy-queued, their collision shape against the footprint's box; height not asked). The snapshots answer
 // the same from their copy (sim/sim_snapshot.cpp ObstructEntry). GatherBoxNoMarks: no marks written, so a parallel or
 // speculative caller of the placement test may ask it too.
-bool ObstructingPropIn(Sim& sim, int x0, int z0, int x1, int z1) {
+// [engine] (2026-12-12, builder engine, batch 2; E12, F-sim-305) The rebuild exception: a wreck whose AssociatedBP is
+// one of `rebuild` (the structure's own id and its Economy.RebuildBonusIds: UnitBpData::rebuildWrecks), lying on the
+// site's centre (cx, cz) as FindSiteProp keeps it, does not refuse the site; the build then keeps the wreck (FindSiteProp)
+// and the wrecks package's OnStartBeingBuilt gives the head start. The wreck's field is read only for a prop that lies on
+// the centre (the structure branch of the placement test runs on the sim's own thread).
+bool ObstructingPropIn(Sim& sim, int x0, int z0, int x1, int z1, const std::vector<std::string>& rebuild, float cx,
+                       float cz) {
   if (!sim.ReforgedRules()) return false;
   const Vec3 mn{static_cast<float>(x0), -100000.0f, static_cast<float>(z0)};
   const Vec3 mx{static_cast<float>(x1), 100000.0f, static_cast<float>(z1)};
@@ -212,7 +247,10 @@ bool ObstructingPropIn(Sim& sim, int x0, int z0, int x1, int z1) {
     Vec3 a, b;
     ShapeBounds(ws, &a, &b);
     if (a.x > mx.x || b.x < mn.x || a.z > mx.z || b.z < mn.z) continue;
-    if (ShapeOverlapsAABox(ws, mn, mx)) return true;
+    if (!ShapeOverlapsAABox(ws, mn, mx)) continue;
+    if (OnSiteCentre(p->position.x, p->position.z, cx, cz) && RebuildsOnWreck(rebuild, WreckAssociatedBp(sim, p)))
+      continue;
+    return true;
   }
   return false;
 }
@@ -233,7 +271,9 @@ struct SimPlaceWorld {
   bool AnyStructureIn(int x0, int z0, int x1, int z1) const { return sim.navigation().AnyStructureIn(x0, z0, x1, z1); }
   bool AnyStructureSkirtOverlaps(const FRect& R) const { return moho::AnyStructureSkirtOverlaps(sim, sim.L(), R); }
   bool LiveStructureSkirtOverlaps(const FRect& R) const { return LiveSkirtScan(sim, R, nullptr); }
-  bool ObstructingPropIn(int x0, int z0, int x1, int z1) const { return moho::ObstructingPropIn(sim, x0, z0, x1, z1); }
+  bool ObstructingPropIn(int x0, int z0, int x1, int z1, const std::vector<std::string>& rebuild, float cx, float cz) const {
+    return moho::ObstructingPropIn(sim, x0, z0, x1, z1, rebuild, cx, cz);
+  }
 };
 
 }  // namespace
@@ -954,6 +994,17 @@ Entity* FindSiteProp(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
     }
   }
   if (!best) return nullptr;
+  // [engine] (2026-12-12, builder engine, batch 2; E12) A Reforged game: the same rule as its placement test (a wreck of
+  // the structure's own id or of its RebuildBonusIds, on the site's centre), so a site the test took for a rebuild keeps
+  // its wreck (the wrecks package gives the head start and removes it).
+  if (sim.ReforgedRules()) {
+    if (OnSiteCentre(best->position.x, best->position.z, t.site.x, t.site.z) &&
+        RebuildsOnWreck(GetUnitBpData(L, *t.bp).rebuildWrecks, WreckAssociatedBp(sim, best))) {
+      t.rebuildWreck = EntityRef(best);
+      return nullptr;
+    }
+    return best;
+  }
   // a wreck the target rebuilds (Economy.RebuildBonusIds), centred on the site, is kept
   int top = lua_gettop(L);
   PushObject(L, best);
@@ -3034,6 +3085,7 @@ void CaptureCallback(Sim& sim, lua_State* L, Unit* u, BuildTask& t, bool start) 
   if (!T) return;
   if (start) {
     T->unitStates.Insert(US("BeingCaptured"));
+    if (T->capturers == 0) T->capShared = 0;  // [engine] (batch 2, E13) a new list of capturers (read in Reforged only)
     ++T->capturers;
     PushObject(L, u);
     sim.CallMethod(L, T, "OnStartBeingCaptured", 1);
@@ -3044,6 +3096,7 @@ void CaptureCallback(Sim& sim, lua_State* L, Unit* u, BuildTask& t, bool start) 
   if (T->dead || T->destroyQueued) return;
   if (T->capturers > 0) --T->capturers;
   if (T->capturers == 0) T->unitStates.Erase(US("BeingCaptured"));
+  if (T->capturers == 0) T->capShared = 0;  // [engine] (batch 2, E13) the list is empty
   PushObject(L, u);
   sim.CallMethod(L, T, "OnFailedBeingCaptured", 1);
   PushObject(L, T);
@@ -3245,6 +3298,21 @@ int CaptureStep(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
           t.capRequest->granted[0] = t.capRequest->granted[1] = 0;
         }
         t.capProgress = std::min(t.capTotal, t.capProgress + T->capturers);
+        u->workProgress = static_cast<float>(t.capProgress) / static_cast<float>(t.capTotal);
+      }
+      // [engine] (2026-12-12, builder engine, batch 2; E13, clean-room F-sim-303, Reader R-q4 Q17 b) A Reforged game:
+      // the capturers of one target share their progress. Each one's turn, paid or not: a higher progress (as a
+      // fraction of its own total) becomes the target's shared value; a lower one is lifted to it (the whole beats
+      // that fraction makes of its own total, never above it). So all show the highest progress and the slower ones
+      // finish with the fastest. The value is the target's while it has capturers (CaptureCallback clears it).
+      if (sim.ReforgedRules() && t.capTotal > 0) {
+        const float mine = static_cast<float>(t.capProgress) / static_cast<float>(t.capTotal);
+        if (mine > T->capShared) {
+          T->capShared = mine;
+        } else if (mine < T->capShared) {
+          const int lifted = std::min(t.capTotal, static_cast<int>(T->capShared * static_cast<float>(t.capTotal) + 1e-4f));
+          if (lifted > t.capProgress) t.capProgress = lifted;
+        }
         u->workProgress = static_cast<float>(t.capProgress) / static_cast<float>(t.capTotal);
       }
       static const bool dbgCap = getenv("MOHO64_DEBUG_CAPTURE") != nullptr;

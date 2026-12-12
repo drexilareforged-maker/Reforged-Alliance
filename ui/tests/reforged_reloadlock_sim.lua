@@ -3,7 +3,7 @@
 -- rows as table data; builder bal 2026-12-11). TEST ONLY: the test's runner adds this file to the end of a scratch copy
 -- of data/fixes-stock/hook/lua/SimCallbacks.lua (no build has it). The callback TestReloadLock (cheats only) plays the
 -- checks in the sim and LOGs "TEST ok" / "TEST FAIL" / "TEST note" lines; Sync.TestReloadLock = 'done' at the end.
---   Blueprints: 40 weapons carry ReforgedOffWhileReloading (Reforged game; none in Vanilla), the claws of the Galactic
+--   Blueprints: 45 weapons (40 in the balance table's rows, 5 of the added weapons) carry ReforgedOffWhileReloading (Reforged game; none in Vanilla), the claws of the Galactic
 --   Colossus the table's damage and interval, the Atlantis's fourth rack (the second MissileRack03) the table's values,
 --   the hit-box rows of F-sim-702 (a sample of ships, sonars and engineers).
 --   Behaviour (Reforged): a Buzzkill (ueb4201) shot at by an enemy missile launcher goes off after each shot for its
@@ -73,7 +73,7 @@ do
                     end
                 end
             end
-            check(V .. 'weapons marked off while reloading: ' .. (reforged and '40' or 'none'), marked, reforged and 40 or 0)
+            check(V .. 'weapons marked off while reloading: ' .. (reforged and '45' or 'none'), marked, reforged and 45 or 0)
             for _, e in { { 'ueb4201', 'Turret01' }, { 'urb4201', 'Turret01' }, { 'xsb4201', 'AntiMissile' },
                           { 'uab4201', 'AntiMissile' }, { 'url0303', 'MissileRedirect' }, { 'urs0202', 'MissileRedirect' },
                           { 'urs0303', 'MissileRedirect' }, { 'urs0302', 'LeftZapper' }, { 'xss0302', 'AntiMissileLeft' },

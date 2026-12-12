@@ -78,6 +78,7 @@ int LayerBits(const char* s) {  // "Land", "Seabed", "Sub", "Water", "Air", or a
 
 void ProcessArmyEconomy(Sim& sim, Army& army) {
   ArmyEconomy& e = army.econ;
+  const bool rf = sim.ReforgedRules();  // [engine] (batch 2, E14) the energy storage floor: ArmyEconomy::MaxStorage
   auto& reqs = e.requests;
   reqs.erase(std::remove_if(reqs.begin(), reqs.end(), [](const std::shared_ptr<EconRequest>& r) { return !r->live; }),
              reqs.end());
@@ -137,7 +138,7 @@ void ProcessArmyEconomy(Sim& sim, Army& army) {
   // overflow above the maximum: to allies with room (resource sharing), the rest is lost
   float excess[2], shared[2] = {0, 0};
   for (int i = 0; i < 2; ++i) {
-    float max = static_cast<float>(e.maxStorage[i]);
+    float max = static_cast<float>(e.MaxStorage(i, rf));
     excess[i] = available[i] <= max ? 0.0f : available[i] - max;
   }
   if (e.sharing) {
@@ -151,7 +152,7 @@ void ProcessArmyEconomy(Sim& sim, Army& army) {
       if (o == &army) continue;
       if (army.alliance.size() > static_cast<size_t>(o->index - 1) && army.alliance[o->index - 1] == 2) {
         for (int i = 0; i < 2; ++i)
-          if (o->econ.stored[i] < static_cast<float>(o->econ.maxStorage[i])) {
+          if (o->econ.stored[i] < static_cast<float>(o->econ.MaxStorage(i, rf))) {
             allies.push_back(o);
             break;
           }
@@ -162,7 +163,7 @@ void ProcessArmyEconomy(Sim& sim, Army& army) {
       int n = static_cast<int>(allies.size());
       for (Army* o : allies) {
         float give = excess[i] * (1.0f / static_cast<float>(n));
-        float room = static_cast<float>(o->econ.maxStorage[i]) - o->econ.stored[i];
+        float room = static_cast<float>(o->econ.MaxStorage(i, rf)) - o->econ.stored[i];
         give = room < 0 ? 0 : std::min(give, room);
         o->econ.income[i] += give;
         o->econ.incomeTrend[i] += give;
@@ -175,7 +176,7 @@ void ProcessArmyEconomy(Sim& sim, Army& army) {
     }
   }
   for (int i = 0; i < 2; ++i) {
-    float max = static_cast<float>(e.maxStorage[i]);
+    float max = static_cast<float>(e.MaxStorage(i, rf));
     float s = std::min(available[i], max);
     e.stored[i] = s < 0 ? 0 : s;
   }
@@ -188,11 +189,11 @@ void ProcessArmyEconomy(Sim& sim, Army& army) {
     st[n[kIncome]] = e.income[i];
     st[n[kOutput]] = granted[i];
     st[n[kStored]] = e.stored[i];
-    st[n[kMaxStorage]] = static_cast<float>(e.maxStorage[i]);
+    st[n[kMaxStorage]] = static_cast<float>(e.MaxStorage(i, rf));
     st[n[kReclaimed]] = e.reclaimed[i];
     st[n[kShared]] += shared[i];
     st[n[kTrend]] = (e.incomeTrend[i] - e.requested[i]) * 10.0f;
-    float max = static_cast<float>(e.maxStorage[i]);
+    float max = static_cast<float>(e.MaxStorage(i, rf));
     st[n[kRatio]] = max > 0 ? e.stored[i] / max : 0.0f;
     float& peak = st[n[kPeak]];
     if (e.stored[i] > peak) peak = e.stored[i];
@@ -368,6 +369,20 @@ const UnitBpData& GetUnitBpData(lua_State* L, const BlueprintInfo& bp) {
   }
   for (uint64_t w : d.buildable)
     if (w) d.hasBuilder = true;
+  // [engine] (F-sim-305/320) the wrecks it is rebuilt on: its own id, then Economy.RebuildBonusIds
+  d.rebuildWrecks.push_back(bp.id);
+  lua_settop(L, ec);
+  PushField(L, ec, "RebuildBonusIds");
+  if (lua_istable(L, -1))
+    for (int i = 1;; ++i) {
+      lua_rawgeti(L, -1, i);
+      if (lua_type(L, -1) != LUA_TSTRING) {
+        lua_pop(L, 1);
+        break;
+      }
+      d.rebuildWrecks.push_back(lua_tostring(L, -1));
+      lua_pop(L, 1);
+    }
   lua_settop(L, t);
   PushField(L, t, "General");
   d.capCost = GetNum(L, lua_gettop(L), "CapCost", 1);
@@ -597,7 +612,7 @@ int l_brain_GetEconomyStored(lua_State* L) {
 int l_brain_GetEconomyStoredRatio(lua_State* L) {
   ArmyEconomy& e = Brain(L)->army->econ;
   int r = ResourceArg(L, 2);
-  float max = static_cast<float>(e.maxStorage[r]);
+  float max = static_cast<float>(e.MaxStorage(r, S(L)->ReforgedRules()));  // [engine] (E14)
   lua_pushnumber(L, max > 0 ? e.stored[r] / max : 0.0f);
   return 1;
 }

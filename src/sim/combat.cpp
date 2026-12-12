@@ -4409,7 +4409,9 @@ void AttackUpdate(Sim& sim, Unit* u, BuildTask& t, const AiTarget& target) {
              sim.tick(), u->id, d.trackMobile ? 1 : 0, has ? 1 : 0, d.lastPos.x, d.lastPos.z, fw ? 1 : 0, adj ? 1 : 0, ax, az);
       if (adj) {
         // SetWeaponGoal 0x5f2ce0 around the unit's adjusted place
-        const int R = static_cast<int>(fw->bp->maxRadius);
+        // [reforged E16] Reforged: the range a script set (ChangeMaxRadius, e.g. an enhancement or a buff), not the
+        // blueprint's; the original reads the blueprint's (wbp+0x5c) even after ChangeMaxRadius
+        const int R = static_cast<int>(sim.ReforgedRules() ? MaxR(fw) : fw->bp->maxRadius);
         const int x0 = static_cast<int>(std::nearbyint(ax - R * 0.5f)), z0 = static_cast<int>(std::nearbyint(az - R * 0.5f));
         AttackSetGoalRect(sim, u, x0, z0, x0 + R, z0 + R);  // (no R < 1 case: see below)
       } else if (FormationGoalOfForm(*fc, u, &cell)) {
@@ -4464,7 +4466,8 @@ void AttackUpdate(Sim& sim, Unit* u, BuildTask& t, const AiTarget& target) {
              u->id, target.aimBone, p.x, p.y, p.z, c.x, c.y, c.z);
       }
     }
-    int R = static_cast<int>(w->bp->maxRadius);
+    // [reforged E16] Reforged: the range a script set (ChangeMaxRadius), not the blueprint's (see the formation case)
+    int R = static_cast<int>(sim.ReforgedRules() ? MaxR(w) : w->bp->maxRadius);
     int x0 = static_cast<int>(std::nearbyint(p.x - R * 0.5f)), z0 = static_cast<int>(std::nearbyint(p.z - R * 0.5f));
     {
       // MOHO64_DEBUG_ATTACKGOAL=<unit id>: the square an attacker is sent to (the weapon, the target's point)

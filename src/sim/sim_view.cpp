@@ -59,7 +59,7 @@ EconomyTotals EconomyTotalsOf(const Sim& sim, int army) {
     t.lastUseRequested[i] = e.requested[i];
     t.lastUseActual[i] = e.usage[i];
     t.stored[i] = e.stored[i];
-    t.maxStorage[i] = static_cast<float>(e.maxStorage[i]);
+    t.maxStorage[i] = static_cast<float>(e.MaxStorage(i, sim.ReforgedRules()));  // [engine] (batch 2, E14)
     t.reclaimed[i] = e.reclaimed[i];
   }
   return t;
