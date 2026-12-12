@@ -92,6 +92,18 @@ void Exchange(const char* label, int n) {
   Check((std::string(label) + ": in order and whole, at a").c_str(), InOrder(a, n));
   Check((std::string(label) + ": a ping").c_str(), a.c->PingMs(ca) > 0 && a.c->PingMs(ca) < 1000);
   Check((std::string(label) + ": quiet is small").c_str(), b.c->QuietMs(cb) >= 0 && b.c->QuietMs(cb) < 5000);
+  {  // [netstats] (engine batch 4, E20) each end's traffic count of the link
+    const ConnTraffic ta = a.c->Traffic(ca), tb = b.c->Traffic(cb);
+    std::printf("     traffic a: out %llu B / %llu, in %llu B / %llu, resends %llu; b: out %llu, in %llu, resends %llu\n",
+                (unsigned long long)ta.bytesOut, (unsigned long long)ta.packetsOut, (unsigned long long)ta.bytesIn,
+                (unsigned long long)ta.packetsIn, (unsigned long long)ta.resends, (unsigned long long)tb.bytesOut,
+                (unsigned long long)tb.bytesIn, (unsigned long long)tb.resends);
+    Check((std::string(label) + ": traffic counted both ways at both ends").c_str(),
+          ta.bytesOut > 0 && ta.bytesIn > 0 && tb.bytesOut > 0 && tb.bytesIn > 0 && ta.packetsOut > 0 && tb.packetsIn > 0);
+    Check((std::string(label) + ": no end takes in more than the other sent").c_str(),
+          tb.bytesIn <= ta.bytesOut && ta.bytesIn <= tb.bytesOut);
+    Check((std::string(label) + ": an unknown link counts nothing").c_str(), a.c->Traffic(ca + 999).bytesOut == 0);
+  }
   a.c->Close(ca);
   const bool lost = Until(a, b, 20, [&] { return Count(b, ConnEvent::Lost) == 1; });
   Check((std::string(label) + ": a's close is Lost at b").c_str(), lost);
@@ -135,10 +147,44 @@ void DestroyedIsLost() {  // (the lobby's Destroy: the connector goes, its threa
   Check("destroyed: the other end hears it as Lost", Count(b, ConnEvent::Lost) == 1);
 }
 
+// [netstats] (engine batch 4, E20) The TCP connector's traffic: the stream's bytes each way, and the rate once a second
+// of sending has passed.
+void TcpTraffic() {
+  End a{MakeConnector("TCP", 0)}, b{MakeConnector("TCP", 0)};
+  if (!a.c || !b.c) return Check("tcp traffic: ports open", false);
+  const int ca = a.c->Connect(b.Here());
+  int cb = 0;
+  Until(a, b, 5, [&] {
+    for (const auto& e : b.events)
+      if (e.kind == ConnEvent::Made && cb == 0) cb = e.conn;
+    return Count(a, ConnEvent::Made) == 1 && cb != 0;
+  });
+  Check("tcp traffic: made", cb != 0);
+  size_t payload = 0;
+  int sent = 0;
+  const auto stop = std::chrono::steady_clock::now() + std::chrono::milliseconds(2500);
+  while (std::chrono::steady_clock::now() < stop) {
+    const Message m = Numbered(sent++);
+    payload += m.payload.size();
+    a.c->Send(ca, m);
+    a.Poll(), b.Poll();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  Until(a, b, 5, [&] { return Count(b, ConnEvent::Received) >= sent; });
+  const ConnTraffic ta = a.c->Traffic(ca), tb = b.c->Traffic(cb);
+  std::printf("     tcp traffic: %d messages, %zu B payload; a out %llu B, rate %.0f B/s; b in %llu B, rate %.0f B/s\n", sent,
+              payload, (unsigned long long)ta.bytesOut, ta.rateOut, (unsigned long long)tb.bytesIn, tb.rateIn);
+  Check("tcp traffic: every message in", Count(b, ConnEvent::Received) == sent);
+  Check("tcp traffic: the bytes out hold the payload", ta.bytesOut >= payload && tb.bytesIn >= payload);
+  Check("tcp traffic: b took in no more than a sent", tb.bytesIn <= ta.bytesOut);
+  Check("tcp traffic: a rate out and in", ta.rateOut > 0 && tb.rateIn > 0);
+}
+
 }  // namespace
 
 int main() {
   NetStartup();
+  TcpTraffic();
   Exchange("clean", 60);
   BothConnect();
   DestroyedIsLost();

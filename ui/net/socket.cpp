@@ -130,7 +130,11 @@ bool TcpSocket::Listen(uint16_t port) {
   if (!MakeSocket()) return false;
   sockaddr_in sa{};
   sa.sin_family = AF_INET;
+#ifdef MOHO64_NET_TEST_LOOPBACK  // (the net tests' build only: loopback alone, so no firewall question; never the game's)
+  sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+#else
   sa.sin_addr.s_addr = htonl(INADDR_ANY);
+#endif
   sa.sin_port = htons(port);
   if (bind(N(fd_), reinterpret_cast<const sockaddr*>(&sa), sizeof sa) != 0 || listen(N(fd_), 16) != 0) {
     Close();
@@ -230,7 +234,11 @@ bool UdpSocket::Bind(uint16_t port, bool broadcast) {
   if (broadcast) setsockopt(s, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&one), sizeof one);
   sockaddr_in sa{};
   sa.sin_family = AF_INET;
+#ifdef MOHO64_NET_TEST_LOOPBACK  // (as Listen's)
+  sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+#else
   sa.sin_addr.s_addr = htonl(INADDR_ANY);
+#endif
   sa.sin_port = htons(port);
   if (bind(s, reinterpret_cast<const sockaddr*>(&sa), sizeof sa) != 0) {
     CloseNative(s);

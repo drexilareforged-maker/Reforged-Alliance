@@ -87,3 +87,40 @@ do
         end
     end
 end
+
+-- [ui3] (ours, 2026-12-12; ui.md F-ui-089, engine batch 4 E19) The Game Resumed banner names who resumed the game ("By
+-- <name>", as the pause banner names who paused; not for the player's own resume), in a Reforged game. The program says who
+-- in Sync.ResumedBy (our hook of /lua/UserSync.lua hands it to /moho64ui/reforged/pauserules.lua); the banner takes it, and
+-- when the program's resume came first it waits up to half a second for it, then shows the plain banner. A Vanilla game and a
+-- program that says nothing: the game's own banner.
+do
+    local OnPauseBeforeResumer = OnPause
+    function OnPause(state, pausedBy, lTimeoutsRemaining, isOwner)
+        if state or pausedBy then return OnPauseBeforeResumer(state, pausedBy, lTimeoutsRemaining, isOwner) end
+        local rules
+        local ok = pcall(function()
+            rules = import('/moho64ui/reforged/pauserules.lua')
+            if not rules.Reforged() then rules = nil end
+        end)
+        if not ok or not rules then return OnPauseBeforeResumer(state, pausedBy, lTimeoutsRemaining, isOwner) end
+        local function Show()
+            local by = rules.TakeResumer()
+            if by then
+                rules.State.named = rules.State.named + 1
+                return OnPauseBeforeResumer(false, by, lTimeoutsRemaining, by == SessionGetLocalCommandSource())
+            end
+            return OnPauseBeforeResumer(false, nil, lTimeoutsRemaining, isOwner)
+        end
+        if rules.Resumer() then return Show() end
+        ForkThread(function()
+            local waited = 0
+            while waited < 0.5 and not rules.Resumer() do
+                WaitSeconds(0.05)
+                waited = waited + 0.05
+            end
+            -- (paused again in the meantime: that pause's banner is the one that counts)
+            if rules.State.by then return end
+            Show()
+        end)
+    end
+end

@@ -484,7 +484,11 @@ end
 -- ---- the score board -------------------------------------------------------------------------------------------------
 
 local Columns = { { 'Mass', 44 }, { 'Energy', 50 }, { 'Units', 40 }, { 'Value', 46 }, { 'Kills', 46 } }
-local NameWidth = 96
+-- ([ui3] 2026-12-12: 168 wide, 96 before: "[tag] name [rating]" in 132 of it, a slow link's ping in the last 36)
+local NameWidth = 168
+local PingWidth = 36
+-- (for the tests: where the figures begin)
+function NameColumn() return NameWidth end
 
 -- [ui3] (2026-12-11; F-ui-065 and 120's clan tag) A player's clan tag, from the game's option ClanTags (the lobby puts
 -- each player's tag there, by their name): the tag as the board shows it, "[TAG]" before the name, or nil. A tag is text
@@ -505,13 +509,46 @@ function ClanTagOf(nickname)
     return string.sub(tag, 1, 6)
 end
 
--- the name a board line shows: the clan tag in brackets before the name (when the name is the player's own, not the
--- "Player <n>" an enemy is with Show Player Names on Allies Only)
+-- [ui3] (2026-12-12; F-ui-120, Reader R-q5 Q23) What stands after a player's name on the board, in brackets: in a game
+-- that has the game option Divisions (a table: the matchmaker's lobby makes it) the player's division, first letter in
+-- capitals, and nothing for a player the table does not hold; otherwise the player's rating from the game option Ratings
+-- (name -> number), rounded to the whole number, a player the table does not hold counting 0. A game whose Ratings is empty
+-- or missing (a lobby that has no ratings) shows nothing. `State.divisions` and `State.ratings` stand in for the options (for
+-- the tests). Returns the text without the brackets, or nil.
+function RatingOf(nickname)
+    if type(nickname) ~= 'string' then return nil end
+    local options
+    if type(State.divisions) ~= 'table' and type(State.ratings) ~= 'table' then
+        local ok, info = pcall(function() return SessionGetScenarioInfo() end)
+        options = ok and type(info) == 'table' and type(info.Options) == 'table' and info.Options or {}
+    else
+        options = {}
+    end
+    local divisions = State.divisions or options.Divisions
+    if type(divisions) == 'table' then
+        local d = divisions[nickname]
+        if type(d) ~= 'string' or d == '' then return nil end
+        return string.upper(string.sub(d, 1, 1)) .. string.sub(d, 2)
+    end
+    local ratings = State.ratings or options.Ratings
+    if type(ratings) ~= 'table' or next(ratings) == nil then return nil end
+    return string.format('%d', math.floor((tonumber(ratings[nickname]) or 0) + 0.5))
+end
+
+-- ([ui3] 2026-12-12, F-ui-134: the ping text of the board's lines, /moho64ui/reforged/netping.lua)
+local function Ping()
+    return import('/moho64ui/reforged/netping.lua')
+end
+
+-- the name a board line shows: the clan tag in brackets before the name, and the rating (or the division) in brackets
+-- after it (both when the name is the player's own, not the "Player <n>" an enemy is with Show Player Names on Allies Only)
 function BoardName(army)
     local shown = Nickname(army)
     local a = GetArmiesTable().armiesTable[army]
-    local tag = a and shown == a.nickname and ClanTagOf(a.nickname)
-    return tag and ('[' .. tag .. '] ' .. shown) or shown
+    local own = a and shown == a.nickname
+    local tag = own and ClanTagOf(a.nickname)
+    local rating = own and RatingOf(a.nickname)
+    return (tag and ('[' .. tag .. '] ') or '') .. shown .. (rating and (' [' .. rating .. ']') or '')
 end
 
 local function Short(v)
@@ -736,8 +773,12 @@ local function BoardRow(parent)
     r.name = UIUtil.CreateText(r, '', 11, UIUtil.bodyFont)
     LayoutHelpers.AtLeftIn(r.name, r, 16)
     LayoutHelpers.AtVerticalCenterIn(r.name, r)
-    r.name.Right:Set(function() return r.Left() + 16 + NameWidth end)
+    r.name.Right:Set(function() return r.Left() + 16 + NameWidth - PingWidth end)
     r.name:SetClipToWidth(true)
+    -- ([ui3] 2026-12-12, F-ui-134) a slow link's ping, or its loss, at the right end of the name's place
+    r.ping = UIUtil.CreateText(r, '', 10, UIUtil.bodyFont)
+    LayoutHelpers.AtVerticalCenterIn(r.ping, r)
+    r.ping.Right:Set(function() return r.Left() + 16 + NameWidth end)
     r.cells = {}
     local x = 16 + NameWidth
     for i, c in Columns do
@@ -980,6 +1021,10 @@ local function CreateScoreBoard()
             r.name:SetText(shownName)
             local color = out and 'ff808080' or (e.index == focus and 'ffffc060' or 'ffe8eef2')
             r.name:SetColor(color)
+            local okPing, pingText, pingColor = pcall(function() return Ping().Text(e.army.nickname) end)
+            if not okPing or out then pingText = nil end
+            r.ping:SetText(pingText or '')
+            if pingText then r.ping:SetColor(pingColor) end
             for k, t in r.cells do
                 t:SetText(values[k])
                 local c = k == 1 and 'ffb7e75f' or k == 2 and 'fff7e75f' or color
@@ -989,7 +1034,7 @@ local function CreateScoreBoard()
             r.army = e.index
             r.ally = e.index ~= focus and focus ~= -1 and IsAlly(focus, e.index)
             PaintLine(r)
-            table.insert(State.board, { name = e.army.nickname, shown = shownName, values = values, army = e.index })
+            table.insert(State.board, { name = e.army.nickname, shown = shownName, values = values, army = e.index, ping = pingText })
         end
         local n = table.getn(list)
         -- (no rows, as with the board turned off: the speed line alone, narrower; [ui3] with rows, the map line under them)

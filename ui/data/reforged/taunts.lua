@@ -77,3 +77,76 @@ function Merge(original)
     end
     return merged
 end
+
+-- ---- receiving a taunt: the voice rule (F-ui-150, Reader R-q4 Q21) --------------------------------------------------
+
+VoiceEvery = 10   -- seconds: a sender's voice taunt plays only if none of theirs played in the last ten (the text always shows)
+-- (for the tests) sender -> the clock's seconds of the last voice played for them, and how many voices played and were held back
+VoiceAt = {}
+Played, Held = 0, 0
+local previous   -- the voice handle playing
+
+-- A taunt from `sender` (the game's receiver, in a Reforged game; our hook of /lua/ui/game/taunt.lua registers it): nothing
+-- happens unless the option Multiplayer Taunts is on; a number with no line is ignored; the line is posted as an all-chat
+-- line; its voice plays only when that sender's last voice is ten seconds old (a new voice stops the one playing).
+-- `lines` is the game's own taunt table (the 98 lines in a Reforged game).
+function Received(sender, msg, lines)
+    local Prefs = import('/lua/user/prefs.lua')
+    if Prefs.GetOption('mp_taunt_head_enabled') ~= 'true' then return false end
+    local taunt = type(msg) == 'table' and type(lines) == 'table' and lines[msg.data]
+    if not taunt then return false end
+    local now = GetSystemTimeSeconds()
+    local last = VoiceAt[sender]
+    if not last or now - last >= VoiceEvery then
+        VoiceAt[sender] = now
+        Played = Played + 1
+        StopSound(previous)
+        previous = PlayVoice(Sound({ Cue = taunt.cue, Bank = taunt.bank }))
+    else
+        Held = Held + 1
+    end
+    import('/lua/ui/game/chat.lua').ReceiveChat(sender, { Chat = true, text = LOC(taunt.text), to = 'all' })
+    return true
+end
+
+-- ---- the AIs' text lines (F-ui-150, Reader R-q4 Q21 b) ---------------------------------------------------------------
+-- Two sets of lines in the AIs' own voice, as plain chat lines: one an AI says to its enemies when it is switched off
+-- (defeated), one it says to everyone when it takes over the army of a player who left. The simulation says when
+-- (Sync.ReforgedAIChat: { army, kind = 'lost' | 'took', pick }, our fixes' aibrain.lua block 9) and the pick number; the
+-- line is pick's place in the set. A chat line is never a voice.
+Lines = {
+    lost = {
+        "GG",
+        "Good game.",
+        "Well played.",
+        "That was a good fight.",
+        "You win this one.",
+        "Nicely done.",
+        "I will be back.",
+    },
+    took = {
+        "I will take over from here.",
+        "This army is under my command now.",
+        "Do not worry. I have it from here.",
+    },
+}
+
+Shown = {}   -- (for the tests) every line posted: { army, kind, text }
+
+function AIChat(list)
+    if type(list) ~= 'table' then return end
+    local focus = GetFocusArmy()
+    for _, t in list do
+        local set = type(t) == 'table' and Lines[t.kind]
+        local a = set and GetArmiesTable().armiesTable[t.army]
+        if a then
+            -- (the defeat line is for the AI's enemies: a watcher, and a player it is not allied with or the same as)
+            local toMe = t.kind ~= 'lost' or focus == -1 or (focus ~= t.army and not IsAlly(focus, t.army))
+            if toMe then
+                local text = set[math.mod(math.floor(tonumber(t.pick) or 0), table.getn(set)) + 1]
+                table.insert(Shown, { army = t.army, kind = t.kind, text = text })
+                import('/lua/ui/game/chat.lua').ReceiveChat(a.nickname, { Chat = true, text = text, to = 'all' })
+            end
+        end
+    end
+end

@@ -111,6 +111,9 @@ class GameSession {
     double ping = 0, quiet = 0;
     std::vector<int> ejectedBy;  // (0-based client indices)
     int maxSP = 50;
+    // [netstats] (E20) its link's traffic (net::ConnTraffic, as numbers) and protocol: user_state.h SessionClient
+    std::string protocol;
+    double bytesOut = 0, bytesIn = 0, packetsOut = 0, packetsIn = 0, resends = 0, rateOut = 0, rateIn = 0;
   };
   std::vector<NetClient> NetClients() const;
   // What netLink() passes on (0-based clients): this player's vote to eject one (EjectSessionClient), a chat message

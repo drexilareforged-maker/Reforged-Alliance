@@ -599,6 +599,47 @@ int l_GetSessionClients(lua_State* L) {
   return 1;
 }
 
+// [netstats] moho64ui_NetworkStats() (ours, engine batch 4, E20: the network statistics, connection details and bandwidth
+// panels): every client of the session in GetSessionClients' order, each { name, uid, local, connected, ping, quiet,
+// protocol, bytesOut, bytesIn, packetsOut, packetsIn, resends, rateOut, rateIn } (ping and quiet in ms as
+// GetSessionClients gives them; protocol "TCP" / "UDP", "" for this program's own client and one with no link; bytes and
+// packets of its link since it was made, the rates bytes a second over the last whole second; UDP counts whole datagrams
+// with their resends, TCP the stream's bytes). Peers' addresses are not given. Not a network game: the one local client,
+// all 0. Nothing of the game's state: the interface's own figures.
+int l_NetworkStats(lua_State* L) {
+  UserState* user = UserState::From(L);
+  std::vector<SessionClient> clients;
+  if (NetGameLink* net = user->config().net) {
+    clients = net->Clients();
+  } else {
+    SessionClient me;
+    me.name = user->focusNickname;
+    me.local = true;
+    clients.push_back(me);
+  }
+  lua_newtable(L);
+  for (size_t i = 0; i < clients.size(); ++i) {
+    const SessionClient& c = clients[i];
+    lua_newtable(L);
+    SetField(L, "name", c.name);
+    SetField(L, "uid", std::to_string(c.uid));
+    SetField(L, "local", c.local);
+    SetField(L, "connected", c.connected);
+    SetField(L, "ping", static_cast<lua_Number>(c.ping));
+    SetField(L, "quiet", static_cast<lua_Number>(c.quiet));
+    SetField(L, "protocol", c.protocol);
+    SetField(L, "bytesOut", static_cast<lua_Number>(c.bytesOut));
+    SetField(L, "bytesIn", static_cast<lua_Number>(c.bytesIn));
+    SetField(L, "packetsOut", static_cast<lua_Number>(c.packetsOut));
+    SetField(L, "packetsIn", static_cast<lua_Number>(c.packetsIn));
+    SetField(L, "resends", static_cast<lua_Number>(c.resends));
+    SetField(L, "rateOut", static_cast<lua_Number>(c.rateOut));
+    SetField(L, "rateIn", static_cast<lua_Number>(c.rateIn));
+    lua_rawseti(L, -2, static_cast<int>(i + 1));
+  }
+  return 1;
+}
+
 // EjectSessionClient(index) (FA exe 0x88d970): one argument ("%s\n  expected %d args, but got %d"), a session ("No
 // active session."), an integer 1 .. the number of clients ("Invalid client index %d, must be >= 1 and <= %d"), not
 // this program's own client ("Can't eject ourselves!"); then that client's Eject (vtable slot 10, CClientBase::Eject
@@ -1346,6 +1387,7 @@ void RegisterSessionBindings(lua_State* L) {
   SetGlobal(L, "GetArmiesTable", l_GetArmiesTable);
   SetGlobal(L, "GetEconomyTotals", l_GetEconomyTotals);
   SetGlobal(L, "GetSessionClients", l_GetSessionClients);
+  SetGlobal(L, "moho64ui_NetworkStats", l_NetworkStats);  // [netstats]
   SetGlobal(L, "EjectSessionClient", l_EjectSessionClient);
   SetGlobal(L, "SessionSendChatMessage", l_SessionSendChatMessage);
   // moho64ui_NetTestForTests(what [, beat [, arg]]): a network game's test switch (NetGameLink::TestSwitch: "freeze",

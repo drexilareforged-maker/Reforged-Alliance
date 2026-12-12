@@ -32,3 +32,20 @@ do
         return CheckForAndHandleTauntBeforeReforged(text)
     end
 end
+
+-- [ui3] (ours, 2026-12-12; F-ui-150) A Reforged game receives a taunt as the game does, with one more rule: a sender's voice
+-- plays only when none of theirs played in the last 10 seconds (the text line always shows;
+-- /moho64ui/reforged/taunts.lua Received). The game's own Init registers its receiver; a Reforged game registers ours in its
+-- place. A Vanilla game keeps the game's own.
+do
+    local InitBeforeReforged = Init
+    function Init()
+        local reforged = false
+        pcall(function() reforged = not import('/moho64ui/reforged/mode.lua').Vanilla() end)
+        if not reforged then return InitBeforeReforged() end
+        import('/lua/ui/game/gamemain.lua').RegisterChatFunc(function(sender, msg)
+            local ok, why = pcall(function() import('/moho64ui/reforged/taunts.lua').Received(sender, msg, taunts) end)
+            if not ok then WARN("Reforged taunt: " .. tostring(why)) end
+        end, 'Taunt')
+    end
+end

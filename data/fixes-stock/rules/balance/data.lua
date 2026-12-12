@@ -8628,4 +8628,6 @@ ReforgedBalanceRows = {
 {'Prop', '/env/wreckage/props/walls/ueb5101_prop.bp', 'SizeZ', 'set', 1},
 {'Prop', '/env/wreckage/props/walls/ueb5101_prop.bp', 'SizeY', 'set', 0.1},
 {'Prop', '/env/wreckage/props/walls/ueb5101_prop.bp', 'Defense.MaxHealth', 'set', 50},
+{'Unit', 'xsl0304', 'Weapon@MainGun#1.WeaponUnpackAnimationRate', 'set', 0.44},
+{'Unit', 'xaa0306', 'Weapon@Bomb#1.TargetCheckInterval', 'del'},
 }

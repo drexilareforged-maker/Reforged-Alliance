@@ -10,7 +10,7 @@ local WaitSeconds_ = 10      -- how long the pause must have lasted before anoth
 local PostEvery = 1          -- a note in the chat at most this often
 
 -- for the tests: who paused (the command source's number), when (the clock's seconds), what was last posted
-State = { by = nil, since = nil, posted = nil, postedAt = nil, denied = 0 }
+State = { by = nil, since = nil, posted = nil, postedAt = nil, denied = 0, resumedBy = nil, resumedAt = nil, named = 0 }
 
 function Reforged()
     local ok, vanilla = pcall(function() return import('/moho64ui/reforged/mode.lua').Vanilla() end)
@@ -32,6 +32,29 @@ end
 
 function Resumed()
     State.by, State.since = nil, nil
+end
+
+-- [ui3] (2026-12-12; F-ui-089, the resume banner) who resumed: the program's Sync.ResumedBy (engine batch 4, Reforged only:
+-- the command source's number, once, in the Sync after the Resume that ended the pause) comes here from our hook of
+-- /lua/UserSync.lua; the Game Resumed banner (our hook of /lua/ui/game/tabs.lua) takes it and names that player under
+-- "Game Resumed", as the pause banner names who paused ("By <name>"; not for the player's own resume).
+function ResumedBy(source)
+    if type(source) ~= 'number' then return end
+    State.resumedBy = source
+    State.resumedAt = GetSystemTimeSeconds()
+end
+
+-- the source the banner names now: told in the last two seconds and not taken yet; nil when none
+function Resumer()
+    if State.resumedBy and State.resumedAt and GetSystemTimeSeconds() - State.resumedAt < 2 then return State.resumedBy end
+    return nil
+end
+
+-- the same, taken: the next banner does not name them again
+function TakeResumer()
+    local by = Resumer()
+    State.resumedBy, State.resumedAt = nil, nil
+    return by
 end
 
 -- true when this player may resume now; else false and the seconds still to wait

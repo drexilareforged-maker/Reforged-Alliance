@@ -1977,6 +1977,8 @@ class NetLinkOf final : public NetGameLink {
       SessionClient s;
       s.name = c.name, s.uid = c.uid, s.connected = c.connected, s.local = c.local, s.ping = c.ping, s.quiet = c.quiet;
       s.sources = c.sources, s.ejectedBy = c.ejectedBy, s.maxSP = c.maxSP;
+      s.protocol = c.protocol, s.bytesOut = c.bytesOut, s.bytesIn = c.bytesIn, s.packetsOut = c.packetsOut;  // [netstats]
+      s.packetsIn = c.packetsIn, s.resends = c.resends, s.rateOut = c.rateOut, s.rateIn = c.rateIn;
       out.push_back(std::move(s));
     }
     return out;
@@ -6198,6 +6200,10 @@ std::vector<GameSession::NetClient> GameSession::NetClients() const {
   for (NetClient& c : out) {
     const net::ClientLink l = net_->exchange->Link(c.client);
     c.connected = l.connected, c.ping = l.ping, c.quiet = l.quiet, c.maxSP = l.maxSP;
+    c.protocol = l.protocol;  // [netstats]
+    c.bytesOut = static_cast<double>(l.traffic.bytesOut), c.bytesIn = static_cast<double>(l.traffic.bytesIn);
+    c.packetsOut = static_cast<double>(l.traffic.packetsOut), c.packetsIn = static_cast<double>(l.traffic.packetsIn);
+    c.resends = static_cast<double>(l.traffic.resends), c.rateOut = l.traffic.rateOut, c.rateIn = l.traffic.rateIn;
     c.ejectedBy.assign(l.ejectedBy.begin(), l.ejectedBy.end());
   }
   return out;

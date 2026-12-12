@@ -533,6 +533,8 @@ ClientLink NetBeatExchange::Link(uint8_t client) {
   } else {
     l.ping = connector_->PingMs(c->who.conn);
     l.quiet = std::max(0.0, connector_->QuietMs(c->who.conn));
+    l.traffic = connector_->Traffic(c->who.conn);  // [netstats]
+    l.protocol = connector_->Protocol();
   }
   return l;
 }

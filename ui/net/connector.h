@@ -23,6 +23,31 @@
 
 namespace moho::net {
 
+// [netstats] (ours, engine batch 4, E20: the interface's network statistics) A connection's traffic since it was made:
+// UDP the whole datagrams on the wire (headers, handshakes, acks, keep-alives and resends included), TCP the stream's
+// bytes as the socket took and gave them (packets: the socket's sends and reads); resends UDP only. The rates are bytes
+// a second over the last whole window measured (at least a second; 0 until one has passed).
+struct ConnTraffic {
+  uint64_t bytesOut = 0, bytesIn = 0, packetsOut = 0, packetsIn = 0, resends = 0;
+  double rateOut = 0, rateIn = 0;
+};
+struct TrafficMeter {  // (a connector's count for one connection; Tick now and then, its clock in microseconds)
+  ConnTraffic t;
+  int64_t windowAt = -1;
+  uint64_t windowOut = 0, windowIn = 0;
+  void Out(size_t n) { t.bytesOut += n, ++t.packetsOut; }
+  void In(size_t n) { t.bytesIn += n, ++t.packetsIn; }
+  void Tick(int64_t nowUs) {
+    if (windowAt >= 0 && nowUs - windowAt < 1000000) return;
+    if (windowAt >= 0) {
+      const double s = static_cast<double>(nowUs - windowAt) * 1e-6;
+      t.rateOut = static_cast<double>(t.bytesOut - windowOut) / s;
+      t.rateIn = static_cast<double>(t.bytesIn - windowIn) / s;
+    }
+    windowAt = nowUs, windowOut = t.bytesOut, windowIn = t.bytesIn;
+  }
+};
+
 // Incoming (UDP only): someone at PeerAddress(conn) wants a connection; it waits until the owner calls Accept(conn),
 // or Connect to that address (which takes it), or Close(conn). TCP's are accepted at once (Made, incoming).
 struct ConnEvent {
@@ -47,6 +72,7 @@ class Connector {
   virtual int32_t PeerUid(int conn) const = 0;      // the uid its hello gave (-1: none yet)
   virtual double PingMs(int conn) const = 0;
   virtual double QuietMs(int conn) const = 0;  // since anything was last heard from it (-1: never)
+  virtual ConnTraffic Traffic(int /*conn*/) const { return {}; }  // [netstats] (an unknown connection: all 0)
   virtual void Accept(int /*conn*/) {}         // (an Incoming one)
   virtual void SetTimeoutMs(int /*ms*/) {}     // (ours: how long a link may stay quiet; UDP only)
   // True when both ends of a pair should Connect (UDP: the two CONNECTs make one link); false when one connects and

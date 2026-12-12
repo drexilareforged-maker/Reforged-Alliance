@@ -1360,7 +1360,14 @@ for _, item in options.video.items do
     elseif item.key == 'bloom_render' then item.default = 1  -- (the game's: off; the renderer's look has it on)
     elseif item.key == 'fidelity' then item.default = 2
     elseif item.key == 'shadow_quality' then item.default = 3
-    elseif item.key == 'level_of_detail' then item.default = 2
+    elseif item.key == 'level_of_detail' then
+        item.default = 2
+        -- [lodextreme] (engine batch 4, E23) Extreme: the models' finer levels kept twice as far (the renderer's mesh
+        -- detail 2; ui/user/keymap.cpp SC_CAMERASCALELOD 3). In no preset. Not offered in a Vanilla game.
+        if item.custom and item.custom.states and table.getn(item.custom.states) == 3
+                and not import("/moho64ui/reforged/mode.lua").Vanilla() then
+            table.insert(item.custom.states, { text = "Extreme", key = 3 })
+        end
     elseif item.key == 'texture_level' then item.default = 0  -- (High)
     elseif item.key == 'antialiasing' then
         item.default = 4
@@ -1369,6 +1376,30 @@ for _, item in options.video.items do
             { text = "2", key = 2 },
             { text = "4", key = 4 },
         }
+    end
+end
+
+-- [bloomrow] (engine batch 4, E23) Bloom Intensity, under Bloom Render, where the game's own list has none: the renderer's
+-- glow strength (ren_BloomBlurKernelScale = the row / 10; 15 is the renderer's own 1.5). It acts only with Bloom on.
+-- Not offered in a Vanilla game.
+do
+    local at, has = nil, false
+    for i, item in options.video.items do
+        if item.key == 'bloom_render' then at = i end
+        if item.key == 'bloom_intensity' then has = true end
+    end
+    if at and not has and not import("/moho64ui/reforged/mode.lua").Vanilla() then
+        table.insert(options.video.items, at + 1, {
+            title = "Bloom Intensity",
+            key = 'bloom_intensity',
+            tip = "How strongly bright things glow: 10 almost none, 15 as made, 17 brighter. Only with Bloom Render on.",
+            type = 'slider',
+            default = 15,
+            set = function(key, value, startup)
+                ConExecute("ren_BloomBlurKernelScale " .. tostring(value / 10))
+            end,
+            custom = { min = 10, max = 17, inc = 1 },
+        })
     end
 end
 

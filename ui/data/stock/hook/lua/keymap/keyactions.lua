@@ -364,6 +364,21 @@ do
         end
     end
 end
+-- [Q3-ui2] (2026-12-12; ui.md F-ui-134, keys.md 13) the network statistics, connection details and bandwidth windows
+-- (/moho64ui/reforged/netstats.lua), under the game's own Interface heading. Reforged games only (`reforgedOnly`); F9
+-- opens the first in the Hotbuild and Alternative presets, the others are on no key at first.
+do
+    local ok, keys = pcall(import, '/moho64ui/reforged/netstats.lua')
+    if ok and keys and keys.Actions then
+        for _, a in keys.Actions do
+            keyActions[a.name] = {
+                action = 'UI_Lua import("/moho64ui/reforged/netstats.lua").Run("' .. a.name .. '")',
+                category = a.category,
+                reforgedOnly = true,
+            }
+        end
+    end
+end
 -- [ui3] (2026-12-11; ui.md F-ui-088) the Scenario window (/moho64ui/reforged/scenario.lua). Reforged games only
 -- (`reforgedOnly`); the presets that name it put it on F12.
 do

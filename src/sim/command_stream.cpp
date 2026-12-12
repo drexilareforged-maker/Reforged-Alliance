@@ -448,7 +448,10 @@ void CommandStream::Apply(Sim& sim, int type, const std::string& payload) {
       break;
     }
     case 5:  // Resume 0x7489a0 (any source)
-      if (sim.commandSource != 0xff) sim.pauseOwner = -1;
+      if (sim.commandSource != 0xff) {
+        if (sim.pauseOwner != -1 && sim.ReforgedRules()) sim.resumedBy = sim.commandSource;  // [resumedby] (E19)
+        sim.pauseOwner = -1;
+      }
       break;
     case 6:  // SingleStep 0x7489c0
       if (sim.pauseOwner != -1 && sim.commandSource != 0xff) sim.singleStep = true;

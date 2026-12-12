@@ -3624,6 +3624,14 @@ void Sim::SyncStep(bool keep) {
     if (paused) lua_pushnumber(L, cmdSources[pauseOwner].pausesLeft);
     else lua_pushnil(L);
     lua_rawset(L, sync);
+    // [resumedby] (ours, E19; Reforged only: set by the Resume order) Sync.ResumedBy: the command source (1-based) whose
+    // Resume ended the pause, once, in the Sync after it; every client's and a replay's sim sees the same order
+    if (resumedBy >= 0 && resumedBy < static_cast<int>(cmdSources.size())) {
+      lua_pushstring(L, "ResumedBy");
+      lua_pushnumber(L, resumedBy + 1);
+      lua_rawset(L, sync);
+    }
+    resumedBy = -1;
     if (focusArmy >= 0 && focusArmy < static_cast<int>(armies_.size())) {
       lua_pushstring(L, "__ArmyStats");
       lua_newtable(L);

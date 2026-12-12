@@ -607,3 +607,40 @@ do
     -- for the tests: the table as it is now
     ReforgedScoreHistoryState = function() return Hist end
 end
+
+-- 9. [ui3] (2026-12-12; F-ui-150, Reader R-q4 Q21 b) The AIs' text lines, in a Reforged game. An AI says a line to its enemies
+--    when it is switched off (defeated: any AI, the game's own and ours, and one that took a player's army), and one to
+--    everyone when it takes over the army of a player who left (2. above, SC64AITakeover 'on'). The simulation only says
+--    that and when, in Sync.ReforgedAIChat { army, kind = 'lost' | 'took', pick } (the pick follows from the tick and the
+--    army, so every player's game and every replay picks the same line and nothing of the game's state, its random numbers
+--    included, is touched); the interface has the lines and posts them as chat lines (/moho64ui/reforged/taunts.lua).
+--    Once an army. No campaign, no Vanilla game.
+do
+    local function Said(brain, kind)
+        if not Sync.ReforgedAIChat then Sync.ReforgedAIChat = {} end
+        local index = brain:GetArmyIndex()
+        table.insert(Sync.ReforgedAIChat, { army = index, kind = kind, pick = GetGameTick() + index * 7 })
+    end
+
+    local OnDefeatBeforeSay = AIBrain.OnDefeat
+    AIBrain.OnDefeat = function(self)
+        local options = ScenarioInfo.Options or {}
+        if options.ReforgedMode ~= 'vanilla' and self.BrainType == 'AI' and not self.ReforgedSaidLost and not self:IsDefeated()
+            and not ScenarioInfo.campaignInfo then
+            self.ReforgedSaidLost = true
+            pcall(Said, self, 'lost')
+        end
+        return OnDefeatBeforeSay(self)
+    end
+
+    local AbandonedBeforeSay = AIBrain.AbandonedByPlayer
+    AIBrain.AbandonedByPlayer = function(self)
+        local wasHuman = self.BrainType == 'Human'
+        local result = AbandonedBeforeSay(self)
+        if (ScenarioInfo.Options or {}).ReforgedMode ~= 'vanilla' and wasHuman and self.BrainType == 'AI' and self.SC64TakenOver
+            and not IsGameOver() and not ScenarioInfo.campaignInfo then
+            pcall(Said, self, 'took')
+        end
+        return result
+    end
+end

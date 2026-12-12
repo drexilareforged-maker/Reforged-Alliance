@@ -136,6 +136,7 @@ struct Conn {
   std::vector<double> samples;
   double ping = 0;
   double backlog = 0;
+  TrafficMeter meter;  // [netstats] (every datagram each way)
 
   ~Conn() {
 #if MOHO64_NET_DEFLATE
@@ -237,6 +238,11 @@ class UdpCore {
     std::lock_guard<std::mutex> g(mu_);
     const Conn* c = Find(conn);
     return c ? c->ping : 0.0;
+  }
+  ConnTraffic Traffic(int conn) const {  // [netstats]
+    std::lock_guard<std::mutex> g(mu_);
+    const Conn* c = Find(conn);
+    return c ? c->meter.t : ConnTraffic{};
   }
   // GetTime 0x489590: ms since anything was heard, -1 before that.
   double QuietMs(int conn) const {
@@ -360,6 +366,9 @@ class UdpCore {
     Put16(&b[5], c.serial);
     Put16(&b[7], c.inResponseTo);
     sock_.SendTo(c.addr, b.data(), b.size());
+    c.meter.Out(b.size());  // [netstats]
+    if (resend) ++c.meter.t.resends;
+    c.meter.Tick(now);
     c.history[c.serial % kHistory] = {c.serial, now};
     ++c.serial;
     c.inResponseTo = 0;
@@ -684,6 +693,8 @@ class UdpCore {
     }
     Conn* c = Live(from);
     if (!c) return;  // ("ignoring packet of type %d from unknown host")
+    c->meter.In(static_cast<size_t>(n));  // [netstats]
+    c->meter.Tick(now);
     switch (h.type) {
       case kAnswer: ProcessAnswer(*c, p, now); break;
       case kData:
@@ -774,6 +785,7 @@ class UdpConnector final : public Connector {
   int32_t PeerUid(int) const override { return -1; }
   double PingMs(int conn) const override { return core_->PingMs(conn); }
   double QuietMs(int conn) const override { return core_->QuietMs(conn); }
+  ConnTraffic Traffic(int conn) const override { return core_->Traffic(conn); }  // [netstats]
   void SetTimeoutMs(int ms) override { core_->SetTimeoutMs(ms); }
   void Accept(int conn) override { core_->Accept(conn); }
   bool BothEndsConnect() const override { return true; }

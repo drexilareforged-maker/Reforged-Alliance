@@ -57,6 +57,11 @@ struct SessionClient {
   std::vector<int> sources;    // 0-based command sources (the scripts get them 1-based)
   std::vector<int> ejectedBy;  // 0-based clients that asked to eject it (CollectEjecters 0x53cc60; 1-based to the scripts)
   int maxSP = 50;              // FAF's exe's field (0x1291178: client+0xd4, message 57)
+  // [netstats] (ours, engine batch 4, E20) the link's protocol ("TCP" / "UDP"; "" for the local client and one with no
+  // link) and its traffic since it was made (ui/net/connector.h ConnTraffic: bytes and packets each way, UDP resends, the
+  // rates in bytes a second over the last whole second measured). Only moho64ui_NetworkStats gives them to the scripts.
+  std::string protocol;
+  double bytesOut = 0, bytesIn = 0, packetsOut = 0, packetsIn = 0, resends = 0, rateOut = 0, rateIn = 0;
 };
 
 // What a network game has for its interface since the last frame (NetGameLink::TakeEvents), in the original's order

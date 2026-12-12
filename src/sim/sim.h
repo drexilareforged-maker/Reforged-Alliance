@@ -867,6 +867,9 @@ class Sim {
   std::vector<CmdSource> cmdSources;  // sim+0x91c, from the replay header
   int commandSource = 0xff;           // sim+0x92c, 0xff = none
   int pauseOwner = -1;                // sim+0x8e0: the source that paused, -1 = running
+  // [resumedby] (ours, engine batch 4, E19; Reforged only) the source whose Resume ended a pause, until the next Sync
+  // gives it to the interface (Sync.ResumedBy, 1-based) and clears it; -1 none. Not part of the game's state.
+  int resumedBy = -1;
   bool singleStep = false;            // sim+0x8e4
   // From the entity stage to step 13 (Entity::AdvanceCoords): a unit that has had its turn of the motion loop
   // holds its new transform as pending only; its committed one is lastPosition / lastOrientation.

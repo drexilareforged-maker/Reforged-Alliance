@@ -173,3 +173,31 @@ do
         end
     end
 end
+
+-- [ui3] (ours, 2026-12-12; ui.md F-ui-089, engine batch 4 E19) Sync.ResumedBy (Reforged only: the command source whose Resume
+-- ended a pause, once) goes to /moho64ui/reforged/pauserules.lua, which the Game Resumed banner reads (our hook of
+-- /lua/ui/game/tabs.lua).
+do
+    local OnSyncBeforeResumedBy = OnSync
+    function OnSync()
+        OnSyncBeforeResumedBy()
+        if Sync.ResumedBy and not import('/moho64ui/reforged/mode.lua').Vanilla() then
+            local ok, why = pcall(function() import('/moho64ui/reforged/pauserules.lua').ResumedBy(Sync.ResumedBy) end)
+            if not ok then WARN("Reforged resumed by: " .. tostring(why)) end
+        end
+    end
+end
+
+-- [ui3] (ours, 2026-12-12; ui.md F-ui-150, Reader R-q4 Q21 b) The AIs' text lines: each beat's Sync.ReforgedAIChat (an AI
+-- switched off, an AI that takes over a player who left: our fixes' aibrain.lua block 9) goes to /moho64ui/reforged/taunts.lua,
+-- which posts them as chat lines.
+do
+    local OnSyncBeforeAIChat = OnSync
+    function OnSync()
+        OnSyncBeforeAIChat()
+        if Sync.ReforgedAIChat and not import('/moho64ui/reforged/mode.lua').Vanilla() then
+            local ok, why = pcall(function() import('/moho64ui/reforged/taunts.lua').AIChat(Sync.ReforgedAIChat) end)
+            if not ok then WARN("Reforged AI chat: " .. tostring(why)) end
+        end
+    end
+end

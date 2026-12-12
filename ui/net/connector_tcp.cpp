@@ -87,6 +87,7 @@ class TcpConnector final : public Connector {
           break;
         }
         if (n == 0) break;
+        c.meter.Out(static_cast<size_t>(n));  // [netstats]
         c.out.erase(0, static_cast<size_t>(n));
       }
       char buf[8192];
@@ -99,6 +100,7 @@ class TcpConnector final : public Connector {
         }
         if (n < 0) gone = true;
         if (n <= 0) break;
+        c.meter.In(static_cast<size_t>(n));  // [netstats]
         if (delay_.on()) {
           c.held.push_back(Held{delay_.ReleaseAt(NowUs()), std::string(buf, static_cast<size_t>(n)), false});
           continue;
@@ -149,6 +151,7 @@ class TcpConnector final : public Connector {
         c.pinged = Clock::now();
         AppendFramed(MessageWriter().U32(NowMs()).Done(kPing), &c.out);
       }
+      c.meter.Tick(NowUs());  // [netstats]
       if (gone) {
         out->push_back(ConnEvent{c.made ? ConnEvent::Lost : ConnEvent::Failed, id, c.incoming});
         it = conns_.erase(it);
@@ -174,6 +177,10 @@ class TcpConnector final : public Connector {
     auto it = conns_.find(conn);
     return it == conns_.end() ? 0.0 : MsSince(it->second.heard);
   }
+  ConnTraffic Traffic(int conn) const override {  // [netstats]
+    auto it = conns_.find(conn);
+    return it == conns_.end() ? ConnTraffic{} : it->second.meter.t;
+  }
 
  private:
   struct Held {  // (MOHO64_NET_DELAY_MS: bytes read, or the end, and when they are taken in)
@@ -192,6 +199,7 @@ class TcpConnector final : public Connector {
     double ping = 0;
     std::deque<Held> held;  // (MOHO64_NET_DELAY_MS: read, not yet taken in)
     bool endHeld = false;   // (its end read and held)
+    TrafficMeter meter;     // [netstats] (the stream's bytes each way)
   };
   void SayHello(Conn& c) { AppendFramed(MessageWriter().U16(port_).I32(uid_).Done(kHello), &c.out); }
   static uint32_t NowMs() {

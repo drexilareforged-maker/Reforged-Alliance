@@ -1583,7 +1583,8 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     }
     if (key == "SC_CAMERASCALELOD") {
       const double lod = std::atof(value.c_str());
-      if (!value.empty()) looks.meshDetail = lod < 0.5 ? 0.5f : lod < 1.5 ? 0.75f : 1.0f;
+      // ([lodextreme] engine batch 4, E23: 3 = the options' Extreme, 2: the finer levels kept twice as far)
+      if (!value.empty()) looks.meshDetail = lod < 0.5 ? 0.5f : lod < 1.5 ? 0.75f : lod < 2.5 ? 1.0f : 2.0f;
       return;
     }
     if (key == "REMASTER_LOOK") {  // remastered | original

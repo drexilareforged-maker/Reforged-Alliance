@@ -57,6 +57,10 @@ struct ClientLink {
   double ping = 0, quiet = 0;      // ms (quiet: since anything was last heard from it; -1: no connection, 0x53dd1f)
   std::vector<uint8_t> ejectedBy;  // the clients that asked to eject it, in the order they asked (CollectEjecters 0x53cc60)
   int maxSP = 50;                  // its message 57 (client+0xd4, 50 until one comes: CClientBase ctor 0x53be07)
+  // [netstats] (ours, E20) its connection's traffic and the connector's protocol ("TCP", "UDP"; none for this program's
+  // own client and an ejected or lost one: all 0)
+  ConnTraffic traffic;
+  std::string protocol;
 };
 
 class NetBeatExchange final : public BeatExchange {

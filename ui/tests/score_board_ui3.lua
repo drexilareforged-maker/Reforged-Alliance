@@ -81,14 +81,14 @@ ForkThread(function()
     check("the board found", boardGroup ~= nil and boardGroup.rows ~= nil and boardGroup.rows[1] ~= nil, true)
     if boardGroup and boardGroup.rows and boardGroup.rows[1] then
         local r = boardGroup.rows[1]
-        local x = r.Left() + 16 + 96 + 20   -- (in the mass column)
+        local x = r.Left() + 16 + hud.NameColumn() + 20   -- (in the mass column)
         r.back.HandleEvent(r.back, { Type = 'MouseEnter', MouseX = x, MouseY = r.Top() + 5, Modifiers = {} })
         r.back.HandleEvent(r.back, { Type = 'MouseMotion', MouseX = x, MouseY = r.Top() + 5, Modifiers = {} })
         check("over a mass figure: storage shown", hud.State.hoverStorage, true)
         check("the switch says S meanwhile", boardGroup.mode.label:GetText(), 'S')
         local shown = hud.State.board[1] and hud.State.board[1].values[1]
         check("the player's line: what is stored", string.sub(shown or '+', 1, 1) ~= '+', true)
-        r.back.HandleEvent(r.back, { Type = 'MouseMotion', MouseX = r.Left() + 16 + 96 + 44 + 50 + 20, MouseY = r.Top() + 5, Modifiers = {} })
+        r.back.HandleEvent(r.back, { Type = 'MouseMotion', MouseX = r.Left() + 16 + hud.NameColumn() + 44 + 50 + 20, MouseY = r.Top() + 5, Modifiers = {} })
         check("over the units: income again", hud.State.hoverStorage, false)
         r.back.HandleEvent(r.back, { Type = 'MouseMotion', MouseX = x, MouseY = r.Top() + 5, Modifiers = {} })
         r.back.HandleEvent(r.back, { Type = 'MouseExit', MouseX = x, MouseY = r.Top() + 5, Modifiers = {} })

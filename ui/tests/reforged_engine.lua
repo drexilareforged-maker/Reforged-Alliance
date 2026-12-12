@@ -25,6 +25,7 @@ end
 ForkThread(function()
     WaitSeconds(5)
     local phase, placement, idle, heights, wreck = nil, nil, nil, nil, nil
+    local pausedBy, resumedBy = nil, nil
     local onSync = OnSync
     OnSync = function()
         onSync()
@@ -33,6 +34,8 @@ ForkThread(function()
         if Sync.EngineIdle then idle = Sync.EngineIdle end
         if Sync.EngineHeights then heights = Sync.EngineHeights end
         if Sync.EngineWreck then wreck = Sync.EngineWreck end
+        if Sync.PausedBy then pausedBy = Sync.PausedBy end
+        if Sync.ResumedBy then resumedBy = Sync.ResumedBy end
     end
     -- the calls exist
     check('moho64ui_BuildSiteAt exists', IsFn(moho64ui_BuildSiteAt), true)
@@ -105,5 +108,62 @@ ForkThread(function()
     check('the placement case reached the interface', didPlace, reforged)
     check('the idle case reached the interface', didIdle, true)
     check('the wreck case reached the interface', didWreck, true)
+    -- (batch 4, E20) the network statistics: a game with no network has the one local client, all 0
+    check('moho64ui_NetworkStats exists', IsFn(moho64ui_NetworkStats), true)
+    if IsFn(moho64ui_NetworkStats) then
+        local s = moho64ui_NetworkStats()
+        local me = s and s[1] or {}
+        note('network stats: ' .. table.getn(s or {}) .. ' client(s), local ' .. tostring(me['local']) .. ', protocol "' ..
+            tostring(me.protocol) .. '", out ' .. tostring(me.bytesOut) .. ', in ' .. tostring(me.bytesIn) .. ', ping ' .. tostring(me.ping))
+        check('network stats: one client, as GetSessionClients', table.getn(s or {}) == table.getn(GetSessionClients() or {}) and table.getn(s) == 1, true)
+        check('network stats: the local client, no link', me['local'] == true and me.protocol == '' and me.connected == true, true)
+        check('network stats: no traffic', me.bytesOut == 0 and me.bytesIn == 0 and me.packetsOut == 0 and me.rateIn == 0 and me.resends == 0, true)
+    end
+    -- (batch 4, E23) the Video tab: Level Of Detail's Extreme and the Bloom Intensity row act on the renderer's settings
+    do
+        local ok, mod = pcall(import, '/lua/options/options.lua')
+        local video = {}
+        if ok and mod and mod.options and mod.options.video then
+            for _, item in mod.options.video.items do
+                if item.key then video[item.key] = item end
+            end
+        end
+        local lod, bloom = video.level_of_detail, video.bloom_intensity
+        local states = lod and lod.custom and lod.custom.states or {}
+        -- (the rows are Reforged only: a Vanilla game's Video tab keeps the game's own three levels and no Bloom Intensity)
+        check('Level Of Detail offers Extreme last (Reforged only)', table.getn(states) == (reforged and 4 or 3) and
+            (not reforged or states[4].key == 3), true)
+        if lod and lod.set and IsFn(moho64ui_Looks) then
+            lod.set('level_of_detail', 3, false)
+            check('Level Of Detail Extreme: the model detail 2', moho64ui_Looks().meshDetail, 2)
+            lod.set('level_of_detail', 2, false)
+            check('Level Of Detail High: the model detail 1', moho64ui_Looks().meshDetail, 1)
+        end
+        check('the Video tab has Bloom Intensity (Reforged only)', (bloom ~= nil and bloom.default == 15) == reforged, true)
+        if bloom and bloom.set and IsFn(moho64ui_Looks) then
+            bloom.set('bloom_intensity', 17, false)
+            local b = moho64ui_Looks().bloomIntensity
+            check('Bloom Intensity 17: the renderer\'s 1.7', b and math.abs(b - 1.7) < 0.001, true)
+            bloom.set('bloom_intensity', 15, false)
+        end
+    end
+    -- (batch 4, E19) who resumed: Sync.ResumedBy names the source whose Resume ended the pause (Reforged only)
+    if phase == 'done' then
+        SessionRequestPause()
+        local w = 0
+        while not pausedBy and w < 10 do WaitSeconds(0.2) w = w + 0.2 end
+        check('the pause reached the interface', pausedBy ~= nil, true)
+        WaitSeconds(0.5)
+        SessionResume()
+        w = 0
+        while not resumedBy and w < 5 do WaitSeconds(0.2) w = w + 0.2 end
+        local me = SessionGetLocalCommandSource()
+        note('paused by ' .. tostring(pausedBy) .. ', resumed by ' .. tostring(resumedBy) .. ', local source ' .. tostring(me))
+        if reforged then
+            check('Sync.ResumedBy names the local source', resumedBy, me)
+        else
+            check('Vanilla: no Sync.ResumedBy', resumedBy, nil)
+        end
+    end
     LOG("TEST done: " .. failed .. " failed")
 end)

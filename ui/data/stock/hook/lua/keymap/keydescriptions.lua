@@ -144,6 +144,13 @@ do
         for _, a in keys.Actions do keyDescriptions[a.name] = a.text end
     end
 end
+-- [Q3-ui2] (2026-12-12) the network windows (/moho64ui/reforged/netstats.lua)
+do
+    local ok, keys = pcall(import, '/moho64ui/reforged/netstats.lua')
+    if ok and keys and keys.Actions then
+        for _, a in keys.Actions do keyDescriptions[a.name] = a.text end
+    end
+end
 -- [ui3] (2026-12-11) the Scenario window (/moho64ui/reforged/scenario.lua)
 do
     local ok, keys = pcall(import, '/moho64ui/reforged/scenario.lua')
