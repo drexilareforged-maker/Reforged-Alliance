@@ -44,6 +44,16 @@ local function RemasterWatchOn()
     return options.RemasterWatchAfterDefeat ~= 'off'
 end
 
+-- [watch2] (PR-65) Whether an ally of this army is still in the game (a Reforged game: until the whole team is out the
+-- defeated player's view stays what his team sees, see data/fixes-stock/hook/lua/aibrain.lua 7b).
+local function RemasterAllyIn(army)
+    local armies = GetArmiesTable().armiesTable or {}
+    for i, a in armies do
+        if i ~= army and not a.civilian and not a.outOfGame and IsAlly(army, i) then return true end
+    end
+    return false
+end
+
 function DoGameResult(armyIndex, result)
     local mine = armyIndex == GetFocusArmy()
     RemasterGameDoGameResult(armyIndex, result)
@@ -56,10 +66,18 @@ function DoGameResult(armyIndex, result)
     RemasterKeepScoreButton()
     ForkThread(function()
         local waited = 0
+        local reforged = false
+        pcall(function() reforged = not import('/moho64ui/reforged/mode.lua').Vanilla() end)
+        local own = GetFocusArmy()
         while waited < 15 and not SessionIsGameOver() and GetFocusArmy() ~= -1 do
-            pcall(SetFocusArmy, -1)  -- (refused, an error, while the player's seat still commands his army)
+            if reforged and RemasterAllyIn(own) then
+                -- (allies still play: the view stays the team's; nothing is asked, the time does not count)
+                RemasterWatchAfterDefeat.state = 'team'
+            else
+                pcall(SetFocusArmy, -1)  -- (refused, an error, while the player's seat still commands his army)
+                waited = waited + 0.5
+            end
             WaitSeconds(0.5)
-            waited = waited + 0.5
         end
         if GetFocusArmy() == -1 and not SessionIsGameOver() then
             RemasterWatchAfterDefeat.state = 'watching'

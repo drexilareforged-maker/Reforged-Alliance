@@ -332,6 +332,8 @@ const std::vector<const char*>& ConsoleNames() {
         "remaster_water_mirror", "remaster_wrecks_once_seen", "remaster_allies_pause_marks", "remaster_head_lamp_colour",
         "remaster_wreck_poses", "remaster_land_mirror", "remaster_contrail_vapour", "remaster_outside_shadows",
         "remaster_birds", "remaster_grass",  // ([birdsgrass])
+        "remaster_safe_graphics",  // ([gpuamd] Safe Graphics)
+        "remaster_ray_tracing_own",  // ([gpuamd2] the player's own Ray Tracing on an AMD card)
         "reforged_display_model"};  // ([fatboychoice] the Options' Fatboy Model)
     std::sort(all.begin(), all.end(), ConNameLess);
     return all;
@@ -423,6 +425,18 @@ int l_LooksForTests(lua_State* L) {
   lua_rawset(L, -3);
   lua_pushstring(L, "wreckPoses");
   lua_pushboolean(L, looks.wreckPoses);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "safeGraphics");  // [gpuamd]
+  lua_pushnumber(L, static_cast<lua_Number>(looks.safeGraphics));
+  lua_rawset(L, -3);
+  lua_pushstring(L, "cardVendor");  // [gpuamd2]
+  lua_pushnumber(L, static_cast<lua_Number>(looks.cardVendor));
+  lua_rawset(L, -3);
+  lua_pushstring(L, "rayTracingOwn");
+  lua_pushboolean(L, looks.rayTracingOwn);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "rayTracingHeldForCard");
+  lua_pushboolean(L, RayTracingHeldForCard(looks));
   lua_rawset(L, -3);
   lua_pushstring(L, "displayModels");  // ([fatboychoice] the options on, as a list: { 'fatboy' })
   lua_newtable(L);
@@ -680,6 +694,43 @@ static void RunKeyAction(lua_State* L, KeyMap& map, int vk, bool shift, bool ctr
   EventsFromKey() = false;
 }
 
+// [online3] (2026-12-12, PR-44 "the chat does not open in the game") Enter that no key map action takes opens the chat, as
+// the original's key handler does (FA exe 0x83e8a0: no control with the keyboard focus, the key not in the key map and not
+// held down, key code 13 -> 0x8444f0, which, in a game (its UI state 3), makes a table with Shift / Ctrl / Alt = true for
+// the modifiers held and calls /lua/ui/game/chat.lua's ActivateChat(modifiers), its error logged as "Error running
+// '/lua/ui/game/chat.lua:ActivateChat': %s"; the game's script opens the window for a player with an army, to all, or
+// to allies with Shift). Ours had no such call: Enter did nothing in any game, in both modes. Ours asks for a game by a
+// running simulation, and leaves Enter to an input-modal dialog (a capture: uiutil's MakeInputModal) when one is up, so
+// that the chat's edit line does not take the keyboard from it.
+static void ActivateChatByEnter(lua_State* L, bool shift, bool ctrl, bool alt) {
+  UserState* user = UserState::From(L);
+  if (!user->HasSim() || !user->ui().inputCapture.empty()) return;
+  const int top = lua_gettop(L);
+  lua_pushcfunction(L, ScriptTraceback);
+  const int traceback = lua_gettop(L);
+  lua_getglobal(L, "import");
+  lua_pushstring(L, "/lua/ui/game/chat.lua");
+  bool ok = lua_pcall(L, 1, 1, traceback) == 0;
+  if (ok && lua_istable(L, -1)) {
+    lua_pushstring(L, "ActivateChat");
+    lua_gettable(L, -2);
+    if (lua_isfunction(L, -1)) {
+      lua_newtable(L);
+      for (const auto& [held, name] : {std::pair<bool, const char*>{shift, "Shift"}, {ctrl, "Ctrl"}, {alt, "Alt"}}) {
+        if (!held) continue;
+        lua_pushstring(L, name);
+        lua_pushboolean(L, 1);
+        lua_rawset(L, -3);
+      }
+      ok = lua_pcall(L, 1, 0, traceback) == 0;
+    }
+  }
+  if (!ok)
+    Logf(LogLevel::Warning, "Error running '/lua/ui/game/chat.lua:ActivateChat': %s",
+         lua_isstring(L, -1) ? lua_tostring(L, -1) : "?");
+  lua_settop(L, top);
+}
+
 void KeyMapKeyDown(lua_State* L, int vk, bool shift, bool ctrl, bool alt, bool repeat) {
   // (a key action whose script error left its call by a jump never reached RunKeyAction's own reset: without this
   // every console command after it would go unnoted for the rest of the run)
@@ -715,7 +766,10 @@ void KeyMapKeyDown(lua_State* L, int vk, bool shift, bool ctrl, bool alt, bool r
     return;
   }
   if (repeat && !map.repeats.count(code)) return;
-  if (it == map.actions.end()) return;
+  if (it == map.actions.end()) {
+    if (vk == 13 && !repeat) ActivateChatByEnter(L, shift, ctrl, alt);
+    return;
+  }
   std::string action = it->second;  // the action may change the key map
   RunKeyAction(L, map, vk, shift, ctrl, alt, action);
 }
@@ -1559,6 +1613,29 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     LookSettings& looks = Looks();
     // (Without a value a look stays as it is, as the game's own settings below do: until the review of 2026-11-09 these
     // four went OFF on a bare name typed in the console.)
+    // [gpuamd] Safe Graphics (user_state.h): "remaster_safe_graphics 1|0", on or off at once and remembered in its file
+    // for the next start; without a value it is said in the log as it stands.
+    if (key == "REMASTER_SAFE_GRAPHICS") {
+      if (value.empty()) {
+        Logf(LogLevel::Info, "moho64ui: Safe Graphics is %s", looks.safeGraphics ? (looks.safeGraphics == 2 ? "on (level 2)" : "on") : "off");
+        return;
+      }
+      looks.safeGraphics = !on ? 0 : value[0] == '2' ? 2 : 1;
+      if (on) SafeGraphicsLooks(looks);
+      const bool kept = RememberSafeGraphics(SafeGraphicsFolder(), looks.safeGraphics, on ? "turned on by remaster_safe_graphics" : "turned off by remaster_safe_graphics");
+      Logf(LogLevel::Info, "moho64ui: Safe Graphics %s by remaster_safe_graphics%s%s", !on ? "off" : looks.safeGraphics == 2 ? "ON (level 2)" : "ON",
+           on ? (std::string(" (held off: ") + SafeGraphicsList() + ")").c_str() : "", kept ? "; remembered for the next start" : "; not remembered (no preferences folder)");
+      return;
+    }
+    // [gpuamd2] "remaster_ray_tracing_own 1|0": the player turned Ray Tracing on himself (the options' prefs
+    // remaster_ray_tracing_own): on an AMD card it is then no longer held off (user_state.h RayTracingHeldForCard).
+    if (key == "REMASTER_RAY_TRACING_OWN") {
+      if (value.empty()) return;
+      looks.rayTracingOwn = on;
+      looks.rayTracing = looks.rayTracingAsked && !RayTracingHeldForCard(looks);
+      if (looks.safeGraphics) SafeGraphicsLooks(looks);
+      return;
+    }
     if (key == "REMASTER_EFFECTS") return void(value.empty() ? false : (looks.remasteredEffects = on));
     if (key == "REMASTER_EFFECTS_QUALITY") {
       if (!value.empty()) looks.effectsQuality = std::max(0.05f, std::min(1.0f, static_cast<float>(std::atof(value.c_str()))));
@@ -1589,6 +1666,7 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     }
     if (key == "REMASTER_LOOK") {  // remastered | original
       if (!value.empty()) looks.originalLook = Upper(value) == "ORIGINAL";
+      if (looks.safeGraphics >= 2) looks.originalLook = true;  // [gpuamd] (Safe Graphics' level 2 holds the Original look)
       return;
     }
     if (key == "REN_MIPSKIPLEVELS") {  // the game's Texture Detail
@@ -1690,6 +1768,16 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
                  : key == "REMASTER_GRASS"            ? looks.grass
                                                       : looks.weatherEffects;
       if (!value.empty()) on = value[0] == '1' || Upper(value).rfind("ON", 0) == 0 || Upper(value).rfind("TRUE", 0) == 0;
+      if (key == "REMASTER_RAY_TRACING") {  // [gpuamd2] (held off on an AMD card unless the player's own)
+        if (!value.empty()) looks.rayTracingAsked = on;
+        if (on && RayTracingHeldForCard(looks)) {
+          on = false;
+          static bool told = false;
+          if (!told) Logf(LogLevel::Info, "moho64ui: Ray Tracing held off on this AMD card (vendor 0x1002) until the player turns it on in the options");
+          told = true;
+        }
+      }
+      if (looks.safeGraphics) SafeGraphicsLooks(looks);  // [gpuamd] (held off while Safe Graphics is on)
       return;
     }
     if (key == "REMASTER_CLOUD_LAYOUT") {  // (Cloud Layout: even, mixed or varied; 0 / 1 / 2 too; "on" as before: mixed)
@@ -1781,6 +1869,7 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     }
     if (key == "REMASTER_TEMPORAL_UPSCALE") {  // (FSR 3: 0 off, 1 on)
       if (!value.empty()) looks.temporalUpscale = value[0] == '1' || Upper(value).rfind("ON", 0) == 0 || Upper(value).rfind("TRUE", 0) == 0;
+      if (looks.safeGraphics) looks.temporalUpscale = false;  // [gpuamd] (held off while Safe Graphics is on)
       return;
     }
     if (key == "REMASTER_UPSCALE") {
@@ -2148,6 +2237,12 @@ void RegisterKeyMapBindings(lua_State* L) {
   lua_register(L, "moho64ui_AltEnter", l_AltEnter);
   // moho64ui_RayTracingSupported() -> true or false once a picture of the renderer has opened and said whether
   // the graphics card can ray trace, nil before (the Remastered tab's Ray Tracing: one state, greyed, where it cannot).
+  // [gpuamd2] moho64ui_GraphicsCardVendor() -> the PCI vendor id of the card the renderer draws on (0x1002 AMD, 0x10de
+  // NVIDIA, 0x8086 Intel), 0 unknown; known from the start, before any picture.
+  lua_register(L, "moho64ui_GraphicsCardVendor", [](lua_State* S) -> int {
+    lua_pushnumber(S, static_cast<lua_Number>(Looks().cardVendor));
+    return 1;
+  });
   lua_register(L, "moho64ui_RayTracingSupported", [](lua_State* S) -> int {
     const int known = Looks().rayTracingSupported;
     if (known < 0) lua_pushnil(S);

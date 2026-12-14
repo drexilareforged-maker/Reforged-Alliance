@@ -4333,6 +4333,58 @@ LookSettings& Looks() {
   static LookSettings looks;
   return looks;
 }
+// [gpuamd] Safe Graphics (user_state.h)
+void SafeGraphicsLooks(LookSettings& l) {
+  l.rayTracing = l.atmosphere = l.softShadows = l.weatherEffects = l.groundDetail = l.grass = l.birds = false;
+  l.waterRipples = l.battleEffects = l.stormCells = l.waterFxMirror = l.strongWaterMirror = l.lens = false;
+  l.temporalUpscale = l.frameGeneration = false;
+  if (l.safeGraphics >= 2) l.originalLook = true;
+}
+const char* SafeGraphicsList() {
+  return "ray tracing, atmosphere, soft shadows, weather effects, ground detail, grass, birds, water ripples, battle effects, "
+         "storm clouds, water and land mirrors, lens blur, FSR 3 and frame generation";
+}
+namespace {
+std::string g_safeFolder;
+}
+void SetSafeGraphicsFolder(const std::string& userDir) { g_safeFolder = userDir; }
+const std::string& SafeGraphicsFolder() { return g_safeFolder; }
+std::string SafeGraphicsFile(const std::string& userDir) { return userDir.empty() ? std::string() : userDir + "/safe-graphics.txt"; }
+int SafeGraphicsRemembered(const std::string& userDir, std::string* why) {
+  const std::string file = SafeGraphicsFile(userDir);
+  if (file.empty()) return 0;
+  const std::optional<std::string> text = hostfs::ReadFile(file);
+  if (!text) return 0;
+  int on = 0;
+  size_t at = 0;
+  while (at < text->size()) {
+    size_t end = text->find('\n', at);
+    if (end == std::string::npos) end = text->size();
+    std::string line = text->substr(at, end - at);
+    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+    if (line.rfind("safe_graphics=", 0) == 0) on = line.size() > 14 && line[14] >= '1' && line[14] <= '2' ? line[14] - '0' : 0;
+    else if (line.rfind("reason=", 0) == 0 && why) *why = line.substr(7);
+    at = end + 1;
+  }
+  return on;
+}
+bool RememberSafeGraphics(const std::string& userDir, int level, const std::string& why) {
+  const std::string file = SafeGraphicsFile(userDir);
+  if (file.empty()) return false;
+  char when[32] = "";
+  const std::time_t now = std::time(nullptr);
+  std::tm utc{};
+#ifdef _WIN32
+  gmtime_s(&utc, &now);
+#else
+  gmtime_r(&now, &utc);
+#endif
+  std::strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S UTC", &utc);
+  std::string reason = why;
+  for (char& c : reason)
+    if (c == '\n' || c == '\r') c = ' ';
+  return hostfs::WriteFile(file, "safe_graphics=" + std::to_string(level < 0 ? 0 : level > 2 ? 2 : level) + "\nreason=" + reason + "\nsince=" + when + "\n");
+}
 CustomNameStyle& CustomNames() {
   static CustomNameStyle style;
   return style;

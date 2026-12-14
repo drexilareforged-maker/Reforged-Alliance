@@ -109,7 +109,16 @@ std::unique_ptr<Device> CreateVulkanDevice(const DeviceDesc& desc, std::string* 
 #if defined(_WIN32)
 std::unique_ptr<Device> CreateD3D12Device(const DeviceDesc& desc, std::string* error);  // gfx_d3d12.cpp
 uint64_t D3D12AdapterMemory();  // gfx_d3d12.cpp ([vram])
+uint32_t D3D12AdapterVendor();  // gfx_d3d12.cpp ([gpuamd2])
 #endif
+
+uint32_t Device::AdapterVendor() {  // [gpuamd2] (gfx.h)
+#if defined(_WIN32)
+  return D3D12AdapterVendor();
+#else
+  return 0;
+#endif
+}
 
 uint64_t Device::AdapterMemory() {  // [vram] (gfx.h)
 #if defined(_WIN32)

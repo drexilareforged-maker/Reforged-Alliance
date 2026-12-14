@@ -390,12 +390,17 @@ function Show(view, bp, viewState)
         t:Show()
         top = top + 14
     end
-    for i = table.getn(lines) + 1, table.getn(texts) do texts[i]:Hide() end
     local height = top + 4
     box.Height:Set(height)
     box.Bottom:Set(function() return view.Top() - 4 end)
     box:Show()
+    -- (PR-55: after the box's own Show, which shows every child again: the lines of the unit before stayed on, over the panel)
+    for i = table.getn(lines) + 1, table.getn(texts) do texts[i]:Hide() end
     local plain = {}
     for _, l in lines do table.insert(plain, l.text) end
     State = { shown = true, lines = plain }
 end
+
+-- for the tests
+function GetBox() return box end
+function GetTexts() return texts end

@@ -47,8 +47,11 @@ Q3Tests['props 1 placement over props'] = function(T)
     -- balance table gives the category to the heavy props and the tree groups)
     local function Kept(p) return p and string.find(Cats(p:GetBlueprint()), 'OBSTRUCTSBUILDING') ~= nil end
     if T.reforged then
-        if Kept(trees[1]) then T.check('a tree group with OBSTRUCTSBUILDING refuses a structure (the site is refused)', okTree, false) end
-        if Kept(rocks[1]) then T.check('a rock with OBSTRUCTSBUILDING refuses a structure (the site is refused)', okRock, false) end
+        -- [wreck2] (2026-12-13, PR-42) a reclaimable one no longer refuses (the build reclaims it first); only an
+        -- unreclaimable one does
+        local function Rc(p) return string.find(' ' .. Cats(p:GetBlueprint()) .. ' ', ' RECLAIMABLE ') ~= nil end
+        if Kept(trees[1]) then T.check('a tree group with OBSTRUCTSBUILDING: taken when reclaimable, else refused', okTree, Rc(trees[1])) end
+        if Kept(rocks[1]) then T.check('a rock with OBSTRUCTSBUILDING: taken when reclaimable, else refused', okRock, Rc(rocks[1])) end
     end
     local caps = nil
     for _, r in rocks do

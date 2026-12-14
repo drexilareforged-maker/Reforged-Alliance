@@ -256,6 +256,12 @@ def main():
     if windows and not sdl:
         link.append("-static")
     if windows:  # (the UTF-8 code page for the program: file names in any language; engine answer to request 57)
+        # (PR-60) the program's own icon: src/app/moho64.ico.b64 (text, the launcher's icon) written as moho64.ico, which utf8.rc names
+        import base64
+        with open(os.path.join(ROOT, "src", "app", "moho64.ico.b64"), "rb") as f:
+            icon = base64.b64decode(f.read())
+        with open(os.path.join(ROOT, "src", "app", "moho64.ico"), "wb") as f:
+            f.write(icon)
         link.append(os.path.join(ROOT, "src", "app", "utf8.rc"))
     r = subprocess.run(link, capture_output=True, text=True)
     if r.returncode != 0:

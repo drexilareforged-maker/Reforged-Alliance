@@ -1,2 +1,5 @@
 // The UTF-8 code page manifest (utf8.manifest) as resource 1 of type 24 (RT_MANIFEST).
 1 24 "utf8.manifest"
+// The program's own icon (the launcher's) as the first icon resource: the exe's picture in the file manager and the
+// taskbar's, and the window class's (render/window_win32.cpp loads resource 2).
+2 ICON "moho64.ico"

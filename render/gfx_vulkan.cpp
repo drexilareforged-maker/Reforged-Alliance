@@ -5040,20 +5040,27 @@ void VulkanDevice::BuildGeometry() {
   VkDeviceSize largest = 0;
   for (uint32_t i : pendingGeometry_)
     if (structures_[i].used && !structures_[i].parts.empty()) largest = std::max(largest, structures_[i].scratch);
-  if (!largest || !GrowScratch(std::max(largest, std::min(kBatch, scratchSize_)))) {
+  // [gpuamd2] (PR-50, as gfx_d3d12.cpp's) ONE batch a frame, at most kFrameTriangles triangles: the rest wait for the next
+  // frames (their instances are left out of the scenes while their parts are kept); where the scratch room cannot be
+  // had, they stay queued.
+  constexpr uint64_t kFrameTriangles = 1u << 20;
+  if (!largest) {
     pendingGeometry_.clear();
     return;
   }
+  if (!GrowScratch(std::max(largest, std::min(kBatch, scratchSize_)))) return;
   VkCommandBuffer cmd = frames_[cur_].cmd;
   std::vector<VkAccelerationStructureBuildRangeInfoKHR> ranges;
   VkDeviceSize at = 0;
-  for (uint32_t i : pendingGeometry_) {
-    StructureRec& s = structures_[i];
+  uint64_t triangles = 0;
+  size_t done = 0;
+  for (; done < pendingGeometry_.size(); ++done) {
+    StructureRec& s = structures_[pendingGeometry_[done]];
     if (!s.used || s.parts.empty()) continue;
-    if (at + s.scratch > scratchSize_) {  // (the batch before done with the scratch room first)
-      RayBarrier(build, written, build, both);
-      at = 0;
-    }
+    uint64_t mine = 0;
+    for (uint32_t t : s.triangles) mine += t;
+    if (at + s.scratch > scratchSize_ || (triangles > 0 && triangles + mine > kFrameTriangles)) break;  // [gpuamd2]
+    triangles += mine;
     VkAccelerationStructureBuildGeometryInfoKHR b{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
     b.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
     b.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
@@ -5072,7 +5079,7 @@ void VulkanDevice::BuildGeometry() {
     s.triangles.clear();
     s.triangles.shrink_to_fit();
   }
-  pendingGeometry_.clear();
+  pendingGeometry_.erase(pendingGeometry_.begin(), pendingGeometry_.begin() + static_cast<std::ptrdiff_t>(done));  // [gpuamd2]
   RayBarrier(build, written, build | kRayShaders, both);  // (for the scene's build, and the shaders after)
 }
 

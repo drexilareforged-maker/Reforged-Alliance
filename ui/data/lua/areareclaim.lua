@@ -30,7 +30,9 @@
 local Bitmap = import("/lua/maui/bitmap.lua").Bitmap
 local Dragger = import("/lua/maui/dragger.lua").Dragger
 
-MinimumPixels = 6   -- a box narrower and lower than this is a click
+-- (PR-52) a box narrower and lower than this is a click. A hand clicking small things quickly (own generators piled up) moves the mouse
+-- a few pixels between press and release: with 6 that was a box, the click gave no order and the mode ended (with Shift too).
+MinimumPixels = 12
 EdgeColor = 'ff9cf06a'
 FillColor = '229cf06a'
 

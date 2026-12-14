@@ -792,10 +792,13 @@ void GiveLayer(render::WorldPicture& picture, const SoftwareTarget& target, cons
 // it once in the middle of a dark frame as soon as the new device exists and keeps it until the game's first frame
 // (WorldPicture::SetRecoveryNotice: SetInterfaceLayer's pixels; copied at the call). Its size follows the window's
 // height, as the interface's texts do at 1440p and 4K. Returns the panel's size.
-void GiveRecoveryNotice(render::WorldPicture& picture, int windowHeight, int* width, int* height) {
+// [gpuamd] `safe`: Safe Graphics was turned on by this loss (1, or 2 with the Original look): said in the line.
+void GiveRecoveryNotice(render::WorldPicture& picture, int windowHeight, int* width, int* height, int safe = 0) {
   const float scale = std::min(2.5f, std::max(1.0f, static_cast<float>(windowHeight) / 1080.0f));
   const char* const title = "Restoring the picture ...";
-  const char* const why = "The graphics device was lost. The game itself goes on.";
+  const char* const why = safe == 2   ? "The graphics device was lost again. Safe Graphics now uses the Original look too. The game goes on."
+                          : safe == 1 ? "The graphics device was lost. Safe Graphics is now on (heavy options off). The game goes on."
+                                      : "The graphics device was lost. The game itself goes on.";
   const int titleSize = static_cast<int>(std::lround(24 * scale)), whySize = static_cast<int>(std::lround(15 * scale));
   const FontMetrics tm = GetFontMetrics("Arial", titleSize), wm = GetFontMetrics("Arial", whySize);
   const float tw = StringAdvance("Arial", titleSize, title), ww = StringAdvance("Arial", whySize, why);
@@ -1358,6 +1361,7 @@ struct GameSession::Timeline : ReplayTimelineSource {
     s.ticks = ticks;
     s.tick = TickNow();
     s.seekTo = session->seekTo_;
+    s.live = session->live_ && session->play_;
     s.scanning = scanning;
     s.scanned = static_cast<uint32_t>(scanned.load());
     s.moments = moments.size();
@@ -1396,6 +1400,20 @@ struct GameSession::Timeline : ReplayTimelineSource {
       }
       out->push_back(f);
     }
+  }
+  bool GoLive(std::string* why) override {
+    GameSession& g = *session;
+    if (!g.live_ || !g.sim_ || !g.play_ || g.Loading()) {
+      *why = "no live game is watched";
+      return false;
+    }
+    const uint32_t beats = ReplayBeats(g.playData_, g.liveOffset_);
+    ticks = std::max(ticks, beats);
+    const uint32_t now = TickNow();
+    if (beats <= now + 20) return true;  // (already there: it follows as the file grows)
+    g.seekTo_ = beats - 20;
+    Logf(LogLevel::Info, "moho64ui: go to live: from beat %u to beat %u", now, g.seekTo_);
+    return true;
   }
   bool Seek(uint32_t tick, const std::string& keep, std::string* why) override {
     GameSession& g = *session;
@@ -2832,11 +2850,9 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
   seekTo_ = 0;
   seekBack_ = false;
   back_ = BackClock{};
-  if (live_) {  // (a live game opens where it is now: the beats it has, run as fast as they go)
-    const uint32_t now = ReplayBeats(playData_, h->streamOffset);
-    seekTo_ = now > 20 ? now - 20 : 0;
-    Logf(LogLevel::Info, "moho64ui: a live replay: it runs ahead to beat %u, then plays as its file grows", seekTo_);
-  }
+  liveOffset_ = h->streamOffset;
+  if (live_)  // (a live game opens at 0:00 at normal speed and follows as its file grows; the timeline's "Go to live" runs ahead)
+    Logf(LogLevel::Info, "moho64ui: a live replay: it plays from the start, then follows as its file grows (Go to live runs ahead)");
   StartMomentScan(*h, file, uids);
   // (the score screen's "watch this moment", AskWatchMoment: its bookmark beside the replay's own, and the replay
   // runs ahead to ten seconds before it; a moment past the replay's end is its end)
@@ -3581,6 +3597,7 @@ bool GameSession::FinishLoad(std::string* why) {
   }
   WaitForWorker();
   load_ = Load::None;
+  gameBegunAt_ = std::chrono::steady_clock::now();  // [gpuamd] (Safe Graphics: a loss in a game's first minutes)
   if (LongFrames().loading) {
     LongFrames().loading = false;
     if (!LongFrames().asides.empty())
@@ -4734,6 +4751,37 @@ void GameSession::RecoverPictures() {
   else if (menuBackdrop && menuBackdrop->DeviceLost()) result.wasLost = true, result.reason = menuBackdrop->DeviceLostReason();
   if (result.wasLost)
     Logf(LogLevel::Warning, "moho64ui: the renderer says: %s. Every picture is made anew on a new device; the game itself goes on", result.reason.c_str());
+  // [gpuamd] Safe Graphics (PR-50: a driver that timed out as a game's first frames were drawn timed out again with each
+  // picture made anew as it was). A loss while a game loads or in its first 3 minutes, or one the system calls a hang or
+  // a reset at any time, turns Safe Graphics on before the pictures are made anew (a second one with it on: level 2,
+  // the Original look too), says so on the screen and in the menu, and keeps it for the next start (its file).
+  int safeNow = 0;
+  if (result.wasLost && Looks().safeGraphics < 2) {
+    std::string low = result.reason;
+    for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const bool hung = low.find("0x887a0006") != std::string::npos || low.find("0x887a0007") != std::string::npos ||
+                      low.find("hung") != std::string::npos || low.find("timed out") != std::string::npos;
+    const bool begun = gameBegunAt_ != std::chrono::steady_clock::time_point{} && since(gameBegunAt_) < 180.0;
+    if (Loading() || begun || hung) {
+      safeNow = Looks().safeGraphics + 1;
+      Looks().safeGraphics = safeNow;
+      SafeGraphicsLooks(Looks());
+      const std::string when = Loading() ? "while a game loaded" : begun ? "in a game's first minutes" : "(the system says the card hung)";
+      const bool kept = RememberSafeGraphics(SafeGraphicsFolder(), safeNow, "the graphics device was lost " + when + ": " + result.reason);
+      Logf(LogLevel::Warning, "moho64ui: Safe Graphics turned ON (level %d) as the graphics device was lost %s: held off: %s%s; %s", safeNow, when.c_str(),
+           SafeGraphicsList(), safeNow == 2 ? ", and the Original look" : "", kept ? "remembered for the next start" : "not remembered (no preferences folder)");
+      AddMenuNotice(safeNow == 2 ? "The graphics device was lost again with Safe Graphics on: the Original look is now used too. "
+                                   "Please update the graphics driver and send a problem report from the launcher."
+                                 : "The graphics device was lost as the game began: Safe Graphics is now on (the heavy graphics options are off). "
+                                   "Once the graphics driver is updated, type remaster_safe_graphics 0 in the console to turn it off.");
+      // (the pictures take the bundles off before they are made anew: the map opens again without them)
+      for (render::WorldPicture* p : {windows, own}) {
+        if (!p) continue;
+        p->SetRayTracing(false), p->SetAtmosphere(false), p->SetSoftShadows(false), p->SetWeatherEffects(false);
+        p->SetGroundDetail(false), p->SetFrameGeneration(false);
+      }
+    }
+  }
   else if (pretendNone)
     Logf(LogLevel::Info, "moho64ui: the graphics device: a recovery that finds no device is played through (moho64ui_RecoverDevice \"fail\", a check)");
   else
@@ -4757,7 +4805,7 @@ void GameSession::RecoverPictures() {
   // every recovery, so it has the window's size of now; the renderer copies it)
   if (windows) {
     const int windowHeight = windowPicture_->layerH > 0 ? windowPicture_->layerH : 1080;
-    GiveRecoveryNotice(*windows, windowHeight, &result.noticeWidth, &result.noticeHeight);
+    GiveRecoveryNotice(*windows, windowHeight, &result.noticeWidth, &result.noticeHeight, safeNow);
   }
   // (checks, MOHO64UI_NOTICE_CAPTURE=<file.png>: the notice's frame as the renderer puts it on the screen, read back
   // and saved, to look at the panel a player sees: WorldPicture::CaptureRecoveryNotice, filled by RecoverDevice)
@@ -5064,6 +5112,9 @@ void GameSession::PushDeviceState(lua_State* L) {
   render::WorldPicture* shown = picture_ ? &picture_->picture : windowPicture_ ? &windowPicture_->picture : nullptr;
   boolean("lost", (windowPicture_ && windowPicture_->picture.DeviceLost()) || (picture_ && picture_->picture.DeviceLost()) ||
                       (menuBackdrop && menuBackdrop->DeviceLost()));
+  lua_pushstring(L, "safeGraphics");  // [gpuamd] (Safe Graphics' level now: 0 off)
+  lua_pushnumber(L, static_cast<lua_Number>(Looks().safeGraphics));
+  lua_rawset(L, -3);
   lua_pushstring(L, "pictures");  // (which pictures the program has now)
   lua_newtable(L);
   boolean("window", windowPicture_ != nullptr);

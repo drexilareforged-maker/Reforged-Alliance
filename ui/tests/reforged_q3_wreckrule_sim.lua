@@ -49,8 +49,9 @@ do
         if T.reforged then
             T.check('Reforged: the wreck has OBSTRUCTSBUILDING', HasCat(w, 'OBSTRUCTSBUILDING'), true)
             T.check('Reforged: the factory may be rebuilt on its own wreck', same, true)
-            T.check('Reforged: one cell aside (the wreck under the footprint) is refused', aside, false)
-            T.check('Reforged: another structure on the wreck is refused', other, false)
+            -- [wreck2] (PR-42) a site where only a wreck is in the way is taken: the build reclaims the wreck first
+            T.check('Reforged: one cell aside (the wreck under the footprint) is taken (reclaimed by the build first)', aside, true)
+            T.check('Reforged: another structure on the wreck is taken (reclaimed by the build first)', other, true)
         else
             T.check('Vanilla: the wreck has no OBSTRUCTSBUILDING', HasCat(w, 'OBSTRUCTSBUILDING'), false)
             T.check('Vanilla: the wreck refuses nothing (as before)', same and aside and other, true)
@@ -99,7 +100,8 @@ do
             tostring(HasCat(w, 'OBSTRUCTSBUILDING')), tostring(refused)))
         if T.reforged then
             T.check('Reforged: a unit wreck has OBSTRUCTSBUILDING', HasCat(w, 'OBSTRUCTSBUILDING'), true)
-            T.check('Reforged: a power generator on a unit wreck is refused', refused, true)
+            -- [wreck2] (PR-42) taken: the build reclaims the wreck first (wreck2_pr42_sim.lua checks the order)
+            T.check('Reforged: a power generator on a unit wreck is taken (the build reclaims the wreck first)', refused, false)
         else
             T.check('Vanilla: a unit wreck has no OBSTRUCTSBUILDING', HasCat(w, 'OBSTRUCTSBUILDING'), false)
             T.check('Vanilla: a power generator on a unit wreck is not refused', refused, false)

@@ -70,6 +70,7 @@ struct ObstructEntry {
   Vec3 mn, mx;
   float px = 0, pz = 0;  // (batch 2, E12) its place, and its AssociatedBP ("" none): the rebuild exception
   std::string assoc;
+  bool reclaimable = false;  // [wreck2] (2026-12-13, PR-42) its blueprint RECLAIMABLE: the cursor does not refuse it
 };
 
 struct ReclaimEntry {
@@ -233,6 +234,10 @@ struct SnapPlaceWorld {
       if (e.mn.x > mx.x || e.mx.x < mn.x || e.mn.z > mx.z || e.mx.z < mn.z) continue;
       if (!ShapeOverlapsAABox(e.ws, mn, mx)) continue;
       if (OnSiteCentre(e.px, e.pz, cx, cz) && RebuildsOnWreck(rebuild, e.assoc)) continue;
+      // [wreck2] (2026-12-12/13, PR-42) the cursor's answer leads to an order: a reclaimable prop (a wreck, a tree
+      // group, a small rock) does not refuse the site (the build task reclaims it first, as the sim's own
+      // ObstructingPropIn with reclaimFree)
+      if (e.reclaimable) continue;
       return true;
     }
     return false;
@@ -340,6 +345,7 @@ void SyncSnapshots::Builder::Obstructs(Sim& sim, PlacementSnapshot& out) {
       e.pz = p->position.z;
       auto seen = obstructAssoc.find(p->handle);
       e.assoc = seen != obstructAssoc.end() ? seen->second : WreckAssociatedBp(sim, p);
+      e.reclaimable = BpInCategory(sim, p->blueprint, "RECLAIMABLE");  // [wreck2] (PR-42)
       assocNow.emplace(p->handle, e.assoc);
       list->push_back(std::move(e));
     }

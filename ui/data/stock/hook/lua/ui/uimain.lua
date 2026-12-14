@@ -94,3 +94,22 @@ do
         return EscapeHandlerBeforeModal()
     end
 end
+
+-- [supcom-fork] PR-45 (ours, 2026-12-13; a player: "the game displays a message about changing the game speed even when
+-- the speed change is not enabled in the game. The game speed does not change."). The game says "<name>: adjusting game
+-- speed to +N" for every speed request it hears, also one that asks for the speed the game already has (nothing
+-- changes then). Reforged: a request for the speed already asked for is not announced. A game whose lobby fixed the
+-- speed takes no request at all (the engine drops them), so says nothing. Vanilla keeps the original's lines.
+do
+    local NoteGameSpeedChangedBeforeReforged = NoteGameSpeedChanged
+    local lastAnnounced = 0
+    ReforgedSpeedAnnounced = 0
+    function NoteGameSpeedChanged(client, rate)
+        if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+            if rate == lastAnnounced then return end
+            lastAnnounced = rate
+            ReforgedSpeedAnnounced = ReforgedSpeedAnnounced + 1  -- (counted for the test)
+        end
+        return NoteGameSpeedChangedBeforeReforged(client, rate)
+    end
+end

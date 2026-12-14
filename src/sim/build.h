@@ -86,6 +86,9 @@ bool LocationIsFree(Sim& sim, const BlueprintInfo& bp, float x, float z);
 struct UnitBpData;
 bool LocationIsFree(Sim& sim, const BlueprintInfo& bp, const UnitBpData& d, float x, float z);  // (d: its GetUnitBpData)
 bool CanBuildStructureAt(Sim& sim, const BlueprintInfo& bp, float x, float z);
+// [wreck2] (2026-12-12, PR-42) LocationIsFree for a site an order is about to be given for: in a Reforged game a
+// reclaimable prop (a wreck, a tree group, a small rock) on the footprint does not refuse it (the build task reclaims it before it makes the structure).
+bool LocationIsFreeForOrder(Sim& sim, const BlueprintInfo& bp, float x, float z);
 // CAiBrain::CanBuildStructureAt 0x57cbb0's skirt test after the location test passed (live, non-mobile units).
 // skip: units to leave out (relation 1/2: those of that relation; none for relation 3).
 bool LiveStructureSkirtOverlaps(Sim& sim, const BlueprintInfo& bp, float x, float z,

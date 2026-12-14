@@ -201,7 +201,7 @@ local function Button(parent, text, x, y, w, size, f)
     b.HandleEvent = function(self, event)
         if event.Type == 'MouseEnter' then self:SetSolidColor('ff3f5468') return true end
         if event.Type == 'MouseExit' then self:SetSolidColor(self.picked and 'ff4a6f8f' or 'ff2c3a48') return true end
-        if event.Type == 'ButtonPress' then f() return true end
+        if event.Type == 'ButtonPress' or event.Type == 'ButtonDClick' then f() return true end
         return true
     end
     b.Pick = function(self, on)
@@ -209,6 +209,12 @@ local function Button(parent, text, x, y, w, size, f)
         self:SetSolidColor(on and 'ff4a6f8f' or 'ff2c3a48')
     end
     return b
+end
+
+-- (PR-54) a handler that keeps its own value: the loops below made closures over their loop variable, which Lua 5.0 shares and
+-- clears when the loop ends, so every click got nil (no tab switched, no measure picked)
+local function With(f, v)
+    return function() f(v) end
 end
 
 -- a group that holds what a page draws; Clear takes it all away
@@ -253,10 +259,10 @@ local function DrawChart(holder, w, h, page)
     local bx = 0
     local pagePicked = {}
     for _, key in ChartOrder do
-        local b = holder:Add(Button(holder, ChartPages[key].title, bx, 0, 104, 13, function()
-            State.chart = key
-            DrawChart(holder, w, h, key)
-        end))
+        local b = holder:Add(Button(holder, ChartPages[key].title, bx, 0, 104, 13, With(function(k)
+            State.chart = k
+            DrawChart(holder, w, h, k)
+        end, key)))
         b:Pick(key == page)
         bx = bx + 108
     end
@@ -282,6 +288,7 @@ local function DrawChart(holder, w, h, page)
         holder:Add(Label(holder, def.groups[g][1], (g - 1) * gw + 6, bottom + 6, 14, 'ffbfd0dc'))
         for k = 1, P do
             local army = armies[k]
+            local gname = def.groups[g][1]   -- (PR-54: not the loop's variable, which the handler would see changed)
             local v = Value(values[k], def.groups[g][2])
             local bh = maxima[g] > 0 and math.max(v > 0 and 2 or 0, math.floor(plotH * v / maxima[g])) or 0
             local x = gx + (k - 1) * bw
@@ -290,7 +297,7 @@ local function DrawChart(holder, w, h, page)
                 bar:EnableHitTest()
                 bar.HandleEvent = function(self, event)
                     if event.Type == 'MouseEnter' then
-                        readout:SetText(army.name .. ': ' .. def.groups[g][1] .. ' ' .. string.format('%d', math.floor(v + 0.5)))
+                        readout:SetText(army.name .. ': ' .. gname .. ' ' .. string.format('%d', math.floor(v + 0.5)))
                     elseif event.Type == 'MouseExit' then
                         readout:SetText('')
                     end
@@ -328,10 +335,10 @@ local function DrawGraph(holder, w, h, owner)
         for i = 1, count do
             local col = i <= rows and 0 or 1
             local row = i <= rows and i - 1 or i - 1 - rows
-            local b = Button(list, Measures[i][1], 3 + col * 228, 3 + row * 24, 224, 12, function()
-                State.measure = i
+            local b = Button(list, Measures[i][1], 3 + col * 228, 3 + row * 24, 224, 12, With(function(m)
+                State.measure = m
                 DrawGraph(holder, w, h, owner)
-            end)
+            end, i))
             b:Pick(i == State.measure)
             table.insert(list.kids, b)
         end
@@ -340,10 +347,10 @@ local function DrawGraph(holder, w, h, owner)
     local qx = 238
     for _, q in Quick do
         local bw = math.max(40, math.floor((w - qx) / 6) - 4)
-        local b = holder:Add(Button(holder, q[1], qx, 0, bw, 12, function()
-            State.measure = q[2]
+        local b = holder:Add(Button(holder, q[1], qx, 0, bw, 12, With(function(m)
+            State.measure = m
             DrawGraph(holder, w, h, owner)
-        end))
+        end, q[2])))
         b:Pick(State.measure == q[2])
         qx = qx + bw + 4
     end
@@ -524,6 +531,7 @@ function Attach(dialog)
     local frame = GetFrame(0)
     local root = Group(dialog)
     LayoutHelpers.FillParent(root, dialog)
+    root:DisableHitTest()  -- (PR-54: the group fills the whole screen at the top depth: it took every click meant for the game's own tabs and Continue)
     local depth = frame:GetTopmostDepth() + 10
     root.Depth:Set(function() return depth end)
     local scale = S(100) / 100
@@ -554,7 +562,7 @@ function Attach(dialog)
     local tabs = { { 'standard', 'Standard' }, { 'chart', 'Chart' }, { 'graph', 'Graph' }, { 'dual', 'Dual' } }
     local x = 6
     for _, t in tabs do
-        s.tabs[t[1]] = Button(s.strip, t[2], x, 5, 120, 15, function() Show(t[1]) end)
+        s.tabs[t[1]] = Button(s.strip, t[2], x, 5, 120, 15, With(Show, t[1]))
         x = x + 126
     end
     Button(s.strip, 'Exit', x, 5, 120, 15, Leave)

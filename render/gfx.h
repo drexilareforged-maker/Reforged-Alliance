@@ -632,6 +632,9 @@ class Device {
   // machine with one card Vulkan's device is on the same one; with two it picks by its own order (a card of its own
   // before graphics in the processor), which agrees with the system's wherever that puts the faster card first.
   static uint64_t AdapterMemory();
+  // [gpuamd2] The PCI vendor id of that same adapter (0x1002 AMD, 0x10de NVIDIA, 0x8086 Intel), asked of DXGI without a
+  // device (MOHO64_ADAPTER's choice where a check gives one, as the device's Init); 0 where it cannot be told.
+  static uint32_t AdapterVendor();
   // [mcrec] A pass's draws recorded on several threads at once (Recorder above). Within a pass (after BeginFrame or
   // BeginPass, before the next pass, Resolve or Dispatch), BeginParallel(n) hands out n recorders (n from 1 to
   // ParallelRecorders()), each set up as the device is set now (its drawing pipeline, constants, textures, shader buffers,

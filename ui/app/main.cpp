@@ -107,6 +107,7 @@ std::string screenshot;           // --screenshot file.png: draw the head at the
 std::string uiScaleArg;           // [supcom-fork] --ui-scale <s>: the interface's scale, before the player's option reforged_ui_scale
 bool windowed = false;            // --window: run live in a window until it is closed
 bool noSound = false;             // --no-sound: a live window without the sound device
+int safeGraphicsArg = -1;         // [gpuamd] --safe-graphics (1) / --no-safe-graphics (0): this run only, the file untouched
 // The world shown by the renderer in the window itself, the interface laid over it on the card
 // (no read-back), and without a game the menus through the renderer's picture without a world
 // (a window that has had the renderer's swap chain no longer shows a plain copy). --gdi: the old
@@ -340,6 +341,8 @@ int main(int argc, char** argv) {
     else if (a == "--shader-cache") shaderCache = next();
     else if (a == "--shipped-shaders") shippedShaders = next();
     else if (a == "--no-sound") noSound = true;
+    else if (a == "--safe-graphics") safeGraphicsArg = 1;     // [gpuamd]
+    else if (a == "--no-safe-graphics") safeGraphicsArg = 0;  // [gpuamd]
     else if (a == "--fullscreen") fullScreen = windowed = modeGiven = true;
     else if (a == "--second-window") secondWindowArg = next();
     else if (a == "--backdrop") wantBackdrop = 1;
@@ -884,6 +887,29 @@ int main(int argc, char** argv) {
     cfg.userDir = slash == std::string::npos ? std::string(".") : prefs.substr(0, slash);
   }
   session.userDir = cfg.userDir;
+  {  // [gpuamd] Safe Graphics (user_state.h): the start switch, else the setting's file beside the preferences
+    ui::SetSafeGraphicsFolder(cfg.userDir);
+    std::string why;
+    const int remembered = ui::SafeGraphicsRemembered(cfg.userDir, &why);
+    const int on = safeGraphicsArg >= 0 ? (safeGraphicsArg == 1 ? std::max(1, remembered) : 0) : remembered;
+    if (safeGraphicsArg == 1) why = "the start switch --safe-graphics";
+    if (on) {
+      ui::Looks().safeGraphics = on;
+      ui::SafeGraphicsLooks(ui::Looks());
+      Logf(LogLevel::Info, "moho64ui: Safe Graphics is ON (%s): held off: %s", why.empty() ? "its setting" : why.c_str(), ui::SafeGraphicsList());
+      ui::AddMenuNotice("Safe Graphics is on (" + (why.empty() ? std::string("its setting") : why) +
+                        "): the heavy graphics options are off. Once your graphics driver is updated, type remaster_safe_graphics 0 in the console to turn it off.");
+    } else if (remembered) {
+      Logf(LogLevel::Info, "moho64ui: Safe Graphics is off for this run (--no-safe-graphics; its setting says on)");
+    }
+  }
+  {  // [gpuamd2] (PR-50) the card's vendor, before any picture: on an AMD card Ray Tracing starts off (user_state.h)
+    ui::LookSettings& looks = ui::Looks();
+    looks.cardVendor = render::WorldPicture::AdapterVendorId();
+    if (ui::RayTracingHeldForCard(looks)) looks.rayTracing = false;
+    Logf(LogLevel::Info, "moho64ui: graphics card vendor 0x%04x%s", static_cast<unsigned>(looks.cardVendor),
+         ui::RayTracingHeldForCard(looks) ? ": an AMD card, Ray Tracing starts off unless the player turned it on" : "");
+  }
   cfg.launchReplay = [&session](lua_State* L, const std::string& file, std::string* why) { return session.LaunchReplay(L, file, why); };
   // [supcom-fork] a saved game continued (GameSession::ContinueSaved): from the front end at once; the game's state's
   // own (below) checks it, then leaves the running game for it

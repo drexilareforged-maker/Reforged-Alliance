@@ -16,6 +16,22 @@ do
                 SetAlliance(i, j, 'Neutral')
             end
         end
-        return InitializeScenarioArmiesBeforeNeutral()
+        local result = InitializeScenarioArmiesBeforeNeutral()
+        -- [camp2] (2026-12-13, players' report PR-51: the mission cannot be won) Neutral is not enough for the town: a shell
+        -- hits any army that is not an ally, so the UEF's own turrets, firing at the Order's units in the town, killed town
+        -- buildings on their way (X1CA_001: 2 to 3 of 23 in 8 minutes, the mission lost when the town falls). An army called
+        -- Civilians that the operation's save leaves neutral with another army (no enemy either way) is that army's ally.
+        for i = 1, n do
+            local brain = ArmyBrains[i]
+            if brain and string.find(string.lower(brain.Name or ''), '^civilian') then
+                for j = 1, n do
+                    if j ~= i and not IsEnemy(i, j) and not IsEnemy(j, i) and not IsAlly(i, j) then
+                        SetAlliance(i, j, 'Ally')
+                        SetAlliance(j, i, 'Ally')
+                    end
+                end
+            end
+        end
+        return result
     end
 end

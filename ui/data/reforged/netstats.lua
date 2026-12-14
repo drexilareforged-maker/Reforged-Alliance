@@ -181,9 +181,21 @@ local function Build(mode, t)
     local back = Bitmap(g)
     back:SetSolidColor('ee101820')
     LayoutHelpers.FillParent(back, g)
-    g.title = Text(g, t.title, 16, 'ffffe08a')
+    -- [notify2] (PR-48) the controls are children of the background, so above it; Escape closes the window
+    back.HandleEvent = function(self, event)
+        if event.Type == 'ButtonPress' or event.Type == 'ButtonDClick' then
+            pcall(function() self:AcquireKeyboardFocus(false) end)
+            return true
+        end
+        if event.Type == 'KeyDown' and event.KeyCode == 27 then
+            Close()
+            return true
+        end
+        return false
+    end
+    g.title = Text(back, t.title, 16, 'ffffe08a')
     LayoutHelpers.AtLeftTopIn(g.title, g, 20, 10)
-    local x = Bitmap(g)
+    local x = Bitmap(back)
     x:SetSolidColor('ff2c3a48')
     x.Width:Set(24)
     x.Height:Set(20)
@@ -200,7 +212,7 @@ local function Build(mode, t)
     g.headers = {}
     local left = 20
     for i, c in t.columns do
-        local h = Text(g, c[1], 13, 'ffb8c8d4')
+        local h = Text(back, c[1], 13, 'ffb8c8d4')
         LayoutHelpers.AtLeftTopIn(h, g, left, 40)
         g.headers[i] = h
         left = left + c[2]
@@ -210,14 +222,14 @@ local function Build(mode, t)
         g.cells[r] = {}
         left = 20
         for i, c in t.columns do
-            local cell = Text(g, '', 13)
+            local cell = Text(back, '', 13)
             LayoutHelpers.AtLeftTopIn(cell, g, left, 40 + r * RowHeight + 4)
             g.cells[r][i] = cell
             left = left + c[2]
         end
     end
     if t.note then
-        g.note = Text(g, t.note, 13, 'ffb8c8d4')
+        g.note = Text(back, t.note, 13, 'ffb8c8d4')
         LayoutHelpers.AtLeftTopIn(g.note, g, 20, 40 + (rows + 1) * RowHeight + 8)
     end
     g.rowCount = rows

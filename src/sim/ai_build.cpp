@@ -424,10 +424,11 @@ bool AiBuildPlansBlock(Sim& sim, AiBrain* brain, const BlueprintInfo& bp, float 
   return false;
 }
 
-bool AiBrainCanBuildStructureAt(Sim& sim, AiBrain* brain, const BlueprintInfo& bp, const Vec3& pos, int alliance) {
+bool AiBrainCanBuildStructureAt(Sim& sim, AiBrain* brain, const BlueprintInfo& bp, const Vec3& pos, int alliance,
+                                bool forOrder) {
   Army* army = brain ? brain->army : nullptr;
   // FootprintFitsStructure 0x720d90 (ours: LocationIsFree, structure_placement.md 4)
-  bool ok = LocationIsFree(sim, bp, pos.x, pos.z);
+  bool ok = forOrder ? LocationIsFreeForOrder(sim, bp, pos.x, pos.z) : LocationIsFree(sim, bp, pos.x, pos.z);  // [wreck2]
   // 0x57cda3..0x57cf9f run when it passed too; for a structure they find nothing new, for a mobile blueprint they
   // are its only skirt test.
   if (ok && !GetUnitBpData(sim.L(), bp).structure &&
@@ -489,7 +490,8 @@ bool StructureFreeSpot(Sim& sim, const BlueprintInfo& bp, int size, bool wholeMa
     *x = s.x;
     *z = s.z;
   };
-  if (LocationIsFree(sim, bp, *x, *z)) {
+  // [wreck2] (2026-12-12, PR-42) an order follows (OrderBuildStructure): a reclaimable prop does not refuse a spot
+  if (LocationIsFreeForOrder(sim, bp, *x, *z)) {
     take(*x, *z);
     return true;
   }
@@ -501,7 +503,7 @@ bool StructureFreeSpot(Sim& sim, const BlueprintInfo& bp, int size, bool wholeMa
       for (int j = -r; j <= r; j += jstep) {
         ++tested;
         const float cx = xoff + *x, cz = static_cast<float>(j * size) + *z;
-        if (LocationIsFree(sim, bp, cx, cz)) {
+        if (LocationIsFreeForOrder(sim, bp, cx, cz)) {
           take(cx, cz);
           return true;
         }
@@ -704,7 +706,7 @@ int l_FindPlaceToBuild(lua_State* L) {
     }
     for (const Spot& s : DepositSpots(sim, bp, sx, sz)) {
       if (ignoreThreat > 0 && threatAt(s.x, s.z) >= static_cast<float>(ignoreThreat)) continue;
-      if (!AiBrainCanBuildStructureAt(sim, b, *bp, Vec3{s.x, 0, s.z}, alliance)) continue;
+      if (!AiBrainCanBuildStructureAt(sim, b, *bp, Vec3{s.x, 0, s.z}, alliance, true)) continue;  // [wreck2] an order follows
       float x = s.x, z = s.z;
       if (relative) {
         x = x - sx;
@@ -775,7 +777,7 @@ int l_FindPlaceToBuild(lua_State* L) {
         }
         const float ddx = x - pos.x, ddz = z - pos.z;
         const float d = (ddx * ddx + ddz * ddz) + dy2;
-        if (best > d && AiBrainCanBuildStructureAt(sim, b, *bp, Vec3{x, 0, z}, alliance)) {
+        if (best > d && AiBrainCanBuildStructureAt(sim, b, *bp, Vec3{x, 0, z}, alliance, true)) {  // [wreck2] an order follows
           bool ok = true;
           float sk[4];
           BlueprintSkirtRect(sim, *bp, x, z, sk);

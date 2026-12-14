@@ -49,7 +49,11 @@ do
         local id = rock:GetBlueprint().BlueprintId
         local ok = brain:CanBuildStructureAt('ueb1101', { at[1], at[2], at[3] })
         T.note('prop ' .. tostring(id) .. ' at ' .. string.format('%.1f, %.1f', at[1], at[3]) .. ': a power generator may stand on it: ' .. tostring(ok))
-        T.check('a power generator on a prop with OBSTRUCTSBUILDING is refused', ok, false)
+        -- [wreck2] (2026-12-13, PR-42) a prop the builder can reclaim (a tree group, a small rock) no longer refuses an
+        -- order's site: the build reclaims it first, below; only an unreclaimable one does
+        local canReclaim = HasCat(rock, 'RECLAIMABLE')
+        T.note('the prop is RECLAIMABLE: ' .. tostring(canReclaim))
+        T.check('a power generator on a prop with OBSTRUCTSBUILDING: taken when reclaimable, else refused', ok, canReclaim or not T.reforged)
         -- a step aside, off the prop's shape, the same test passes where the ground allows it
         local free = nil
         for _, d in { { 14, 0 }, { -14, 0 }, { 0, 14 }, { 0, -14 } } do
@@ -57,7 +61,7 @@ do
             if brain:CanBuildStructureAt('ueb1101', p) then free = p break end
         end
         T.note('a free spot 14 away: ' .. tostring(free ~= nil))
-        Sync.EngineTest = { rock = { at[1], at[2], at[3] }, free = free }
+        Sync.EngineTest = { rock = { at[1], at[2], at[3] }, free = free, reclaimable = canReclaim or not T.reforged }
         -- an engineer ordered onto it all the same (a script's order: the cursor would refuse it) clears the site by
         -- reclaim first, as the engine always did, then builds
         local e = T.spawn('uel0105', at[1] - o[1] + 6, at[3] - o[3])
@@ -234,8 +238,9 @@ do
         T.note('on its own wreck ' .. tostring(same) .. ', one aside ' .. tostring(aside) .. ', another structure ' .. tostring(other))
         if T.reforged then
             T.check('Reforged: the factory may be rebuilt on its own wreck', same, true)
-            T.check('Reforged: one cell aside (the wreck under the footprint) is refused', aside, false)
-            T.check('Reforged: another structure on the wreck is refused', other, false)
+            -- [wreck2] (PR-42) a site where only a wreck is in the way is taken: the build reclaims the wreck first
+            T.check('Reforged: one cell aside (the wreck under the footprint) is taken (reclaimed by the build first)', aside, true)
+            T.check('Reforged: another structure on the wreck is taken (reclaimed by the build first)', other, true)
         else
             T.check('Vanilla: the wreck refuses nothing (as before)', same and aside and other, true)
         end

@@ -476,7 +476,33 @@ end
 --    game that allows observers, the command sources it began with are taken off it, at this beat on every player's game
 --    and in the replay (the engine's SetCommandSource; no AbandonedByPlayer comes of it). Never for an army an AI or a
 --    teammate holds (2. and 5. above), a campaign, a game that is over, or a Vanilla game.
+-- 7b. [watch2] (PR-65, fairness online; Reforged games) While at least one ally is still in the game, a defeated player
+--    keeps his seat on his dead army: the view stays that army's, which shows what its allies see together (vision and
+--    radar), and the engine lets such a seat ask for no other army and no free view (RequestFocusArmyChecked). The seat
+--    comes off, and the view over the whole map is freed, only when the whole team is out (or he had no allies): at the
+--    defeat of the team's last army, for every defeated human of that team at once.
 do
+    local function SeatOff(brain)
+        local index = brain:GetArmyIndex()
+        local now, own = ReforgedArmySources(index - 1)
+        local present = {}
+        for _, src in now or {} do present[src] = true end
+        for _, src in own or {} do
+            if present[src] then SetCommandSource(index - 1, src, false) end
+        end
+        brain.SC64SeatOff = true
+        brain.SC64WatchTeam = nil
+        LOG("SupCom 64: army " .. index .. " (" .. tostring(brain.Nickname) .. ") is defeated: its player's seat is off the army (Watch after Defeat)")
+    end
+    local function AlliesLeft(brain)
+        local me = brain:GetArmyIndex()
+        for i, other in ArmyBrains do
+            if other ~= brain and not ArmyIsCivilian(i) and IsAlly(me, i) and not other:IsDefeated() and not other.ReforgedTeamOut then
+                return true
+            end
+        end
+        return false
+    end
     local OnDefeatBeforeSeat = AIBrain.OnDefeat
     AIBrain.OnDefeat = function(self)
         local result = OnDefeatBeforeSeat(self)
@@ -484,14 +510,16 @@ do
         if options.ReforgedMode ~= 'vanilla' and options.AllowObservers == true and options.RemasterWatchAfterDefeat ~= 'off'
             and not ScenarioInfo.campaignInfo and not IsGameOver() and self.BrainType == 'Human'
             and not self.SC64TakenOver and not self.SC64MateSource then
-            local index = self:GetArmyIndex()
-            local now, own = ReforgedArmySources(index - 1)
-            local present = {}
-            for _, src in now or {} do present[src] = true end
-            for _, src in own or {} do
-                if present[src] then SetCommandSource(index - 1, src, false) end
+            if AlliesLeft(self) then
+                self.SC64WatchTeam = true
+                LOG("SupCom 64: army " .. self:GetArmyIndex() .. " (" .. tostring(self.Nickname) .. ") is defeated: its player sees what the team sees (allies are still in)")
+            else
+                SeatOff(self)
             end
-            LOG("SupCom 64: army " .. index .. " (" .. tostring(self.Nickname) .. ") is defeated: its player's seat is off the army (Watch after Defeat)")
+            -- (a team whose last army is out: every defeated teammate's view is freed now)
+            for i, other in ArmyBrains do
+                if other ~= self and other.SC64WatchTeam and not AlliesLeft(other) then SeatOff(other) end
+            end
         end
         return result
     end

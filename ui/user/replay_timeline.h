@@ -29,6 +29,7 @@ class ReplayTimelineSource {
     uint32_t ticks = 0;      // the replay's length in beats
     uint32_t tick = 0;       // the beat the game is at
     uint32_t seekTo = 0;     // a jump under way: the beat it goes to (0: none)
+    bool live = false;       // a game under way is watched (its file grows): "Go to live" jumps to its end
     bool scanning = false;   // the moments are still being looked for
     uint32_t scanned = 0;    // how far the scan has got (a beat)
     size_t moments = 0;      // moments found so far
@@ -60,6 +61,7 @@ class ReplayTimelineSource {
   // interface's, serialized Lua: its camera) is kept across a jump back, for the new interface (TakeKept). False
   // with the reason when there is nothing to jump to.
   virtual bool Seek(uint32_t tick, const std::string& keep, std::string* why) = 0;
+  virtual bool GoLive(std::string* why) { *why = "no live game is watched"; return false; }  // (a live replay runs ahead to the end of what it has)
   virtual std::string TakeKept() = 0;
   // The player's bookmarks of this replay, in the order of their beats: read from its file beside it when the replay
   // opened (LoadReplayBookmarks), kept across jumps back. SetBookmarks puts `list` in their place (CleanBookmarks:

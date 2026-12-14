@@ -24,9 +24,26 @@ do
     end
 
     ReforgedExternalFactoryUnit = Class(FactoryUnit) {
+        -- [bigmodel] (2026-12-13, PR-49) Its model is its unit's mesh at the factory's own scale (1.6, rules/53), many
+        -- times the unit's. The game's own /lua/defaultunits.lua showed it again (ShowBone(0, ...) from a thread its
+        -- unit class forks, seen on the UEF factories: the Fatboy's and the Atlantis'): a second, giant Fatboy or
+        -- Atlantis over the real one, under the pointer and selected by a click there, with its rings. Now every bone
+        -- is hidden, one by one, when it is made and when it is finished, and ShowBone does nothing on it.
+        ReforgedHideAll = function(self)
+            local n = self:GetBoneCount() or 0
+            for i = 0, n - 1 do self:HideBone(i, false) end
+        end,
+
+        ShowBone = function(self, bone, children) end,
+
+        OnStopBeingBuilt = function(self, builder, layer)
+            FactoryUnit.OnStopBeingBuilt(self, builder, layer)
+            self:ReforgedHideAll()
+        end,
+
         OnCreate = function(self)
             FactoryUnit.OnCreate(self)
-            self:HideBone(0, true)
+            self:ReforgedHideAll()
             self:SetCanTakeDamage(false)
             self:SetCanBeKilled(false)
             self:SetReclaimable(false)

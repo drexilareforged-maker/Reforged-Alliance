@@ -320,9 +320,16 @@ bool RayMeets(float3 from, float3 d, float tMin, float tMax, uint mask, uint see
   ray.TMin = tMin;
   ray.TMax = tMax;
   RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> q;
+  if (!RayUsable(ray)) return false;  // [gpuamd2] (ray_scene.h)
   q.TraceRayInline(scene, RAY_FLAG_NONE, mask, ray);
-  while (q.Proceed())
+  uint steps = 0;
+  while (q.Proceed()) {
+    if (++steps > kRayCandidatesMost) {  // [gpuamd2] (ray_scene.h)
+      q.Abort();
+      break;
+    }
     if (RayTakesLeaf(q.CandidateInstanceID(), q.CandidatePrimitiveIndex(), seed)) q.CommitNonOpaqueTriangleHit();
+  }
   return q.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
 }
 #endif

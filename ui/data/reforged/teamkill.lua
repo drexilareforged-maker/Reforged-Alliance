@@ -103,21 +103,34 @@ function Open(t)
     LayoutHelpers.AtCenterIn(g, root)
     local back = Panel(g, 'f0101820')
     LayoutHelpers.FillParent(back, g)
+    -- [notify2] (PR-48) the controls are children of the background, so above it; Escape closes the window
+    back.HandleEvent = function(self, event)
+        if event.Type == 'ButtonPress' or event.Type == 'ButtonDClick' then
+            pcall(function() self:AcquireKeyboardFocus(false) end)
+            return true
+        end
+        if event.Type == 'KeyDown' and event.KeyCode == 27 then
+            Close()
+            return true
+        end
+        return false
+    end
     local d = { group = g, time = t.time, killerName = Nickname(t.killer), victimName = Nickname(t.victim) }
     dialog = d
-    local title = Text(g, "Team kill detected", 20, 'ffffe08a')
+    local title = Text(back, "Team kill detected", 20, 'ffffe08a')
     LayoutHelpers.AtLeftTopIn(title, g, 20, 14)
     d.lines = {
-        Text(g, d.killerName .. " destroyed your commander.", 15),
-        Text(g, "If it was a slip, Forgive. If it was on purpose, Report it:", 14, 'ffb8c8d4'),
-        Text(g, "the admins get the time, the killer and you.", 14, 'ffb8c8d4'),
+        Text(back, d.killerName .. " destroyed your commander.", 15),
+        Text(back, "If it was a slip, Forgive. If it was on purpose, Report it:", 14, 'ffb8c8d4'),
+        Text(back, "the admins get the time, the killer and you.", 14, 'ffb8c8d4'),
     }
     for i, l in d.lines do LayoutHelpers.AtLeftTopIn(l, g, 20, 56 + (i - 1) * 24) end
-    d.forgive = Button(g, "Forgive", 130, Close)
+    d.forgive = Button(back, "Forgive", 130, Close)
     LayoutHelpers.AtLeftTopIn(d.forgive, g, 250, 144)
-    d.report = Button(g, "Report", 130, function() Report(d) end)
+    d.report = Button(back, "Report", 130, function() Report(d) end)
     LayoutHelpers.AtLeftTopIn(d.report, g, 390, 144)
     d.report:Enable(false)
+    pcall(function() back:AcquireKeyboardFocus(false) end)
     d.left = ReportWait
     d.report.label:SetText(string.format("Report (%d)", d.left))
     ForkThread(function()

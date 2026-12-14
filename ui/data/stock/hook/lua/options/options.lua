@@ -11,6 +11,46 @@ local function Look(command)
     end
 end
 
+-- [gpuamd2] (PR-50: AMD Radeon cards timed out at the first frames of a game) Ray Tracing starts OFF on an AMD card
+-- (the program's moho64ui_GraphicsCardVendor, 0x1002) until an AMD player confirms it works there, unless the player
+-- turned it on himself in this menu: that choice is the profile's remaster_ray_tracing_own (1 his own On), sent to the
+-- program as "remaster_ray_tracing_own", which holds "remaster_ray_tracing 1" off on an AMD card without it
+-- (ui/user/keymap.cpp). An On kept in the profile by an earlier version's default (no own choice) is set back to Off
+-- at start, so the menu shows what is used. NVIDIA, Intel and the rest as before.
+local function AmdCard()
+    return rawget(_G, 'moho64ui_GraphicsCardVendor') ~= nil and moho64ui_GraphicsCardVendor() == 4098
+end
+function RayTracingOwn()
+    return import('/lua/user/prefs.lua').GetFromCurrentProfile('remaster_ray_tracing_own') == 1
+end
+function RayTracingHeldForCard()  -- (also for the tests)
+    return AmdCard() and not RayTracingOwn()
+end
+local function SetRayTracing(key, value, startup)
+    if AmdCard() then
+        local Prefs = import('/lua/user/prefs.lua')
+        if startup then
+            if value == 1 and not RayTracingOwn() then
+                local kept = Prefs.GetFromCurrentProfile('options')
+                if type(kept) == 'table' and kept.remaster_ray_tracing == 1 then
+                    kept.remaster_ray_tracing = 0
+                    Prefs.SetToCurrentProfile('options', kept)
+                end
+                value = 0
+            end
+        else
+            -- (the menu's OK: what it shows is the player's own choice)
+            local own = (value == 1) and 1 or 0
+            if Prefs.GetFromCurrentProfile('remaster_ray_tracing_own') ~= own then
+                Prefs.SetToCurrentProfile('remaster_ray_tracing_own', own)
+                if rawget(_G, 'SavePreferences') then SavePreferences() end
+            end
+        end
+        ConExecute("remaster_ray_tracing_own " .. (RayTracingOwn() and 1 or 0))
+    end
+    ConExecute("remaster_ray_tracing " .. tostring(value))
+end
+
 -- A slider that shows its effect while it is dragged (the pick of 2026-11-09: "the picture follows while you
 -- drag; Cancel puts the old value back"): the game's dialog calls an option's `update` at every step of a drag and
 -- when the value is set (/lua/ui/dialogs/options.lua, OnScrub and OnValueSet), before OK. The look's console
@@ -101,7 +141,7 @@ function RemasterPresetValues(level)  -- (also for the tests)
     local out = {}
     for key, value in values do out[key] = value end
     -- (ray tracing only where the card can: elsewhere its one state is Off)
-    if moho64ui_RayTracingSupported() == false then out.remaster_ray_tracing = 0 end
+    if moho64ui_RayTracingSupported() == false or RayTracingHeldForCard() then out.remaster_ray_tracing = 0 end  -- [gpuamd2] (AMD: only the player's own)
     return out
 end
 local presetSetting = false  -- (the preset is setting its looks: their own updates leave it as it is)
@@ -414,15 +454,18 @@ local looks = {
         -- renderer says after its first picture whether the card can)
         title = "Ray Tracing",
         key = 'remaster_ray_tracing',
-        tip = "Bounce light and reflections, on graphics cards that can ray trace. Reflections apply from the next map loaded.",
+        tip = "Bounce light and reflections, on graphics cards that can ray trace. Reflections apply from the next map loaded. On AMD Radeon cards it starts off until it is confirmed to work there; you can turn it on.",
         type = 'toggle',
         default = 0,
-        set = Look("remaster_ray_tracing"),
+        set = SetRayTracing,  -- [gpuamd2]
         custom = setmetatable({}, {
             __index = function(t, k)
                 if k ~= 'states' then return nil end
                 if moho64ui_RayTracingSupported() == false then
                     return { { text = "Not on this graphics card", key = 0 } }
+                end
+                if RayTracingHeldForCard() then  -- [gpuamd2] (one short line: off on AMD for now, his to turn on)
+                    return { { text = "Off on AMD for now (can be turned on)", key = 0 }, { text = "<LOC _On>", key = 1 } }
                 end
                 return { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } }
             end,
@@ -1069,7 +1112,7 @@ for _, item in looks do
     if item.key == 'remaster_ray_tracing' then
         item.default = nil
         setmetatable(item, { __index = function(t, k)
-            if k == 'default' then return moho64ui_RayTracingSupported() == false and 0 or 1 end
+            if k == 'default' then return (moho64ui_RayTracingSupported() == false or RayTracingHeldForCard()) and 0 or 1 end  -- [gpuamd2]
         end })
     end
 end

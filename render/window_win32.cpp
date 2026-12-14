@@ -62,6 +62,9 @@ class Win32Window final : public Window {
     wc.lpfnWndProc = &Win32Window::Proc;
     wc.hInstance = instance;
     wc.hCursor = LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_ARROW));
+    // the program's own icon (resource 2 of src/app/utf8.rc), big and small, for the title bar and the taskbar
+    wc.hIcon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(2), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR));
+    wc.hIconSm = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(2), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
     wc.lpszClassName = L"FARemasteredRender";
     RegisterClassExW(&wc);
     RECT r = {0, 0, width, height};

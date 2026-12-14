@@ -360,7 +360,7 @@ float RayLightSeen(float3 p, float3 N, SmallLight L) {
   // Lights::rayBallMost)
   if (L.ball > 0.5) ball = min(ball, L.ball);
   float end = far - ball;
-  if (end <= 0.03) return 1;
+  if (!(end > 0.03) || !all(isfinite(o)) || !all(isfinite(to))) return 1;  // [gpuamd2] (NaN too: no ray, as ray_scene.h's RayUsable)
   RayDesc ray;
   ray.Origin = o;
   ray.Direction = to / far;
@@ -390,11 +390,17 @@ float RayLightSeen(float3 p, float3 N, SmallLight L) {
   raised.Direction = (b - a) / max(along, 1e-4);
   raised.TMin = 0;
   raised.TMax = max(along - ball, 0.0);
+  if (!RayUsable(raised)) return 1;  // [gpuamd2] (ray_scene.h)
   // (the ground's triangles come to the loop too, to take their fronts alone; a ray meets few of them)
   RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> g;
   g.TraceRayInline(scene, RAY_FLAG_NONE, 0x18, raised);
   float through = 1;
+  uint steps = 0;
   while (g.Proceed()) {
+    if (++steps > kRayCandidatesMost) {  // [gpuamd2] (ray_scene.h: a hard bound on the candidates)
+      g.Abort();
+      break;
+    }
     float cover = RayInstance(g.CandidateInstanceID()).a;
     bool take;
     if (cover < 1.5) {  // leaves

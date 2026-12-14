@@ -794,6 +794,9 @@ local function Frame()
     c.time:SetText(TimeText(shownTick))
     c.time:SetColor(my.scrubTick and 'ffffd200' or K.cyan)
     c.length:SetText("/ " .. TimeText(now.ticks))
+    if c.liveButton then
+        if now.live and State.visible then c.liveButton:Show() else c.liveButton:Hide() end
+    end
     local status = ""
     if my.noteFrames > 0 then my.noteFrames = my.noteFrames - 1 end
     if now.seeking then
@@ -1060,6 +1063,39 @@ function Create()
         return false
     end
     c.bookmarkButton = mark
+
+    -- "Go to live" (a game watched while it is played): runs ahead to where the players are, then it follows
+    local live = Bitmap(my.bar)
+    live:SetSolidColor('ff0c1114')
+    LayoutHelpers.SetDimensions(live, 62, 18)
+    LayoutHelpers.AtRightTopIn(live, my.bar, 34, 34)
+    live.Depth:Set(function() return my.bar.Depth() + 8 end)
+    local liveText = UIUtil.CreateText(live, "Go to live", 12, UIUtil.bodyFont)
+    liveText:SetColor('ffff5050')
+    LayoutHelpers.AtCenterIn(liveText, live)
+    liveText.Depth:Set(function() return live.Depth() + 1 end)
+    liveText:DisableHitTest()
+    live.HandleEvent = function(self, event)
+        if event.Type == 'MouseEnter' then
+            self:SetSolidColor('ff1c2a30')
+            Tooltip.CreateMouseoverDisplay(self, { text = "Go to live",
+                body = "This game is still being played. Runs ahead to where the players are now; from there it follows them." },
+                0, true, nil, true)
+            return true
+        elseif event.Type == 'MouseExit' then
+            self:SetSolidColor('ff0c1114')
+            Tooltip.DestroyMouseoverDisplay()
+            return true
+        elseif event.Type == 'ButtonPress' and event.Modifiers.Left then
+            PlaySound(Sound({ Cue = 'UI_Tab_Click_01', Bank = 'Interface' }))
+            local ok = moho64ui_ReplayGoLive()
+            if ok then my.wasSeeking = true end
+            return true
+        end
+        return false
+    end
+    live:Hide()
+    c.liveButton = live
 
     -- the handle that brings it back (where the bar was; shown when the mouse comes near)
     my.handle = Group(root, "replayTimelineHandle")

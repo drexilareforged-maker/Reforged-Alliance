@@ -9,7 +9,9 @@ do
     local WorldViewHandleEvent = WorldView.HandleEvent
     WorldView.HandleEvent = function(self, event)
         local took = false
-        if event.Type == 'ButtonPress' and event.Modifiers.Left then
+        -- (PR-52: a double click's second press is a press here too: the engine would give the first click's order again,
+        -- on the first target, and the click on the next one would be lost)
+        if (event.Type == 'ButtonPress' or event.Type == 'ButtonDClick') and event.Modifiers.Left then
             local ok, err = pcall(function()
                 if import('/moho64ui/reforged/mode.lua').Vanilla() then return end  -- (a Vanilla game: /moho64ui/reforged/mode.lua)
                 took = import("/moho64ui/lua/areareclaim.lua").OnPress(self, event) and true or false

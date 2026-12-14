@@ -56,6 +56,7 @@ int l_ReplayTimeline(lua_State* L) {
   SetNumber(L, "tick", s.tick);
   SetBool(L, "seeking", s.seekTo != 0);
   SetNumber(L, "seekTo", s.seekTo);
+  SetBool(L, "live", s.live);
   SetBool(L, "scanning", s.scanning);
   SetNumber(L, "scanned", s.scanned);
   SetNumber(L, "moments", static_cast<double>(s.moments));
@@ -252,6 +253,20 @@ int l_ReplaySeek(lua_State* L) {
   }
   lua_pushboolean(L, 1);
   return 1;
+}
+
+// moho64ui_ReplayGoLive() -> true, or false and the reason: a game watched while it is played runs ahead to the end of
+// what it has (the "Go to live" button); from there it follows as its file grows.
+int l_ReplayGoLive(lua_State* L) {
+  ReplayTimelineSource* source = Source(L);
+  std::string why = "no replay plays";
+  if (source && source->GoLive(&why)) {
+    lua_pushboolean(L, 1);
+    return 1;
+  }
+  lua_pushboolean(L, 0);
+  lua_pushstring(L, why.c_str());
+  return 2;
 }
 
 // moho64ui_ReplayTakeKept() -> what the last jump back kept (moho64ui_ReplaySeek's `keep`), once; nil when nothing.
@@ -456,6 +471,7 @@ void RegisterTimelineBindings(lua_State* L) {
   lua_register(L, "moho64ui_ReplayMoments", l_ReplayMoments);
   lua_register(L, "moho64ui_ReplayFight", l_ReplayFight);
   lua_register(L, "moho64ui_ReplaySeek", l_ReplaySeek);
+  lua_register(L, "moho64ui_ReplayGoLive", l_ReplayGoLive);
   lua_register(L, "moho64ui_ReplayTakeKept", l_ReplayTakeKept);
   lua_register(L, "moho64ui_ReplayBookmarks", l_ReplayBookmarks);
   lua_register(L, "moho64ui_ReplaySetBookmarks", l_ReplaySetBookmarks);

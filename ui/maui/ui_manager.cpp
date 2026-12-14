@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <memory>
+#include <new>
 #include <string>
 
 #include "core/log.h"
@@ -653,7 +655,16 @@ int l_PixelAt(lua_State* L) {
     lua_pushnil(L);
     return 1;
   }
-  SoftwareTarget target(ui.width(head), ui.height(head));
+  // [gpuamd2] (a C++ exception must not cross Lua's C frames: the picture's memory not had (std::bad_alloc, seen after a
+  // device's recovery with the computer's memory short) is a nil, not the program's end)
+  std::unique_ptr<SoftwareTarget> made;
+  try {
+    made = std::make_unique<SoftwareTarget>(ui.width(head), ui.height(head));
+  } catch (const std::bad_alloc&) {
+    lua_pushnil(L);
+    return 1;
+  }
+  SoftwareTarget& target = *made;
   target.Clear(0);
   ui.Render(L, target, head);
   char buf[16];

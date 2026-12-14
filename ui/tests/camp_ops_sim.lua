@@ -120,7 +120,8 @@ local function CampRebuild(data)
     WaitTicks(2)
     local placeable = loy:CanBuildStructureAt(id, at)
     LOG(string.format('CAMP round %s rebuild %s at %.1f, %.1f: placeable with the other wreck on it %s', tostring(data.round), id, at[1], at[3], tostring(placeable)))
-    CampCheck('PR-02: another unit\'s wreck on the site ' .. (reforged and 'refuses' or 'does not refuse') .. ' the placement', placeable, not reforged)
+    -- [wreck2] (PR-42) a site where only a wreck is in the way is taken in both modes; in Reforged the build reclaims it first
+    CampCheck('PR-02: another unit\'s wreck on the site does not refuse the placement', placeable, true)
     local rebuilt, cleared = nil, false
     local t = 0
     while t < (data.seconds or 480) and not rebuilt do
@@ -150,6 +151,7 @@ Callbacks.CampTest = function(data)
         local what = data.what or ''
         LOG('CAMP start ' .. what .. ' game time ' .. string.format('%.1f', GetGameTimeSeconds()) .. ' mission ' .. tostring(ScenarioInfo.MissionNumber))
         if what == 'm1' then
+            for _, nm in {} do local orig = _G[nm]; _G[nm] = function(a, b, r) LOG('CAMP ' .. nm .. ' ' .. tostring(a) .. ' ' .. tostring(b) .. ' ' .. tostring(r) .. ' at ' .. string.format('%.1f', GetGameTimeSeconds()) .. ' ' .. tostring(debug and debug.traceback and debug.traceback('', 2))); return orig(a, b, r) end end
             -- the first mission's goal: every Order factory gone
             local order = CampBrain('Order')
             local n = 0
@@ -160,6 +162,7 @@ Callbacks.CampTest = function(data)
                 -- PR-01: the operation's armies as its save sets them: the UEF and the town's Civilians name no relation
                 local uef, civ = CampBrain('UEF'):GetArmyIndex(), CampBrain('Civilians'):GetArmyIndex()
                 CampCheck('PR-01: the UEF is no enemy of the town (Civilians)', IsEnemy(uef, civ) or IsEnemy(civ, uef), false)
+                CampCheck('PR-51: the UEF and the town are allies (its shells pass the town)', IsAlly(uef, civ) and IsAlly(civ, uef), true)
                 CampCheck('PR-01: the player and the town stay allies', IsAlly(CampBrain('Player'):GetArmyIndex(), civ), true)
                 CampCheck('PR-01: the Order and the town stay enemies', IsEnemy(CampBrain('Order'):GetArmyIndex(), civ), true)
                 while not ScenarioInfo.M2CivilianBuildings do WaitTicks(1) end
@@ -177,6 +180,16 @@ Callbacks.CampTest = function(data)
                     if u and not u:IsDead() then
                         local was = u.OnKilled
                         LOG(string.format('CAMP town building %s health %.0f/%.0f', u:GetUnitId(), u:GetHealth(), u:GetMaxHealth()))
+                        local wasDamage = u.OnDamage
+                        u.OnDamage = function(self, instigator, amount, vector, damageType)
+                            if instigator and instigator.GetArmy and instigator:GetArmy() == CampBrain('UEF'):GetArmyIndex() then
+                                local ip = instigator:GetPosition(); local sp = self:GetPosition()
+                                local order = 0
+                                for _, o in GetUnitsInRect(sp[1] - 12, sp[3] - 12, sp[1] + 12, sp[3] + 12) or {} do if o.GetArmy and o:GetArmy() == CampBrain('Order'):GetArmyIndex() then order = order + 1 end end
+                                LOG(string.format('CAMP UEF damage %s on %s: %.0f %s at %.1f, from %.0f away, Order units within 12: %d, instigator is a %s', tostring(instigator:GetUnitId()), tostring(self:GetUnitId()), amount, tostring(damageType), GetGameTimeSeconds(), VDist2(ip[1], ip[3], sp[1], sp[3]), order, tostring(instigator.Weapon and 'unit' or 'proj')))
+                            end
+                            return wasDamage(self, instigator, amount, vector, damageType)
+                        end
                         u.OnKilled = function(self, instigator, kind, overkill)
                             local by = instigator and instigator.GetUnitId and instigator:GetUnitId() or tostring(instigator)
                             local army = instigator and instigator.GetArmy and instigator:GetArmy() or -1
@@ -188,6 +201,7 @@ Callbacks.CampTest = function(data)
                 end
             end)
         end
+        for i, b in ArmyBrains do LOG('CAMP army ' .. i .. ' ' .. tostring(b.Name)) end
         local seconds = data.seconds or 300
         local t = 0
         while t < seconds do
@@ -199,8 +213,9 @@ Callbacks.CampTest = function(data)
                 tostring(ScenarioInfo.MissionNumber), r and string.format('%d,%d,%d,%d', r[1], r[2], r[3], r[4]) or 'nil',
                 tostring(CampAlive(ScenarioInfo.M2CivilianBuildings)), tostring(CampCount(ScenarioInfo.M2CivilianBuildings)),
                 p and (p.Active and 'active' or 'done') or 'none', tostring(ScenarioInfo.OpEnded)) ..
-                ' units civ ' .. CampCount(CampBrain('Civilians'):GetListOfUnits(categories.ALL, false)) .. ' uef ' .. CampCount(CampBrain('UEF'):GetListOfUnits(categories.ALL, false)) .. ' order ' .. CampCount(CampBrain('Order'):GetListOfUnits(categories.ALL, false)))
+                ' enemy UEF>Civ ' .. tostring(IsEnemy(CampBrain('UEF'):GetArmyIndex(), CampBrain('Civilians'):GetArmyIndex())) .. ' Civ>UEF ' .. tostring(IsEnemy(CampBrain('Civilians'):GetArmyIndex(), CampBrain('UEF'):GetArmyIndex())) .. ' units civ ' .. CampCount(CampBrain('Civilians'):GetListOfUnits(categories.ALL, false)) .. ' uef ' .. CampCount(CampBrain('UEF'):GetListOfUnits(categories.ALL, false)) .. ' order ' .. CampCount(CampBrain('Order'):GetListOfUnits(categories.ALL, false)))
         end
+        CampCheck('PR-51: no town building killed by the UEF over the whole run', CampTownByUEF, 0)
         LOG('CAMP end')
     end)
 end

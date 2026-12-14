@@ -64,6 +64,15 @@ float3 RayLinear(float3 c) { return pow(max(c, 0), 2.2); }  // (lighting.h's ToL
 float4 RayInstance(uint i) { return rayInstances.Load(int3(i % 1024, i / 1024, 0)); }
 float4 RayInstanceRest(uint i) { return rayInstances.Load(int3(i % 1024, 128 + i / 1024, 0)); }
 float4 RayTriangle(uint e) { return rayInstances.Load(int3(e % 1024, 256 + e / 1024, 0)); }
+// [gpuamd2] (PR-50: AMD cards timed out at a game's first frames) Every candidate loop of an inline ray query stops after
+// kRayCandidatesMost candidates (RayQuery::Abort: what was committed by then stands), so no ray can keep a card busy for
+// long whatever the scene holds; and a ray is traced only where DXR defines it (RayUsable: every number finite, a
+// direction, 0 <= TMin <= TMax): elsewhere it meets nothing.
+static const uint kRayCandidatesMost = 64;
+bool RayUsable(RayDesc r) {
+  return all(isfinite(r.Origin)) && all(isfinite(r.Direction)) && isfinite(r.TMin) && isfinite(r.TMax) && r.TMin >= 0 &&
+         r.TMin <= r.TMax && dot(r.Direction, r.Direction) > 1e-12;
+}
 uint RayHash(uint x) {
   x ^= x >> 16;
   x *= 0x7feb352d;
@@ -98,14 +107,21 @@ bool RayTrace(float3 from, float3 d, float tMin, float tMax, uint mask, uint see
   ray.TMin = tMin;
   ray.TMax = tMax;
   RayQuery<RAY_FLAG_NONE> q;
-  q.TraceRayInline(scene, RAY_FLAG_NONE, mask, ray);
-  while (q.Proceed())
-    if (RayTakesLeaf(q.CandidateInstanceID(), q.CandidatePrimitiveIndex(), seed)) q.CommitNonOpaqueTriangleHit();
   hit.t = tMax;
   hit.instance = 0;
   hit.primitive = 0;
   hit.front = true;
   hit.turn = float3x3(1, 0, 0, 0, 1, 0, 0, 0, 1);
+  if (!RayUsable(ray)) return false;  // [gpuamd2]
+  q.TraceRayInline(scene, RAY_FLAG_NONE, mask, ray);
+  uint steps = 0;
+  while (q.Proceed()) {
+    if (++steps > kRayCandidatesMost) {  // [gpuamd2]
+      q.Abort();
+      break;
+    }
+    if (RayTakesLeaf(q.CandidateInstanceID(), q.CandidatePrimitiveIndex(), seed)) q.CommitNonOpaqueTriangleHit();
+  }
   const bool met = q.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
   [branch] if (met) {
     hit.t = q.CommittedRayT();
@@ -124,9 +140,16 @@ float RaySunLit(float3 p, float3 n, uint seed) {
   ray.TMin = 0.01;
   ray.TMax = 1e5;
   RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> q;
+  if (!RayUsable(ray)) return 1;  // [gpuamd2]
   q.TraceRayInline(scene, RAY_FLAG_NONE, 0x01, ray);
-  while (q.Proceed())
+  uint steps = 0;
+  while (q.Proceed()) {
+    if (++steps > kRayCandidatesMost) {  // [gpuamd2]
+      q.Abort();
+      break;
+    }
     if (RayTakesLeaf(q.CandidateInstanceID(), q.CandidatePrimitiveIndex(), seed ^ 0x5bd1e995)) q.CommitNonOpaqueTriangleHit();
+  }
   return q.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? 0 : 1;
 }
 // What a ray met at p (RayTrace's hit, the ray's direction d), as the rays see it: its albedo (linear) and the way

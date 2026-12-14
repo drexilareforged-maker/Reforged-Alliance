@@ -11,6 +11,10 @@ local RemasterPrefs = import("/lua/user/prefs.lua")
 
 -- The own actions and their keys, in order (the first gets its key first).
 RemasterOwnKeys = {
+    -- (PR-66a) the game's own Self-Destruct key, Ctrl-K: a saved key map without it (one written before, or by the original
+    -- game) had it unbound, so Ctrl-K did nothing until the player bound it; now it comes in where Ctrl-K is free, and
+    -- a player's own key or an unbinding of it is kept (see RemasterAddOwn)
+    { key = 'Ctrl-K', action = 'suicide' },
     { key = 'Ctrl-Alt-S', action = 'remaster_stats' },
     { key = 'Ctrl-Alt-C', action = 'remaster_cinecam' },
     { key = 'Ctrl-Alt-F12', action = 'remaster_photo' },

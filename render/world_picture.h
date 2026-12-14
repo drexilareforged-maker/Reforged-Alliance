@@ -564,6 +564,8 @@ class WorldPicture {
   // be told this way (not Windows): use CardMemory().totalMB once a picture is open. No imitation (SetCardImitation)
   // is counted in: this is the card itself.
   static double AdapterMemoryMB();
+  // [gpuamd2] The PCI vendor id of that adapter (gfx::Device::AdapterVendor; 0x1002 AMD), without a picture; 0 unknown.
+  static uint32_t AdapterVendorId();
   // The texture detail setting (TextureCache::detail): 0 all sizes (as at first), 1 the largest left out
   // (half width and height, a quarter of the memory), 2 the two largest. Before Open: it applies to what
   // the next Open loads. The sun's shadows' detail is the world's `shadowSize` (world()->shadowSize).

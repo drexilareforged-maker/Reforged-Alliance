@@ -922,8 +922,41 @@ struct LookSettings {
   // reads no script value for these two, so FAF's 10 and 1000 in that table stay unused).
   float extractSnapTolerance = 20.0f;
   float extractSnapMinPixels = 20.0f, extractSnapMaxPixels = 90.0f;
+  // [gpuamd] Safe Graphics (PR-50: a graphics driver that timed out as a game's first frames were drawn): the heavy
+  // optional looks held off (SafeGraphicsLooks), whatever the options send, while it is on. On by the start switch
+  // --safe-graphics, by the setting file beside the preferences (SafeGraphicsFile, which the launcher reads and
+  // writes), by the console's remaster_safe_graphics 1, and by itself after the graphics device was lost while a
+  // game loaded or began (GameSession::RecoverPictures), remembered in that file for the next start. 0 off; 1 on;
+  // 2 (a second loss with 1 on) the Original look too.
+  int safeGraphics = 0;
+  // [gpuamd2] (PR-50) Ray tracing held off on AMD cards (PCI vendor 0x1002) until an AMD player confirms it works there:
+  // the options' Ray Tracing is OFF by default on them and "remaster_ray_tracing 1" is held off unless the player turned it
+  // on himself in the options (the prefs' remaster_ray_tracing_own, sent as "remaster_ray_tracing_own 1"). NVIDIA, Intel
+  // and the rest as before. cardVendor: the adapter the renderer will draw on (WorldPicture::AdapterVendorId), read at
+  // start (main.cpp); 0 unknown. rayTracingAsked: what the options last asked, kept so a later "own" can let it through.
+  uint32_t cardVendor = 0;
+  bool rayTracingOwn = false, rayTracingAsked = true;
 };
 LookSettings& Looks();
+// [gpuamd2] Whether ray tracing is held off for this card (an AMD card, not turned on by the player himself).
+inline bool RayTracingHeldForCard(const LookSettings& looks) { return looks.cardVendor == 0x1002 && !looks.rayTracingOwn; }
+// [gpuamd] The looks Safe Graphics holds off, each set false: ray tracing, the atmosphere's volumes, soft shadows,
+// weather effects, ground detail, grass, birds, water ripples, battle effects, storm clouds, the water's and the
+// land's mirrors, the lens, FSR 3 and frame generation; at level 2 the Original look too. Their names, for the log and
+// the player's line.
+void SafeGraphicsLooks(LookSettings& looks);
+const char* SafeGraphicsList();
+// The setting's file in the folder `userDir` (the preferences' folder): "<userDir>/safe-graphics.txt"; "" without one.
+// Its first line "safe_graphics=0", "=1" or "=2"; then "reason=..." and "since=..." (UTC). The launcher reads and
+// writes it.
+std::string SafeGraphicsFile(const std::string& userDir);
+// The level the file says (its reason in *why); 0 where there is none.
+int SafeGraphicsRemembered(const std::string& userDir, std::string* why);
+// The file written (the level, with the reason); false where it could not be.
+bool RememberSafeGraphics(const std::string& userDir, int level, const std::string& why);
+// The preferences' folder of this run, as main.cpp set it (SetSafeGraphicsFolder); "" when none.
+void SetSafeGraphicsFolder(const std::string& userDir);
+const std::string& SafeGraphicsFolder();
 // The names players give their units, as the original draws them under the life bars (its console
 // variables ui_RenderCustomNames, ui_CustomNameColor, ui_CustomNameFontSize, ui_CutsomNameFont, as
 // spelt there; FA exe descriptors 0xf5b2d0.., defaults: on, 0xff00aa00, 12, "Arial"; the game's

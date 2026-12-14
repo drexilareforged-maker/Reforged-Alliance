@@ -15,7 +15,10 @@ struct Vec3;
 
 // CAiBrain::CanBuildStructureAt 0x57cbb0. alliance: EAlliance (0 Neutral, 1 Ally, 2 Enemy) whose structures may
 // stand there (the location test then falls back to "none of the others' structures around"), 3 none.
-bool AiBrainCanBuildStructureAt(Sim& sim, AiBrain* brain, const BlueprintInfo& bp, const Vec3& pos, int alliance);
+// [wreck2] (2026-12-12, PR-42) forOrder: the answer leads to an order (FindPlaceToBuild): in a Reforged game a reclaimable prop
+// (a wreck, a tree group, a small rock) on the footprint does not refuse it (sim/build.h LocationIsFreeForOrder); false for a structure made at once.
+bool AiBrainCanBuildStructureAt(Sim& sim, AiBrain* brain, const BlueprintInfo& bp, const Vec3& pos, int alliance,
+                                bool forOrder = false);
 // The last part of it (0x57cfac..0x57d283): a pending plan of the brain's BuildStructure (brain+0x98) whose skirt
 // meets the blueprint's skirt at (x, z). Plans whose builder died or whose order is gone are dropped on the way.
 bool AiBuildPlansBlock(Sim& sim, AiBrain* brain, const BlueprintInfo& bp, float x, float z);

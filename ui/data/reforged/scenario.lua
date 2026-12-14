@@ -188,7 +188,7 @@ local function Page(d)
     for i = 1, LinesPerPage do
         local l = d.lines[d.page * LinesPerPage + i]
         if not l then break end
-        local t = Text(d.group, l.text, 14, l.color)
+        local t = Text(d.body, l.text, 14, l.color)
         LayoutHelpers.AtLeftTopIn(t, d.group, 20, 50 + (i - 1) * 20)
         table.insert(d.texts, t)
     end
@@ -205,19 +205,32 @@ function Open()
     LayoutHelpers.AtCenterIn(g, root)
     local back = Panel(g, 'f0101820')
     LayoutHelpers.FillParent(back, g)
-    local d = { group = g, texts = {}, page = 0, lines = Lines() }
+    -- [notify2] (PR-48) the controls are children of the background, so above it; Escape closes the window
+    back.HandleEvent = function(self, event)
+        if event.Type == 'ButtonPress' or event.Type == 'ButtonDClick' then
+            pcall(function() self:AcquireKeyboardFocus(false) end)
+            return true
+        end
+        if event.Type == 'KeyDown' and event.KeyCode == 27 then
+            Close()
+            return true
+        end
+        return false
+    end
+    local d = { group = g, body = back, texts = {}, page = 0, lines = Lines() }
     dialog = d
-    local title = Text(g, "Scenario", 20, 'ffffe08a')
+    local title = Text(back, "Scenario", 20, 'ffffe08a')
     LayoutHelpers.AtLeftTopIn(title, g, 20, 12)
-    d.pageText = Text(g, '', 14, 'ffb8c8d4')
+    d.pageText = Text(back, '', 14, 'ffb8c8d4')
     LayoutHelpers.AtLeftTopIn(d.pageText, g, 330, 518)
-    d.prev = Button(g, "Previous", 90, function() d.page = d.page - 1 Page(d) end)
+    d.prev = Button(back, "Previous", 90, function() d.page = d.page - 1 Page(d) end)
     LayoutHelpers.AtLeftTopIn(d.prev, g, 20, 514)
-    d.next = Button(g, "Next", 90, function() d.page = d.page + 1 Page(d) end)
+    d.next = Button(back, "Next", 90, function() d.page = d.page + 1 Page(d) end)
     LayoutHelpers.AtLeftTopIn(d.next, g, 120, 514)
-    d.close = Button(g, "Close", 100, Close)
+    d.close = Button(back, "Close", 100, Close)
     LayoutHelpers.AtLeftTopIn(d.close, g, 640, 514)
     Page(d)
+    pcall(function() back:AcquireKeyboardFocus(false) end)
 end
 
 function IsOpen() return dialog and true or false end

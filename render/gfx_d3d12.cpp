@@ -34,6 +34,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <cwctype>
 #include <deque>
 #include <functional>
 #include <mutex>
@@ -294,6 +295,9 @@ struct StructureRec {
   uint32_t texture = 0;
   std::vector<D3D12_RAYTRACING_GEOMETRY_DESC> parts;
   uint64_t scratch = 0;
+  // [gpuamd2] its build recorded (BuildGeometry): until then no scene takes an instance of it (its buffer holds nothing
+  // a card may traverse)
+  bool built = false;
   // [cardcost] a scene built to be refitted (RefitScene): over how many instances (refitted only over as many); -1 not
   uint64_t refitCount = ~uint64_t{0};
 };
@@ -311,6 +315,8 @@ struct TableHash {
 };
 
 struct FrameSlot {
+  std::vector<const char*> crumbs;  // [gpuamd] (the frame's marks in their order, for the breadcrumbs: Crumb)
+  uint64_t crumbFrame = 0;          // [gpuamd] (the frame drawn in this slot last)
   Com<ID3D12CommandAllocator> allocator;
   Com<ID3D12Resource> backBuffer;
   uint64_t fence = 0;
@@ -677,6 +683,19 @@ class D3D12Device final : public Device {
   Com<ID3D12Device> device_;
   D3D12PipelineStore pipelineStore_;  // [hitches] the driver's pipelines kept from run to run (gfx_d3d12_pipelines.h)
   Com<ID3D12InfoQueue> infoQueue_;
+  // [gpuamd] Breadcrumbs (PR-50: what the card was drawing when it timed out, in a player's log): three words a frame
+  // slot in memory the processor reads (a readback heap, kept mapped), written by the card itself as it goes
+  // (WriteBufferImmediate): the frame's number, the last mark it began (MARKER_IN) and the last before which all its
+  // work was done (MARKER_OUT). Read when the device is lost (SayCrumbs). Costs two tiny writes a mark.
+  static constexpr uint32_t kCrumbs = 200;
+  Com<ID3D12Resource> crumbs_;
+  volatile uint32_t* crumbsCpu_ = nullptr;
+  void Crumb(FrameSlot& f, const char* name);
+  void CrumbWrite(uint32_t word, uint32_t value, D3D12_WRITEBUFFERIMMEDIATE_MODE mode);
+  void SayCrumbs();
+  bool warnedInstance_ = false;  // [gpuamd] (MakeScene: an instance left out for its place, said once)
+  std::string cardLine_;  // [gpuamd] (the card, its driver and its features in one line: said again when the device is lost)
+  std::unordered_map<int, int> debugSaid_;  // [gpuamd] (the validation layer's messages said, by number)
   Com<ID3D12CommandQueue> queue_;
   Com<IDXGISwapChain3> swapChain_;
   // [head2] the extra windows (AddWindow): a swap chain each on the frame's queue, two pictures, the waitable object at a
@@ -1060,19 +1079,43 @@ bool D3D12Device::Init(const DeviceDesc& desc, std::string* error) {
   vsync_ = desc.vsync;
 
   UINT factoryFlags = 0;
-  if (desc.debug) {
+  // [gpuamd] (checks) MOHO64_D3D12_DEBUG=1: the validation layer in a game's run too (the game never sets desc.debug);
+  // =2: with the card's own checks (GPU-based validation: every descriptor, buffer read and resource state as the card
+  // meets it). Its messages go to the log each frame ("render: D3D12 says:").
+  const char* debugEnv = getenv("MOHO64_D3D12_DEBUG");
+  const int debugLevel = debugEnv && *debugEnv >= '1' && *debugEnv <= '9' ? *debugEnv - '0' : desc.debug ? 1 : 0;
+  if (debugLevel) {
     Com<ID3D12Debug> debug;
-    if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(debug.Put())))) {
+    HRESULT debugHr = D3D12GetDebugInterface(IID_PPV_ARGS(debug.Put()));
+    if (FAILED(debugHr)) {  // (the newer way, through the runtime the program carries where it carries one: D3D12GetInterface)
+      using GetInterface = HRESULT(WINAPI*)(REFCLSID, REFIID, void**);
+      static const GUID kDebugClsid = {0xf2352aeb, 0xdd84, 0x49fe, {0xb9, 0x7b, 0xa9, 0xdc, 0xfd, 0xcc, 0x1b, 0x4f}};  // CLSID_D3D12Debug
+      if (HMODULE m = GetModuleHandleA("d3d12.dll"))
+        if (auto get = reinterpret_cast<GetInterface>(reinterpret_cast<void*>(GetProcAddress(m, "D3D12GetInterface")))) {
+          const HRESULT second = get(kDebugClsid, IID_PPV_ARGS(debug.Put()));
+          fprintf(stderr, "render: Direct3D 12: D3D12GetDebugInterface 0x%08lx, D3D12GetInterface 0x%08lx\n", static_cast<unsigned long>(debugHr),
+                  static_cast<unsigned long>(second));
+          debugHr = second;
+        }
+    }
+    if (SUCCEEDED(debugHr)) {
       debug->EnableDebugLayer();
       factoryFlags |= DXGI_CREATE_FACTORY_DEBUG;
+      Com<ID3D12Debug1> debug1;
+      if (debugLevel >= 2 && SUCCEEDED(debug->QueryInterface(IID_PPV_ARGS(debug1.Put())))) {
+        debug1->SetEnableGPUBasedValidation(TRUE);
+        fprintf(stderr, "render: Direct3D 12: the validation layer with GPU-based validation\n");
+      } else {
+        fprintf(stderr, "render: Direct3D 12: the validation layer\n");
+      }
     } else {
-      fprintf(stderr, "render: the Direct3D 12 debug layer is not installed; running without it\n");
+      fprintf(stderr, "render: the Direct3D 12 debug layer is not installed (0x%08lx); running without it\n", static_cast<unsigned long>(debugHr));
     }
   }
   // [devicelost] (checks' runs only: with `debug`, or with MOHO64_DRED=1 for a run without the validation layer. DRED
   // keeps what each command list last did and what memory a fault touched, read when the device is lost, SayBreadcrumbs.
   // It costs a few percent of the card's time, so not in a player's run.)
-  if (const char* env = getenv("MOHO64_DRED"); desc.debug || (env && *env == '1')) {
+  if (const char* env = getenv("MOHO64_DRED"); debugLevel || (env && *env == '1')) {
     Com<ID3D12DeviceRemovedExtendedDataSettings> dred;
     if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(dred.Put())))) {
       dred->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
@@ -1081,13 +1124,42 @@ bool D3D12Device::Init(const DeviceDesc& desc, std::string* error) {
     }
   }
   HRESULT hr = CreateDXGIFactory2(factoryFlags, IID_PPV_ARGS(factory_.Put()));
+  if (FAILED(hr) && factoryFlags) {  // [gpuamd] (DXGI's own debug layer is Windows' Graphics Tools alone: without it)
+    fprintf(stderr, "render: DXGI's debug layer is not there (0x%08lx): the factory without it\n", static_cast<unsigned long>(hr));
+    hr = CreateDXGIFactory2(0, IID_PPV_ARGS(factory_.Put()));
+  }
   if (FAILED(hr)) return fail("CreateDXGIFactory2", hr);
 
   // the fastest adapter that can do Direct3D 12 (a laptop or a CPU with graphics lists the slow one first)
   Com<IDXGIAdapter1> adapter;
   Com<IDXGIFactory6> factory6;
+  // [gpuamd] (checks) MOHO64_ADAPTER=<part of a name>: that adapter, not the fastest ("warp": Microsoft's software one);
+  // where none matches, the fastest as always
+  std::wstring wantAdapter;
+  if (const char* env = getenv("MOHO64_ADAPTER"); env && *env)
+    for (const char* c = env; *c; ++c) wantAdapter += static_cast<wchar_t>(towlower(static_cast<unsigned char>(*c)));
+  if (wantAdapter == L"warp") {
+    Com<IDXGIFactory4> factory4;
+    if (SUCCEEDED(factory_->QueryInterface(IID_PPV_ARGS(factory4.Put())))) factory4->EnumWarpAdapter(IID_PPV_ARGS(adapter.Put()));
+    if (adapter) fprintf(stderr, "render: Direct3D 12: the software adapter (WARP), as MOHO64_ADAPTER asks\n");
+  }
+  if (!adapter && !wantAdapter.empty() && SUCCEEDED(factory_->QueryInterface(IID_PPV_ARGS(factory6.Put())))) {
+    for (UINT i = 0; !adapter; ++i) {
+      Com<IDXGIAdapter1> a;
+      if (factory6->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(a.Put())) == DXGI_ERROR_NOT_FOUND) break;
+      DXGI_ADAPTER_DESC1 d;
+      a->GetDesc1(&d);
+      std::wstring name = d.Description;
+      for (wchar_t& c : name) c = static_cast<wchar_t>(towlower(c));
+      if (name.find(wantAdapter) != std::wstring::npos && SUCCEEDED(D3D12CreateDevice(a.Get(), D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), nullptr))) {
+        adapter = a;
+        fprintf(stderr, "render: Direct3D 12: adapter %u chosen by MOHO64_ADAPTER\n", i);
+      }
+    }
+  }
+  factory6 = {};
   if (SUCCEEDED(factory_->QueryInterface(IID_PPV_ARGS(factory6.Put())))) {
-    for (UINT i = 0;; ++i) {
+    for (UINT i = 0; !adapter; ++i) {
       Com<IDXGIAdapter1> a;
       if (factory6->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(a.Put())) == DXGI_ERROR_NOT_FOUND) break;
       DXGI_ADAPTER_DESC1 d;
@@ -1246,6 +1318,20 @@ bool D3D12Device::Init(const DeviceDesc& desc, std::string* error) {
       if (SUCCEEDED(device_->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof sm))) shaderModel_ = sm.HighestShaderModel;
     }
   }
+  {  // [gpuamd] the card in one line, said again when the device is lost (Gone)
+    char line[512];
+    DXGI_ADAPTER_DESC1 d = {};
+    LARGE_INTEGER umd = {};
+    const bool described = adapter3_ && SUCCEEDED(adapter3_->GetDesc1(&d));
+    const bool driver = adapter3_ && SUCCEEDED(adapter3_->CheckInterfaceSupport(__uuidof(IDXGIDevice), &umd));
+    snprintf(line, sizeof line, "%s (vendor 0x%04x, device 0x%04x), driver %u.%u.%u.%u, feature level %d_%d, shader model %d.%d, raytracing tier %d.%d (%s), "
+             "debug layer %s",
+             adapterName_.c_str(), described ? d.VendorId : 0u, described ? d.DeviceId : 0u, driver ? static_cast<unsigned>(umd.HighPart) >> 16 : 0u,
+             driver ? static_cast<unsigned>(umd.HighPart) & 0xffff : 0u, driver ? static_cast<unsigned>(umd.LowPart) >> 16 : 0u,
+             driver ? static_cast<unsigned>(umd.LowPart) & 0xffff : 0u, featureLevel_ >> 12, (featureLevel_ >> 8) & 0xf, shaderModel_ >> 4, shaderModel_ & 0xf,
+             rayTier_ / 10, rayTier_ % 10, rayTracing_ ? "used" : "not used", infoQueue_ ? "on" : "off");
+    cardLine_ = line;
+  }
   if (desc.cardMemoryMB > 0) cardMemory_ = static_cast<uint64_t>(desc.cardMemoryMB) << 20;  // [gtx1080]
   list_->Close();
   firstList_ = list_;  // [mcrec]
@@ -1270,6 +1356,22 @@ bool D3D12Device::Init(const DeviceDesc& desc, std::string* error) {
       ticksPerMs_ = static_cast<double>(frequency) / 1000.0;
     else
       timeQueries_ = {};
+  }
+
+  {  // [gpuamd] the breadcrumbs' memory (none where the driver has no WriteBufferImmediate: then no breadcrumbs)
+    Com<ID3D12GraphicsCommandList2> two;
+    D3D12_HEAP_PROPERTIES hp = HeapProps(D3D12_HEAP_TYPE_READBACK);
+    D3D12_RESOURCE_DESC rd = BufferResourceDesc(static_cast<UINT64>(kFrames) * 4 * sizeof(uint32_t));
+    void* mapped = nullptr;
+    if (SUCCEEDED(list_->QueryInterface(IID_PPV_ARGS(two.Put()))) &&
+        SUCCEEDED(device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(crumbs_.Put()))) &&
+        SUCCEEDED(crumbs_->Map(0, nullptr, &mapped)) && mapped) {
+      crumbsCpu_ = static_cast<volatile uint32_t*>(mapped);
+      for (uint32_t i = 0; i < kFrames * 4; ++i) crumbsCpu_[i] = 0;
+      crumbs_->SetName(L"breadcrumbs");
+    } else {
+      crumbs_ = {};
+    }
   }
 
   // the one root signature
@@ -1920,6 +2022,8 @@ bool D3D12Device::Gone(const char* where, HRESULT hr) {
   lost_.store(true, std::memory_order_release);
   gDeviceLostHere.store(true, std::memory_order_release);
   fprintf(stderr, "render: Direct3D 12: %s. Nothing more is drawn with this device; the host makes a new one\n", buf);
+  if (!cardLine_.empty()) fprintf(stderr, "render: Direct3D 12: the lost device's card: %s\n", cardLine_.c_str());  // [gpuamd]
+  SayCrumbs();  // [gpuamd]
   if (dred_) SayBreadcrumbs();
   return true;
 }
@@ -1950,6 +2054,55 @@ void D3D12Device::SayBreadcrumbs() {
     };
     say("there now", fault.pHeadExistingAllocationNode);
     say("let go of shortly before", fault.pHeadRecentFreedAllocationNode);
+  }
+}
+
+// [gpuamd] Breadcrumbs (the class says what they are). Word 4s+0 the frame's number, 4s+1 the last mark begun, 4s+2 the
+// last before which everything was done (1-based in the slot's crumbs; 0 none).
+void D3D12Device::CrumbWrite(uint32_t word, uint32_t value, D3D12_WRITEBUFFERIMMEDIATE_MODE mode) {
+  if (!crumbsCpu_) return;
+  Com<ID3D12GraphicsCommandList2> two;
+  if (FAILED(list_->QueryInterface(IID_PPV_ARGS(two.Put())))) return;
+  D3D12_WRITEBUFFERIMMEDIATE_PARAMETER p = {crumbs_->GetGPUVirtualAddress() + word * sizeof(uint32_t), value};
+  two->WriteBufferImmediate(1, &p, &mode);
+}
+
+void D3D12Device::Crumb(FrameSlot& f, const char* name) {
+  if (!crumbsCpu_ || f.crumbs.size() >= kCrumbs) return;
+  f.crumbs.push_back(name);
+  const uint32_t at = static_cast<uint32_t>(cur_) * 4, n = static_cast<uint32_t>(f.crumbs.size());
+  // (OUT first: everything before this mark is done; IN: the card has come to this mark)
+  CrumbWrite(at + 2, n - 1, D3D12_WRITEBUFFERIMMEDIATE_MODE_MARKER_OUT);
+  CrumbWrite(at + 1, n, D3D12_WRITEBUFFERIMMEDIATE_MODE_MARKER_IN);
+}
+
+void D3D12Device::SayCrumbs() {
+  if (!crumbsCpu_) {
+    fprintf(stderr, "render: Direct3D 12: (breadcrumbs) none: the driver gave no WriteBufferImmediate\n");
+    return;
+  }
+  // (the slots by their frames' numbers, the newest last)
+  int order[kFrames];
+  for (int i = 0; i < kFrames; ++i) order[i] = i;
+  std::sort(order, order + kFrames, [&](int a, int b) { return frames_[a].crumbFrame < frames_[b].crumbFrame; });
+  for (int i : order) {
+    const FrameSlot& f = frames_[i];
+    if (f.crumbs.empty()) continue;
+    const uint32_t frame = crumbsCpu_[i * 4], begun = crumbsCpu_[i * 4 + 1], done = crumbsCpu_[i * 4 + 2];
+    const uint32_t n = static_cast<uint32_t>(f.crumbs.size());
+    const auto name = [&](uint32_t k) { return k >= 1 && k <= n ? f.crumbs[k - 1] : "(none)"; };
+    if (frame != static_cast<uint32_t>(f.crumbFrame)) {
+      fprintf(stderr, "render: Direct3D 12: (breadcrumbs) frame %llu (%u marks): the card had not begun it (its number in memory: %u)\n",
+              static_cast<unsigned long long>(f.crumbFrame), n, frame);
+    } else if (done >= n) {
+      fprintf(stderr, "render: Direct3D 12: (breadcrumbs) frame %llu (%u marks): the card finished it\n", static_cast<unsigned long long>(f.crumbFrame), n);
+    } else {
+      std::string open;
+      for (uint32_t k = done + 1; k <= std::min(begun, n) && k <= done + 6; ++k) open += std::string(open.empty() ? "" : ", ") + "\"" + name(k) + "\"";
+      fprintf(stderr, "render: Direct3D 12: (breadcrumbs) frame %llu (%u marks): everything before mark %u \"%s\" done; begun and not finished: %s "
+                      "(the card had come to mark %u \"%s\")\n",
+              static_cast<unsigned long long>(f.crumbFrame), n, done + 1, name(done + 1), open.empty() ? "(none)" : open.c_str(), begun, name(begun));
+    }
   }
 }
 
@@ -3464,6 +3617,12 @@ void D3D12Device::BeginFrame(const float clearColor[4]) {
   for (uint32_t id : cardBuffers_)  // [gpuscenery] (buffers are back in the common state once a frame's lists have run)
     if (BufferRec* rec = Find(Buffer{id})) rec->state = D3D12_RESOURCE_STATE_COMMON;
   list_->Reset(f.allocator.Get(), nullptr);
+  f.crumbs.clear();  // [gpuamd] (the slot's frame before is done: its breadcrumbs anew)
+  f.crumbFrame = frameNumber_;
+  CrumbWrite(static_cast<uint32_t>(cur_) * 4, static_cast<uint32_t>(frameNumber_), D3D12_WRITEBUFFERIMMEDIATE_MODE_DEFAULT);
+  CrumbWrite(static_cast<uint32_t>(cur_) * 4 + 1, 0, D3D12_WRITEBUFFERIMMEDIATE_MODE_DEFAULT);
+  CrumbWrite(static_cast<uint32_t>(cur_) * 4 + 2, 0, D3D12_WRITEBUFFERIMMEDIATE_MODE_DEFAULT);
+  Crumb(f, "(the frame's start)");
   if (latency_ && latencyQueries_) list_->EndQuery(latencyQueries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, static_cast<UINT>(2 * cur_));
   if (!cardBuffers_.empty()) CardsReadable();  // [gpuscenery] (readable by the frame's first draws)
 
@@ -3500,8 +3659,10 @@ void D3D12Device::BeginFrame(const float clearColor[4]) {
     window->writable = true;
     rtv = RtvHandle(window->view);
   } else {
-    D3D12_RESOURCE_BARRIER b = Transition(f.backBuffer.Get(), D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
-    list_->ResourceBarrier(1, &b);
+    if (f.backBuffer) {  // [gpuamd2] (none on a lost device: EndFrame)
+      D3D12_RESOURCE_BARRIER b = Transition(f.backBuffer.Get(), D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
+      list_->ResourceBarrier(1, &b);
+    }
     rtv.ptr += static_cast<SIZE_T>(cur_) * rtvStep_;
   }
   list_->ClearRenderTargetView(rtv, clearColor, 0, nullptr);
@@ -3991,24 +4152,32 @@ Structure D3D12Device::FinishGeometry(std::unique_ptr<Prepared> prepared) {
 void D3D12Device::BuildGeometry() {
   if (pendingGeometry_.empty()) return;
   // (built side by side in the scratch room, in batches of at most 64 MB of it, each batch waited for)
+  // [gpuamd2] (PR-50) ONE batch a frame, and at most kFrameTriangles triangles: a map's first frame queued every model's
+  // structure at once, all in one submission, which a slower card may take seconds over (a driver's timeout); the rest
+  // wait for the next frames, their instances left out of the scenes until built. Where the scratch room cannot be had,
+  // they stay queued (before: dropped unbuilt, while the scenes went on taking their instances: a structure of nothing
+  // traversed).
   constexpr uint64_t kBatch = 64ull << 20;
+  constexpr uint64_t kFrameTriangles = 1u << 20;
   uint64_t largest = 0;
   for (uint32_t i : pendingGeometry_)
     if (structures_[i].used && !structures_[i].parts.empty()) largest = std::max(largest, structures_[i].scratch);
-  if (!largest || !GrowScratch(std::max(largest, std::min<uint64_t>(kBatch, scratchSize_)))) {
+  if (!largest) {
     pendingGeometry_.clear();
     return;
   }
+  if (!GrowScratch(std::max(largest, std::min<uint64_t>(kBatch, scratchSize_)))) return;  // [gpuamd2] (kept: next frame)
   D3D12_RESOURCE_BARRIER wait = {};
   wait.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
-  uint64_t at = 0;
-  for (uint32_t i : pendingGeometry_) {
-    StructureRec& s = structures_[i];
+  uint64_t at = 0, triangles = 0;
+  size_t done = 0;
+  for (; done < pendingGeometry_.size(); ++done) {
+    StructureRec& s = structures_[pendingGeometry_[done]];
     if (!s.used || s.parts.empty()) continue;
-    if (at + s.scratch > scratchSize_) {
-      list_->ResourceBarrier(1, &wait);
-      at = 0;
-    }
+    uint64_t mine = 0;
+    for (const auto& g : s.parts) mine += (g.Triangles.IndexCount ? g.Triangles.IndexCount : g.Triangles.VertexCount) / 3;
+    if (at + s.scratch > scratchSize_ || (triangles > 0 && triangles + mine > kFrameTriangles)) break;  // [gpuamd2] (next frame)
+    triangles += mine;
     D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC b = {};
     b.DestAccelerationStructureData = s.buffer->GetGPUVirtualAddress();
     b.Inputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
@@ -4021,9 +4190,10 @@ void D3D12Device::BuildGeometry() {
     at += s.scratch;
     s.parts.clear();
     s.parts.shrink_to_fit();
+    s.built = true;  // [gpuamd2]
   }
-  pendingGeometry_.clear();
-  list_->ResourceBarrier(1, &wait);
+  pendingGeometry_.erase(pendingGeometry_.begin(), pendingGeometry_.begin() + static_cast<std::ptrdiff_t>(done));
+  if (at) list_->ResourceBarrier(1, &wait);
 }
 
 void D3D12Device::BuildScene(Structure* scene, const SceneInstance* instances, uint32_t count) { MakeScene(scene, instances, count, 0); }
@@ -4046,7 +4216,19 @@ bool D3D12Device::MakeScene(Structure* scene, const SceneInstance* instances, ui
   uint32_t n = 0;
   for (uint32_t i = 0; i < count; ++i) {
     const StructureRec* g = instances ? Find(instances[i].geometry) : nullptr;
-    if (!g || g->scene) continue;
+    if (!g || g->scene || !g->built || !g->buffer) continue;  // [gpuamd2] (not built yet: BuildGeometry's next frames)
+    // [gpuamd] an instance whose place is not a finite number (NaN, infinite, or beyond any map) is left out: a structure
+    // built over one has no sound bounds, and a card's traversal of it may never end (the driver then times out)
+    bool sound = true;
+    for (int k = 0; k < 12 && sound; ++k) {
+      const float v = instances[i].transform[k];
+      sound = v == v && v > -1e6f && v < 1e6f;
+    }
+    if (!sound) {
+      if (!warnedInstance_) fprintf(stderr, "render: Direct3D 12: a ray-traced instance with a place that is no finite number was left out (said once)\n");
+      warnedInstance_ = true;
+      continue;
+    }
     D3D12_RAYTRACING_INSTANCE_DESC d = {};
     std::memcpy(d.Transform, instances[i].transform, sizeof d.Transform);
     d.InstanceID = instances[i].id & 0xffffffu;
@@ -4260,6 +4442,10 @@ void D3D12Device::EndFrame(std::vector<uint8_t>* capture, bool present) {
     between = Find(betweenPictures_[cur_]);
   }
   ID3D12Resource* shown = photo ? photo->resource.Get() : window ? (captureBetween && made ? between : window)->resource.Get() : f.backBuffer.Get();
+  // [gpuamd2] (PR-50: the crash after a recovery, ui-68 +0x160556 = shown->GetDesc() on nothing) A lost device's
+  // ResizeBuffers fails and leaves the slots without back buffers until the recovery remakes the device; such a frame reads
+  // nothing back and transitions nothing that is not there.
+  if (!shown) capture = nullptr;
   const int shownWidth = photo ? photoWidth_ : width_, shownHeight = photo ? photoHeight_ : height_;
   D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout = {};
   if (capture) {
@@ -4316,10 +4502,12 @@ void D3D12Device::EndFrame(std::vector<uint8_t>* capture, bool present) {
     list_->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
     b = Transition(f.backBuffer.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_PRESENT);
     list_->ResourceBarrier(1, &b);
-  } else {
+  } else if (f.backBuffer) {  // [gpuamd2] (none on a lost device: above)
     D3D12_RESOURCE_BARRIER b = Transition(f.backBuffer.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
     list_->ResourceBarrier(1, &b);
   }
+  Crumb(f, "(the frame's end)");  // [gpuamd]
+  if (!f.crumbs.empty()) CrumbWrite(static_cast<uint32_t>(cur_) * 4 + 2, static_cast<uint32_t>(f.crumbs.size()), D3D12_WRITEBUFFERIMMEDIATE_MODE_MARKER_OUT);  // (all of it done)
   if (timeQueries_ && !f.marks.empty()) {  // the frame's end, and its times copied out for later
     const UINT first = static_cast<UINT>(cur_) * kMarks;
     list_->EndQuery(timeQueries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, first + static_cast<UINT>(f.marks.size()));
@@ -4356,7 +4544,9 @@ void D3D12Device::EndFrame(std::vector<uint8_t>* capture, bool present) {
       infoQueue_->GetMessage(i, nullptr, &size);
       buf.resize(size);
       auto* m = reinterpret_cast<D3D12_MESSAGE*>(buf.data());
-      if (SUCCEEDED(infoQueue_->GetMessage(i, m, &size))) fprintf(stderr, "render: D3D12 says: %s\n", m->pDescription);
+      // [gpuamd] (its kind and number; one number said at most 8 times, the rest counted)
+      if (SUCCEEDED(infoQueue_->GetMessage(i, m, &size)) && ++debugSaid_[static_cast<int>(m->ID)] <= 8)
+        fprintf(stderr, "render: D3D12 says (severity %d, id %d): %s\n", static_cast<int>(m->Severity), static_cast<int>(m->ID), m->pDescription);
     }
     infoQueue_->ClearStoredMessages();
   }
@@ -4417,6 +4607,7 @@ int D3D12Device::TakeCapture(std::vector<uint8_t>* capture) {  // [weather]
 
 void D3D12Device::Mark(const char* name) {
   FrameSlot& f = frames_[cur_];
+  if (inFrame_) Crumb(f, name);  // [gpuamd]
   if (!timeQueries_ || !inFrame_ || f.marks.size() >= kMarks - 1) return;
   list_->EndQuery(timeQueries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, static_cast<UINT>(cur_) * kMarks + static_cast<UINT>(f.marks.size()));
   f.marks.push_back(name);
@@ -4884,6 +5075,35 @@ uint64_t D3D12AdapterMemory() {
     if (FAILED(a->GetDesc1(&d)) || (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) continue;
     if (SUCCEEDED(D3D12CreateDevice(a.Get(), D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), nullptr))) return static_cast<uint64_t>(d.DedicatedVideoMemory);
   }
+  return 0;
+}
+
+// [gpuamd2] (gfx.h, Device::AdapterVendor) The PCI vendor id of the adapter D3D12Device::Init would pick, by the same
+// walk (MOHO64_ADAPTER's choice first, as there; "warp": Microsoft's 0x1414); no device is made. 0 where none.
+uint32_t D3D12AdapterVendor() {
+  Com<IDXGIFactory1> factory;
+  if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(factory.Put())))) return 0;
+  Com<IDXGIFactory6> factory6;
+  if (FAILED(factory->QueryInterface(IID_PPV_ARGS(factory6.Put())))) return 0;
+  std::wstring want;
+  if (const char* env = getenv("MOHO64_ADAPTER"); env && *env)
+    for (const char* c = env; *c; ++c) want += static_cast<wchar_t>(towlower(static_cast<unsigned char>(*c)));
+  if (want == L"warp") return 0x1414;
+  for (int pass = want.empty() ? 1 : 0; pass < 2; ++pass)
+    for (UINT i = 0;; ++i) {
+      Com<IDXGIAdapter1> a;
+      if (factory6->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(a.Put())) == DXGI_ERROR_NOT_FOUND) break;
+      DXGI_ADAPTER_DESC1 d;
+      if (FAILED(a->GetDesc1(&d))) continue;
+      if (pass == 0) {
+        std::wstring name = d.Description;
+        for (wchar_t& c : name) c = static_cast<wchar_t>(towlower(c));
+        if (name.find(want) == std::wstring::npos) continue;
+      } else if (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) {
+        continue;
+      }
+      if (SUCCEEDED(D3D12CreateDevice(a.Get(), D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), nullptr))) return static_cast<uint32_t>(d.VendorId);
+    }
   return 0;
 }
 

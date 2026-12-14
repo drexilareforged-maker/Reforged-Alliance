@@ -232,8 +232,14 @@ bool LiveSkirtScan(Sim& sim, const FRect& R, const std::function<bool(const Unit
 // site's centre (cx, cz) as FindSiteProp keeps it, does not refuse the site; the build then keeps the wreck (FindSiteProp)
 // and the wrecks package's OnStartBeingBuilt gives the head start. The wreck's field is read only for a prop that lies on
 // the centre (the structure branch of the placement test runs on the sim's own thread).
+// [wreck2] (2026-12-12/13, PR-42) reclaimFree: a prop the builder can reclaim (its blueprint RECLAIMABLE: a unit's
+// wreck, a tree group, a small rock) does not refuse the site either. Asked so by the tests whose answer leads to an
+// ORDER (the cursor, brain:CanBuildStructureAt, the AI's FindPlaceToBuild and BuildStructure): the build task then
+// reclaims every obstructing prop on the footprint before it makes the structure (FindSiteProp, state 0, the original
+// engine's way) and its own test before the making (state 3) still counts them, so nothing goes up on a prop it did
+// not clear. Only a prop that cannot be reclaimed still refuses. (A category test only: no Lua read.)
 bool ObstructingPropIn(Sim& sim, int x0, int z0, int x1, int z1, const std::vector<std::string>& rebuild, float cx,
-                       float cz) {
+                       float cz, bool reclaimFree) {
   if (!sim.ReforgedRules()) return false;
   const Vec3 mn{static_cast<float>(x0), -100000.0f, static_cast<float>(z0)};
   const Vec3 mx{static_cast<float>(x1), 100000.0f, static_cast<float>(z1)};
@@ -250,6 +256,7 @@ bool ObstructingPropIn(Sim& sim, int x0, int z0, int x1, int z1, const std::vect
     if (!ShapeOverlapsAABox(ws, mn, mx)) continue;
     if (OnSiteCentre(p->position.x, p->position.z, cx, cz) && RebuildsOnWreck(rebuild, WreckAssociatedBp(sim, p)))
       continue;
+    if (reclaimFree && BpInCategory(sim, p->blueprint, "RECLAIMABLE")) continue;  // [wreck2] reclaimed by the build first
     return true;
   }
   return false;
@@ -259,6 +266,7 @@ bool ObstructingPropIn(Sim& sim, int x0, int z0, int x1, int z1, const std::vect
 // sim/sim_snapshot.cpp).
 struct SimPlaceWorld {
   Sim& sim;
+  bool reclaimFree = false;  // [wreck2] (PR-42) a test whose answer leads to an order: see ObstructingPropIn
   const TerrainMap* map() const { return sim.map(); }
   template <class F>
   bool AnyDepositNear(double x0, double z0, double x1, double z1, F&& test) const {
@@ -272,7 +280,7 @@ struct SimPlaceWorld {
   bool AnyStructureSkirtOverlaps(const FRect& R) const { return moho::AnyStructureSkirtOverlaps(sim, sim.L(), R); }
   bool LiveStructureSkirtOverlaps(const FRect& R) const { return LiveSkirtScan(sim, R, nullptr); }
   bool ObstructingPropIn(int x0, int z0, int x1, int z1, const std::vector<std::string>& rebuild, float cx, float cz) const {
-    return moho::ObstructingPropIn(sim, x0, z0, x1, z1, rebuild, cx, cz);
+    return moho::ObstructingPropIn(sim, x0, z0, x1, z1, rebuild, cx, cz, reclaimFree);
   }
 };
 
@@ -310,6 +318,13 @@ bool LocationIsFree(Sim& sim, const BlueprintInfo& bp, const UnitBpData& d, floa
   SimPlaceWorld w{sim};
   return placement::LocationIsFree(w, Footprint(bp), d, x, z);
 }
+// [wreck2] (2026-12-12, PR-42) The same test for a site an order is about to be given for: in a Reforged game a
+// reclaimable prop on the footprint (a wreck, a tree group, a small rock) does not refuse it (the build task reclaims
+// it first; ObstructingPropIn).
+bool LocationIsFreeForOrder(Sim& sim, const BlueprintInfo& bp, float x, float z) {
+  SimPlaceWorld w{sim, true};
+  return placement::LocationIsFree(w, Footprint(bp), GetUnitBpData(sim.L(), bp), x, z);
+}
 
 // CAiBrain::CanBuildStructureAt 0x57cbb0 after FootprintFitsStructure passed (0x57cda3..0x57cf9f): the candidates
 // are the units GatherUnmarkedUnitsInBox 0x721c00 finds in the new skirt's box (from the position as given; y
@@ -329,7 +344,7 @@ bool LiveStructureSkirtOverlaps(Sim& sim, const BlueprintInfo& bp, float x, floa
 // brain's own pending structure plans (brain+0x98), which the original also keeps the new skirt off.
 bool CanBuildStructureAt(Sim& sim, const BlueprintInfo& bp, float x, float z) {
   const UnitBpData& d = GetUnitBpData(sim.L(), bp);  // (once: LocationIsFree's read, the first)
-  SimPlaceWorld w{sim};
+  SimPlaceWorld w{sim, true};  // [wreck2] (PR-42) brain:CanBuildStructureAt and the cursor: an order follows (wrecks free)
   return placement::CanBuildStructureAt(w, Footprint(bp), d, x, z);  // (sim/placement_test.h)
 }
 

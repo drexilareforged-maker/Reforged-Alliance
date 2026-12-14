@@ -467,7 +467,9 @@ function Current(includeDebugKeys)
     local raw
     if vanilla then
         -- (the game as it shipped: its own key mapper's map, and the program's own keys; no preset, no family)
-        raw = KM.RemasterAddOwnKeys(KM.RemasterGameUserKeyMap(debug) or KM.RemasterGameDefaultKeyMap(debug))
+        -- (PR-66a: the player's map through GetUserKeyMap, which knows which own actions the player's map has seen, so
+        -- one the player unbound stays unbound; the game's default map otherwise)
+        raw = KM.GetUserKeyMap(debug) or KM.RemasterAddOwnKeys(KM.RemasterGameDefaultKeyMap(debug))
     else
         raw = KM.GetUserKeyMap(debug)
         if raw and debug and not Prefs.GetFromCurrentProfile('UserDebugKeyMap') then

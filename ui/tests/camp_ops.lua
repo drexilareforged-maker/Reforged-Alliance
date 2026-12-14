@@ -10,6 +10,8 @@
 --   rebuild X1CA_002: a power generator of the Loyalists' base killed and another unit's wreck laid on its site;
 --          their base manager must rebuild it: Reforged after its engineer reclaims that wreck (it refuses the site),
 --          Vanilla as before; /camprestart 1: once more after the game menu's Restart (PR-02);
+--   save / save1  X1CA_002 / X1CA_001 (PR-68): Save Game and Quick Save are told plainly that the mission cannot be saved, nothing written;
+--   (m1 also: /campfaction uef|aeon|cybran, /campsecs N: the whole run watched, no town building killed by the UEF (PR-51), UEF and the town allies)
 --   army   X1CA_002: no other army is listed as the player's, so no "Your armies" bar shows (PR-04).
 local failed = 0
 local function check(what, got, want)
@@ -28,12 +30,14 @@ local op = Arg('/campop', 'm1')
 local difficulty = tonumber(Arg('/campdiff', '3')) or 3
 local mode = Arg('/campmode', 'reforged')
 local restart = Arg('/camprestart', '0') == '1'
-local opKey = op == 'm1' and 'X1CA_001' or 'X1CA_002'
+local faction = Arg('/campfaction', 'uef')
+local first = op == 'm1' or op == 'save1'
+local opKey = first and 'X1CA_001' or 'X1CA_002'
 
 if not rawget(_G, "SessionIsActive") or not SessionIsActive() then
     local scenario = import("/lua/ui/maputil.lua").LoadScenario("/maps/" .. opKey .. "/" .. opKey .. "_scenario.lua")
     local info = import("/lua/singleplayerlaunch.lua").SetupCampaignSession(scenario, difficulty, 1,
-        {opKey = opKey, campaignID = "uef", difficulty = difficulty}, false)
+        {opKey = opKey, campaignID = faction, difficulty = difficulty}, false)
     if mode == 'vanilla' then info.scenarioInfo.Options.ReforgedMode = 'vanilla' end
     -- (/campreplay 1: the operation's replay written, which the game itself never makes, to be played back for the
     -- replay check)
@@ -57,13 +61,29 @@ local function WaitIntro()
     check("the opening cinematic ends", moho64ui_Looks().strategicIcons, true)
 end
 
+local function SaveChecks()
+        WaitSeconds(20)
+        local called, worked, text = false, nil, nil
+        local profile = import('/lua/user/prefs.lua').GetCurrentProfile().Name
+        local path = GetSpecialFilePath(profile, 'camp2save', 'CampaignSave')
+        InternalSaveGame(path, 'camp2save', function(w, e) called = true worked = w text = e end)
+        WaitSeconds(1)
+        check('PR-68: Save Game answers', called, true)
+        check('PR-68: Save Game is refused, not a failure', worked, false)
+        check('PR-68: the answer says the mission cannot be saved', string.find(tostring(text), 'cannot be saved', 1, true) ~= nil, true)
+        check('PR-68: nothing was written', not GetSpecialFileInfo(profile, 'camp2save', 'CampaignSave') and not GetSpecialFileInfo(profile, 'camp2save', 'SaveGame'), true)
+        called = false
+        local qpath = GetSpecialFilePath(profile, 'QuickSave', 'SaveGame')
+        InternalSaveGame(qpath, 'QuickSave', function(w, e) called = true worked = w text = e end)
+        check('PR-68: Quick Save is refused the same way', called and worked == false and string.find(tostring(text), 'cannot be saved', 1, true) ~= nil, true)
+end
 local UIUtil = import("/lua/ui/uiutil.lua")
 local makeButton = UIUtil.CreateButton
 local uef = nil
-if op == 'm1' then  -- (the operation asks for a faction: its UEF button, caught as made)
+if first then  -- (the operation asks for a faction: its UEF button, caught as made)
     UIUtil.CreateButton = function(parent, up, a, b, c, d, e, f)
         local button = makeButton(parent, up, a, b, c, d, e, f)
-        if type(up) == "string" and string.find(up, "logo-uef_btn_up", 1, true) then uef = button end
+        if type(up) == "string" and string.find(up, "logo-" .. faction .. "_btn_up", 1, true) then uef = button end
         return button
     end
 end
@@ -71,7 +91,7 @@ ForkThread(function()
     local vanilla = import("/moho64ui/reforged/mode.lua").Vanilla()
     LOG("TEST note: " .. op .. " on " .. opKey .. ", difficulty " .. difficulty .. ", " .. (vanilla and "Vanilla" or "Reforged"))
     check("the mode asked for", vanilla, mode == 'vanilla')
-    if op == 'm1' then
+    if first then
         local waited = 0
         while not uef and waited < 120 do
             WaitSeconds(1)
@@ -82,8 +102,21 @@ ForkThread(function()
         if uef then uef.OnClick(uef) end
         WaitIntro()
         WaitSeconds(5)
-        SimCallback({Func = "CampTest", Args = {what = "m1", seconds = 200}})
-        WaitGame(210)
+        if op == 'm1' then SimCallback({Func = "CampTest", Args = {what = "m1", seconds = (tonumber(Arg('/campsecs', '210')) or 210) - 10}}) end
+        WaitGame(tonumber(Arg('/campsecs', '210')) or 210)
+        if op == 'save1' then SaveChecks() end
+        local round = (GetPreference('camp_round') or 0) + 1
+        SetPreference('camp_round', round)
+        if restart and round == 1 then
+            LOG('TEST note: the session starts over (RestartSession)')
+            SavePreferences()
+            RestartSession()
+            return
+        end
+    elseif op == 'save' then
+        WaitIntro()
+        WaitSeconds(3)
+        SaveChecks()
     elseif op == 'rebuild' then
         WaitIntro()
         WaitSeconds(3)

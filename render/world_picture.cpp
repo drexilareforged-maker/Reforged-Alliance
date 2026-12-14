@@ -2234,6 +2234,7 @@ WorldPicture::CardMemoryEstimate WorldPicture::EstimateCardMemory(const CardMemo
 }
 
 // [vram] (world_picture.h)
+uint32_t WorldPicture::AdapterVendorId() { return gfx::Device::AdapterVendor(); }  // [gpuamd2]
 double WorldPicture::AdapterMemoryMB() { return static_cast<double>(gfx::Device::AdapterMemory()) / (1024.0 * 1024.0); }
 
 // [vram] (world_picture.h)

@@ -426,3 +426,19 @@ do
         OnFirstUpdateBeforeCursors()
     end
 end
+
+-- [camp2] (2026-12-13, players' report PR-68: saving in the campaign fails) A saved game here is the game's replay so far
+-- (special_files.cpp InternalSaveGame). An operation makes no replay (as in the original game), so Save Game and Quick Save
+-- in a campaign mission found none to keep: an error, or the last game's old replay saved under the new name. Until a
+-- campaign mission can be carried over in full, both say plainly that it cannot be saved, and write nothing. Both modes.
+local SC64InternalSaveGame = _G.InternalSaveGame
+_G.InternalSaveGame = function(file, name, callback)
+    local info = (SessionGetScenarioInfo and SessionGetScenarioInfo() or {}).campaignInfo
+    if info and not SessionIsMultiplayer() and not SessionIsReplay() then
+        if callback then
+            callback(false, "This mission cannot be saved: a campaign mission can't be saved yet. Play it to the end, or start it again from the Campaign menu.")
+        end
+        return
+    end
+    return SC64InternalSaveGame(file, name, callback)
+end

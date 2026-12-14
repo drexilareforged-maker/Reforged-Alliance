@@ -699,6 +699,7 @@ class GameSession {
   std::string profile_;
   struct Timeline;
   std::unique_ptr<Timeline> timeline_;
+  size_t liveOffset_ = 0;  // a live replay: where its stream starts (Timeline::GoLive counts its beats)
   uint32_t seekTo_ = 0;  // a jump of the timeline under way: the beat it goes to (0: none)
   bool seekBack_ = false;  // (that jump goes back: it waits for the replay to start over, Relaunch)
   bool relaunching_ = false;  // (End called by Relaunch: the replay goes on, its moments' scan with it)
@@ -838,6 +839,7 @@ class GameSession {
   DeviceAsk deviceAsk_ = DeviceAsk::None;  // (moho64ui_RecoverDevice: at the next frame boundary)
   bool deviceLoseDone_ = false;            // ("lose": the device is lost on purpose, the frame that notices awaited)
   int deviceRecoveries_ = 0;
+  std::chrono::steady_clock::time_point gameBegunAt_{};  // [gpuamd] (FinishLoad: when the last game's load ended)
   bool deviceClosing_ = false;  // (a recovery failed: the program is closing, nothing more is tried)
   struct DeviceResult {
     struct One {

@@ -70,7 +70,8 @@ ForkThread(function()
             local r = placement.rock
             local x, y, z, ok = moho64ui_BuildSiteAt('ueb1101', { r[1], r[2], r[3] })
             note('cursor on the prop: site ' .. tostring(x) .. ', ' .. tostring(z) .. ', may build ' .. tostring(ok))
-            check('the cursor refuses a power generator on a prop with OBSTRUCTSBUILDING', ok, false)
+            -- [wreck2] (2026-12-13, PR-42) taken when the prop is reclaimable (the build clears it first)
+            check('the cursor on a power generator on a prop with OBSTRUCTSBUILDING: takes it when reclaimable, else refuses', ok, placement.reclaimable == true)
             if placement.free then
                 local f = placement.free
                 local _, _, _, ok2 = moho64ui_BuildSiteAt('ueb1101', { f[1], f[2], f[3] })
@@ -88,8 +89,9 @@ ForkThread(function()
             note('cursor on the wreck: own ' .. tostring(same) .. ', aside ' .. tostring(aside) .. ', another ' .. tostring(other))
             if reforged then
                 check('the cursor takes the land factory on its own wreck', same, true)
-                check('the cursor refuses it one cell aside', aside, false)
-                check('the cursor refuses another structure on the wreck', other, false)
+                -- [wreck2] (PR-42) only a wreck in the way: the cursor takes it (the build reclaims the wreck first)
+                check('the cursor takes it one cell aside (the wreck reclaimed by the build first)', aside, true)
+                check('the cursor takes another structure on the wreck (the wreck reclaimed by the build first)', other, true)
             else
                 check('Vanilla: the cursor refuses nothing on the wreck', same and aside and other, true)
             end

@@ -1036,3 +1036,53 @@ end
 function ReforgedRepeatChecked()
     return controls and controls.extraBtn1 and controls.extraBtn1:IsChecked() and true or false
 end
+
+-- [PR-56] (uifix, 2026-12-13) Reforged: the game puts a building that upgrades from another on the tab of the building it upgrades
+-- from, so the tech 2 support factories (upgrades of the tech 1 factories) stood on the tech 1 tab and the tech 3 ones (upgrades of
+-- the tech 2 support factories) on the tech 2 tab. Each goes to the tab of its own tech level before the tabs are made.
+do
+    local CreateTabsBeforeSupportTiers = CreateTabs
+    function ReforgedSupportTiers()
+        if import('/moho64ui/reforged/mode.lua').Vanilla() or not sortedOptions then return end
+        local want = { t1 = {}, t2 = {}, t3 = {} }
+        local moved = false
+        for _, tier in { 't1', 't2', 't3' } do
+            local keep = {}
+            for _, id in sortedOptions[tier] or {} do
+                local right
+                if EntityCategoryContains(categories.REFORGEDSUPPORT, id) then
+                    if EntityCategoryContains(categories.TECH3, id) then right = 't3'
+                    elseif EntityCategoryContains(categories.TECH2, id) then right = 't2'
+                    else right = 't1' end
+                end
+                if right and right ~= tier then
+                    table.insert(want[right], id)
+                    moved = true
+                else
+                    table.insert(keep, id)
+                end
+            end
+            sortedOptions[tier] = keep
+        end
+        if moved then
+            for _, tier in { 't1', 't2', 't3' } do
+                for _, id in want[tier] do table.insert(sortedOptions[tier], id) end
+            end
+        end
+    end
+    function CreateTabs(type)
+        if type == 'construction' and sortedOptions then pcall(ReforgedSupportTiers) end
+        return CreateTabsBeforeSupportTiers(type)
+    end
+end
+
+-- (for the tests) the ids on the tech tabs of the build menu now: { 't1: id id ...', ... }
+function ReforgedDumpTabs()
+    local out = {}
+    for _, k in { 't1', 't2', 't3', 't4' } do
+        local l = {}
+        for _, id in sortedOptions and sortedOptions[k] or {} do table.insert(l, id) end
+        table.insert(out, k .. ': ' .. table.concat(l, ' '))
+    end
+    return out
+end
