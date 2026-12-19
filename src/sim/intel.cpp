@@ -1018,6 +1018,13 @@ bool FogOfWarOn(const Sim& sim) {
   return false;
 }
 
+bool ArmyFogOff(const Sim& sim, int army0) {
+  const std::vector<ArmyIntel>& dbs = IS(sim).armies;
+  if (army0 < 0 || static_cast<size_t>(army0) >= dbs.size()) return false;
+  const ArmyIntel& d = dbs[static_cast<size_t>(army0)];
+  return !d.fog || !d.g[0];  // (as ReconAtPoint's seen bit: set everywhere for such an army)
+}
+
 bool ToggleArmyFog(Sim& sim, int army0) {
   std::vector<ArmyIntel>& dbs = IS(sim).armies;
   if (army0 < 0 || static_cast<size_t>(army0) >= dbs.size()) return false;

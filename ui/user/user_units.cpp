@@ -1888,6 +1888,19 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
     if (it != Store(L).units.end() && !it->second->view.blueprint.empty() && InCategory(L, it->second.get(), "STRUCTURE"))
       structure = it->second.get();
   }
+  // [factory2] (2026-12-14, PR-53, both modes: a plain bug) A Guard of a factory given to factories is the factories'
+  // own order, not their rally order: the original's simulation takes a factory's Guard of a factory into the
+  // factory's own queue (ProcessUnitCommand's Guard case tests factory against factory: the buildable categories
+  // that must meet, 0x6f09ba..0x6f0ae7), and its guard task then builds orders of the assisted factory's queue
+  // (src/sim/build.cpp FactoryWork). Sent as a rally order, the assisting factory only passed the Guard on to the
+  // units it built and never helped. A factory's Guard of anything else stays its rally order (its units assist it).
+  const UserUnit* assisted = nullptr;
+  if (type == CommandType::Guard && entity != 0xffffffffu) {
+    auto it = Store(L).units.find(entity);
+    if (it != Store(L).units.end() && !it->second->gone && InCategory(L, it->second.get(), "FACTORY") &&
+        InCategory(L, it->second.get(), "STRUCTURE"))
+      assisted = it->second.get();
+  }
   std::vector<uint32_t> factories, others, rebuilders;
   std::vector<UserUnit*> guarding, rebuilding;  // (each order's units, as the script hears them)
   for (UserUnit* u : units) {
@@ -1896,7 +1909,8 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
       continue;
     }
     guarding.push_back(u);
-    (type != CommandType::BuildMobile && InCategory(L, u, "RALLYPOINT") ? factories : others).push_back(u->view.id);
+    const bool assists = assisted && u != assisted && InCategory(L, u, "FACTORY");
+    (type != CommandType::BuildMobile && InCategory(L, u, "RALLYPOINT") && !assists ? factories : others).push_back(u->view.id);
   }
   if (structure) d.blueprint = rally.blueprint = structure->view.blueprint;
   // (remembered until the queues show it: SiteMeetsOrdered; an order without units is in no queue)

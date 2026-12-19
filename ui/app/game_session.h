@@ -85,6 +85,14 @@ class GameSession {
   bool ContinueSaved(lua_State* L, const std::string& file, std::string* why);
   bool CanContinue(lua_State* L, const std::string& file, std::string* why);
   bool Resuming() const;  // (a continued save still catching up; [supcom-fork] or a rejoining game)
+  // [campsave] (2026-12-14, PR-68) moho64ui_SavedGameInfo(): nil unless this session is a continued save; else { beats =
+  // the save's, at = those run so far, catchingUp, callbacks = { [name] = { count, last } } } (the save's sim callbacks:
+  // how many, and the beat of the last, the Advances before it), so that the interface can tell which of an operation's
+  // camera moves and movies the saved game was still waiting for when it was saved (/moho64ui/lua/campaign_load.lua).
+  void PushSavedGameInfo(lua_State* L) const;
+  struct SavedCallback {
+    uint32_t count = 0, last = 0;
+  };
   bool networkGame() const { return net_ != nullptr; }
   // [supcom-fork] (2026-12-08) Whether this program hosts the game: a local game always; a network game when it is the
   // lobby's host at the launch (net::LobbyCore::IsHost); a player rejoining a game under way never. moho64ui_IsGameHost.
@@ -586,6 +594,8 @@ class GameSession {
 
   uint32_t tick() const;
   double PictureTick() const;
+  // (PR-76) the moment held while the game is paused (the newest beat), and after it goes on until the moment is past it: the picture stands still and never steps back; -1: none
+  mutable double pictureHold_ = -1;
   size_t unitCount() const;
   // Lines for the host to show or log: the map, the armies, the tick.
   std::vector<std::string> Status() const;
@@ -679,6 +689,8 @@ class GameSession {
   // [supcom-fork] a saved game continued (ContinueSaved): its bytes and the stream over them, until it has caught up
   std::string resumeData_;
   std::unique_ptr<CommandStream> resume_;
+  uint32_t resumeBeats_ = 0;  // (0: this session is no continued save)
+  std::map<std::string, SavedCallback> resumeCallbacks_;
   struct Rejoin;  // [supcom-fork] (LaunchRejoin)
   std::unique_ptr<Rejoin> rejoin_;
   void RejoinMore();

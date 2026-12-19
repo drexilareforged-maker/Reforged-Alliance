@@ -47,6 +47,17 @@ struct SessionDescription {
   bool createReplay = true;
 };
 
+// [campsave] (2026-12-14, PR-68) Whether a header is a single-player session's (SessionFromSinglePlayer below: one
+// command source, the player, and every army's set {0}, the AI armies' too; the operations are launched so). Its
+// game looked through army 0 (out->focusArmy = 0) and was no replay: its replay's sim answers its scripts so
+// (Sim::scriptsAsRecorded), and a save of it is one player's game whose army is 0 (GameSession::PrepareContinue).
+inline bool SinglePlayerHeader(const ReplayHeader& h) {
+  if (h.sources.size() != 1 || h.armies.empty()) return false;
+  for (const ReplayHeader::Army& a : h.armies)
+    if (a.sources.size() != 1 || a.sources[0] != 0) return false;
+  return true;
+}
+
 // What LaunchSinglePlayerSession (FA exe 0x88d3c0) knows besides the script's table.
 struct SinglePlayerParams {
   // The seed when the table has no RandomSeed: the original then takes the low 32 bits of the system timer's

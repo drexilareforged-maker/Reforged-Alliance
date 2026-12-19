@@ -395,7 +395,17 @@ int l_GetArmiesTable(lua_State* L) {
     SetField(L, "iconColor", icon);
     lua_pushstring(L, "authorizedCommandSources");
     lua_newtable(L);
-    if (a.human) {
+    // [online4] (PR-86) the army's own command sources, counted from 1 as the clients' are (GetSessionClients): the game's
+    // FindClients answers the clients of an army's allies from these. Every human army said {1}, so a line to allies went to
+    // the client of source 1 (the enemy's, if that is the first army's player) and a private line to it too. A game with no
+    // network (one player, source 1) keeps {1} for a human army the sim gives no source.
+    if (!a.sources.empty()) {
+      int k = 0;
+      for (int s : a.sources) {
+        lua_pushnumber(L, static_cast<lua_Number>(s + 1));
+        lua_rawseti(L, -2, ++k);
+      }
+    } else if (a.human && !user->config().net) {
       lua_pushnumber(L, 1);
       lua_rawseti(L, -2, 1);
     }

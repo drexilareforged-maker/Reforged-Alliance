@@ -180,7 +180,17 @@ function SC64SavedGameNote()
     LayoutHelpers.AtHorizontalCenterIn(line, GetFrame(0))
     LayoutHelpers.AtTopIn(line, GetFrame(0), 90)
     LOG("SupCom 64: the saved game catches up")
-    while moho64ui_SavedGameCatchingUp() do WaitSeconds(0.25) end
+    -- ([campsave] 2026-12-14, PR-68: how far, from the host's count of the save's beats: moho64ui_SavedGameInfo)
+    local started = CurrentTime()
+    while moho64ui_SavedGameCatchingUp() do
+        local info = rawget(_G, 'moho64ui_SavedGameInfo') and moho64ui_SavedGameInfo()
+        if info and info.beats and info.beats > 0 then
+            line:SetText(string.format("Loading the saved game: catching up with it, %d%%. Your orders count once it has.",
+                math.floor(100 * math.min(info.at or 0, info.beats) / info.beats)))
+        end
+        WaitSeconds(0.25)
+    end
+    LOG(string.format("SupCom 64: the catch-up took %.1f s", CurrentTime() - started))
     line:Destroy()
     LOG("SupCom 64: the saved game has caught up at tick " .. tostring(GameTick()))
 end
@@ -432,9 +442,20 @@ end
 -- in a campaign mission found none to keep: an error, or the last game's old replay saved under the new name. Until a
 -- campaign mission can be carried over in full, both say plainly that it cannot be saved, and write nothing. Both modes.
 local SC64InternalSaveGame = _G.InternalSaveGame
+-- [campsave] (2026-12-14, PR-68 second part) An operation now writes its replay (our hook of /lua/singleplayerlaunch.lua),
+-- the same in its replay as in the game (the engine: sim.h scriptsAsRecorded), and its save continues with the waiting
+-- transmissions and camera moves given anew (/moho64ui/lua/campaign_load.lua). The missions whose saving and loading were
+-- proven are saved as any game; every other keeps the plain answer.
+SC64SavableOperations = { X1CA_001 = true, X1CA_002 = true, X1CA_003 = true, X1CA_004 = true, X1CA_005 = true, X1CA_006 = true }
+function SC64OperationKey()
+    local scenario = SessionGetScenarioInfo and SessionGetScenarioInfo() or {}
+    local key = scenario.campaignInfo and scenario.campaignInfo.opKey
+    if not key and type(scenario.map) == 'string' then key = string.gsub(scenario.map, '^.*/([^/]+)%.scmap$', '%1') end
+    return type(key) == 'string' and string.upper(key) or nil
+end
 _G.InternalSaveGame = function(file, name, callback)
     local info = (SessionGetScenarioInfo and SessionGetScenarioInfo() or {}).campaignInfo
-    if info and not SessionIsMultiplayer() and not SessionIsReplay() then
+    if info and not SessionIsMultiplayer() and not SessionIsReplay() and not SC64SavableOperations[SC64OperationKey() or ''] then
         if callback then
             callback(false, "This mission cannot be saved: a campaign mission can't be saved yet. Play it to the end, or start it again from the Campaign menu.")
         end

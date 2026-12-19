@@ -615,8 +615,12 @@ void SimFrames::Beat(const moho::Sim& sim) {
       // (a game without fog of war, the lobby's FogOfWar "none": the simulation's recon says seen now everywhere, and the
       // original draws no fog. Told by asking it of the map's four corners and its middle: all seen there, where no
       // circle covers them, is no army's sight)
-      bool noFog = true;
-      {
+      // [small3] (2026-12-18, PR-78) The army's own fog switched off (SallyShears, Ctrl-Alt-Z), or none for it: told by the
+      // simulation (ArmyFogOff), not by the probes alone: a unit made on one of the five places (the cheat dialog's, or any
+      // that walked there) covers it with its circle, and the fog came back on the screen while the army still saw it all.
+      bool noFog = moho::ArmyFogOff(sim, focus - 1);
+      if (!noFog) {
+        noFog = true;
         const float cellW = mapWidth / static_cast<float>(cells), cellH = mapHeight / static_cast<float>(cells);
         for (int k = 0; k < 5 && noFog; ++k) {
           const int cx = k == 4 ? cells / 2 : (k & 1) * (cells - 1), cz = k == 4 ? cells / 2 : (k >> 1) * (cells - 1);

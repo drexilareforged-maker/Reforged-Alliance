@@ -477,6 +477,9 @@ std::string TakeSessionLoadFile();
 // [supcom-fork] Whether a continued save is still catching up (moho64ui_SavedGameCatchingUp(), for the game's
 // screen's note): the host gives the question (main.cpp).
 void SetSavedGameCatchingUp(std::function<bool()> query);
+// [campsave] (2026-12-14, PR-68) moho64ui_SavedGameInfo(): the host pushes the continued save's facts, or nil
+// (ui/app/game_session.h PushSavedGameInfo).
+void SetSavedGameInfo(std::function<void(lua_State*)> push);
 // The world interface provider and a running session's facts (session_bindings.cpp).
 void RegisterSessionBindings(lua_State* L);
 // Units as the interface sees them, selection (user_units.cpp). RefreshUserUnits brings them up

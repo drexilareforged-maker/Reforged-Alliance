@@ -201,3 +201,15 @@ do
         end
     end
 end
+
+-- [campsave] (2026-12-14, PR-68) A saved game continued: while it catches up, the old transmissions, voices and camera moves
+-- of an operation are held back and no sound plays; once it has, the ones the save was still waiting for are given anew
+-- (/moho64ui/lua/campaign_load.lua). It runs first, on this beat's Sync, before the game's own OnSync and the hooks above.
+do
+    local OnSyncBeforeCampaignLoad = OnSync
+    function OnSync()
+        local ok, why = pcall(function() import('/moho64ui/lua/campaign_load.lua').OnSync() end)
+        if not ok then WARN("SupCom 64 saved game: " .. tostring(why)) end
+        OnSyncBeforeCampaignLoad()
+    end
+end

@@ -1876,7 +1876,20 @@ int GameSession::SyncsOwed() const {
 double GameSession::PictureTick() const {
   if (!sim_) return 0.0;
   const double tick = BeatRunning() ? static_cast<double>(beatFrom_) + 1.0 : static_cast<double>(sim_->tick());
-  return tick + due_ / 0.1;
+  const double moment = tick + due_ / 0.1;
+  // (PR-76) A paused game's beats run on (a paused beat each tenth of a second: RunDueBeats) and its clock with them:
+  // the moment swept back and forth over the last beat's span, and moving units, their shells and effects went back
+  // and forth with it (the photo mode pauses the game). Paused, the picture shows the newest beat as it is (the moment
+  // one past it: FrameAt's blend at its end); when the game goes on, the moment is held there until it has passed it.
+  if (!BeatRunning() && (sim_->Paused() || (play_ && ReplayHeld()))) {  // (a replay its viewer holds: no beat runs, the clock does)
+    pictureHold_ = tick + 1.0;
+    return pictureHold_;
+  }
+  if (pictureHold_ >= 0) {
+    if (moment < pictureHold_ && moment > pictureHold_ - 2.0) return pictureHold_;
+    pictureHold_ = -1;
+  }
+  return moment;
 }
 
 namespace {
@@ -2879,6 +2892,33 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
 
 // [supcom-fork] Saved games, the replay route (game_session.h ContinueSaved): the save read and checked, and the
 // session made from its header as a live game's.
+// [campsave] (2026-12-14, PR-68) A save's stream read once before it is continued, without applying anything: its beats
+// (the Advances), and for each sim callback (message 22, LuaSimCallback: its name first) how many and the beat of the
+// last (the Advances before it). For game_session.h PushSavedGameInfo.
+static void ScanSave(const std::string& d, size_t p, uint32_t* beats, std::map<std::string, GameSession::SavedCallback>* calls) {
+  *beats = 0;
+  calls->clear();
+  while (p + 3 <= d.size()) {
+    const int type = static_cast<uint8_t>(d[p]);
+    size_t len = static_cast<uint8_t>(d[p + 1]) | (static_cast<size_t>(static_cast<uint8_t>(d[p + 2])) << 8);
+    if (len < 3) len = 3;
+    if (p + len > d.size()) break;
+    if (type == 0) {
+      uint32_t n = 0;
+      if (len >= 7) std::memcpy(&n, d.data() + p + 3, 4);
+      *beats += n;
+    } else if (type == 22 && len > 3) {
+      const char* s = d.data() + p + 3;
+      size_t k = 0;
+      while (k < len - 3 && s[k]) ++k;
+      GameSession::SavedCallback& c = (*calls)[std::string(s, k)];
+      ++c.count;
+      c.last = *beats;
+    }
+    p += len;
+  }
+}
+
 bool GameSession::PrepareContinue(lua_State* L, const std::string& file, std::string* why, SessionDescription* session,
                                   std::vector<std::string>* uids, std::string* data, bool network) {
   auto bytes = hostfs::ReadFile(file);
@@ -2895,6 +2935,9 @@ bool GameSession::PrepareContinue(lua_State* L, const std::string& file, std::st
   int human = -1, humans = 0;
   for (size_t i = 0; i < h->armies.size(); ++i)
     if (!h->armies[i].sources.empty()) human = static_cast<int>(i), ++humans;
+  // ([campsave] 2026-12-14, PR-68: a single-player session's save (the operations: the one player's source in every
+  // army's set, session.h SinglePlayerHeader) is one player's game looked through army 0, as it was launched)
+  if (SinglePlayerHeader(*h)) human = 0, humans = 1;
   // ([supcom-fork] A game the player watched, SupCom 64 2026-11-29: no army of his, his seat an observer's, the record's
   // one command source: he watches on, no focus army, as it started. Without even that seat there is nobody's to take.)
   if (humans == 0 && h->sources.size() != 1) {
@@ -2980,6 +3023,7 @@ bool GameSession::ContinueSaved(lua_State* L, const std::string& file, std::stri
   resumeData_ = std::move(data);
   PrepareSession(session, uids);
   resume_ = std::make_unique<CommandStream>(resumeData_, offset);
+  ScanSave(resumeData_, offset, &resumeBeats_, &resumeCallbacks_);  // [campsave] (PushSavedGameInfo)
   last_ = std::make_unique<SessionDescription>(session);
   lastUids_ = uids;
   lastWasReplay_ = false;
@@ -2990,6 +3034,38 @@ bool GameSession::ContinueSaved(lua_State* L, const std::string& file, std::stri
 }
 
 bool GameSession::Resuming() const { return (rejoin_ && !RejoinActive()) || (resume_ && !resume_->AtEnd()); }
+
+// [campsave] t[k] = the value on top, t below it (Lua 5.0 has no lua_setfield); the value popped
+static void SetNamed(lua_State* L, const char* k) {
+  lua_pushstring(L, k);
+  lua_insert(L, -2);
+  lua_settable(L, -3);
+}
+
+// [campsave] (game_session.h PushSavedGameInfo)
+void GameSession::PushSavedGameInfo(lua_State* L) const {
+  if (!resumeBeats_ && !resume_) {
+    lua_pushnil(L);
+    return;
+  }
+  lua_newtable(L);
+  lua_pushnumber(L, resumeBeats_);
+  SetNamed(L, "beats");
+  lua_pushnumber(L, resume_ ? resume_->beats() : resumeBeats_);
+  SetNamed(L, "at");
+  lua_pushboolean(L, Resuming() ? 1 : 0);
+  SetNamed(L, "catchingUp");
+  lua_newtable(L);
+  for (const auto& [name, c] : resumeCallbacks_) {
+    lua_newtable(L);
+    lua_pushnumber(L, c.count);
+    SetNamed(L, "count");
+    lua_pushnumber(L, c.last);
+    SetNamed(L, "last");
+    SetNamed(L, name.c_str());
+  }
+  SetNamed(L, "callbacks");
+}
 
 void GameSession::ResumeBeatOrders(std::string* orders) {
   if (!resume_) return;
@@ -3270,6 +3346,7 @@ void GameSession::MountModRemasters(const std::vector<std::string>& uids) {
 }
 
 void GameSession::PrepareSession(SessionDescription& session, const std::vector<std::string>& uids) {
+  resumeBeats_ = 0, resumeCallbacks_.clear();  // [campsave] (ContinueSaved sets them after this)
   // [cheats] an online game's cheats refused first, in the caller's own description too (its last_ for a restart)
   if (!session.replay && net::GpgNetLaunched()) RefuseOnlineCheats(&session);
   // (the main menu's flight ends first: one simulation at a time, and the file system's mounts change below; its world

@@ -409,6 +409,16 @@ std::string TakeSessionLoadFile() {
   return file;
 }
 void SetSavedGameCatchingUp(std::function<bool()> query) { g_catchingUp = std::move(query); }
+namespace {
+std::function<void(lua_State*)> g_savedInfo;  // [campsave] (SetSavedGameInfo)
+int l_SavedGameInfo(lua_State* L) {
+  if (!g_savedInfo) return 0;
+  const int top = lua_gettop(L);
+  g_savedInfo(L);
+  return lua_gettop(L) - top;
+}
+}  // namespace
+void SetSavedGameInfo(std::function<void(lua_State*)> push) { g_savedInfo = std::move(push); }
 int TakeSessionRequest() {
   int request = g_sessionRequest;
   g_sessionRequest = 0;
@@ -420,6 +430,7 @@ void RegisterBasicBindings(lua_State* L) {
   SetGlobal(L, "ExitGame", l_ExitGame);
   SetGlobal(L, "RestartSession", l_RestartSession);
   SetGlobal(L, "moho64ui_SavedGameCatchingUp", l_SavedGameCatchingUp);  // [supcom-fork]
+  SetGlobal(L, "moho64ui_SavedGameInfo", l_SavedGameInfo);  // [campsave]
   SetGlobal(L, "CurrentTime", l_CurrentTime);
   SetGlobal(L, "GetSystemTimeSeconds", l_CurrentTime);
   SetGlobal(L, "GetSystemTime", l_GetSystemTime);

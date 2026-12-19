@@ -18,6 +18,9 @@ struct ArmyView {
   std::string nickname;  // the player's name
   int faction = 0;       // 0-based (UEF = 0)
   bool human = false;
+  // [online4] (PR-86) the command sources (0-based) that may command the army, as the session's header gave them (the
+  // army's Sim::sources): GetArmiesTable's authorizedCommandSources, which the chat's FindClients matches to the clients'
+  std::vector<int> sources;
   bool civilian = false;
   bool outOfGame = false;  // SetArmyOutOfGame
   bool showScore = true;   // SetArmyShowScore
@@ -532,6 +535,9 @@ enum ReconBits : uint32_t {
 // Of a place: what the army's intel grids say there now. water: 0 = for something on land or in the air, 1 = on
 // the water's surface (sonar counts), 2 = under water. 0 outside the map. Without fog of war everything is seen.
 uint32_t ReconAt(const Sim& sim, int army, const float position[3], int water = 0);
+// [small3] (PR-78; sim/intel.h) Whether the army (0-based) sees the whole map for want of fog of war: none in the session, or
+// its fog switched off (SallyShears). False for an army that is not there. Reads only.
+bool ArmyFogOff(const Sim& sim, int army0);
 // Of every cell of a w x h grid laid over the map: ReconAt at each cell's centre, ((x + 0.5) * map width / w, 0,
 // (z + 0.5) * map height / h) in floats: the same bits as w x h calls of it (render REQUESTS 38), faster. *out
 // holds w * h values, row z after row z, x from 0 within a row; empty without a map or for w or h below 1.

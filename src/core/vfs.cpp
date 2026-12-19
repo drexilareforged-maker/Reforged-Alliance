@@ -393,6 +393,28 @@ uint64_t Vfs::HashBytes(std::string_view bytes, uint64_t seed) {
   return Fold(h ^ kH0, kH2);
 }
 
+namespace {
+// [supcom-fork] (PR-81) The name a file's search path goes by in an identity's list of sources: an archive by the last two
+// parts of its host path ("gamedata/lua.scd"); a folder by its own name and the first folder below its mount point
+// the file is in ("forged alliance/units"), so a loose folder dropped into the game's own is named, not the whole game.
+std::string SourceName(const std::string& hostPath, bool folder, const std::string& vpath, const std::string& mountPoint) {
+  std::string host = hostPath;
+  std::replace(host.begin(), host.end(), '\\', '/');
+  while (host.size() > 1 && host.back() == '/') host.pop_back();
+  size_t cut = std::string::npos;
+  for (int parts = folder ? 1 : 2; parts > 0; --parts) {
+    cut = cut == std::string::npos ? host.rfind('/') : (cut == 0 ? std::string::npos : host.rfind('/', cut - 1));
+    if (cut == std::string::npos) break;
+  }
+  std::string name = cut == std::string::npos ? host : host.substr(cut + 1);
+  if (folder && vpath.size() > mountPoint.size()) {
+    const size_t slash = vpath.find('/', mountPoint.size());
+    if (slash != std::string::npos) name += "/" + vpath.substr(mountPoint.size(), slash - mountPoint.size());
+  }
+  return name;
+}
+}  // namespace
+
 Vfs::Identity Vfs::Identify(std::string_view dir, const std::vector<std::string>& exts,
                             const std::vector<std::string>& skip, const std::atomic<bool>* stop,
                             HashCache* cache) const {
@@ -405,8 +427,11 @@ Vfs::Identity Vfs::Identify(std::string_view dir, const std::vector<std::string>
   struct Item {
     std::string path, host;  // (host: a folder's file, still to hash)
     uint64_t size = 0, content = 0;
+    size_t source = 0;  // (which of `names`: the search path it is seen from)
   };
   std::vector<Item> items;
+  std::vector<std::string> names;  // [supcom-fork] (PR-81) the sources' names, by first sight
+  std::map<std::string, size_t> nameAt;
   {
     std::shared_lock<std::shared_mutex> lock(mutex_);
     for (auto it = files_.lower_bound(d); it != files_.end(); ++it) {
@@ -426,7 +451,13 @@ Vfs::Identity Vfs::Identify(std::string_view dir, const std::vector<std::string>
       }
       const FileRef& f = it->second;
       const MountPoint& m = mounts_[f.mount];
-      Item item{p, std::string(), f.size, 0};
+      Item item{p, std::string(), f.size, 0, 0};
+      {
+        const std::string name = m.memory ? std::string("(in memory)") : SourceName(m.hostPath, !m.zip, p, m.mountPoint);
+        auto at = nameAt.emplace(name, names.size());
+        if (at.second) names.push_back(name);
+        item.source = at.first->second;
+      }
       if (m.memory) {
         item.content = HashBytes(m.text, 1), out.bytesHashed += m.text.size();
       } else if (m.zip) {
@@ -437,6 +468,7 @@ Vfs::Identity Vfs::Identify(std::string_view dir, const std::vector<std::string>
       items.push_back(std::move(item));
     }
   }
+  std::vector<std::pair<uint64_t, size_t>> per(names.size(), {kH2, 0});  // (each source's own fold, as `h` below)
   for (Item& item : items) {
     if (stop && stop->load(std::memory_order_relaxed)) break;
     const std::string& p = item.path;
@@ -463,7 +495,13 @@ Vfs::Identity Vfs::Identify(std::string_view dir, const std::vector<std::string>
     h = Fold(h ^ HashBytes(p), kH1 ^ item.size);
     h = Fold(h ^ content, kH2);
     ++out.files;
+    auto& own = per[item.source];
+    own.first = Fold(own.first ^ HashBytes(p), kH1 ^ item.size);
+    own.first = Fold(own.first ^ content, kH2);
+    ++own.second;
   }
+  for (const auto& [name, at] : nameAt)  // (name order: the same on every PC)
+    if (per[at].second > 0) out.sources.push_back({name, per[at].first, per[at].second});
   out.id = h;
   return out;
 }

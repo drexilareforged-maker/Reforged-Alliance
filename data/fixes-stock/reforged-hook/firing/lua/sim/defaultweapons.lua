@@ -344,6 +344,7 @@ do
                     self.unit:SetBusy(true)
                     local bp = self:GetBlueprint()
                     self.ReforgedPacking = false
+                    self.ReforgedLaunchWaiting = false
                     WaitSeconds(bp.WeaponRepackTimeout)
                     self.ReforgedPacking = true
                     self:AimManipulatorSetEnabled(false)
@@ -352,12 +353,29 @@ do
                     if bp.WeaponUnpackLocksMotion then
                         self.unit:SetImmobile(false)
                     end
+                    -- (PR-83) A launch order given while the launcher repacks (ForceSingleFire ignores the fire event
+                    -- then) is carried out as soon as the repack ends, when the unit still has a launch order: the
+                    -- order's task waits for the unit to turn busy and would wait for ever otherwise.
+                    local waiting = self.ReforgedLaunchWaiting
+                    self.ReforgedLaunchWaiting = false
+                    if waiting and Counted(bp) and bp.WeaponUnpacks == true and not self.unit:IsDead() then
+                        local q = self.unit:GetCommandQueue()
+                        local first = q and q[1]
+                        -- (command types 12 Nuke and 13 Tactical, the engine's own numbers)
+                        if first and (first.commandType == 12 or first.commandType == 13) then
+                            ChangeState(self, self.WeaponUnpackingState)
+                            return
+                        end
+                    end
                     ChangeState(self, self.IdleState)
                 end,
 
                 OnFire = function(self)
                     local bp = self:GetBlueprint()
-                    if bp.ForceSingleFire then return end
+                    if bp.ForceSingleFire then
+                        if Counted(bp) then self.ReforgedLaunchWaiting = true end
+                        return
+                    end
                     if not self.ReforgedPacking or Counted(bp) then
                         ChangeState(self, self.WeaponUnpackingState)
                     end

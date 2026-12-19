@@ -200,14 +200,15 @@ int l_GetArmyBrain(lua_State* L) {
 
 // The simulation's own SessionIsReplay (score.lua asks it once an army is in focus).
 int l_SessionIsReplay(lua_State* L) {
-  lua_pushboolean(L, S(L)->isReplay);
+  lua_pushboolean(L, S(L)->isReplay && !S(L)->scriptsAsRecorded);  // ([campsave] sim.h scriptsAsRecorded)
   return 1;
 }
 
 // sim+0xa88 + 1, -1 stays -1 (0x75ce80). It is the focus of the last Sync: a pending change is not seen before
 // the Sync that applies it (Sim::RequestFocusArmy).
 int l_GetFocusArmy(lua_State* L) {
-  lua_pushnumber(L, S(L)->focusArmy == -1 ? -1 : S(L)->focusArmy + 1);
+  const int focus = S(L)->scriptsAsRecorded ? S(L)->scriptFocus : S(L)->focusArmy;  // ([campsave] sim.h scriptsAsRecorded)
+  lua_pushnumber(L, focus == -1 ? -1 : focus + 1);
   return 1;
 }
 
@@ -217,7 +218,9 @@ int l_GetFocusArmy(lua_State* L) {
 // the pending focus SimDriver+0xb0. No argument count, no range check: it takes effect at this beat's Sync, as
 // the interface's request does (Sim::RequestFocusArmy). Returns nothing.
 int l_SetFocusArmy(lua_State* L) {
-  S(L)->RequestFocusArmy(static_cast<int>(static_cast<float>(lua_tonumber(L, 1))));
+  const int asked = static_cast<int>(static_cast<float>(lua_tonumber(L, 1)));
+  if (S(L)->scriptsAsRecorded) S(L)->scriptFocusAsked = asked;  // ([campsave] sim.h scriptsAsRecorded)
+  S(L)->RequestFocusArmy(asked);
   return 0;
 }
 
@@ -1864,6 +1867,9 @@ bool Sim::Start(const SessionDescription& session) {
   SimFpScope fp;
   focusArmy = session.focusArmy;
   isReplay = session.replay;
+  // [campsave] (sim.h scriptsAsRecorded) the replay of a single-player session: its scripts see the game's focus, 0
+  scriptsAsRecorded = isReplay && SinglePlayerHeader(session.header);
+  scriptFocus = scriptFocusAsked = scriptsAsRecorded ? 0 : focusArmy;
   fixes = FixesFor(session);
   // [reforged-rules] (2026-12-11, builder bal) Reforged or Vanilla, from the session's own scenario (the lobby's
   // ReforgedMode; missing counts as Reforged, as the interface's mode.lua reads it): the same on every client and in
@@ -3632,7 +3638,8 @@ void Sim::SyncStep(bool keep) {
       lua_rawset(L, sync);
     }
     resumedBy = -1;
-    if (focusArmy >= 0 && focusArmy < static_cast<int>(armies_.size())) {
+    // ([campsave] the scripts' focus in a single-player session's replay: sim.h scriptsAsRecorded)
+    if (const int statsFocus = scriptsAsRecorded ? scriptFocus : focusArmy; statsFocus >= 0 && statsFocus < static_cast<int>(armies_.size())) {
       lua_pushstring(L, "__ArmyStats");
       lua_newtable(L);
       lua_pushstring(L, "Tick");
@@ -3684,9 +3691,13 @@ void Sim::SyncStep(bool keep) {
 // hosts copy the whole state every beat. And each army's "seen by the focus army" flag, army+0x128, is set from
 // it in CArmyImpl::OnTick 0x6ffdaa (SetCanSee 0x6fdee0): read by nothing of ours.)
 void Sim::ApplyFocusArmy() {
-  const int next = requestedFocus_.load();
-  const int old = focusArmy;
+  int next = requestedFocus_.load();
+  int old = focusArmy;
   focusArmy = next;
+  if (scriptsAsRecorded) {  // ([campsave] sim.h: the viewer's focus is not the scripts'; only their own SetFocusArmy is)
+    old = scriptFocus;
+    next = scriptFocus = scriptFocusAsked;
+  }
   if (next == old) return;
   lua_State* L = state_->L();
   const int top = lua_gettop(L);

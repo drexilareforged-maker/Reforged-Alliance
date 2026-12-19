@@ -3,7 +3,9 @@
 // different game are told apart in the lobby, before the launch, not by a desync once the game runs.
 //   program  the running program's own bytes
 //   code     the game's scripts, blueprints, models and animations (.lua .bp .scm .sca) as this copy's file system
-//            shows them: FAF's code and the game's own archives (a zip entry by its CRC-32, nothing unpacked). The
+//            shows them: FAF's code and the game's own archives (a zip entry by its CRC-32, nothing unpacked). Also
+//            listed as `sources`, one entry (name, hash, file count) per archive or top folder (PR-81, 2026-12-18),
+//            for the lobby to say which one differs from another PC's. The
 //            maps, the mods, the translations and our interface's files are left out (the maps and mods are checked
 //            one by one for the game set up: moho64ui_ContentId)
 //   ours     our own scripts: data/fixes and data/ai beside the program (the sim state's), the interface's own files
@@ -24,7 +26,8 @@ void SetIdentityCacheFile(const std::string& file);
 // lobby's first ask starts it). Once per run.
 void StartGameIdentity(lua_State* L);
 
-// moho64ui_GameIdentity() -> { program = hex, code = hex, ours = hex, files = n, seconds = s } | nil while it is
+// moho64ui_GameIdentity() -> { program = hex, code = hex, ours = hex, files = n, seconds = s,
+//   sources = { { name, id = hex, files }, ... } } | nil while it is
 //   made (the first call starts it);
 // moho64ui_ContentId(vdir) -> hex, files | nil (no such file): the same for what is under one virtual folder
 //   ("/maps/scmp_009/", "/mods/x/"): scripts, blueprints, models, animations and maps (.scmap), made at once;

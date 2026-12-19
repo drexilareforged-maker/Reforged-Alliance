@@ -80,3 +80,57 @@ do
     }
     TypeClass = UEA0003
 end
+
+-- [factory2] (2026-12-14, PR-62) A drone comes back to its carrier (the commander, support commander or, with the
+-- lobby's drones option, any faction's commander) as soon as the carrier has nothing left for it: every half second,
+-- when the carrier is not at work (no focus, not building, repairing, reclaiming, upgrading or enhancing, and not
+-- on the move: the guard follows it then) for a second, and the drone only guards its carrier (or is idle), a drone
+-- more than 4 from it flies back (also one still building what the carrier gave up: before this it finished the
+-- abandoned structure alone, in the guard's Building state, and never came back)
+-- (a move to it, then the guard of it again, so it helps with the carrier's next job). The engine's guard leaves an
+-- engineer where it is while it stays within twice its build distance of the unit it guards (the original's rule),
+-- so before this the drones stayed at the finished job. A drone the player gave any other order keeps it.
+do
+    local BeforeHome = UEA0003
+    local Work = { 'Building', 'Repairing', 'Reclaiming', 'Upgrading', 'Enhancing' }
+    local Standing = { [9] = true, [15] = true, [29] = true }   -- BuildAssist, Guard, AssistCommander
+    local function Busy(u)
+        if u:GetFocusUnit() then return true end
+        for _, s in Work do
+            if u:IsUnitState(s) then return true end
+        end
+        return false
+    end
+    local function Home(self)
+        local idle = 0
+        while true do
+            WaitTicks(5)
+            local p = self.Parent
+            if self.Dead or not p or p.Dead or p:BeenDestroyed() then return end
+            local first = (self:GetCommandQueue() or {})[1]
+            local free = not first or (Standing[first.commandType] and self:GetGuardedUnit() == p)
+            if not free or Busy(p) or p:IsUnitState('Moving') then
+                idle = 0
+            else
+                idle = idle + 1
+                local a, b = self:GetPosition(), p:GetPosition()
+                if idle >= 2 and VDist2(a[1], a[3], b[1], b[3]) > 4 then
+                    IssueClearCommands({ self })
+                    IssueMove({ self }, b)
+                    IssueGuard({ self }, p)
+                    idle = 0
+                end
+            end
+        end
+    end
+    UEA0003 = Class(BeforeHome) {
+        SetParent = function(self, parent, podName)
+            BeforeHome.SetParent(self, parent, podName)
+            if not self.ReforgedHomeWatch then
+                self.ReforgedHomeWatch = true
+                self:ForkThread(Home)
+            end
+        end,
+    }
+    TypeClass = UEA0003
+end

@@ -915,6 +915,7 @@ int main(int argc, char** argv) {
   // own (below) checks it, then leaves the running game for it
   cfg.continueSaved = [&session](lua_State* L, const std::string& file, std::string* why) { return session.ContinueSaved(L, file, why); };
   ui::SetSavedGameCatchingUp([&session]() { return session.Resuming(); });
+  ui::SetSavedGameInfo([&session](lua_State* L) { session.PushSavedGameInfo(L); });  // [campsave]
   // (the replay put out to its disk first: the report copies the file as it is, report.cpp; the Replay dialog's copy
   // gains by it too)
   cfg.currentReplay = [&session]() { session.FlushReplay(); return session.currentReplay; };
@@ -1186,7 +1187,35 @@ int main(int argc, char** argv) {
   // without SETONS_R falls back to Dusk, GameSession::FollowMenuMode)
   if (ok && menuFlight) menuFlight->Describe(front->L());
   beginBackdrop();
-  if (ok && o.stage != "userinit") ok = front->StartMainScript();
+  // [ukstart] (ours, 2026-12-18; PR-82) The menus' setup (uimain.SetupUI) failed: on two players' PCs the game stood on a
+  // black window and ended with exit code 1 when they closed it. Now one message for the player (English and Russian, in a
+  // message box where there is a window), the log's own line, and the program ends at once with exit code 4 (the launcher
+  // can name it: the interface could not be set up; its game log has the script error above "uimain.SetupUI FAILED").
+  int exitCode = 1;  // (what a run that did not come up returns; 4: the front end's SetupUI failed)
+  if (ok && o.stage != "userinit") {
+    ok = front->StartMainScript();
+    if (!ok) {
+      exitCode = 4;
+      const std::string line =
+          "FA Remastered cannot open its menus: the interface could not be set up. The game log has the reason (the "
+          "lines above \"uimain.SetupUI FAILED\"); please send a problem report from the launcher. (Exit code 4)\n\n"
+          "\xD0\x98\xD0\xB3\xD1\x80\xD0\xB0 \xD0\xBD\xD0\xB5 \xD0\xBC\xD0\xBE\xD0\xB6\xD0\xB5\xD1\x82 \xD0\xBE\xD1\x82\xD0\xBA\xD1\x80\xD1\x8B\xD1\x82\xD1\x8C \xD0\xBC\xD0\xB5\xD0\xBD\xD1\x8E: "
+          "\xD0\xBD\xD0\xB5 \xD1\x83\xD0\xB4\xD0\xB0\xD0\xBB\xD0\xBE\xD1\x81\xD1\x8C \xD0\xBD\xD0\xB0\xD1\x81\xD1\x82\xD1\x80\xD0\xBE\xD0\xB8\xD1\x82\xD1\x8C \xD0\xB8\xD0\xBD\xD1\x82\xD0\xB5\xD1\x80\xD1\x84\xD0\xB5\xD0\xB9\xD1\x81. "
+          "\xD0\x9F\xD1\x80\xD0\xB8\xD1\x87\xD0\xB8\xD0\xBD\xD0\xB0 \xD0\xB2 \xD0\xB6\xD1\x83\xD1\x80\xD0\xBD\xD0\xB0\xD0\xBB\xD0\xB5 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B (\xD1\x81\xD1\x82\xD1\x80\xD0\xBE\xD0\xBA\xD0\xB8 "
+          "\xD0\xB2\xD1\x8B\xD1\x88\xD0\xB5 \"uimain.SetupUI FAILED\"); \xD0\xBE\xD1\x82\xD0\xBF\xD1\x80\xD0\xB0\xD0\xB2\xD1\x8C\xD1\x82\xD0\xB5 \xD0\xBE\xD1\x82\xD1\x87\xD1\x91\xD1\x82 "
+          "\xD0\xBE \xD0\xBF\xD1\x80\xD0\xBE\xD0\xB1\xD0\xBB\xD0\xB5\xD0\xBC\xD0\xB5 \xD0\xB8\xD0\xB7 \xD0\xBB\xD0\xB0\xD1\x83\xD0\xBD\xD1\x87\xD0\xB5\xD1\x80\xD0\xB0. (\xD0\x9A\xD0\xBE\xD0\xB4 \xD0\xB2\xD1\x8B\xD1\x85\xD0\xBE\xD0\xB4\xD0\xB0 4)";
+      std::fprintf(stderr, "moho64ui: %s\n", line.c_str());
+      Logf(LogLevel::Error, "moho64ui: the menus could not be set up (uimain.SetupUI failed): the program ends with exit code 4");
+#ifdef _WIN32
+      if (windowed) {  // (a headless run has nobody to read a dialog)
+        std::wstring wide(line.size() + 1, L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, line.c_str(), -1, wide.data(), static_cast<int>(wide.size()));
+        MessageBoxW(nullptr, wide.c_str(), L"FA Remastered", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+      }
+#endif
+      ui::RequestExit();  // (the window's loop ends at once; what follows runs as at any end)
+    }
+  }
   // The game's own command line with /map <name> or /scenario <file> (after "--"): that map is
   // started at once, without the front end, as the original's start-up does (FA exe 0x8ce480:
   // /lua/SinglePlayerLaunch.lua's StartCommandLineSession(map, false), 0x8ce2a0). A campaign's
@@ -2024,5 +2053,5 @@ int main(int argc, char** argv) {
 #endif
   ui::ReportStubCalls();
   if (o.listBindings) ui::ListBindings();
-  return ok ? 0 : 1;
+  return ok ? 0 : exitCode;
 }

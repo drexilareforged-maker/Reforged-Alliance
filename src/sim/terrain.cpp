@@ -68,7 +68,13 @@ bool TerrainMap::Load(const std::string& data, std::string* error) {
   r.Skip(4 + 2);      // 0, 0
   r.SkipBlob();       // preview image (DDS)
   version_ = r.I();
-  if (version_ != 56 && version_ != 60) return fail("unsupported scmap version");
+  // [launch2] (2026-12-14, PR-59: a popular community map failed here, "unsupported scmap version") 53 (the first game's
+  // maps and many old custom ones), 56 (Forged Alliance's), 59 and 60 (newer editors'), read by the same rules as the
+  // picture's reader (render/scmap.cpp): 53 differs in five places, each marked; above 56 one number more after the
+  // minimap colours; 60 adds the sky box. A version outside these says which, so the player is told the map's fault.
+  if (version_ != 53 && version_ != 56 && version_ != 59 && version_ != 60)
+    return fail(("unsupported scmap version " + std::to_string(version_)).c_str());
+  const bool old = version_ < 56;
   width_ = r.I();
   height_ = r.I();
   heightScale_ = r.F();
@@ -79,11 +85,12 @@ bool TerrainMap::Load(const std::string& data, std::string* error) {
   std::memcpy(heights_.data(), data.data() + r.p, n * 2);
   heightStamp_ = NextHeightStamp();
   r.p += n * 2;
-  r.Skip(1);
+  if (!old) r.Skip(1);  // (53: no such byte)
   r.S();  // terrain shader
   r.S();  // background
   r.S();  // sky cubemap
-  int cubemaps = r.I();
+  if (old) r.S();  // (53: one environment cubemap, unnamed, and no count)
+  int cubemaps = old ? 0 : r.I();
   for (int i = 0; i < cubemaps && r.ok; ++i) {
     r.S();
     r.S();
@@ -107,10 +114,23 @@ bool TerrainMap::Load(const std::string& data, std::string* error) {
     r.S();
     r.SkipF(3 + 1 + 3 + 10);
   }
-  r.SkipF(6 + 1);  // minimap colours, unknown
-  for (int i = 0; i < 10 + 9 && r.ok; ++i) {  // albedo + normal stratums
+  if (old) {
+    // (53: no minimap colours; a tile set's name, then its layers, each two pictures and two scales)
     r.S();
-    r.SkipF(1);
+    int layers = r.I();
+    if (layers < 0 || layers > 32) return fail("bad layer count");
+    for (int i = 0; i < layers && r.ok; ++i) {
+      r.S();
+      r.S();
+      r.SkipF(2);
+    }
+  } else {
+    r.SkipF(6);                       // minimap contour interval and colours
+    if (version_ > 56) r.SkipF(1);    // (59, 60: one number more)
+    for (int i = 0; i < 10 + 9 && r.ok; ++i) {  // albedo + normal stratums
+      r.S();
+      r.SkipF(1);
+    }
   }
   r.SkipF(2);
   int decals = r.I();
@@ -130,9 +150,9 @@ bool TerrainMap::Load(const std::string& data, std::string* error) {
   r.SkipF(2);  // normal map size
   int normals = r.I();
   for (int i = 0; i < normals && r.ok; ++i) r.SkipBlob();
-  if (version_ < 56) r.SkipF(1);
-  r.SkipBlob();  // texture mask low
-  r.SkipBlob();  // texture mask high
+  if (old) r.SkipF(1);  // (53: one number more, and one texture mask only)
+  r.SkipBlob();             // texture mask low
+  if (!old) r.SkipBlob();   // texture mask high
   int watermaps = r.I();
   for (int i = 0; i < watermaps && r.ok; ++i) r.SkipBlob();
   size_t half = static_cast<size_t>(width_ / 2) * static_cast<size_t>(height_ / 2);

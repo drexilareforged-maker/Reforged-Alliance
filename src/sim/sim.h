@@ -805,6 +805,16 @@ class Sim {
   // they change it with RequestFocusArmy (applied at the next Sync), never by writing it.
   int focusArmy = -1;
   bool isReplay = true;  // false for a session launched from a game configuration (Start(SessionDescription))
+  // [campsave] (2026-12-14, PR-68) The replay of a single-player session (session.h SinglePlayerHeader: the
+  // operations): its scripts are answered as the recorded game's were, GetFocusArmy() the player's army (scriptFocus,
+  // the game's focus 0) and SessionIsReplay() false, and Sync.__ArmyStats made as for that focus, whatever army the
+  // viewer looks through (focusArmy). The game's scripts branch on both (objectives, scores, ...) and each branch
+  // makes Lua objects of its own; any difference shifts every later object's serial and with it table order
+  // (ltable.c), and the AI's orders went another way (X1CA_001 from beat 287, X1CA_002 from 144). A script's own
+  // SetFocusArmy moves scriptFocus as it moved the game's focus (at the next Sync, NoteFocusArmyChanged called).
+  bool scriptsAsRecorded = false;
+  int scriptFocus = -1;
+  int scriptFocusAsked = -1;
   // Deliberate departures from the original that repair something broken in it or in the game's scripts
   // (docs/deviations.md lists each one). On in a new game, off while a replay is played back, so that a
   // recording of the original still plays as the original did; on again for the replay of a game this engine

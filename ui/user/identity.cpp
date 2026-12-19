@@ -25,10 +25,14 @@ namespace {
 
 // what the simulation reads (textures, sounds and movies do not change a game)
 const std::vector<std::string> kSimExts = {".lua", ".bp", ".scm", ".sca"};
+// (PR-81) the most sources one identity lists: a copy with more (a game folder full of loose archives) lists the first
+// ones by name and its code hash still says that something else differs
+constexpr size_t kMaxSources = 64;
 const std::vector<std::string> kContentExts = {".lua", ".bp", ".scm", ".sca", ".scmap"};
 
 struct Made {
   std::string program, code, ours;
+  std::vector<Vfs::Identity::Source> sources;  // (PR-81: `code` by archive and top folder; at most kMaxSources)
   size_t files = 0;
   double seconds = 0;
 };
@@ -137,6 +141,8 @@ void Make(std::vector<std::pair<std::string, std::string>> mounts, std::string c
     files += p.files, cached += p.cached, read += p.bytesHashed;
   }
   m.code = Hex(code.id);
+  m.sources = code.sources;
+  if (m.sources.size() > kMaxSources) m.sources.resize(kMaxSources);
   m.ours = Hex(Vfs::HashBytes(joined));
   m.files = files;
   m.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -150,6 +156,15 @@ void Make(std::vector<std::pair<std::string, std::string>> mounts, std::string c
   Logf(LogLevel::Info, "moho64ui: this copy's identity, for the lobby's version check: program %s, code %s, ours %s "
        "(%zu files, %zu of them from the cache, %.1f MB read, %.2f s)", m.program.c_str(), m.code.c_str(),
        m.ours.c_str(), m.files, cached, static_cast<double>(read) / 1048576.0, m.seconds);
+  {  // (PR-81: the code's sources, once, so that a player's report says which archive differs from the host's)
+    std::string list;
+    for (const auto& s : m.sources) {
+      char one[48];
+      std::snprintf(one, sizeof one, "=%.8s/%zu", Hex(s.id).c_str(), s.files);
+      list += (list.empty() ? "" : "; ") + s.name + one;
+    }
+    Logf(LogLevel::Info, "moho64ui: the code's %zu sources (name=hash/files): %s", m.sources.size(), list.c_str());
+  }
 }
 
 void StartLocked(lua_State* L) {  // (g_lock held)
@@ -181,6 +196,25 @@ int l_GameIdentity(lua_State* L) {
   lua_rawset(L, -3);
   lua_pushstring(L, "seconds");
   lua_pushnumber(L, g_made.seconds);
+  lua_rawset(L, -3);
+  // (PR-81) sources = { { name = "gamedata/lua.scd", id = hex, files = n }, ... }: what `code` is made of, so that the
+  // lobby can say which archive differs (ui/data/lua/identity_diff.lua)
+  lua_pushstring(L, "sources");
+  lua_newtable(L);
+  int n = 0;
+  for (const auto& s : g_made.sources) {
+    lua_newtable(L);
+    lua_pushstring(L, "name");
+    lua_pushstring(L, s.name.c_str());
+    lua_rawset(L, -3);
+    lua_pushstring(L, "id");
+    lua_pushstring(L, Hex(s.id).c_str());
+    lua_rawset(L, -3);
+    lua_pushstring(L, "files");
+    lua_pushnumber(L, static_cast<lua_Number>(s.files));
+    lua_rawset(L, -3);
+    lua_rawseti(L, -2, ++n);
+  }
   lua_rawset(L, -3);
   return 1;
 }

@@ -53,15 +53,23 @@ end
 
 -- the parts of two identities that differ, in words, or nil (as lobby.lua's hook says them)
 local kParts = { { 'program', "the program" }, { 'code', "the game code" }, { 'ours', "our scripts" } }
-local function Differs(a, b)
+local function Differs(a, b, plain)  -- (plain: without the detail of which archive differs, PR-81)
     if not a or not b then return "the version check" end
     local parts = {}
     for _, p in kParts do
-        if a[p[1]] ~= b[p[1]] then table.insert(parts, p[2]) end
+        if a[p[1]] ~= b[p[1]] then
+            local text = p[2]
+            if p[1] == 'code' and not plain then  -- (PR-81: which archive differs, when both identities list their sources)
+                local ok, detail = pcall(function() return import('/moho64ui/lua/identity_diff.lua').Detail(a, b) end)
+                if ok and detail then text = text .. " [" .. detail .. "]" end
+            end
+            table.insert(parts, text)
+        end
     end
     if table.getn(parts) == 0 then return nil end
     return table.concat(parts, " and ")
 end
+DiffersForTests = Differs  -- (ui/tests/ident_sources.lua: the host's line for a player whose game code differs)
 
 -- this copy's map and mods for a setup: { scenario, map, mods = { [uid] = id } }
 local function ContentFor(config)
@@ -186,32 +194,41 @@ local function HostThread()
         elseif table.getn(waiting) > 0 then
             Status("Waiting for " .. table.concat(waiting, ", ") .. " to connect")
         else
-            local problems = {}
             local mine = ContentFor(S.config)
-            if mine.map == "none" then table.insert(problems, "The host doesn't have this map.") end
-            for id, name in others do
-                local p = S.peers[id]
-                local differs = Differs(Mine(), p.identity)
-                if differs then
-                    table.insert(problems, name .. "'s game differs from the host's: " .. differs .. ". Everyone needs the same version.")
-                elseif not p.content or p.content.scenario ~= mine.scenario then
-                    table.insert(problems, name .. "'s game didn't check this map.")
-                else
-                    if p.content.map ~= mine.map then
-                        table.insert(problems, name .. (p.content.map == "none" and " doesn't have this map." or "'s copy of this map differs from the host's."))
-                    end
-                    for uid, mod in mine.mods do
-                        local theirs = (p.content.mods or {})[uid]
-                        if theirs ~= mod then
-                            local title = (Mods.AllMods()[uid] or {}).name or uid
-                            table.insert(problems, name .. (theirs == "none" and " doesn't have the mod " or "'s copy of the mod ") .. title .. (theirs == "none" and "." or " differs from the host's."))
+            -- (plain: without the detail of which archive differs: the launcher's line for a cancelled start holds 300 characters,
+            -- so with several players' problems the detail goes first, then the rest as before. PR-81)
+            local function Build(plain)
+                local problems = {}
+                if mine.map == "none" then table.insert(problems, "The host doesn't have this map.") end
+                for id, name in others do
+                    local p = S.peers[id]
+                    local differs = Differs(Mine(), p.identity, plain)
+                    if differs then
+                        table.insert(problems, name .. "'s game differs from the host's: " .. differs .. ". Everyone needs the same version.")
+                    elseif not p.content or p.content.scenario ~= mine.scenario then
+                        table.insert(problems, name .. "'s game didn't check this map.")
+                    else
+                        if p.content.map ~= mine.map then
+                            table.insert(problems, name .. (p.content.map == "none" and " doesn't have this map." or "'s copy of this map differs from the host's."))
+                        end
+                        for uid, mod in mine.mods do
+                            local theirs = (p.content.mods or {})[uid]
+                            if theirs ~= mod then
+                                local title = (Mods.AllMods()[uid] or {}).name or uid
+                                table.insert(problems, name .. (theirs == "none" and " doesn't have the mod " or "'s copy of the mod ") .. title .. (theirs == "none" and "." or " differs from the host's."))
+                            end
+                        end
+                        if mine.save and p.content.save ~= mine.save then
+                            table.insert(problems, name .. (p.content.save == "none" and " doesn't have the saved game." or "'s copy of the saved game differs from the host's."))
                         end
                     end
-                    if mine.save and p.content.save ~= mine.save then
-                        table.insert(problems, name .. (p.content.save == "none" and " doesn't have the saved game." or "'s copy of the saved game differs from the host's."))
-                    end
                 end
+                return problems
             end
+            local problems = Build(false)
+            local text = table.concat(problems, " ")
+            local _, marks = string.gsub(text, "[\128-\191]", "")  -- (UTF-8 continuation bytes: not characters)
+            if string.len(text) - marks > 290 then problems = Build(true) end
             if table.getn(problems) > 0 then
                 Problem(table.concat(problems, " "))
                 return

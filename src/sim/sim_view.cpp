@@ -35,6 +35,7 @@ std::vector<ArmyView> ArmyViews(const Sim& sim) {
     v.nickname = a->nickname;
     v.faction = a->faction;
     v.human = a->human;
+    v.sources = a->sources;  // [online4] (PR-86)
     v.civilian = a->civilian;
     v.outOfGame = a->outOfGame;
     v.showScore = a->showScore;

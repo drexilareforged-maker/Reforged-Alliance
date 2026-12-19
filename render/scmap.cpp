@@ -94,7 +94,8 @@ bool LoadMap(std::string_view file, MapData* out, std::string* error) {
   // (53: the first game's maps, which the campaign's and many old custom maps still are. It differs
   // in five places, each marked below; checked against every such map of a large collection, each
   // read to exactly its file's end.)
-  if (m.version != 53 && m.version != 56 && m.version != 60) return fail("unsupported scmap version");
+  // ([launch2] 2026-12-14, PR-59: 59 too, read as 60 is without the sky box, as the simulation's reader does)
+  if (m.version != 53 && m.version != 56 && m.version != 59 && m.version != 60) return fail("unsupported scmap version");
   const bool old = m.version < 56;
   m.width = r.I();
   m.height = r.I();

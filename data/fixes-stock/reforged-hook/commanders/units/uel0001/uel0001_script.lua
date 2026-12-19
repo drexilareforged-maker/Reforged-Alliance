@@ -111,6 +111,15 @@ do
         end,
 
         CreateEnhancement = function(self, enh)
+            -- (camp3, PR-90) the original's nano-repair key is misspelled (DamageStablization) and the campaign's own
+            -- scripts use it (X1CA_006 mission 2's Brigadier Fletcher, the tutorial); the balance's rows renamed the
+            -- blueprint's key, so the call stopped the mission's script with "an enhancement that doesnt exist": the
+            -- map never expanded. The key the blueprint has is used in its place.
+            local known = self:GetBlueprint().Enhancements
+            if known and not known[enh] then
+                if enh == 'DamageStablization' and known.DamageStabilization then enh = 'DamageStabilization'
+                elseif enh == 'DamageStablizationRemove' and known.DamageStabilizationRemove then enh = 'DamageStabilizationRemove' end
+            end
             if enh == 'LeftPodRemove' or enh == 'RightPodRemove' then
                 self:ReforgedPodCancel()
                 local was = self.ReforgedPodRemoving

@@ -55,6 +55,16 @@ class Vfs {
     size_t files = 0;
     uint64_t bytesHashed = 0;  // (of folders' and memory files; zip entries cost nothing)
     size_t cached = 0;         // (folders' files whose hash the cache had)
+    // [supcom-fork] (2026-12-18, PR-81) The same files again, split by the search path each one is seen from: one
+    // entry per archive ("gamedata/lua.scd": its last two path parts) and per top folder of a folder search path
+    // ("Forged Alliance/units"), in name order, each with the same kind of number over its own files. Two PCs whose
+    // `id` differs can then be told which source differs, or is on one side only (ui/data/lua/identity_diff.lua).
+    struct Source {
+      std::string name;
+      uint64_t id = 0;
+      size_t files = 0;
+    };
+    std::vector<Source> sources;
   };
   // A folder file's hash kept from one run to the next, by its host path, while its size and write time stay.
   struct HashCache {

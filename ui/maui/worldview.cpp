@@ -4074,6 +4074,23 @@ void PhotoModeFrame(lua_State* L, float seconds) {
 // width, height (the main view's: a 1x photo's), taking, progress 0..1, saving, photo (the last photo's file), note
 // (the panel's line about it), photoMean {r, g, b} (the last photo's mean colour, 0..255; -1 before one), lifeBars,
 // selectionMarks, workBars, lensShown (what the picture was last given)}.
+// moho64ui_DrawnUnit(id) -> {x, y, z, moment} (the host's own, for tests; PR-76): the unit's place as the coming frame
+// draws it (FollowedPlace: the picture's blend between the beats round its moment) and that moment in ticks (the
+// session's PictureTick); nil when the picture has no such unit.
+int l_DrawnUnitForTests(lua_State* L) {
+  const uint32_t id = static_cast<uint32_t>(std::strtoul(luaL_checkstring(L, 1), nullptr, 10));
+  float p[3], q[4];
+  if (!FollowedPlace(L, id, p, q)) return 0;
+  lua_newtable(L);
+  const double v[4] = {p[0], p[1], p[2], UserState::From(L)->config().gameTime ? UserState::From(L)->config().gameTime() * 10.0 : -1.0};
+  const char* names[4] = {"x", "y", "z", "moment"};
+  for (int i = 0; i < 4; ++i) {
+    lua_pushstring(L, names[i]);
+    lua_pushnumber(L, v[i]);
+    lua_rawset(L, -3);
+  }
+  return 1;
+}
 int l_PhotoModeState(lua_State* L) {
   UserState* user = UserState::From(L);
   WorldSource* source = user->config().world;
@@ -4855,6 +4872,7 @@ void RegisterWorldViewBindings(lua_State* L) {
   lua_register(L, "moho64ui_CameraLodScale", l_CameraLodScaleForTests);
   lua_register(L, "moho64ui_CineCamera", l_CineCameraForTests);
   lua_register(L, "moho64ui_PhotoMode", l_PhotoModeState);
+  lua_register(L, "moho64ui_DrawnUnit", l_DrawnUnitForTests);  // (PR-76, tests)
   lua_register(L, "moho64ui_PhotoModeSet", l_PhotoModeSet);
   lua_register(L, "moho64ui_PhotoModeTake", l_PhotoModeTake);
   lua_register(L, "moho64ui_PngInfo", l_PngInfoForTests);

@@ -315,7 +315,14 @@ do
         if not a or not b then return nil end
         local parts = {}
         for _, p in kParts do
-            if a[p[1]] ~= b[p[1]] then table.insert(parts, p[2]) end
+            if a[p[1]] ~= b[p[1]] then
+                local text = p[2]
+                if p[1] == 'code' then  -- (PR-81: which archive differs, when both identities list their sources)
+                    local ok, detail = pcall(function() return import('/moho64ui/lua/identity_diff.lua').Detail(a, b) end)
+                    if ok and detail then text = text .. " [" .. detail .. "]" end
+                end
+                table.insert(parts, text)
+            end
         end
         if table.getn(parts) == 0 then return nil end
         return table.concat(parts, " and ")
