@@ -293,7 +293,10 @@ function Lines(bp)
     for _, w in bp.Weapon or {} do
         local head, body, dps = Describe(w)
         if w.WeaponCategory then count = count + 1 end
-        if (w.Damage or 0) > 0 or IsNuke(w) then
+        -- ([looks3] PR-129: the anti-nuke missile, whose weapon does no damage of its own, is listed with the cost of its charge)
+        local pe = w.CountedProjectile and w.ProjectileId and __blueprints[w.ProjectileId] and __blueprints[w.ProjectileId].Economy
+        local counted = pe and ((pe.BuildCostMass or 0) > 0 or (pe.BuildCostEnergy or 0) > 0)
+        if (w.Damage or 0) > 0 or IsNuke(w) or counted then
             local kind = IsDeath(w) and 'death' or ((w.EnabledByEnhancement or w.RequiresEnhancement) and 'upgrade' or 'basic')
             local key = head .. '|' .. body
             local list = groups[kind]

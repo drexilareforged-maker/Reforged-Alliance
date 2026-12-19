@@ -618,9 +618,17 @@ do
             end
         end
     end
+    -- [survival] (2026-12-19) A new lobby starts with Survival off: the profile's last choice of it is cleared, as the
+    -- Pathfinding option's is (the other Survival options keep what the player chose).
+    local function ReforgedSurvivalOff()
+        local Prefs = import('/lua/user/prefs.lua')
+        if Prefs.GetFromCurrentProfile('Lobby_Reforged_Survival') ~= nil then Prefs.SetToCurrentProfile('Lobby_Reforged_Survival', nil) end
+    end
     local function Offer(on)
         local ok, why = pcall(ReforgedOfferPathing, on)
         if not ok then WARN("Reforged: the lobby's Pathfinding option: " .. tostring(why)) end
+        ok, why = pcall(ReforgedSurvivalOff)
+        if not ok then WARN("Reforged: the lobby's Survival option: " .. tostring(why)) end
     end
     local ReforgedGameHostGame = HostGame
     function HostGame(desiredGameName, scenarioFileName, inSinglePlayer, friendsOnly)

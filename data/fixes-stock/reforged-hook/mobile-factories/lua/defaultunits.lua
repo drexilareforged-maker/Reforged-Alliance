@@ -75,7 +75,35 @@ do
                 local p = self.ReforgedParent
                 if not p or p:BeenDestroyed() or p.Dead then return end
                 p:SetWorkProgress(self:GetWorkProgress() or 0)
+                self:ReforgedFollowRally()
                 WaitTicks(2)
+            end
+        end,
+
+        -- [gameplay4] (2026-12-19, Discord 12-16: units built inside a Fatboy ran to the spot where it was built) The
+        -- engine gives every factory an initial rally point, a fixed place in the world made when the factory is
+        -- (SetUpInitialRally); a factory that is carried about has to have it follow. While the factory's first rally
+        -- point is still the one the engine (or this function) made, and its unit has moved more than 4 since, the
+        -- rally queue is cleared and the rally point made again 15 behind the unit, where a finished unit with no order
+        -- is sent too (ReforgedExFacFinished). A rally point the player set instead (the queue's first) is never
+        -- touched; one shift-queued behind the made one goes with it.
+        ReforgedFollowRally = function(self)
+            local r = self:GetRallyPoint()
+            if type(r) ~= 'table' then return end   -- none yet
+            local at = self:GetPosition()
+            local d = self.ReforgedDefaultRally
+            if not d then
+                -- (the engine's own, made at the birth: nobody has had time to set one)
+                self.ReforgedDefaultRally = { x = r[1], z = r[3], fx = at[1], fz = at[3] }
+            elseif math.abs(d.x - r[1]) < 0.05 and math.abs(d.z - r[3]) < 0.05 then
+                local dx, dz = at[1] - d.fx, at[3] - d.fz
+                local p = self.ReforgedParent
+                if dx * dx + dz * dz > 16 and p and not p.Dead and not p:BeenDestroyed() then
+                    local to = p:CalculateWorldPositionFromRelative({ 0, 0, -15 })
+                    IssueClearFactoryCommands({ self })
+                    IssueFactoryRallyPoint({ self }, to)
+                    self.ReforgedDefaultRally = { x = to[1], z = to[3], fx = at[1], fz = at[3] }
+                end
             end
         end,
 

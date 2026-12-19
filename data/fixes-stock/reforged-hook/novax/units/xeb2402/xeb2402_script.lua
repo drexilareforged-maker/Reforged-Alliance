@@ -51,9 +51,10 @@ do
             self.AnimManip:PlayAnim(OpenAnim)
             self:PlayUnitSound('MoveArms')
             WaitFor(self.AnimManip)
-            -- an AI army's centre orders its first satellite by itself
-            local brain = self:GetAIBrain()
-            if brain and brain.BrainType ~= 'Human' and not ArmyIsCivilian(army) and not self.ReforgedSatellite
+            -- every army's centre orders its first satellite by itself (2026-12-19, units2, PR-94: the game's own centre made
+            -- one the moment it was finished, so a player's did not need a second build; the order is the player's to
+            -- cancel, and the satellite still costs what it costs)
+            if not ArmyIsCivilian(army) and not self.ReforgedSatellite and not self.Dead and not self:BeenDestroyed()
                 and self:GetNumBuildOrders(categories.SATELLITE) == 0 and self:CanBuild('xea0002') then
                 IssueBuildFactory({ self }, 'xea0002', 1)
             end

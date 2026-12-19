@@ -59,7 +59,10 @@ function Capable(unit)
     if not unit or IsDestroyed(unit) then return false end
     local bp = unit:GetBlueprint()
     if not bp or not HasWeapon(bp) then return false end
-    local need = ENHANCED[bp.BlueprintId]
+    -- (a support commander preset is its plain unit's copy with its own id: the Seraphim presets that hold no Overcharge
+    -- upgrade have no overcharge, and no button, PR-126)
+    local base = bp.ReforgedPreset and bp.ReforgedPreset.Base or bp.BlueprintId
+    local need = ENHANCED[base]
     if need then
         local have = import('/lua/enhancementcommon.lua').GetEnhancements(unit:GetEntityId())
         for _, name in have or {} do

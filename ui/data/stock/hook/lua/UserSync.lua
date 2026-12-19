@@ -213,3 +213,16 @@ do
         OnSyncBeforeCampaignLoad()
     end
 end
+
+-- [survival] (ours, 2026-12-19) Each beat's Sync.ReforgedSurvival (the wave countdown, the enemy units alive, what
+-- happened: our hook of /lua/simInit.lua, /moho64ui/reforged/survival_sim.lua) goes to /moho64ui/reforged/survival.lua.
+do
+    local OnSyncBeforeSurvival = OnSync
+    function OnSync()
+        OnSyncBeforeSurvival()
+        if Sync.ReforgedSurvival and not import('/moho64ui/reforged/mode.lua').Vanilla() then
+            local ok, why = pcall(function() import('/moho64ui/reforged/survival.lua').OnSync(Sync.ReforgedSurvival) end)
+            if not ok then WARN("Reforged survival: " .. tostring(why)) end
+        end
+    end
+end

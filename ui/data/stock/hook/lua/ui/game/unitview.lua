@@ -78,3 +78,47 @@ do
         if not ok then WARN("Reforged factory queue: " .. tostring(why)) end
     end
 end
+
+-- [looks3] (2026-12-19, PR-121, 123, 124, 125) The unit panel's picture wears the unit's word where Reforged's own units
+-- share another unit's icon ("SUP", a preset's kind, "T3 AA"), and an HQ factory's name ends in "HQ"
+-- (/moho64ui/reforged/iconbadge.lua; Reforged games only).
+do
+    local UpdateWindowBeforeBadge = UpdateWindow
+    function UpdateWindow(info)
+        UpdateWindowBeforeBadge(info)
+        local ok, why = pcall(function()
+            local B = import('/moho64ui/reforged/iconbadge.lua')
+            local id = info and info.blueprintId
+            B.Mark(controls.icon, controls.icon, id, 12)
+            local suffix = B.DescriptionSuffix(id)
+            if suffix ~= '' then controls.name:SetText(controls.name:GetText() .. suffix) end
+        end)
+        if not ok then WARN("Reforged icon badge: unit view: " .. tostring(why)) end
+    end
+end
+
+-- [looks3] (2026-12-19, PR-128) A shield's strength in the health line of the unit panel, in a Reforged game
+-- (/moho64ui/reforged/shieldinfo.lua): "400 / 400    Shield 3200 / 4000", the font made smaller as the line needs.
+do
+    local UpdateWindowBeforeShield = UpdateWindow
+    function UpdateWindow(info)
+        UpdateWindowBeforeShield(info)
+        local ok, why = pcall(function()
+            if not info or not info.blueprintId or import('/moho64ui/reforged/mode.lua').Vanilla() then return end
+            local text = import('/moho64ui/reforged/shieldinfo.lua').Text(info, __blueprints[info.blueprintId])
+            local size = 14
+            if not text then
+                if controls.healthFontReforged then controls.health:SetFont(UIUtil.bodyFont, 14) controls.healthFontReforged = nil end
+                return
+            end
+            controls.healthFontReforged = true
+            controls.health:SetFont(UIUtil.bodyFont, size)
+            controls.health:SetText(text)
+            while size > 8 and controls.health:GetStringAdvance(text) > controls.healthBar.Width() - 6 do
+                size = size - 1
+                controls.health:SetFont(UIUtil.bodyFont, size)
+            end
+        end)
+        if not ok then WARN("Reforged shield strength: " .. tostring(why)) end
+    end
+end

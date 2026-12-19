@@ -81,8 +81,11 @@ Q3Tests['novax 1 centre'] = function(T)
         T.clear({ c })
         return
     end
-    T.check('no free satellite', Sats(T.army)[1] == nil, true)
-    T.check('a player\'s centre orders none by itself', c:GetNumBuildOrders(categories.SATELLITE), 0)
+    T.check('no free satellite (none finished: its own is begun, no resources)', Sats(T.army)[1] == nil or Sats(T.army)[1]:IsBeingBuilt(), true)
+    -- (2026-12-19, units2, PR-94) a player's centre orders its first satellite by itself, as the game's own made one at once
+    T.check('a player\'s centre orders its first satellite by itself', T.waitFor(function()
+        return c:GetNumBuildOrders(categories.SATELLITE) >= 1 or Alive(c.UnitBeingBuilt)
+    end, 20), true)
     T.check('the centre is a factory', EntityCategoryContains(categories.FACTORY, c), true)
     T.check('it may build its satellite', c:CanBuild('xea0002'), true)
     Rich(T, true)
@@ -227,4 +230,70 @@ Q3Tests['novax 2 ai centre'] = function(T)
     end, 20), true)
     local u = c.UnitBeingBuilt
     T.clear({ u, c })
+end
+
+-- (2026-12-19, units2, PR-94) a player's centre builds and launches its first satellite with no order from the player
+Q3Tests['novax 3 player first satellite by itself'] = function(T)
+    if not T.reforged then return end
+    Rich(T, true)
+    local c = T.spawn('xeb2402', 40, 40)
+    c:SetBuildRate(__blueprints.xea0002.Economy.BuildTime / 5)  -- (5 s a satellite)
+    local sat = nil
+    T.check('a satellite is begun with no order given', T.waitFor(function()
+        local u = c.ReforgedSatellite or c.UnitBeingBuilt
+        if Alive(u) and u:GetUnitId() == 'xea0002' then sat = u end
+        return sat ~= nil
+    end, 30), true)
+    if sat then
+        T.check('it is finished and launched', T.waitFor(function() return Alive(sat) and not sat:IsBeingBuilt() and sat:GetParent() == sat end, 60), true)
+        T.check('exactly one satellite was made', table.getn(Sats(T.army)), 1)
+        T.check('the centre may not build another', c:CanBuild('xea0002'), false)
+    end
+    Rich(T, false)
+    T.clear({ sat, c })
+end
+
+-- (2026-12-19, units2, PR-96) after the centre is destroyed, where does its satellite fall? It was held out by the game's
+-- own rule: the centre's death kills the satellite and it falls from where it hangs (Vanilla: straight down). Reforged
+-- adds a random drift while it falls (package novax: ReforgedDriftThread, 0.2 to 0.5 a tick up to 20 s). Pinned, not changed.
+Q3Tests['novax 4 where the satellite falls'] = function(T)
+    local c = T.spawn('xeb2402', 40, 40)
+    local sat
+    if T.reforged then
+        Rich(T, true)
+        c:SetBuildRate(__blueprints.xea0002.Economy.BuildTime / 5)
+        IssueBuildFactory({ c }, 'xea0002', 1)
+        sat = Launched(T, c, true)
+    else
+        T.waitFor(function() return Alive(c.Satellite) end, 15)
+        sat = c.Satellite
+        WaitSeconds(15)
+    end
+    T.check('the satellite is out', sat ~= nil and Alive(sat), true)
+    if not (sat and Alive(sat)) then Rich(T, false) T.clear({ c }) return end
+    -- sent 120 away from its centre and given time to get there
+    local goal = T.pos(160, 160)
+    IssueMove({ sat }, goal)
+    T.waitFor(function() return Flat(sat, goal) < 12 end, 60)
+    WaitSeconds(3)
+    local hang = At(sat)
+    T.note(string.format('the satellite hangs at %.1f %.1f height %.1f (the centre at %.1f %.1f)', hang[1], hang[3], hang[2], c:GetPosition()[1], c:GetPosition()[3]))
+    c:Kill()
+    local last = hang
+    for i = 1, 400 do
+        WaitTicks(1)
+        if sat.Dead or sat:BeenDestroyed() then break end
+        last = At(sat)
+    end
+    T.waitFor(function() return sat:BeenDestroyed() end, 30)
+    local fall = Flat(last, hang)
+    T.note(string.format('the satellite last seen at %.1f %.1f height %.1f, %.1f from where it hung (%s)', last[1], last[3], last[2], fall, T.reforged and 'Reforged' or 'Vanilla'))
+    T.check('the satellite died with its centre', sat.Dead or sat:BeenDestroyed(), true)
+    if T.reforged then
+        T.check('Reforged: it fell within 120 of where it hung (random drift)', fall < 120, true)
+    else
+        T.check('Vanilla (the game\'s own): it fell where it hung (within 6)', fall < 6, true)
+    end
+    Rich(T, false)
+    T.clear({ c })
 end

@@ -588,3 +588,18 @@ do
         return orderCheckboxMap and orderCheckboxMap[Key] or nil
     end
 end
+
+-- [looks3] (2026-12-19, PR-129) The tooltips of the missile build buttons and of the teleport button say what a charge
+-- costs (/moho64ui/reforged/chargecost.lua; Reforged games only, the game's own texts in a Vanilla game).
+do
+    local SetAvailableOrdersBeforeCost = SetAvailableOrders
+    function SetAvailableOrders(availableOrders, availableToggles, newSelection)
+        pcall(function() import('/moho64ui/reforged/chargecost.lua').Refresh(newSelection) end)
+        return SetAvailableOrdersBeforeCost(availableOrders, availableToggles, newSelection)
+    end
+end
+
+-- (for the tests) the orders panel's button of an order now, or nil
+function ReforgedOrderButton(name)
+    return orderCheckboxMap and orderCheckboxMap[name] or nil
+end

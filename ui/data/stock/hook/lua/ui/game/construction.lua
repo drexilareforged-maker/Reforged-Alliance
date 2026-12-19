@@ -423,34 +423,37 @@ end
 
 -- [supcom-fork] (2026-12-11, builder fact) HQ and support factories (Reforged mode: /moho64ui/reforged/factories_ui.lua):
 -- an HQ factory's build icon says "HQ" in its bottom left corner (a support factory wears its HQ's picture).
+-- [looks3] (2026-12-19, PR-121, 123, 124, 125) The same for every icon of Reforged's own units that shows another
+-- unit's picture (/moho64ui/reforged/iconbadge.lua): "SUP" on a support factory, the preset's kind on a support
+-- commander preset, "T3 AA" on the new tier 3 anti-air units and their egg; in the build grid, the queue under it
+-- and the selection list. An HQ's tooltip says "HQ" after the game's words ("Land Factory HQ").
 do
-    local SetControlToTypeHook = nil
-    local CommonLogicBeforeHQ = CommonLogic
-    function CommonLogic()
-        CommonLogicBeforeHQ()
-        local SetBefore = controls.choices and controls.choices.SetControlToType
-        if not SetBefore or SetBefore == SetControlToTypeHook then return end
-        SetControlToTypeHook = function(control, type)
-            SetBefore(control, type)
-            local ok, why = pcall(function()
-                local k = type == 'item' and control.Data and import('/moho64ui/reforged/factories_ui.lua').KindOf(control.Data.id)
-                local text = (k and k.kind == 'hq') and 'HQ' or ''
-                if not control.ReforgedHQ then
-                    if text == '' then return end
-                    local t = UIUtil.CreateText(control.Icon, '', 10, UIUtil.bodyFont)
-                    t:SetColor('ffffd24a')
-                    t:SetDropShadow(true)
-                    t:DisableHitTest()
-                    LayoutHelpers.AtBottomIn(t, control, 4)
-                    LayoutHelpers.AtLeftIn(t, control, 5)
-                    t.Depth:Set(function() return control.Icon.Depth() + 2 end)
-                    control.ReforgedHQ = t
-                end
-                control.ReforgedHQ:SetText(text)
-            end)
-            if not ok then WARN("Reforged factories: build icon: " .. tostring(why)) end
+    local Hooked = {}
+    local function Badges(grid)
+        local SetBefore = grid and grid.SetControlToType
+        if not SetBefore or Hooked[SetBefore] then return end
+        local Hook
+        Hook = function(control, kind)
+            SetBefore(control, kind)
+            if kind == 'item' or kind == 'unitstack' or kind == 'queuestack' or kind == 'attachedunit' then
+                local id = control.Data and control.Data.id
+                local ok, why = pcall(function()
+                    local B = import('/moho64ui/reforged/iconbadge.lua')
+                    B.Mark(control, control.Icon, id, 10)
+                    local suffix = B.DescriptionSuffix(id)
+                    if suffix ~= '' and type(control.tooltipID) == 'string' then control.tooltipID = control.tooltipID .. suffix end
+                end)
+                if not ok then WARN("Reforged icon badge: build icon: " .. tostring(why)) end
+            end
         end
-        controls.choices.SetControlToType = SetControlToTypeHook
+        Hooked[Hook] = true
+        grid.SetControlToType = Hook
+    end
+    local CommonLogicBeforeBadges = CommonLogic
+    function CommonLogic()
+        CommonLogicBeforeBadges()
+        Badges(controls.choices)
+        Badges(controls.secondaryChoices)
     end
 end
 
@@ -1085,4 +1088,58 @@ function ReforgedDumpTabs()
         table.insert(out, k .. ': ' .. table.concat(l, ' '))
     end
     return out
+end
+
+-- [units2] (2026-12-19, PR-93, Discord 12-16 "Satellite") A builder whose whole list is experimental units (the Novax centre: its
+-- satellite) has no default tab: the game names one among T3, T2 and T1 only, so no tab was checked and the grid kept the
+-- last selection's list (a commander's tier 1 buildings), which the centre cancelled at its next tick. In a Reforged game the
+-- T4 tab is checked when it is the only one with units.
+do
+    local CreateTabsBeforeOnlyT4 = CreateTabs
+    function CreateTabs(type)
+        local r = CreateTabsBeforeOnlyT4(type)
+        if type == 'construction' and sortedOptions and not import('/moho64ui/reforged/mode.lua').Vanilla() then
+            pcall(function()
+                if table.getn(sortedOptions.t4 or {}) > 0 and table.getn(sortedOptions.t3 or {}) == 0
+                    and table.getn(sortedOptions.t2 or {}) == 0 and table.getn(sortedOptions.t1 or {}) == 0 then
+                    for _, tab in controls.tabs do
+                        if tab.ID == 't4' and not tab:IsDisabled() then
+                            tab:SetCheck(true)
+                            break
+                        end
+                    end
+                end
+            end)
+        end
+        return r
+    end
+end
+
+-- [looks3] (2026-12-19, PR-127 "Novax is on the list of T3 units") In the original game the Novax centre is an experimental
+-- structure, so it sits under the T4 tab. The Reforged balance gives it the category CONSTRUCTIONSORTDOWN, which the game's
+-- own sorting turns into the T3 tab. In a Reforged game the build list puts such an experimental unit (no TECH3 category)
+-- back under T4, as in the original; nothing in the simulation changes.
+do
+    local CreateTabsBeforeExpT4 = CreateTabs
+    function CreateTabs(type)
+        if type == 'construction' and sortedOptions and sortedOptions.t3 and not import('/moho64ui/reforged/mode.lua').Vanilla() then
+            pcall(function()
+                local keep, moved = {}, {}
+                for _, id in sortedOptions.t3 do
+                    local bp = __blueprints[id]
+                    local exp, t3 = false, false
+                    for _, c in bp and bp.Categories or {} do
+                        if c == 'EXPERIMENTAL' then exp = true elseif c == 'TECH3' then t3 = true end
+                    end
+                    if exp and not t3 then table.insert(moved, id) else table.insert(keep, id) end
+                end
+                if moved[1] then
+                    sortedOptions.t3 = keep
+                    sortedOptions.t4 = sortedOptions.t4 or {}
+                    for _, id in moved do table.insert(sortedOptions.t4, id) end
+                end
+            end)
+        end
+        return CreateTabsBeforeExpT4(type)
+    end
 end

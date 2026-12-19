@@ -227,3 +227,101 @@ table.insert(globalOpts, {
         { text = "Regular", help = "Players may eject a quiet player after 85 seconds; the game ejects them after 170", key = 'regular' },
     },
 })
+
+-- Survival (Reforged, ours, 2026-12-19; the rules: /moho64ui/reforged/survival_sim.lua): the players defend together against
+-- waves of enemy units that come from the map's edges. The lobby's enemy slots (AI slots that are not on a human's team)
+-- are the wave army, so add at least one. Off: the game is as it was. Reforged games only (a Vanilla game ignores them).
+-- English, and Russian when the game's language is Russian. The launcher offers the same options (same keys and values).
+do
+    local function Tr(en, ru)
+        local l = ''
+        pcall(function() l = string.lower(tostring(rawget(_G, '__language') or '')) end)
+        if l == 'ru' or string.sub(l, 1, 3) == 'ru-' or string.sub(l, 1, 3) == 'ru_' then return ru end
+        return en
+    end
+    local function V(key, en, ru, helpEn, helpRu)
+        return { text = Tr(en, ru), help = Tr(helpEn or en, helpRu or ru), key = key }
+    end
+    table.insert(globalOpts, {
+        default = 1,
+        label = Tr("Survival", "Выживание"),
+        help = Tr("Play together against waves of enemy units from the map's edges. The enemy AI slots become the wave army: add at least one AI slot on another team. The wave army never has more than 500 units alive (Reforged games)",
+            "Играйте вместе против волн врага с краёв карты. Вражеские слоты ИИ становятся армией волн: добавьте хотя бы один слот ИИ в другой команде. Армия волн не бывает больше 500 юнитов одновременно (игры Reforged)"),
+        key = 'ReforgedSurvival',
+        pref = 'Lobby_Reforged_Survival',
+        values = {
+            V('off', "Off", "Выкл.", "A normal game", "Обычная игра"),
+            V('on', "On", "Вкл.", "Survive the waves; the last wave destroyed wins, every commander dead loses", "Переживите волны: победа — когда уничтожена последняя волна, поражение — когда погибли все командиры"),
+        },
+    })
+    table.insert(globalOpts, {
+        default = 2,
+        label = Tr("Survival Difficulty", "Сложность выживания"),
+        help = Tr("How big the waves are and how soon the stronger units come", "Размер волн и как скоро приходят сильные юниты"),
+        key = 'ReforgedSurvivalDifficulty',
+        pref = 'Lobby_Reforged_Survival_Difficulty',
+        values = {
+            V('easy', "Easy", "Лёгкая", "Smaller waves, stronger units later, one nest", "Волны меньше, сильные юниты позже, одно гнездо"),
+            V('normal', "Normal", "Обычная", "Medium waves, two nests", "Средние волны, два гнезда"),
+            V('hard', "Hard", "Тяжёлая", "Bigger waves, stronger units sooner, three nests", "Волны больше, сильные юниты раньше, три гнезда"),
+            V('brutal', "Brutal", "Жестокая", "Huge waves, the strongest units soon, four nests", "Огромные волны, сильные юниты очень скоро, четыре гнезда"),
+        },
+    })
+    table.insert(globalOpts, {
+        default = 4,
+        label = Tr("Survival First Wave", "Первая волна"),
+        help = Tr("How long before the first wave arrives", "Через какое время придёт первая волна"),
+        key = 'ReforgedSurvivalFirstWave',
+        pref = 'Lobby_Reforged_Survival_FirstWave',
+        values = {
+            V('30', "30 Seconds", "30 секунд"), V('60', "1 Minute", "1 минута"), V('120', "2 Minutes", "2 минуты"),
+            V('180', "3 Minutes", "3 минуты"), V('300', "5 Minutes", "5 минут"), V('600', "10 Minutes", "10 минут"),
+        },
+    })
+    table.insert(globalOpts, {
+        default = 4,
+        label = Tr("Survival Time Between Waves", "Время между волнами"),
+        help = Tr("How long from one wave to the next", "Сколько времени от одной волны до следующей"),
+        key = 'ReforgedSurvivalInterval',
+        pref = 'Lobby_Reforged_Survival_Interval',
+        values = {
+            V('30', "30 Seconds", "30 секунд"), V('45', "45 Seconds", "45 секунд"), V('60', "1 Minute", "1 минута"),
+            V('90', "1.5 Minutes", "1,5 минуты"), V('120', "2 Minutes", "2 минуты"), V('180', "3 Minutes", "3 минуты"),
+        },
+    })
+    table.insert(globalOpts, {
+        default = 4,
+        label = Tr("Survival Waves", "Число волн"),
+        help = Tr("How many waves there are. The last one is a boss wave; destroying it wins", "Сколько всего волн. Последняя — волна с боссом; победа — когда она уничтожена"),
+        key = 'ReforgedSurvivalWaves',
+        pref = 'Lobby_Reforged_Survival_Waves',
+        values = {
+            V('5', "5 Waves", "5 волн"), V('10', "10 Waves", "10 волн"), V('15', "15 Waves", "15 волн"), V('20', "20 Waves", "20 волн"),
+            V('30', "30 Waves", "30 волн"), V('50', "50 Waves", "50 волн"),
+            V('endless', "Endless", "Бесконечно", "The waves never end; a boss wave every 10 waves; the score is the waves survived", "Волны не кончаются; волна с боссом каждые 10 волн; счёт — число пережитых волн"),
+        },
+    })
+    table.insert(globalOpts, {
+        default = 1,
+        label = Tr("Survival Spawn Side", "Откуда идут волны"),
+        help = Tr("Where on the map's edge the waves come from", "С какой части края карты идут волны"),
+        key = 'ReforgedSurvivalSide',
+        pref = 'Lobby_Reforged_Survival_Side',
+        values = {
+            V('all', "All Edges", "Со всех краёв", "Every wave comes from several places round the edge", "Каждая волна идёт из нескольких мест по краю карты"),
+            V('far', "Far Side", "С дальней стороны", "Only from the side of the map farthest from the players", "Только с края карты, самого дальнего от игроков"),
+            V('random', "Random", "Случайно", "Each wave comes from one place picked by chance", "Каждая волна идёт из одного случайного места"),
+        },
+    })
+    table.insert(globalOpts, {
+        default = 1,
+        label = Tr("Survival Nests", "Гнёзда"),
+        help = Tr("Enemy forts near the edge that add units to every wave. Destroying one makes later waves weaker", "Вражеские форты у края карты, добавляющие юнитов в каждую волну. Уничтожение гнезда ослабляет следующие волны"),
+        key = 'ReforgedSurvivalNests',
+        pref = 'Lobby_Reforged_Survival_Nests',
+        values = {
+            V('on', "On", "Вкл."),
+            V('off', "Off", "Выкл.", "No nests: the waves are the same all game", "Без гнёзд: волны не меняются всю игру"),
+        },
+    })
+end

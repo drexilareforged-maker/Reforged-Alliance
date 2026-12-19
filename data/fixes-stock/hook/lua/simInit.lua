@@ -293,3 +293,30 @@ do
         if (ScenarioInfo.Options or {}).ReforgedMode ~= 'vanilla' then ForkThread(FabFigures) end
     end
 end
+
+-- [looks3] (2026-12-19, PR-63 "T1 storages do not look fuller") The original's storages (the tier 1 mass and energy storage
+-- of each faction and a few others, eight scripts) slide a bone of their model by how full the army's storage is:
+-- CreateStorageManip(unit, bone, 'MASS' or 'ENERGY', minX, minY, minZ, maxX, maxY, maxZ) puts the bone at the first
+-- offset with nothing stored and at the second with the storage full (UEF energy storage: its block sinks 0.7 when empty).
+-- The engine here made no such manipulator (the call did nothing), so the buildings never changed. This makes one from a
+-- slider, set again every half second from the army's stored ratio (both game modes: it is the original's own look).
+do
+    function CreateStorageManip(unit, bone, resource, x0, y0, z0, x1, y1, z1)
+        local slider = CreateSlider(unit, bone)
+        slider:SetSpeed(1.5)
+        local brain = unit:GetAIBrain()
+        unit:ForkThread(function()
+            local last = -1
+            while not unit.Dead and not slider:BeenDestroyed() do
+                local ratio = brain:GetEconomyStoredRatio(resource) or 0
+                if ratio < 0 then ratio = 0 elseif ratio > 1 then ratio = 1 end
+                if math.abs(ratio - last) > 0.01 then
+                    last = ratio
+                    slider:SetGoal(x0 + (x1 - x0) * ratio, y0 + (y1 - y0) * ratio, z0 + (z1 - z0) * ratio)
+                end
+                WaitTicks(5)
+            end
+        end)
+        return slider
+    end
+end
