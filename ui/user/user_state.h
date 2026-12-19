@@ -753,6 +753,11 @@ struct LookSettings {
   // colour: the default here, the "is best"; the renderer's own default is 0). The lamps are the remaster's: the
   // original's units have none. Console remaster_head_lamp_colour white|faction|team (0|1|2).
   int headLampColour = 2;
+  // [gpudrive] GPU-driven rendering (the Options' Display & Performance; the renderer's World::gpuDriven): one switch. On: the
+  // card's own paths wherever the card has them, nothing picked frame by frame: the still scenery always picked on the card
+  // (World::cardScenery 2) and the sun's shadow mask. Off: the processor's paths alone (cardScenery 0, no mask). The same
+  // picture but for the mask's soft edges. Console remaster_gpu_driven 0|1 (on|off).
+  bool gpuDriven = true;
   // Scorch Glow (the renderer's HotMetal::softScorch, render 5d77cf6; the remastered look the default, the old one
   // kept): a death's fresh scorch on the ground with hot metal on: soft (true, the default: a deep-red bed with bright
   // cracks) or bright (the earlier orange-hot sheet). Console remaster_scorch soft|bright.

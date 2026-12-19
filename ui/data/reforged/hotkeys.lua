@@ -469,7 +469,36 @@ function Current(includeDebugKeys)
         -- (the game as it shipped: its own key mapper's map, and the program's own keys; no preset, no family)
         -- (PR-66a: the player's map through GetUserKeyMap, which knows which own actions the player's map has seen, so
         -- one the player unbound stays unbound; the game's default map otherwise)
-        raw = KM.GetUserKeyMap(debug) or KM.RemasterAddOwnKeys(KM.RemasterGameDefaultKeyMap(debug))
+        -- ([keys149] PR-149) the saved map is the player's, but a Reforged preset wrote most of it: the keys it moved, the
+        -- keys it left free and the keys it put on an action only Reforged has were dead here. The game's own keys are the
+        -- ground; on it go the player's own keys, that is every saved key whose action this game has and which is not just
+        -- what the active preset gives there (the saved map's own actions are the program's own keys, which come where the
+        -- key is free). A clean profile: the game's own map and the program's own keys, as before.
+        local saved = KM.GetUserKeyMap(debug)
+        if not saved then
+            raw = KM.RemasterAddOwnKeys(KM.RemasterGameDefaultKeyMap(debug))
+        else
+            local actions = KM.GetKeyActions(debug)
+            local ground, preset, ours = {}, {}, {}
+            raw = Copy(KM.RemasterGameDefaultKeyMap(debug))
+            for key, action in raw do
+                local k = Normalize(key)
+                if k then ground[k] = action end
+            end
+            for key, action in DefaultOrders(name, debug) do
+                local k = Normalize(key)
+                if k then preset[k] = action end
+            end
+            for _, own in KM.RemasterOwnKeys do ours[own.action] = true end
+            for key, action in saved do
+                local k = Normalize(key)
+                if k and type(action) == 'string' and actions[action] and not (preset[k] == action and ground[k] ~= action)
+                    and not (ours[action] and ground[k] and ground[k] ~= action) then
+                    Clear(raw, k)
+                    raw[k] = action
+                end
+            end
+        end
     else
         raw = KM.GetUserKeyMap(debug)
         if raw and debug and not Prefs.GetFromCurrentProfile('UserDebugKeyMap') then
@@ -637,11 +666,11 @@ function GameStart()
         want = (not SessionIsReplay()) and info and info.Options and info.Options.CheatsEnabled == 'true' or false
     end)
     want = want and true or false
-    if want ~= engineDebug or not want then
-        engineDebug = want
-        cache = {}
-        ApplyToEngine()
-    end
+    -- ([keys149] PR-149) always: a lobby maps the keys before a game exists, as a Reforged game's (and with the debug keys
+    -- when the cheats are on), and a Vanilla game with cheats on kept that map
+    engineDebug = want
+    cache = {}
+    ApplyToEngine()
 end
 
 -- After any change: the cache, the engine's map, and the build icons' labels at once

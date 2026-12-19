@@ -173,11 +173,17 @@ bool Inverse(const float (&in)[4][4], float (&out)[4][4]) {
 
 bool SunMask::Pipeline() {
   if (made_) return made_ > 0;
-  made_ = -1;
   if (!device_->IndirectDraws()) {  // (the mask is kept in a card buffer)
-    fprintf(stderr, "render: the sun's shadow mask needs the card's own buffers, which this device has not; the ground works its shadows out\n");
+    // [gpudrive] Not remembered: the device the world is first asked on may be the background-loading wrapper during its warm
+    // frame (bg_load.h, LoadingDevice::IndirectDraws is false while it warms), which has no card buffers yet; the real one has.
+    // Each ask costs one call; the line is said once.
+    if (!saidNo_) {
+      saidNo_ = true;
+      fprintf(stderr, "render: the sun's shadow mask needs the card's own buffers, which this device has not (yet); the ground works its shadows out until it has\n");
+    }
     return false;
   }
+  made_ = -1;
   const std::string source = std::string(kViewShaderBlock) + kLightingShaderBlock + kCompute;
   gfx::ComputeDesc cd;
   cd.name = "the sun's shadow mask";
@@ -213,6 +219,11 @@ bool SunMask::Size(int width, int height) {
     fprintf(stderr, "render: the sun's shadow mask's pictures cannot be made (%d x %d)\n", width, height);
     ReleaseView();
     return false;
+  }
+  // [gpudrive] (once: the log's proof that the mask runs, after the warm frame's "not yet")
+  if (!saidRuns_) {
+    saidRuns_ = true;
+    fprintf(stderr, "render: the sun's shadow mask runs from here (%d x %d)\n", width, height);
   }
   return true;
 }

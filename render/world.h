@@ -446,6 +446,11 @@ class World {
   // where it pays (MeshRenderer::cardByNeed: by the props in view, the default); 2 every frame (viewer --card-scenery, to
   // measure). The same picture in all three. Viewer --no-card-scenery: 0.
   int cardScenery = 1;
+  // [gpudrive] The player's one switch "GPU-driven rendering" (options: remaster_gpu_driven; the game's WorldLooks sets this and
+  // cardScenery together): on, the card's paths are used wherever the card has them, with nothing picked by the frame: the scenery
+  // always on the card (cardScenery 2) and the sun's shadow mask (shadowMask, when the soft shadows ask for it). Off: the processor's
+  // paths alone (cardScenery 0, no mask). The viewer has it on.
+  bool gpuDriven = true;
   // [cardcost] The sun's far shadow cascades drawn anew only every n-th frame, in turn, and kept in between while they
   // still serve (shadows.h, Shadows::keepEvery; the nearest every frame). The ground and the trees cast the same shadows;
   // a unit moving far off casts where it stood a frame or so before. 0 (or 1): every cascade every frame. Viewer

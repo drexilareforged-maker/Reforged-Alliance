@@ -85,6 +85,8 @@ class SunMask {
   gfx::Device* device_;
   gfx::Pipeline compute_;
   int made_ = 0;  // 0 not tried, 1 made, -1 cannot be
+  bool saidNo_ = false;    // [gpudrive] (the device had no card buffers when asked: said once, asked again next time)
+  bool saidRuns_ = false;  // [gpudrive] (the line that says the mask runs: once)
   gfx::Texture depth_;
   gfx::Buffer rows_;
   int width_ = 0, height_ = 0, words_ = 0;

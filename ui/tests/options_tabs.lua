@@ -1,6 +1,6 @@
 -- The Options dialog with our Remastered tab (2026-11-08; docs/ui-options-layout.md): five tab buttons narrowed
 -- to fit the panel (ui/data/hook/lua/ui/dialogs/options.lua), the chosen one's lit picture as wide, each label inside
--- its button; the Remastered tab's 63 rows ([birdsgrass] 61 before Birds and Grass); the Remastered Preset setting its looks on that page (Sharpen and Shore
+-- its button; the Remastered tab's 64 rows ([birdsgrass] 61 before Birds and Grass); the Remastered Preset setting its looks on that page (Sharpen and Shore
 -- Soak too: a slider and a toggle) and showing Custom once one of them is changed by hand, "Go to Section" scrolling to
 -- a header, Video's "Show" button choosing the Remastered tab, a hover on one of our titles showing its tip; OK saving
 -- what the preset set. In the front end:
@@ -115,7 +115,7 @@ ForkThread(function()
     local row, grid = Row('remaster_goto_section')
     local lines = nil
     if grid then _, lines = grid:GetScrollValues('Vert') end
-    check("63 rows on the page", lines, 63)  -- ([birdsgrass] Birds and Grass: 61 before)
+    check("64 rows on the page", lines, 64)  -- ([gpudrive] GPU-Driven Rendering: 63 before; [birdsgrass] Birds and Grass: 61 before)
     -- the two rows of 2026-11-14 (the test of 11-13): Allies' Pause Marks (on: the original's way) and Head Lamp
     -- Colour (Team at first: his "is best"); the program's settings follow the console as the rows' set does
     local looks = moho64ui_Looks()
@@ -130,6 +130,17 @@ ForkThread(function()
     ConExecute("remaster_head_lamp_colour team")
     looks = moho64ui_Looks()
     check("and back", tostring(looks.alliesPauseMarks) .. " " .. tostring(looks.headLampColour), "true 2")
+    -- [gpudrive] GPU-driven rendering (On at first; the console's 0 / 1 and on / off; one switch, no Auto)
+    check("GPU-driven rendering on at first", moho64ui_Looks().gpuDriven, true)
+    ConExecute("remaster_gpu_driven 0")
+    check("off", moho64ui_Looks().gpuDriven, false)
+    ConExecute("remaster_gpu_driven on")
+    check("on", moho64ui_Looks().gpuDriven, true)
+    ConExecute("remaster_gpu_driven off")
+    check("off by name", moho64ui_Looks().gpuDriven, false)
+    ConExecute("remaster_gpu_driven 1")
+    check("and on again", moho64ui_Looks().gpuDriven, true)
+    check("the row is on the Remastered tab", Row('remaster_gpu_driven') and "row" or "none", "row")
     -- the row of 2026-11-17: Wreck Poses (on: the original's way), the program's setting following the console
     check("Wreck Poses on at first (the original's way)", moho64ui_Looks().wreckPoses, true)
     ConExecute("remaster_wreck_poses 0")
@@ -219,7 +230,7 @@ ForkThread(function()
     Choose('remaster_goto_section', 8)
     local _, _, vmin, vmax = grid:GetScrollValues('Vert')
     local picture = Index(items, function(item) return item.type == 'header' and item.title == "Picture & Camera" end)
-    check("the last, Picture & Camera: scrolled to the end, its header in view", vmax == 63 and picture > vmin and picture <= vmax, true)
+    check("the last, Picture & Camera: scrolled to the end, its header in view", vmax == 64 and picture > vmin and picture <= vmax, true)
 
     -- Video: the game's own rows, then our header and the Show button, which chooses the Remastered tab
     Button(buttons, 'video'):OnClick()

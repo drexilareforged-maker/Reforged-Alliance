@@ -154,7 +154,7 @@ finish of the picture:
 
 | Section (header) | Options | n |
 |---|---|---|
-| Display & Performance | Frame Rate, Low Latency, Graphics API, Upscaling (FSR 1), Temporal Upscaling (FSR 3), Frame Generation | 6 |
+| Display & Performance | Frame Rate, Low Latency, Graphics API, Upscaling (FSR 1), Temporal Upscaling (FSR 3), Frame Generation, GPU-Driven Rendering | 7 |
 | Preset | Remastered Preset, Look | 2 |
 | Sky & Light | Atmosphere, Cloud Layout, Storm Clouds, Night Sky, Haze & Mist, Soft Shadows, Ray Tracing | 7 |
 | Ground & Weather | Rich Ground on Remastered Maps, Ground Detail, Tracks in Snow, Weather Effects, Season | 5 |
@@ -386,6 +386,15 @@ the focus army's own units only. The renderer's `WorldPicture::SetAlliesPauseMar
 ui request 54). The mark's place is no option: the original draws the pause picture centred on the unit's icon place
 (its RenderUnitIcon 0x85d9a0: one centre for the icon's quad and the pause picture's), ours floated above the unit
 until render e4a967c1 and is there now.
+
+**GPU-Driven Rendering** (`remaster_gpu_driven`, console `0|1` or `on|off`; On by default; Display & Performance, no preset
+level touches it). [gpudrive] One switch, no automatic choosing. On: the graphics card's own paths wherever the card has
+them: the trees and rocks in view picked on the card (a compute pass and one indirect draw a level;
+`MeshRenderer::cardScenery`, always, not by need) and the sun's shadow on the ground worked out once a pixel (`SunMask`, with
+Soft Shadows). Off: the processor's paths alone. The picture is the same but for the soft edge of the ground's shadows (the
+mask). It costs the card a little more time, so a player whose card is the limit lowers the other graphics settings or
+turns it off. `World::gpuDriven` and `World::cardScenery` 2 / 0 through `WorldLooks` (`LookSettings::gpuDriven`). Text in
+English, and in Russian when the game's language is Russian.
 
 **Head Lamp Colour** (`remaster_head_lamp_colour`, console `white|faction|team` or 0|1|2; Team by default). The
 renderer's request 78 for the tester, on the redone units' head lamps: "option for either or follow the color of your team

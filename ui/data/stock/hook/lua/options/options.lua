@@ -5,6 +5,14 @@
 -- seen: nothing in the simulation depends on them. 2026-10-15: "The new looks will go
 -- into options menu for each player"; 2026-11-08, the menu grown big: their own tab, in sections
 -- (docs/ui-options-layout.md; the tab buttons narrowed for five: ui/data/hook/lua/ui/dialogs/options.lua).
+-- [gpudrive] The text of an option in English, and in Russian when the game's language is Russian (as the lobby's Survival).
+local function GpuTr(en, ru)
+    local l = ''
+    pcall(function() l = string.lower(tostring(rawget(_G, '__language') or '')) end)
+    if l == 'ru' or string.sub(l, 1, 3) == 'ru-' or string.sub(l, 1, 3) == 'ru_' then return ru end
+    return en
+end
+
 local function Look(command)
     return function(key, value, startup)
         ConExecute(command .. " " .. tostring(value))
@@ -375,6 +383,26 @@ local looks = {
         type = 'toggle',
         default = 0,
         set = Look("remaster_temporal_upscale"),
+        custom = {
+            states = {
+                { text = "<LOC _Off>", key = 0 },
+                { text = "<LOC _On>", key = 1 },
+            },
+        },
+    },
+    {
+        -- [gpudrive] GPU-driven rendering (World::gpuDriven): one switch. On: the graphics card's own paths wherever the card has
+        -- them, nothing picked frame by frame: the trees and rocks in view picked on the card (a compute pass and one draw a
+        -- level, World::cardScenery 2) and the sun's shadow worked out once a pixel (with Soft Shadows). Off: the processor's
+        -- paths alone. The picture is the same but for the soft edge of the ground's shadows. English, and Russian when the
+        -- game's language is Russian (as the lobby's Survival options).
+        title = GpuTr("GPU-Driven Rendering", "Отрисовка силами видеокарты"),
+        key = 'remaster_gpu_driven',
+        tip = GpuTr("On: the graphics card does work the processor would otherwise do for the picture (it picks the trees and rocks in view, and works out the sun's shadow on the ground once a pixel), which leaves the processor more time for big battles. It costs the card a little more time each frame, so if your graphics card is the limit, turn the other graphics settings down or switch this off. Off: the processor does it all.",
+                    "Вкл.: видеокарта сама делает часть работы для картинки, которую иначе делал бы процессор (выбирает деревья и камни в кадре и считает тень солнца на земле для каждого пикселя), и у процессора остаётся больше времени на большие бои. Это немного увеличивает нагрузку на видеокарту, поэтому, если именно она ограничивает частоту кадров, снизьте остальные настройки графики или выключите этот пункт. Выкл.: всё делает процессор."),
+        type = 'toggle',
+        default = 1,
+        set = Look("remaster_gpu_driven"),
         custom = {
             states = {
                 { text = "<LOC _Off>", key = 0 },
@@ -1152,14 +1180,14 @@ end
 -- docs/ui-options-layout.md, its recommendation (a)): the looks above in sections under the game's own header rows (FAF's
 -- Gameplay and Interface tabs have them). The Preset comes first (2026-11-11, the review's 4.2 item 11: the one
 -- control that sets all the rest stood ten rows down), then from the screen down to the picture's finish. Display &
--- Performance's six are the ones no preset level touches; every key a level sets is on this same tab, as the dialog needs
+-- Performance's seven are the ones no preset level touches; every key a level sets is on this same tab, as the dialog needs
 -- (optionslogic.SetValue changes only an option whose control is on the page shown). The prefs keep the options as one
 -- flat table, not per tab (optionslogic.GetCurrent), so a player's values stay as they were. A look named in no
 -- section goes under a last header "More" (none today: ui/tests/lobby.lua keeps it so).
 local remasterSections = {
     { "Preset", { 'remaster_preset', 'remaster_look' } },
     { "Display & Performance", { 'remaster_frame_rate', 'remaster_low_latency', 'remaster_graphics_api', 'remaster_upscale',
-                                 'remaster_temporal_upscale', 'remaster_frame_generation' } },
+                                 'remaster_temporal_upscale', 'remaster_frame_generation', 'remaster_gpu_driven' } },
     { "Sky & Light", { 'remaster_atmosphere', 'remaster_cloud_layout', 'remaster_storm_clouds', 'remaster_night_sky',
                        'remaster_haze_mist', 'remaster_soft_shadows', 'remaster_outside_shadows', 'remaster_ray_tracing' } },
     { "Ground & Weather", { 'remaster_rich_ground', 'remaster_ground_detail', 'remaster_grass', 'remaster_birds', 'remaster_snow_tracks',

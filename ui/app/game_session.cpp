@@ -113,6 +113,7 @@ void WorldLooks(render::World& w, const LookSettings& looks, bool photoLook) {
   w.energyShields = looks.energyShields;
   w.lampsTeamColour = looks.lampsTeamColour;  // (Unit Glow Colour: team or faction, render 1fd45da)
   w.headLampColour = std::min(2, std::max(0, looks.headLampColour));  // (Head Lamp Colour: white, faction, team; render e4a967c1)
+  w.gpuDriven = looks.gpuDriven, w.cardScenery = looks.gpuDriven ? 2 : 0;  // [gpudrive] (GPU-driven rendering: the card's paths, the scenery always on it; off: the processor's)
   w.heat.softScorch = looks.softScorch;        // (Scorch Glow: soft or bright, render 5d77cf6)
   // (the renderer's looks from the big test, each with the earlier look as Off: LookSettings)
   w.water.ocean.glitter = looks.oceanGlitter ? 1 : 0;  // (Ocean Glitter)

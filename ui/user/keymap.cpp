@@ -331,6 +331,7 @@ const std::vector<const char*>& ConsoleNames() {
         "remaster_menu_background", "remaster_menu_sound", "remaster_haze_mist", "remaster_warpin_colours",
         "remaster_water_mirror", "remaster_wrecks_once_seen", "remaster_allies_pause_marks", "remaster_head_lamp_colour",
         "remaster_wreck_poses", "remaster_land_mirror", "remaster_contrail_vapour", "remaster_outside_shadows",
+        "remaster_gpu_driven",  // ([gpudrive] GPU-driven rendering)
         "remaster_birds", "remaster_grass",  // ([birdsgrass])
         "remaster_safe_graphics",  // ([gpuamd] Safe Graphics)
         "remaster_ray_tracing_own",  // ([gpuamd2] the player's own Ray Tracing on an AMD card)
@@ -462,6 +463,9 @@ int l_LooksForTests(lua_State* L) {
   lua_rawset(L, -3);
   lua_pushstring(L, "headLampColour");  // (0 White, 1 Faction, 2 Team)
   lua_pushnumber(L, looks.headLampColour);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "gpuDriven");  // [gpudrive]
+  lua_pushboolean(L, looks.gpuDriven);
   lua_rawset(L, -3);
   lua_pushstring(L, "shieldBend");
   lua_pushnumber(L, looks.shieldBend);
@@ -1734,7 +1738,7 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
         key == "REMASTER_STORM_CLOUDS" || key == "REMASTER_WRECKS_ONCE_SEEN" || key == "REMASTER_ALLIES_PAUSE_MARKS" ||
         key == "REMASTER_WRECK_POSES" || key == "REMASTER_LAND_MIRROR" || key == "REMASTER_CONTRAIL_VAPOUR" ||
         key == "REMASTER_OUTSIDE_SHADOWS" || key == "REMASTER_BIRDS" || key == "REMASTER_GRASS" ||
-        key == "REMASTER_NIGHT_SKY") {  // (the renderer's switches: 0 off, 1 on)
+        key == "REMASTER_NIGHT_SKY" || key == "REMASTER_GPU_DRIVEN") {  // (the renderer's switches: 0 off, 1 on)
       bool& on = key == "REMASTER_ATMOSPHERE"         ? looks.atmosphere
                  : key == "REMASTER_SOFT_SHADOWS"     ? looks.softShadows
                  : key == "REMASTER_RAY_TRACING"      ? looks.rayTracing
@@ -1766,6 +1770,7 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
                  : key == "REMASTER_OUTSIDE_SHADOWS"  ? looks.outsideShadows
                  : key == "REMASTER_BIRDS"            ? looks.birds  // [birdsgrass]
                  : key == "REMASTER_GRASS"            ? looks.grass
+                 : key == "REMASTER_GPU_DRIVEN"       ? looks.gpuDriven  // [gpudrive]
                                                       : looks.weatherEffects;
       if (!value.empty()) on = value[0] == '1' || Upper(value).rfind("ON", 0) == 0 || Upper(value).rfind("TRUE", 0) == 0;
       if (key == "REMASTER_RAY_TRACING") {  // [gpuamd2] (held off on an AMD card unless the player's own)

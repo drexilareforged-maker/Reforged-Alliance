@@ -15,6 +15,7 @@
 #include "cpu_times.h"  // [supcom-fork] (measuring only: Update's parts)
 #include "effect_files.h"
 #include "exhausts.h"  // (unitsfx)
+#include "jobs.h"  // [gpudrive] (Update's effects placed on the pool)
 #include "volfx_log.h"  // (MOHO64_DEBUG_VOLFX)
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
@@ -246,9 +247,21 @@ std::vector<FrameUnit>::const_iterator Effects::UnitAt(const Frame& frame, uint3
   return found;
 }
 
+// [gpudrive] UnitAt's place without its kept answer: nothing is written, so any thread may ask
+std::vector<FrameUnit>::const_iterator Effects::UnitFind(const Frame& frame, uint32_t entity) const {
+  if (unitIdsOf_ != &frame)
+    return std::lower_bound(frame.units.begin(), frame.units.end(), entity, [](const FrameUnit& u, uint32_t id) { return u.id < id; });
+  const auto at = std::lower_bound(unitIds_.begin(), unitIds_.end(), entity, [](uint32_t unit, uint32_t id) { return unit < id; });
+  return frame.units.begin() + (at - unitIds_.begin());
+}
+
 bool Effects::Hidden(const Frame& frame, uint32_t entity) const {
   if (entity == kNone) return false;
-  auto unit = UnitAt(frame, entity);
+  return HiddenWith(frame, entity, UnitAt(frame, entity));
+}
+
+bool Effects::HiddenWith(const Frame& frame, uint32_t entity, std::vector<FrameUnit>::const_iterator unit) const {
+  if (entity == kNone) return false;
   if (unit != frame.units.end() && unit->id == entity) return !unit->Seen();
   auto shot = projectileAt_.find(entity);
   if (shot != projectileAt_.end()) return !frame.projectiles[shot->second].seen;
@@ -263,7 +276,11 @@ bool Effects::Hidden(const Frame& frame, uint32_t entity) const {
 // [fogwar] Is that entity in the frame's lists (a unit, a shot, a script's entity with a mesh), so that Hidden can say?
 bool Effects::Listed(const Frame& frame, uint32_t entity) const {
   if (entity == kNone) return false;
-  auto unit = UnitAt(frame, entity);
+  return ListedWith(frame, entity, UnitAt(frame, entity));
+}
+
+bool Effects::ListedWith(const Frame& frame, uint32_t entity, std::vector<FrameUnit>::const_iterator unit) const {
+  if (entity == kNone) return false;
   return (unit != frame.units.end() && unit->id == entity) || projectileAt_.count(entity) || entityAt_.count(entity) || beamAt_.count(entity);
 }
 
@@ -282,6 +299,31 @@ bool Effects::Explosion(const FrameEffectEvent& event, const Frame& frame) const
   }
   if (entityAt_.count(entity)) return true;
   return !(isProp && isProp(entity));  // (a shot gone with its impact is in no list: an explosion)
+}
+
+// [gpudrive] (AttachPoint's last part, shared with the workers' side of Update) Where a unit's bone is: its pose between the two
+// beats, or where it stands at rest; the unit's own place when the model has no such bone. `position` and `orientation` hold
+// the unit's own on the way in.
+static void BonePlace(const Frame& frame, const FrameUnit& unit, const Model* model, int bone, const Vec3& unitPosition,
+                      const Quat& unitOrientation, Vec3* position, Quat* orientation) {
+  if (!model || !model->ok || static_cast<size_t>(bone) >= model->bones.size()) return;
+  const ModelBone& rest = model->bones[static_cast<size_t>(bone)];
+  auto posed = [&](uint32_t first, uint32_t count, Vec3* p, Quat* q) {
+    *p = rest.position * model->scale;
+    *q = rest.rotation;
+    for (uint32_t i = first; i < first + count && i < frame.bones.size(); ++i)
+      if (frame.bones[i].bone == static_cast<uint32_t>(bone)) {
+        *p = V(frame.bones[i].position);
+        *q = Q(frame.bones[i].orientation);
+        return;
+      }
+  };
+  Vec3 pa, pb;
+  Quat qa, qb;
+  posed(unit.firstBone, unit.boneCount, &pa, &qa);
+  posed(unit.nextFirstBone, unit.nextBoneCount, &pb, &qb);
+  *position = unitPosition + Rotate(unitOrientation, Lerp(pa, pb, frame.blend));
+  *orientation = Mul(unitOrientation, Nlerp(qa, qb, frame.blend));
 }
 
 bool Effects::AttachPoint(const Frame& frame, uint32_t entity, int bone, Vec3* position, Quat* orientation, const Model** remembered) {
@@ -308,26 +350,14 @@ bool Effects::AttachPoint(const Frame& frame, uint32_t entity, int bone, Vec3* p
     if (bone < 0) return true;
     // the bone in the unit's frame: its pose between the two beats, or where it stands at rest
     loadModel();
-    if (!model || !model->ok || static_cast<size_t>(bone) >= model->bones.size()) return true;
-    const ModelBone& rest = model->bones[static_cast<size_t>(bone)];
-    auto posed = [&](uint32_t first, uint32_t count, Vec3* p, Quat* q) {
-      *p = rest.position * model->scale;
-      *q = rest.rotation;
-      for (uint32_t i = first; i < first + count && i < frame.bones.size(); ++i)
-        if (frame.bones[i].bone == static_cast<uint32_t>(bone)) {
-          *p = V(frame.bones[i].position);
-          *q = Q(frame.bones[i].orientation);
-          return;
-        }
-    };
-    Vec3 pa, pb;
-    Quat qa, qb;
-    posed(unit->firstBone, unit->boneCount, &pa, &qa);
-    posed(unit->nextFirstBone, unit->nextBoneCount, &pb, &qb);
-    *position = unitPosition + Rotate(unitOrientation, Lerp(pa, pb, frame.blend));
-    *orientation = Mul(unitOrientation, Nlerp(qa, qb, frame.blend));
+    BonePlace(frame, *unit, model, bone, unitPosition, unitOrientation, position, orientation);
     return true;
   }
+  return AttachOther(frame, entity, bone, position, orientation);
+}
+
+// [gpudrive] AttachPoint's part for what is not a unit
+bool Effects::AttachOther(const Frame& frame, uint32_t entity, int bone, Vec3* position, Quat* orientation) const {
   auto projectile = projectileAt_.find(entity);
   if (projectile != projectileAt_.end()) {
     const FrameProjectile& p = frame.projectiles[projectile->second];
@@ -859,6 +889,112 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
   ++started;
 }
 
+// [gpudrive] One effect's place worked out on the pool, as the loop in Update would work it out (see Probe): `e` is the
+// effect's own, nothing else of it is touched but the emitter it plays (its position and whether it is hidden). Nothing here
+// writes what another effect reads. Left undone (the loop does it): an effect on a thing in no list (it asks the world where
+// the army sees), an emitter that has run out, an effect on a unit whose model is not looked up yet.
+void Effects::PlaceOne(const Frame& frame, Effect& e, Probe* out) const {
+  Probe pr;
+  *out = pr;
+  if (e.unlisted || e.unlistedUnseen) return;
+  const bool emitter = e.kind == Kind::Emitter;
+  if (emitter) {
+    pr.place = particles_->PlaceOf(e.handle);
+    if (!particles_->RunningAt(pr.place)) return;
+  }
+  if (!e.attached) {
+    // [fogwar] (one made at a thing's bone and left there: hidden while the army does not see that thing now)
+    if (emitter && e.entity != kNone) {
+      const auto unit = UnitFind(frame, e.entity);
+      if (ListedWith(frame, e.entity, unit)) particles_->HideAt(pr.place, HiddenWith(frame, e.entity, unit));
+    }
+    pr.done = true;
+    *out = pr;
+    return;
+  }
+  Vec3 p;
+  Quat q;
+  bool here = false, hidden = false;
+  if (e.entity != kNone) {
+    const auto unit = UnitFind(frame, e.entity);
+    if (unit != frame.units.end() && unit->id == e.entity) {
+      hidden = !unit->Seen();
+      if (frame.blueprints && unit->blueprint < frame.blueprints->size()) {
+        const std::string& blueprint = (*frame.blueprints)[unit->blueprint];
+        const bool riding = drawnMoves && drawnAt;  // [whitecaps] (a hull riding the waves is placed by the loop: see drawnMayAt)
+        if ((e.bone >= 0 || riding) && !e.model && !blueprint.empty()) return;  // (its model is looked up by the loop, once)
+        if (riding && (!drawnMayAt || drawnMayAt(blueprint, *unit, e.model))) return;
+        const Vec3 unitPosition = V(unit->position);
+        const Quat unitOrientation = Q(unit->orientation);
+        p = unitPosition;
+        q = unitOrientation;
+        if (e.bone >= 0) BonePlace(frame, *unit, e.model, e.bone, unitPosition, unitOrientation, &p, &q);
+        here = true;
+      }
+    } else {
+      here = AttachOther(frame, e.entity, e.bone, &p, &q);
+      hidden = HiddenWith(frame, e.entity, unit);
+    }
+  }
+  if (here) {
+    e.position = p + Rotate(q, e.offset);
+    e.orientation = q;
+    e.everHere = true;
+  } else if (e.kind == Kind::Beam && e.entity2 != kNone && !e.everHere) {
+    here = true;  // (hung on a thing the frame never listed: it stands where it was made)
+  }
+  if (emitter) {
+    particles_->MoveAt(pr.place, e.position, e.orientation);
+    particles_->HideAt(pr.place, hidden);
+  }
+  pr.done = true;
+  pr.here = here;
+  pr.hidden = hidden;
+  *out = pr;
+}
+
+// [gpudrive] (MOHO64UI_CHECK_EFFECT_PLACES) What the pool worked out for an effect, compared bit for bit with what AttachPoint and
+// Hidden give now, on this thread: the place it was set at, its orientation, whether it hangs on something the frame
+// lists, whether that is hidden, the emitter's place. A count in the log now and then.
+void Effects::CheckPlace(const Frame& frame, const Effect& e, const Probe& pr) {
+  static uint64_t checked = 0, wrong = 0;
+  bool bad = false;
+  if (e.attached) {
+    Vec3 p;
+    Quat q;
+    const Model* model = e.model;
+    const bool here = AttachPoint(frame, e.entity, e.bone, &p, &q, &model);
+    if (here) {
+      const Vec3 want = p + Rotate(q, e.offset);
+      bad = bad || !pr.here || std::memcmp(&want, &e.position, sizeof want) != 0 || std::memcmp(&q, &e.orientation, sizeof q) != 0;
+    }
+    bad = bad || pr.hidden != Hidden(frame, e.entity);
+  } else {
+    bad = bad || pr.hidden || pr.here;
+  }
+  if (e.kind == Kind::Emitter) bad = bad || pr.place != particles_->PlaceOf(e.handle);
+  ++checked;
+  if (bad) ++wrong;
+  if (checked % 200000 == 0)
+    printf("render: effects placed on the pool check: %llu effects compared with AttachPoint's and Hidden's own answers, %llu different\n",
+           static_cast<unsigned long long>(checked), static_cast<unsigned long long>(wrong));
+}
+
+// [gpudrive] Every effect's PlaceOne, in pieces on the Jobs pool (nothing when there are few). The effects on a hull that the
+// lifted waves may move are left to the loop (PlaceOne, Effects::drawnMayAt: the drawn place of a hull is the ocean's to work
+// out, from the frame's thread alone). MOHO64UI_NO_EFFECT_POOL: always as before.
+void Effects::PlaceOnPool(const Frame& frame) {
+  const size_t count = placed_.size();
+  probes_.assign(count, Probe());
+  static const bool off = std::getenv("MOHO64UI_NO_EFFECT_POOL") != nullptr;
+  constexpr size_t kLeast = 192, kPiece = 96;
+  if (off || count < kLeast || (drawnMoves && drawnAt && !drawnMayAt)) return;
+  Jobs::Shared().Run(static_cast<int>((count + kPiece - 1) / kPiece), [&](int k) {
+    const size_t end = std::min(count, static_cast<size_t>(k + 1) * kPiece);
+    for (size_t i = static_cast<size_t>(k) * kPiece; i < end; ++i) PlaceOne(frame, *placed_[i], &probes_[i]);
+  });
+}
+
 void Effects::Update(double tick, const Frame& frame) {
   const auto t0 = std::chrono::steady_clock::now();
   // [supcom-fork] (G3: 50,000 units; effects.h, UnitAt) the frame's units' ids, for as long as this runs
@@ -938,10 +1074,26 @@ void Effects::Update(double tick, const Frame& frame) {
              effects_.size(), emitters, trails, beams, attached, onUnits, frame.projectiles.size(), frame.entities.size(), frame.units.size());
     }
   }
-  for (auto it = effects_.begin(); it != effects_.end();) {
-    Effect& e = it->second;
+  // [gpudrive] the effects in the order the loop takes them, their places worked out on the pool (PlaceOnPool); what is left to
+  // this loop is what must keep its order
+  placed_.clear();
+  placedIds_.clear();
+  for (auto& entry : effects_) {
+    placedIds_.push_back(entry.first);
+    placed_.push_back(&entry.second);
+  }
+  if (parts) CpuTimes::Part("effects: placed on the pool");
+  PlaceOnPool(frame);
+  if (parts) CpuTimes::Part("effects: each effect placed");
+  static const bool checkPlaces = std::getenv("MOHO64UI_CHECK_EFFECT_PLACES") != nullptr;
+  for (size_t at = 0; at < placed_.size(); ++at) {
+    Effect& e = *placed_[at];
+    const Probe& pr = probes_[at];
     bool here = false;  // is what it hangs on in this frame
-    if (e.attached) {
+    if (pr.done) {
+      here = pr.here;  // (e.position and the emitter's are set)
+      if (checkPlaces) CheckPlace(frame, e, pr);
+    } else if (e.attached) {
       Vec3 p;
       Quat q;
       here = AttachPoint(frame, e.entity, e.bone, &p, &q, &e.model);
@@ -962,25 +1114,26 @@ void Effects::Update(double tick, const Frame& frame) {
     }
     // what hangs on something the army the picture is for does not see is not shown
     // ([fogbeam] also one on a beam or on a script's entity without a mesh, which AttachPoint may not place)
-    const bool hidden = e.attached && (Hidden(frame, e.entity) || (e.unlistedUnseen && !Listed(frame, e.entity)));
+    const bool hidden = pr.done ? pr.hidden : e.attached && (Hidden(frame, e.entity) || (e.unlistedUnseen && !Listed(frame, e.entity)));
     if (hidden && e.unlistedUnseen) ++unlistedHidden;
     switch (e.kind) {
       case Kind::Emitter: {
-        // ([supcom-fork] G3: the emitter found once for Running, Move and Hide below: Particles::PlaceOf)
-        const int place = particles_->PlaceOf(e.handle);
+        // ([supcom-fork] G3: the emitter found once for Running, Move and Hide below: Particles::PlaceOf; [gpudrive] on the
+        // pool, with the move and the hiding, for a running one)
+        const int place = pr.done ? pr.place : particles_->PlaceOf(e.handle);
         // one that is not attached and has run out is forgotten (the particle system has ended it)
-        if (!particles_->RunningAt(place)) {
-          const uint32_t id = it->first;
-          ++it;
-          End(id);
+        if (!pr.done && !particles_->RunningAt(place)) {
+          End(placedIds_[at]);
           continue;
         }
         // [fogwar] (one made at a thing's bone and left there: hidden while the army does not see that thing now, as long
         // as the thing is in the frame; its particles already out live on)
-        if (!e.attached && e.entity != kNone && Listed(frame, e.entity)) particles_->HideAt(place, Hidden(frame, e.entity));
+        if (!pr.done && !e.attached && e.entity != kNone && Listed(frame, e.entity)) particles_->HideAt(place, Hidden(frame, e.entity));
         if (e.attached) {
-          particles_->MoveAt(place, e.position, e.orientation);
-          particles_->HideAt(place, hidden);
+          if (!pr.done) {
+            particles_->MoveAt(place, e.position, e.orientation);
+            particles_->HideAt(place, hidden);
+          }
           // (a glow on a shot in flight: it lights what it passes)
           if (here && !hidden && shotLight > 0) {
             auto shot = projectileAt_.find(e.entity);
@@ -1087,7 +1240,6 @@ void Effects::Update(double tick, const Frame& frame) {
         break;
       }
     }
-    ++it;
   }
   if (parts) CpuTimes::Part(outerPart);
   // the shots in flight that glow: one light each, in its glow's colour (at most 400 lights a frame).

@@ -1008,6 +1008,11 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     const bool building = blueprint.size() > 2 && (blueprint[2] == 'b' || blueprint[2] == 'B');
     return !building && !u.dead && RideWaves(model, position, orientation);
   };
+  // [gpudrive] (what drawnAt asks before it moves a unit, looked at without moving anything: Effects::drawnMayAt)
+  effects.drawnMayAt = [this](const std::string& blueprint, const FrameUnit& u, const Model* model) {
+    const bool building = blueprint.size() > 2 && (blueprint[2] == 'b' || blueprint[2] == 'B');
+    return !building && !u.dead && model && model->ok && water.ocean.Riding() && haveMap_ && std::fabs(u.position[1] - map.water.elevation) < 0.5f;
+  };
   effects.SetBuild(&build);
   effects.SetExhausts(&exhausts);  // (unitsfx)
   tracks.deep = &trackField;  // (deep tracks: the prints go there while they are on)
@@ -6559,7 +6564,7 @@ void World::Render() {
   // what lies beyond the map's edge), and the mask from it, which the ground's pass and the contact shadows read
   view.constants.shadowMask[0] = 0;
   terrain.sunMaskRows = {};
-  if (shadowMask && shadowed && look == Look::Modern && !sidePicture && sunMask.Size(view.width, view.height)) {
+  if (shadowMask && gpuDriven && shadowed && look == Look::Modern && !sidePicture && sunMask.Size(view.width, view.height)) {
     Stage("sun shadow mask: the ground's depth");
     device_->BeginPass(sunMask.DepthPass());
     terrain.Draw(view, true, true);
@@ -7178,7 +7183,7 @@ void World::TellLooks() {
        "each frame shown once, as made (half the pictures a second of frame generation)"},
       {"the still scenery picked on the card", cardScenery > 0, cardScenery > 0 && !device_->IndirectDraws() ? kNoIndirect : kDrawn,
        "the processor picks the scenery (the same picture)"},
-      {"the sun's shadow worked out once a pixel", shadowMask, shadowMask && !device_->IndirectDraws() ? kNoIndirect : kDrawn,
+      {"the sun's shadow worked out once a pixel", shadowMask && gpuDriven, shadowMask && gpuDriven && !device_->IndirectDraws() ? kNoIndirect : kDrawn,
        "each surface works out the sun's shadow itself (the same picture)"},
   };
   uint64_t key = modern ? 1 : 2;

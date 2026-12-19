@@ -120,6 +120,10 @@ class Effects {
   // drawn. None: the game's place.
   std::function<bool(const std::string&, const FrameUnit&, const Model*, Vec3*, Quat*)> drawnAt;
   bool drawnMoves = false;  // [whitecaps] (whether drawnAt is to be asked: the waves lift the sea; set each frame)
+  // [gpudrive] Whether drawnAt MAY move that unit (a hull in the water that the waves lift): a plain look at what the answer
+  // needs, changing nothing, so that the pool's workers may ask it (drawnAt itself keeps an answer in the ocean, which one
+  // thread alone may ask). The effects on such a unit are placed by Update's own loop, as before; every other one on the pool.
+  std::function<bool(const std::string&, const FrameUnit&, const Model*)> drawnMayAt;
   // [snowkick] How much of the weather's snow lies (World::snowLying in the remastered look with the weather on, else 0; set
   // each frame): the ground's kick-up and footfall effects the game picks by the map's terrain type (dirt, sand, grass, rock)
   // are its snow's (the Snowy02 terrain type's) for that share of them, as the snow lies over that ground.
@@ -196,11 +200,16 @@ class Effects {
   // Where an entity's bone is in the frame. False when the entity is not in it.
   // `model`: where the unit's model is remembered between calls (may be null).
   bool AttachPoint(const Frame& frame, uint32_t entity, int bone, Vec3* position, Quat* orientation, const Model** model = nullptr);
+  // [gpudrive] (AttachPoint's part for what is not a unit: a shot, a script's entity, a weapon's beam; read-only)
+  bool AttachOther(const Frame& frame, uint32_t entity, int bone, Vec3* position, Quat* orientation) const;
   // Is that entity one the army the picture is for does not see (a unit that is not seen now, a
   // shot where it does not see)? What hangs on such a one is not shown.
   // (by this frame's lists of shots and script entities: Update makes them first)
   bool Hidden(const Frame& frame, uint32_t entity) const;
   bool Listed(const Frame& frame, uint32_t entity) const;  // [fogwar] is it in those lists at all (else Hidden says no)
+  // [gpudrive] The same by a unit already found (UnitFind's), for the workers' side of Update (below)
+  bool HiddenWith(const Frame& frame, uint32_t entity, std::vector<FrameUnit>::const_iterator unit) const;
+  bool ListedWith(const Frame& frame, uint32_t entity, std::vector<FrameUnit>::const_iterator unit) const;
   // [scars] Is a flash of light made on that entity an explosion's (a blast, blasts.h)? A shot's (on its projectile, or
   // on one already gone), a dying unit's, an effect entity's (a nuke's, a death's) are; one a script makes on a living
   // unit (a structure begun, a unit being built, a teleport, a tractor claw's grip, a shield's discharge), on a warp-in's or
@@ -267,6 +276,27 @@ class Effects {
   std::vector<uint32_t> unitIds_;
   const Frame* unitIdsOf_ = nullptr;
   std::vector<FrameUnit>::const_iterator UnitAt(const Frame& frame, uint32_t entity) const;
+  // [gpudrive] The same place without the kept answer (mutable state: not for the workers' threads); read-only
+  std::vector<FrameUnit>::const_iterator UnitFind(const Frame& frame, uint32_t entity) const;
+  // [gpudrive] Update's effects placed on the worker threads (render-only: the simulation reads nothing of this). Each effect's
+  // place, whether it hangs on something the frame lists, whether that is hidden, and for a running emitter its place among
+  // the particles' emitters (with its position and hiding set) are worked out for all effects at once on the Jobs pool, each
+  // piece its own effects' (they share nothing but the frame's lists, which they only read); then the one loop over the
+  // effects in their old order does what must keep its order (the glows and lights, the beams and trails given to the
+  // ribbons, an emitter that has run out ended). An effect the pool cannot do alone (its unit's model not looked up yet, one
+  // made on a thing in no list, an emitter run out) is left to that loop, which then does as it always did.
+  struct Probe {
+    bool done = false;      // worked out on the pool (the loop's own work of it is only what keeps the order)
+    bool here = false;      // AttachPoint's answer (or a beam's that stands where it was made)
+    bool hidden = false;    // what hangs on is not seen
+    int place = -1;         // an emitter's place among the particles' (-1: not an emitter, or none)
+  };
+  std::vector<Effect*> placed_;      // Update's effects in the order its loop takes them
+  std::vector<uint32_t> placedIds_;  // ... and their numbers
+  std::vector<Probe> probes_;        // ... and what the pool worked out for each
+  void PlaceOnPool(const Frame& frame);
+  void PlaceOne(const Frame& frame, Effect& e, Probe* out) const;
+  void CheckPlace(const Frame& frame, const Effect& e, const Probe& pr);  // (MOHO64UI_CHECK_EFFECT_PLACES)
   // (the id last looked for through that list, and its place: an effect asks for the same unit two or three times in a
   // row - where it hangs, whether it is hidden, whether it is listed)
   mutable bool unitAtKept_ = false;
