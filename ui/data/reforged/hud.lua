@@ -334,6 +334,7 @@ end
 -- Sync.ReforgedTakeover of a beat: a list of { army, by, what = 'teammate' | 'ai' | 'back' }
 function Takeover(list)
     if type(list) ~= 'table' then return end
+    pcall(function() import('/moho64ui/reforged/playerlines.lua').Takeover(list, Nickname) end)  -- ([ui5] PR-113: the chat's lines)
     for _, t in list do
         if type(t) == 'table' and t.army then
             State.takeovers = State.takeovers + 1
@@ -1107,7 +1108,10 @@ local function PollLauncher()
             -- engine connects, and their game asks to be let back in: ui/app/game_session.cpp NetRejoinPeer)
             local ok = rawget(_G, 'moho64ui_RejoinPeer') and moho64ui_RejoinPeer(tostring(m[2]), tonumber(m[4]) or -1)
             LOG("Reforged: " .. tostring(m[3]) .. " comes back into the battle at tick " .. GameTick() .. ": " .. (ok and "connecting" or "not in this game"))
-            if ok then Notice(tostring(m[3]) .. " is rejoining the battle: the game waits a moment for them", 'ff8fe388', 10) end
+            if ok then
+                Notice(tostring(m[3]) .. " is rejoining the battle: the game waits a moment for them", 'ff8fe388', 10)
+                pcall(function() import('/moho64ui/reforged/playerlines.lua').Rejoining(m[3]) end)  -- ([ui5] PR-113: the chat's line)
+            end
         end
         m = Next()
     end
@@ -1142,6 +1146,9 @@ function Create()
                 if math.mod(t, 2) == 0 then
                     PollLauncher()
                     RefreshCommanded()
+                    -- ([ui5] PR-113) the chat's lines for a player who left or came back
+                    local okp, whyp = pcall(function() import('/moho64ui/reforged/playerlines.lua').Poll() end)
+                    if not okp then WARN("Reforged player lines: " .. tostring(whyp)) end
                 end
                 if math.mod(t, 4) == 0 then
                     CheckStalls()

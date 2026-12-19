@@ -35,3 +35,21 @@ do
         return result
     end
 end
+
+-- [mapcompat] (2026-12-19, builder mapcompat; owner decision 2026-12-19: community maps made for the FAF version of the game
+-- should load and play here) ScenarioUtils.CreateWreckage(unit, keepUnit): a map's script (OnStart or OnPopulate) turns a unit
+-- it has just made into the wreck of that unit, as the map's author lays wrecks about the map (the group-wreckage option of
+-- the original's own CreateArmyGroup does the same: unit:CreateWreckageProp(), then unit:Destroy()). The wreck takes the
+-- unit's place and its blueprint's Wreckage values (the map may have changed MassMult first); the unit itself is then
+-- removed, unless the second argument is true (its meaning is the caller's: true keeps the unit). The game's own scripts
+-- have no such function: a map that calls it did not load ("access to nonexistent global variable CreateWreckage" at its
+-- OnStart; the simulation did not start). Added only when the module has none; nothing in the game's own scripts calls it,
+-- so a game on a stock map is the same with and without it. Both modes. Written from how the maps call it, the original's
+-- CreateArmyGroup and what a wreck needs; no other scripts were read.
+if rawget(getfenv(1), 'CreateWreckage') == nil then
+    function CreateWreckage(unit, keepUnit)
+        if not unit or unit:BeenDestroyed() then return end
+        unit:CreateWreckageProp(0)
+        if not keepUnit then unit:Destroy() end
+    end
+end

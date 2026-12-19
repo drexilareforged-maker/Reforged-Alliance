@@ -178,6 +178,24 @@ do
         return HandleEventBeforeAreaAttack(self, event)
     end
 end
+-- [wishes1] Reforged's area assist (ours, 2026-12-19; PR-133): a left press in the Assist order mode on open ground, with
+-- engineers selected, goes to /moho64ui/reforged/areaassist.lua first, which starts its ring and takes the press (the
+-- engineers get the game's own assist and repair orders for the work in the ring at the release). Every other press goes on as
+-- before. Not in a Vanilla game.
+do
+    local HandleEventBeforeAreaAssist = WorldView.HandleEvent
+    WorldView.HandleEvent = function(self, event)
+        if event.Type == 'ButtonPress' and event.Modifiers.Left then
+            local took = false
+            local ok, err = pcall(function()
+                took = import("/moho64ui/reforged/areaassist.lua").OnPress(self, event) and true or false
+            end)
+            if not ok then WARN("area assist: " .. tostring(err)) end
+            if took then return true end
+        end
+        return HandleEventBeforeAreaAssist(self, event)
+    end
+end
 -- [cmd] (2026-12-11, task Q3 "Orders", F-sim-104) A left press on a wreck in the repair order's mode goes to
 -- /moho64ui/reforged/rebuild.lua first, which tells the simulation to rebuild the structure the wreck came from and
 -- takes the press (the game's own repair order needs a unit under the cursor). Every other press goes on as before.

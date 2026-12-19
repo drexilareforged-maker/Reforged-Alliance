@@ -22,6 +22,11 @@
 -- ReforgedLeadAssist { Leader = entity id, Clear = bool }: every selected unit but commanders (and the leader) assists
 --   the leader (the interface picks it: the best engineer, /moho64ui/reforged/engineers.lua); with Clear their orders
 --   are cleared first.
+-- ReforgedAreaAssist { X, Z, Radius, Clear = bool }: the interface's assist ring on the ground (our Guard-mode drag:
+--   /moho64ui/reforged/areaassist.lua; the rules are /moho64ui/reforged/areaassist_sim.lua's): the selected engineers are
+--   given the game's own assist orders (and repair orders for hurt units) for every piece of work of their side's and its
+--   allies' within the ring, spread over the pieces; with Clear their orders are cleared first. The sender is told when
+--   there is no work in the ring.
 -- ReforgedStopPathing {}: the selected engineers and commanders not on patrol or attack-move stop their walk (the
 --   navigator's AbortMove: one walking to a build site builds from where it stands once the site is in reach), and the
 --   engineers assisting them are told to assist them again (they look again from where they are). Once per sender per
@@ -200,6 +205,16 @@ do
         Tell(sender, "Interrupted pathfinding for " .. table.getn(stopped) .. " unit(s)")
     end
 
+    -- PR-133 ---------------------------------------------------------------------------------------------------------
+    local function AreaAssist(data, units)
+        local list = Owned(units)
+        local sender = GetCurrentCommandSource()
+        local helpers, work = import('/moho64ui/reforged/areaassist_sim.lua').Apply(list, data)
+        if work == 0 and list[1] then
+            Tell(sender, "Nothing to assist or repair within that ring")
+        end
+    end
+
     -- F-sim-107 ------------------------------------------------------------------------------------------------------
     local function ClearOrders(data, units)
         local list = units
@@ -221,6 +236,7 @@ do
         ReforgedLeadAssist = LeadAssist,
         ReforgedStopPathing = StopPathing,
         ReforgedClearOrders = ClearOrders,
+        ReforgedAreaAssist = AreaAssist,
         ReforgedNote = function() end,   -- F-sim-109
     }
     local DoCallbackBeforeOrders = DoCallback

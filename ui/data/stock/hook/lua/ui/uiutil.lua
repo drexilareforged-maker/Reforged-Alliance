@@ -128,3 +128,12 @@ do
         pcall(function() SetCurrentSkin(currentSkin()) end)
     end
 end
+
+-- [wishes1] (ours, 2026-12-19; PR-115 "translate the description of the new settings") In a game whose language is Russian
+-- the game's LOC is given our table of Russian texts to look in first (/moho64ui/reforged/locru.lua: the texts of the settings,
+-- tooltips and lobby options we added, which the game's own strings file cannot hold). Both modes (a text only; the game's own
+-- texts are still the game's). Other languages: nothing happens.
+do
+    local ok, why = pcall(function() import('/moho64ui/reforged/locru.lua').Install() end)
+    if not ok then WARN("Reforged: Russian texts: " .. tostring(why)) end
+end

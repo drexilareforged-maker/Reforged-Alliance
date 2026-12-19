@@ -51,22 +51,22 @@ AreaAttackDragger = Class(Dragger) {
         end
         if not self.Parts then
             self.Parts = {}
-            for i = 1, Dots do
+            for i = 1, (self.Dots or Dots) do
                 local b = Bitmap(self.View)
-                b:SetSolidColor(DotColor)
+                b:SetSolidColor(self.Color or DotColor)
                 b:DisableHitTest()
                 self.Parts[i] = b
             end
         end
         local c, r = self.Centre, self.Radius
         for i, b in self.Parts do
-            local a = 2 * math.pi * i / Dots
+            local a = 2 * math.pi * i / (self.Dots or Dots)
             local s = self.View:Project({ c[1] + r * math.cos(a), c[2], c[3] + r * math.sin(a) })
             local x, y = math.floor(s.x + 0.5), math.floor(s.y + 0.5)
-            b.Left:Set(self.View.Left() + x - 1)
-            b.Top:Set(self.View.Top() + y - 1)
-            b.Width:Set(DotSize)
-            b.Height:Set(DotSize)
+            b.Left:Set(self.View.Left() + x - math.floor((self.DotSize or DotSize) / 2))
+            b.Top:Set(self.View.Top() + y - math.floor((self.DotSize or DotSize) / 2))
+            b.Width:Set(self.DotSize or DotSize)
+            b.Height:Set(self.DotSize or DotSize)
             b:Show()
         end
         State.shown = true

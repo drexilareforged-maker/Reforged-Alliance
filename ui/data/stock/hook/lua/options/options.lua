@@ -51,6 +51,37 @@ local function SetRayTracing(key, value, startup)
     ConExecute("remaster_ray_tracing " .. tostring(value))
 end
 
+-- [ui5] Effects Quality 0.75 at Ultra and High (measured here: in a 330-unit battle the frames over
+-- 33 ms fell from 81 to 7-15 at 0.75). A profile that kept the older Ultra or High (remaster_preset 3 or 4) holds the
+-- older level's 1.0: once, at the first start-up of this version, that 1.0 becomes 0.75. Told apart from a 1.0 the
+-- player chose: a look set by hand to any other value than its level's makes the preset Custom (RemasterPresetLookChanged),
+-- and Custom is left as it is, so Ultra or High with 1.0 is the older level's own value. The one-time mark is the profile's
+-- remaster_effects_quality_075 (outside the options table, so the menu's Reset keeps it); the player can set Full by hand after.
+function RemasterEffectsQualityMigrated(value, kept, marked)  -- (also for the tests: the value to use, and whether it is a change)
+    if marked then return value, false end
+    if value == 1 and type(kept) == 'table' and (kept.remaster_preset == 3 or kept.remaster_preset == 4) then
+        return 0.75, true
+    end
+    return value, false
+end
+local function SetEffectsQuality(key, value, startup)
+    if startup then
+        local Prefs = import('/lua/user/prefs.lua')
+        if Prefs.GetFromCurrentProfile('remaster_effects_quality_075') == nil then
+            local kept = Prefs.GetFromCurrentProfile('options')
+            local changed
+            value, changed = RemasterEffectsQualityMigrated(value, kept, false)
+            if changed then
+                kept.remaster_effects_quality = value
+                Prefs.SetToCurrentProfile('options', kept)  -- (the profile hands out copies)
+            end
+            Prefs.SetToCurrentProfile('remaster_effects_quality_075', 1)
+            if rawget(_G, 'SavePreferences') then SavePreferences() end
+        end
+    end
+    ConExecute("remaster_effects_quality " .. tostring(value))
+end
+
 -- A slider that shows its effect while it is dragged (the pick of 2026-11-09: "the picture follows while you
 -- drag; Cancel puts the old value back"): the game's dialog calls an option's `update` at every step of a drag and
 -- when the value is set (/lua/ui/dialogs/options.lua, OnScrub and OnValueSet), before OK. The look's console
@@ -118,7 +149,7 @@ local remasterPresets = {
             remaster_ocean_glitter = 1, remaster_sea_sparkle = 0, remaster_unit_detail = 1, remaster_cloud_layout = 1, remaster_storm_clouds = 1, remaster_night_sky = 1, remaster_water_mirror = 1, remaster_shore_soak = 1, remaster_shield_bend = 1, remaster_unit_glow = 75,
             remaster_sharpen = 0, remaster_gateway = 1, remaster_warpin_colours = 1, remaster_ghost_look = 1, remaster_guide = 1,
             remaster_cloak_look = 1, remaster_stealth_veil = 1 },
-    [3] = { remaster_look = 'remastered', remaster_effects = 1, remaster_effects_quality = 1,
+    [3] = { remaster_look = 'remastered', remaster_effects = 1, remaster_effects_quality = 0.75,
             remaster_tracers = 1, remaster_rich_ground = 1, remaster_snow_tracks = 1, remaster_soft_shadows = 1,
             remaster_ground_detail = 1, remaster_atmosphere = 1, remaster_weather_effects = 1,
             remaster_water_ripples = 1, remaster_ray_tracing = 0, remaster_hidden_outlines = 1,
@@ -126,7 +157,7 @@ local remasterPresets = {
             remaster_ocean_glitter = 1, remaster_sea_sparkle = 0, remaster_unit_detail = 1, remaster_cloud_layout = 1, remaster_storm_clouds = 1, remaster_night_sky = 1, remaster_water_mirror = 1, remaster_shore_soak = 1, remaster_shield_bend = 1, remaster_unit_glow = 75,
             remaster_sharpen = 50, remaster_gateway = 1, remaster_warpin_colours = 1, remaster_ghost_look = 1, remaster_guide = 1,
             remaster_cloak_look = 1, remaster_stealth_veil = 1 },
-    [4] = { remaster_look = 'remastered', remaster_effects = 1, remaster_effects_quality = 1,
+    [4] = { remaster_look = 'remastered', remaster_effects = 1, remaster_effects_quality = 0.75,
             remaster_tracers = 1, remaster_rich_ground = 1, remaster_snow_tracks = 1, remaster_soft_shadows = 1,
             remaster_ground_detail = 1, remaster_atmosphere = 1, remaster_weather_effects = 1,
             remaster_water_ripples = 1, remaster_ray_tracing = 1, remaster_hidden_outlines = 1,
@@ -569,10 +600,10 @@ local looks = {
     {
         title = "Effects Quality",
         key = 'remaster_effects_quality',
-        tip = "How many particles the effects throw out: all of them, three quarters or half. Less is faster in big battles.",
+        tip = "How many particles the effects throw out: all of them, three quarters or half. Less is faster in big battles. Ultra and High use three quarters.",
         type = 'toggle',
-        default = 1,
-        set = Look("remaster_effects_quality"),
+        default = 0.75,
+        set = SetEffectsQuality,
         custom = {
             states = {
                 { text = "Full", key = 1 },

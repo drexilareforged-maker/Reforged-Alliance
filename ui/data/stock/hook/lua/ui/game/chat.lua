@@ -18,6 +18,10 @@ local function Say(text)
     pcall(function() import('/moho64ui/reforged/chat.lua').Say(text) end)
 end
 
+-- [ui5] (2026-12-19, PR-113) The kind of line /moho64ui/reforged/playerlines.lua posts (a player left, rejoined, an army taken over): the
+-- player's name in his colour, then the words, no "to all:" between (the entry's name is the sender and the empty text of its kind).
+ToStrings.reforgedline = { text = '', caps = '', colorkey = 'all_color' }
+
 -- the label of "to allies" is "to observers" for a watcher (their lines reach the other watchers only)
 local AlliesTextU7, AlliesCapsU7 = ToStrings.allies.text, ToStrings.allies.caps
 local function Labels()

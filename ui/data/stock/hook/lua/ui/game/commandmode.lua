@@ -29,6 +29,7 @@ end
 do
     local OnCommandIssuedBeforeHotbuild = OnCommandIssued
     function OnCommandIssued(command)
+        -- (first: the game's own handler ends the placing mode on a click, which forgets the list)
         if command and command.CommandType == 'BuildMobile' then
             pcall(function() import('/moho64ui/reforged/hotbuild.lua').ResetCycle() end)
         end
@@ -110,4 +111,37 @@ do
         if not ok then WARN("Reforged orders: " .. tostring(why)) end
         return OnCommandIssuedBeforeStations(command)
     end
+end
+
+-- [ui5] (2026-12-19, PR-143) Debug Spawn by a click on the map (/moho64ui/reforged/spawnclick.lua): the building order with no unit
+-- that the placing mode sends makes the picked units at that place; the mode's end forgets them. Reforged games only (the module
+-- does nothing unless the spawn window started the mode).
+do
+    local OnCommandIssuedBeforeSpawn = OnCommandIssued
+    -- (our part runs first: the game's own handler ends the placing mode on a click, and the end forgets the list)
+    function OnCommandIssued(command)
+        if command and command.CommandType == 'BuildMobile' then
+            local ok, why = pcall(function() import('/moho64ui/reforged/spawnclick.lua').OnCommand(command) end)
+            if not ok then WARN("Reforged spawn by click: " .. tostring(why)) end
+        end
+        return OnCommandIssuedBeforeSpawn(command)
+    end
+    AddEndBehavior(function(mode, data)
+        pcall(function()
+            local S = import('/moho64ui/reforged/spawnclick.lua')
+            if S.Mode then S.End() end
+        end)
+    end)
+end
+
+-- [ui5] (2026-12-19, PR-130) The coverage ring of a radar, sonar or omni being placed in a bright colour while the placing mode lasts
+-- (/moho64ui/reforged/placerings.lua; Reforged games only).
+do
+    AddStartBehavior(function(mode, data)
+        local ok, why = pcall(function() import('/moho64ui/reforged/placerings.lua').Start(mode, data) end)
+        if not ok then WARN("Reforged placing rings: " .. tostring(why)) end
+    end)
+    AddEndBehavior(function(mode, data)
+        pcall(function() import('/moho64ui/reforged/placerings.lua').End() end)
+    end)
 end

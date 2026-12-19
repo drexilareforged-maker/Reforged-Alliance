@@ -1143,3 +1143,94 @@ do
         return CreateTabsBeforeExpT4(type)
     end
 end
+
+-- [ui5] (2026-12-19, PR-131 "the factory upgrade button comes before the T1 units, which makes building T1 units at a T1 factory
+-- awkward when a T2 factory exists") The original game does the same in its grid: a factory's upgrade (a factory structure, sorted
+-- in with the engineers' group, SORTCONSTRUCTION) is listed before the units, and the menu opens on the highest tab that has
+-- anything. Reforged puts a support factory on the tab of its own tech level (ReforgedSupportTiers, PR-56), so a T1 factory with a
+-- T2 factory present has a T2 tab that holds nothing but upgrade buttons, and that tab opened first. In a Reforged game, for
+-- a selection of factories only (the interface only; Vanilla keeps the original's): (1) a new selection opens on the highest tab
+-- that holds a unit to build, not on one with upgrade buttons only; (2) the upgrade buttons stand after the units in the grid
+-- (after a gap), not before them. A tab the player chose is kept as before.
+do
+    local function Reforged()
+        local ok, vanilla = pcall(function() return import('/moho64ui/reforged/mode.lua').Vanilla() end)
+        return ok and not vanilla
+    end
+
+    -- the selection is factory structures only (a factory's menu: units and the factory upgrades)
+    local function FactorySelection()
+        local sel = sortedOptions and sortedOptions.selection
+        if not sel or not sel[1] then return false end
+        for _, u in sel do
+            if IsDestroyed(u) or not (u:IsInCategory('FACTORY') and u:IsInCategory('STRUCTURE')) then return false end
+        end
+        return true
+    end
+
+    -- a build icon that is a factory structure (an upgrade of the selected factory, or a support factory)
+    local function IsFactoryUpgrade(id)
+        return id and EntityCategoryContains(categories.FACTORY * categories.STRUCTURE, id) and true or false
+    end
+
+    -- (1) the tab that opens
+    local CreateTabsBeforeFactoryTab = CreateTabs
+    function CreateTabs(type)
+        local setBefore, sizeBefore = previousTabSet, previousTabSize
+        CreateTabsBeforeFactoryTab(type)
+        if type == 'construction' and sortedOptions and Reforged() and (previousTabSet ~= setBefore or previousTabSize ~= sizeBefore) then
+            local ok, why = pcall(function()
+                if not FactorySelection() or not activeTab then return end
+                local function UnitsOnly(tier)
+                    for _, id in sortedOptions[tier] or {} do
+                        if not IsFactoryUpgrade(id) then return true end
+                    end
+                    return false
+                end
+                if UnitsOnly(activeTab.ID) then return end
+                for _, tier in { 't3', 't2', 't1' } do
+                    if UnitsOnly(tier) then
+                        for _, tab in controls.tabs do
+                            if tab.ID == tier and not tab:IsDisabled() then
+                                tab:SetCheck(true)
+                                return
+                            end
+                        end
+                    end
+                end
+            end)
+            if not ok then WARN("Reforged build menu: the factory's first tab: " .. tostring(why)) end
+        end
+    end
+
+    -- (2) the grid's order
+    local FormatDataBeforeFactoryOrder = FormatData
+    function FormatData(unitData, type)
+        local items = FormatDataBeforeFactoryOrder(unitData, type)
+        if type == 'construction' and items and Reforged() then
+            local ok, why = pcall(function()
+                if not FactorySelection() then return end
+                local units, upgrades = {}, {}
+                for _, entry in items do
+                    if entry.type == 'item' and IsFactoryUpgrade(entry.id) then
+                        table.insert(upgrades, entry)
+                    else
+                        table.insert(units, entry)
+                    end
+                end
+                if not upgrades[1] then return end
+                local out = {}
+                for _, entry in units do
+                    -- (no gap first, none twice in a row)
+                    if entry.type ~= 'spacer' or (out[1] and out[table.getn(out)].type ~= 'spacer') then table.insert(out, entry) end
+                end
+                if out[1] and out[table.getn(out)].type == 'spacer' then table.remove(out) end
+                if out[1] then table.insert(out, { type = 'spacer' }) end
+                for _, entry in upgrades do table.insert(out, entry) end
+                items = out
+            end)
+            if not ok then WARN("Reforged build menu: the factory's order: " .. tostring(why)) end
+        end
+        return items
+    end
+end

@@ -58,7 +58,7 @@ The 42 Video options (type, default; "preset" = one of the 30 keys `remasterPres
 | 17 | Frame Generation | remaster_frame_generation | toggle | Off | no |
 | 18 | Cinematic Lens Blur | remaster_lens | toggle | On | no |
 | 19 | Remastered Effects | remaster_effects | toggle | On | yes |
-| 20 | Effects Quality | remaster_effects_quality | toggle (3) | Full | yes |
+| 20 | Effects Quality | remaster_effects_quality | toggle (3) | Three Quarters | yes |
 | 21 | Shell Tracers | remaster_tracers | toggle | On | yes |
 | 22 | Rich Ground on Remastered Maps | remaster_rich_ground | toggle | On | yes |
 | 23 | Tracks in Snow | remaster_snow_tracks | toggle | On | yes |
