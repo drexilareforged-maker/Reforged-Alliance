@@ -175,9 +175,9 @@ VOut VS(uint vertex : SV_VertexID, uint instance : SV_InstanceID) {
   float sunSide = saturate((dot(n, sunDirection) + wrap) / (1 + wrap));
   float g = spray ? 0.55 : 0.3, mu = dot(-sunDirection, toward);
   float phase = lerp(1, (1 - g * g) / pow(max(1 + g * g - 2 * g * mu, 1e-4), 1.5), spray ? 0.45 : 0.3);
-  float3 skyDiffuse = skyZenith.w > 0.5 ? SkyAmbient(n) : ToLinear(environmentSky.SampleLevel(samplerLinear, n, 8).rgb);
+  float3 skyDiffuse = skyZenith.w > 0.5 ? SkyAmbient(n) : ToLinear(environmentSky.SampleLevel(samplerLinear, n, 8).rgb) * MapAmbient();  // [maplight]
   float3 light = ToLinear(sunColor) * (lightMultiplier * modern.x) * (sunSide * phase * lerp(0.35, 1, sun)) +
-                 (skyDiffuse + ToLinear(shadowFill) * 0.5) * modern.y + small;
+                 (skyDiffuse + ToLinear(shadowFill) * 0.5 * MapAmbient()) * modern.y + small;
   o.colour = ThroughAirTo(albedo * light, p);
   return o;
 }
@@ -329,8 +329,8 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   float3 V = normalize(cameraPosition - i.world);
   float g = 0.6, mu = dot(-sunDirection, V);
   float phase = lerp(1, (1 - g * g) / pow(max(1 + g * g - 2 * g * mu, 1e-4), 1.5), 0.35);
-  float3 sky = skyZenith.w > 0.5 ? SkyAmbient(float3(0, 1, 0)) : ToLinear(environmentSky.SampleLevel(samplerLinear, float3(0, 1, 0), 8).rgb);
-  float3 light = ToLinear(sunColor) * (lightMultiplier * modern.x) * (0.75 * phase * i.sunLit) + (sky + ToLinear(shadowFill) * 0.3) * modern.y;
+  float3 sky = skyZenith.w > 0.5 ? SkyAmbient(float3(0, 1, 0)) : ToLinear(environmentSky.SampleLevel(samplerLinear, float3(0, 1, 0), 8).rgb) * MapAmbient();  // [maplight]
+  float3 light = ToLinear(sunColor) * (lightMultiplier * modern.x) * (0.75 * phase * i.sunLit) + (sky + ToLinear(shadowFill) * 0.3 * MapAmbient()) * modern.y;
   return float4(ThroughAirTo(0.8 * light, i.world), alpha);
 }
 )hlsl";

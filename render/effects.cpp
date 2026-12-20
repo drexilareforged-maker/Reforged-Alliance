@@ -889,6 +889,24 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
   ++started;
 }
 
+// [gpudrive3] (Cut) The effects the budget and cut may take away: what hangs on a unit and is an emitter, or a beam of that one
+// unit alone (an engine's band or plume; not a build beam, not a weapon's beam between two things). Not the trails: they are
+// cut as they are drawn (Ribbons).
+bool Effects::Cuttable(const Effect& e) const {
+  if (!e.attached || e.entity == kNone || e.original || e.buildBeam) return false;
+  return e.kind == Kind::Emitter || (e.kind == Kind::Beam && e.entity2 == kNone);
+}
+
+// [gpudrive3] An effect's radius on the screen, in pixels, at `at` with `radius` world units: 0 when it lies outside the picture
+// (a plane's distance past the radius and the margin particles may drift), else the radius over its distance times the pixels
+// one unit measures at distance 1. A plain look at the cut's numbers: any thread may ask.
+float Effects::PixelsOf(Vec3 at, float radius, float margin) const {
+  const float reach = radius + margin;
+  for (const Vec4& p : cut.planes)
+    if (p.x * at.x + p.y * at.y + p.z * at.z + p.w < -reach) return 0.0f;
+  return radius * cut.pixelsPerUnit / std::max(Length(at - cut.eye), 1.0f);
+}
+
 // [gpudrive] One effect's place worked out on the pool, as the loop in Update would work it out (see Probe): `e` is the
 // effect's own, nothing else of it is touched but the emitter it plays (its position and whether it is hidden). Nothing here
 // writes what another effect reads. Left undone (the loop does it): an effect on a thing in no list (it asks the world where
@@ -926,6 +944,20 @@ void Effects::PlaceOne(const Frame& frame, Effect& e, Probe* out) const {
         if (riding && (!drawnMayAt || drawnMayAt(blueprint, *unit, e.model))) return;
         const Vec3 unitPosition = V(unit->position);
         const Quat unitOrientation = Q(unit->orientation);
+        if (cut.on && Cuttable(e)) {  // [gpudrive3] (small, far or off the picture: not placed; see Cut)
+          // the unit's size (its model's bounds, half the diagonal) and what the effect adds: an emitter's particles a couple of
+          // units, an engine's beam as long as it is; where the model is not known yet, a medium unit's
+          float radius = 3.0f;
+          if (e.model && e.model->ok) radius = 0.5f * Length((e.model->boundsMax - e.model->boundsMin) * e.model->scale);
+          const float reach = emitter ? 2.0f : std::clamp(e.beamLength > -1e29f ? std::fabs(e.beamLength) : 4.0f, 2.0f, 30.0f);
+          pr.pixels = PixelsOf(unitPosition, radius + reach, (unit->layer & 0x10) ? cut.margin : cut.marginGround);
+          if (pr.pixels <= sizeLine_) {  // (0 is off the picture; the line is above 0 only while the count is over the budget)
+            if (emitter) particles_->HideAt(pr.place, true);  // (its particles already out live on)
+            pr.cut = pr.done = true;
+            *out = pr;
+            return;
+          }
+        }
         p = unitPosition;
         q = unitOrientation;
         if (e.bone >= 0) BonePlace(frame, *unit, e.model, e.bone, unitPosition, unitOrientation, &p, &q);
@@ -950,6 +982,13 @@ void Effects::PlaceOne(const Frame& frame, Effect& e, Probe* out) const {
   pr.done = true;
   pr.here = here;
   pr.hidden = hidden;
+  // [gpudrive3] (Cut on) a trail's move is its own work and touches no other trail (Ribbons::MoveTrail finds its trail by its
+  // number, read-only, and appends to that trail alone), so with a battle's tens of thousands of them it is done here, where
+  // the loop would do the same at the same place: `if (!hidden) MoveTrail(e.handle, e.position)`
+  if (cut.on && e.kind == Kind::Trail && !hidden) {
+    ribbons_->MoveTrail(e.handle, e.position);
+    pr.moved = true;
+  }
   *out = pr;
 }
 
@@ -1072,6 +1111,9 @@ void Effects::Update(double tick, const Frame& frame) {
       }
       printf("render: effects: %zu live (%zu emitters, %zu trails, %zu beams), %zu attached, %zu of them on units; %zu projectiles, %zu entities, %zu units\n",
              effects_.size(), emitters, trails, beams, attached, onUnits, frame.projectiles.size(), frame.entities.size(), frame.units.size());
+      if (cut.on)  // [gpudrive3]
+        printf("render: effects budget (the frame before): %d on the picture of the ones that may be cut, %d cut off the picture or by the line of the one before, %d cut by the budget of %d, %d kept in full (size line %.3f pixels); ribbons laid: %d trails (%d left out), %d beams (%d left out)\n",
+               cutOnPicture, cutSmall, cutOver, cut.budget, cutKept, sizeLine_, ribbons_->laidTrails, ribbons_->cutTrails, ribbons_->laidBeams, ribbons_->cutBeams);
     }
   }
   // [gpudrive] the effects in the order the loop takes them, their places worked out on the pool (PlaceOnPool); what is left to
@@ -1085,10 +1127,40 @@ void Effects::Update(double tick, const Frame& frame) {
   if (parts) CpuTimes::Part("effects: placed on the pool");
   PlaceOnPool(frame);
   if (parts) CpuTimes::Part("effects: each effect placed");
+  // [gpudrive3] (Cut) of what the pool did not cut for its size, the `budget` largest on the screen stay, the rest are cut below:
+  // the pixel size of the budget's last one is the line (what is at or under it goes)
+  float overLine = -1;
+  cutSmall = cutOver = cutKept = cutOnPicture = 0;
+  if (!cut.on) sizeLine_ = 0;
+  if (cut.on) {
+    // (the ones on the picture, those the line of the frame before cut included: they have their size too)
+    cutPixels_.clear();
+    for (const Probe& pr : probes_)
+      if (pr.pixels > 0) cutPixels_.push_back(pr.pixels);
+    cutOnPicture = static_cast<int>(cutPixels_.size());
+    float line = 0;
+    if (cut.budget > 0 && cutPixels_.size() > static_cast<size_t>(cut.budget)) {
+      std::nth_element(cutPixels_.begin(), cutPixels_.begin() + cut.budget, cutPixels_.end(), std::greater<float>());
+      overLine = line = cutPixels_[static_cast<size_t>(cut.budget)];
+    }
+    sizeLine_ = line;  // (the next frame's PlaceOne cuts by it: 0 while the count is under the budget)
+  }
   static const bool checkPlaces = std::getenv("MOHO64UI_CHECK_EFFECT_PLACES") != nullptr;
   for (size_t at = 0; at < placed_.size(); ++at) {
     Effect& e = *placed_[at];
     const Probe& pr = probes_[at];
+    if (cut.on && (pr.cut || pr.pixels >= 0)) {  // [gpudrive3] (Cut: this one hangs on a unit and may be cut)
+      if (pr.cut) {
+        ++cutSmall;
+        continue;
+      }
+      if (pr.pixels <= overLine) {
+        if (e.kind == Kind::Emitter) particles_->HideAt(pr.place, true);
+        ++cutOver;
+        continue;
+      }
+      ++cutKept;
+    }
     bool here = false;  // is what it hangs on in this frame
     if (pr.done) {
       here = pr.here;  // (e.position and the emitter's are set)
@@ -1158,7 +1230,7 @@ void Effects::Update(double tick, const Frame& frame) {
       }
       case Kind::Trail:
         if (TrailsMeasuredForTests()) NoteTrailFrameForTests(e.handle, here, hidden);  // [trails] (tests)
-        if (!hidden) ribbons_->MoveTrail(e.handle, e.position);
+        if (!hidden && !pr.moved) ribbons_->MoveTrail(e.handle, e.position);
         if (here && !hidden && shotLight > 0) {  // (a glowing trail's head lights as a glow does)
           auto shot = projectileAt_.find(e.entity);
           if (shot != projectileAt_.end()) {

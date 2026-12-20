@@ -114,6 +114,11 @@ void WorldLooks(render::World& w, const LookSettings& looks, bool photoLook) {
   w.lampsTeamColour = looks.lampsTeamColour;  // (Unit Glow Colour: team or faction, render 1fd45da)
   w.headLampColour = std::min(2, std::max(0, looks.headLampColour));  // (Head Lamp Colour: white, faction, team; render e4a967c1)
   w.gpuDriven = looks.gpuDriven, w.cardScenery = looks.gpuDriven ? 2 : 0;  // [gpudrive] (GPU-driven rendering: the card's paths, the scenery always on it; off: the processor's)
+  w.fxBudget = looks.gpuDriven, w.fxBudgetSize = looks.fxBudget;  // [gpudrive3] (and the effects' budget and cut; Off: nothing cut)
+  {  // [maplight] (the modern look starts from the map's own light: render/map_light.h; MOHO64UI_NO_MAP_LIGHT=1 for the checks: as before)
+    static const bool noMapLight = std::getenv("MOHO64UI_NO_MAP_LIGHT") != nullptr;
+    w.mapLight = !noMapLight;
+  }
   w.heat.softScorch = looks.softScorch;        // (Scorch Glow: soft or bright, render 5d77cf6)
   // (the renderer's looks from the big test, each with the earlier look as Off: LookSettings)
   w.water.ocean.glitter = looks.oceanGlitter ? 1 : 0;  // (Ocean Glitter)

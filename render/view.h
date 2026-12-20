@@ -702,10 +702,15 @@ float3 BeyondGrey(float3 c) {
   if (skyExtra.w > 0.5) return c;  // (cinecam: a cinematic camera's far distance is the horizon's own haze, World::Begin)
   return dot(c, float3(0.3, 0.6, 0.1)) * float3(0.50, 0.52, 0.55);
 }
+// [maplight] What the modern look multiplies the sky's light and the fill by, to carry the map's own light in (map_light.h):
+// the constants' sunAmbience holds that factor minus one in the modern look (the modern look never reads it as the map's
+// ambience); in the original look the factor is 1.
+float3 MapAmbient() { return look > 0.5 ? max(1 + sunAmbience, 0) : float3(1, 1, 1); }
 // What of it reaches a surface that faces that way, from all sides.
-float3 SkyAmbient(float3 n) {
+float3 SkyAmbientPlain(float3 n) {  // [maplight] (the air's and the haze's own light: not lifted by the map's ambience)
   return lerp(skyHorizon.rgb * 0.3, skyZenith.rgb * 0.8 + skyHorizon.rgb * 0.2, saturate(n.y * 0.5 + 0.5));
 }
+float3 SkyAmbient(float3 n) { return SkyAmbientPlain(n) * MapAmbient(); }
 // (sky) The far sea (the view's beyondSea; 2026-10-20, of the strategic view's far edges: "have it be the map
 // instead ... vs white bars"): along `d` (unit length, down), where the line of sight meets the sea past the world beyond
 // the edge, the sea as the map's deep water looks (water.cpp's modern water: its own deep navy in the light that falls on
@@ -724,7 +729,7 @@ float3 BeyondSea(float3 d, float3 haze) {
   float3 p = cameraPosition + d * t;
   float shadow = CloudShadow(p);
   float3 sunLight = pow(max(sunColor, 0), 2.2) * (lightMultiplier * modern.x);
-  float3 sea = float3(0.001, 0.019, 0.058) * (SkyAmbient(float3(0, 1, 0)) + sunLight * (saturate(sunDirection.y) * 0.6 * shadow)) * 0.6;
+  float3 sea = float3(0.001, 0.019, 0.058) * (SkyAmbientPlain(float3(0, 1, 0)) + sunLight * (saturate(sunDirection.y) * 0.6 * shadow)) * 0.6;
   float3 R = normalize(float3(d.x, max(-d.y, 0.02), d.z));
   sea = lerp(sea, ComputedSky(R), 0.02 + 0.98 * pow(1 - saturate(-d.y), 5));
   [branch] if (cloudDrift.x > 0.5) sea *= 1 - cloudDrift.w * saturate((1 - shadow) / max(cloudDrift.y, 1e-3));

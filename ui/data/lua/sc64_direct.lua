@@ -71,6 +71,46 @@ local function Differs(a, b, plain)  -- (plain: without the detail of which arch
 end
 DiffersForTests = Differs  -- (ui/tests/ident_sources.lua: the host's line for a player whose game code differs)
 
+-- (PR-152) what to do about a difference in the game's own archives, in English and Russian, 'long' | 'short' | 'tiny'
+-- (identity_diff.lua's Hint); nil unless the game code differs and the difference is in gamedata archives
+local function HintFor(a, b, size)
+    if not a or not b or a.code == b.code then return nil end
+    local ok, hint = pcall(function() return import('/moho64ui/lua/identity_diff.lua').Hint(a, b, size) end)
+    if ok then return hint end
+    return nil
+end
+HintForTests = HintFor  -- (ui/tests/ident_hint.lua)
+
+-- (the launcher's line for a cancelled start holds 300 characters, for all the problems together. Each level says less than
+-- the one before: which archive differs (PR-81) and what to do about it (PR-152: long, short, tiny), then neither. Fit sends
+-- the first level that fits; the game's log keeps the long hint of every player.)
+local kLevels = {
+    { detail = true, hint = 'long' }, { detail = true, hint = 'short' }, { detail = false, hint = 'short' },
+    { detail = false, hint = 'tiny' }, { detail = false, hint = false },
+}
+local kLineChars = 290
+local function Chars(text)  -- (UTF-8 continuation bytes are not characters)
+    local _, marks = string.gsub(text, "[\128-\191]", "")
+    return string.len(text) - marks
+end
+-- what the host says of one player whose game differs from its own, or nil
+local function Sentence(name, a, b, level)
+    local differs = Differs(a, b, not level.detail)
+    if not differs then return nil end
+    local hint = level.hint and HintFor(a, b, level.hint)
+    return name .. "'s game differs from the host's: " .. differs .. ". " .. (hint or "Everyone needs the same version.")
+end
+-- build(level) -> the list of problems at that level; the first level whose text fits (the last one when none does)
+local function Fit(build)
+    local problems
+    for _, level in kLevels do
+        problems = build(level)
+        if Chars(table.concat(problems, " ")) <= kLineChars then break end
+    end
+    return problems
+end
+SentenceForTests, FitForTests = Sentence, Fit  -- (ui/tests/ident_hint.lua)
+
 -- this copy's map and mods for a setup: { scenario, map, mods = { [uid] = id } }
 local function ContentFor(config)
     local options = config and config.GameOptions or {}
@@ -195,16 +235,14 @@ local function HostThread()
             Status("Waiting for " .. table.concat(waiting, ", ") .. " to connect")
         else
             local mine = ContentFor(S.config)
-            -- (plain: without the detail of which archive differs: the launcher's line for a cancelled start holds 300 characters,
-            -- so with several players' problems the detail goes first, then the rest as before. PR-81)
-            local function Build(plain)
+            local function Build(level)
                 local problems = {}
                 if mine.map == "none" then table.insert(problems, "The host doesn't have this map.") end
                 for id, name in others do
                     local p = S.peers[id]
-                    local differs = Differs(Mine(), p.identity, plain)
-                    if differs then
-                        table.insert(problems, name .. "'s game differs from the host's: " .. differs .. ". Everyone needs the same version.")
+                    local said = Sentence(name, Mine(), p.identity, level)
+                    if said then
+                        table.insert(problems, said)
                     elseif not p.content or p.content.scenario ~= mine.scenario then
                         table.insert(problems, name .. "'s game didn't check this map.")
                     else
@@ -225,10 +263,12 @@ local function HostThread()
                 end
                 return problems
             end
-            local problems = Build(false)
-            local text = table.concat(problems, " ")
-            local _, marks = string.gsub(text, "[\128-\191]", "")  -- (UTF-8 continuation bytes: not characters)
-            if string.len(text) - marks > 290 then problems = Build(true) end
+            local problems = Fit(Build)
+            for id, name in others do  -- (the log keeps the whole hint, whichever level was sent)
+                local p = S.peers[id]
+                local hint = p and HintFor(Mine(), p.identity, 'long')
+                if hint then LOG("SupCom 64 online: what to do about " .. name .. "'s game: " .. hint) end
+            end
             if table.getn(problems) > 0 then
                 Problem(table.concat(problems, " "))
                 return

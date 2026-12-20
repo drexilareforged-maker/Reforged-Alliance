@@ -748,6 +748,8 @@
 //           trees and rocks for the camera's pass and the sun's cascades. [step2b] By default only where it pays (World::
 //           cardScenery 1: by the props in view, MeshRenderer::cardByNeed); --card-scenery: every frame (to measure);
 //           --no-card-scenery: never (the processor picks it, as at first). The same picture in all three.
+// --fx-budget  [gpudrive3] the GPU-driven switch's effects budget and cut (World::fxBudget, effects.h Effects::Cut, ribbons.h): off in
+//           the viewer unless asked, so that its pictures stay as they were; --fx-budget-size <n> the budget (4000).
 // --jobs-awake <us>  [mcrec] how long the jobs pool's workers wait awake for the next job before they sleep (Jobs::
 //           awakeMicroseconds; 0, the default: they sleep at once, as before), to measure it
 // --no-ground-changes  the ground stays as the map file has it where the game lays it flat under structures (to compare)
@@ -1089,6 +1091,7 @@ struct Options {
   bool groundChanges = true;            // --no-ground-changes
   bool storedNormals = false;           // --stored-normals [terraform]
   bool bloom = true;                    // --no-bloom
+  bool mapLight = true;                 // --no-map-light ([maplight]: the map's own light in the modern look, map_light.h)
   bool vulkan = false;                  // --vulkan
   bool fxc = false;                     // --fxc
   bool noRayTracing = false;            // [gtx1080] --no-ray-tracing
@@ -1106,6 +1109,8 @@ struct Options {
   int shadowMask = 0;                   // [shadowmask] --shadow-mask (2: check)
   float shadowMaskSmooth = -1;          // [shadowmask] --shadow-mask-smooth (-1: SunMask's own)
   bool shadowMaskShare = false;         // [shadowmask] --shadow-mask-share
+  bool fxBudget = false;                // [gpudrive3] --fx-budget
+  int fxBudgetSize = 4000;              // [gpudrive3] --fx-budget-size
   bool contactShadows = false;          // --contact-shadows
   int halfOcclusion = -1;               // --ao-half 1, --no-ao-half 0 [step2b] (-1: World's own)
   bool skyTables = false;               // --sky-tables
@@ -1715,10 +1720,12 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--ray-refit") o->rayRefit = 1;
     else if (a == "--no-ray-refit") o->rayRefit = 0;
     else if (a == "--card-scenery") o->cardScenery = 2;  // [gpuscenery]
+    else if (a == "--fx-budget") o->fxBudget = true;     // [gpudrive3]
     else if (a == "--no-card-scenery") o->cardScenery = 0;  // [step2b]
     else if (a == "--no-ground-changes") o->groundChanges = false;
     else if (a == "--stored-normals") o->storedNormals = true;  // [terraform]
     else if (a == "--no-bloom") o->bloom = false;
+    else if (a == "--no-map-light") o->mapLight = false;  // [maplight]
     else if (a == "--no-frame") o->frame = false;
     else if (a == "--no-beyond-haze") o->beyondHaze = false;
     else if (a == "--fog-old") o->fogOld = true;  // [weather]
@@ -2076,6 +2083,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--shadow-fit-margin") o->shadowFitMargin = std::max(0.0f, static_cast<float>(atof(v)));  // [shadowtri]
     else if (a == "--shadow-mask-smooth") o->shadowMaskSmooth = static_cast<float>(atof(v));  // [shadowmask]
     else if (a == "--shadow-keep") o->shadowKeep = std::max(0, atoi(v));  // [cardcost]
+    else if (a == "--fx-budget-size") o->fxBudgetSize = std::max(0, atoi(v));  // [gpudrive3]
     else if (a == "--record-threads") o->recordThreads = std::max(atoi(v), 0);  // [mcrec]
     else if (a == "--jobs-awake") o->jobsAwake = std::max(atoi(v), 0);  // [mcrec]
     else if (a == "--texture-detail") o->textureDetail = std::clamp(atoi(v), 0, 2);
@@ -2862,6 +2870,7 @@ int main(int argc, char** argv) {
     wo.verbose = opt.debug;
     world.textures.detail = opt.textureDetail;
     world.bloom = opt.bloom;
+    world.mapLight = opt.mapLight;  // [maplight]
     world.mapSurround = opt.surround;  // [surahead] (before the map opens: its surround is read ahead beside the load)
     world.surroundAhead = opt.surroundAhead;
     // [mirrorfine] [edgesea] (built into the water's pipelines, made as the map opens: Water::KeepVariants)
@@ -3220,6 +3229,7 @@ int main(int argc, char** argv) {
   if (opt.shadowKeep >= 0) world.shadowKeep = opt.shadowKeep;
   if (opt.shadowZoomSmooth) world.shadowZoomSteps = false;  // [shadowstep]
   world.meshes.recordThreads = opt.recordThreads;  // [mcrec]
+  world.fxBudget = opt.fxBudget, world.fxBudgetSize = opt.fxBudgetSize;  // [gpudrive3]
   if (opt.cardScenery >= 0) world.cardScenery = opt.cardScenery;  // [gpuscenery] [step2b] (World passes it on each frame)
   if (opt.jobsAwake >= 0) Jobs::awakeMicroseconds = opt.jobsAwake;
   world.frame = opt.frame;

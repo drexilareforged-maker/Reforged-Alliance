@@ -352,7 +352,25 @@ const Exhausts::Look& Exhausts::LookOf(const std::string& blueprint, const std::
   return look;
 }
 
+// [gpudrive3] (quick) the answers kept by the blueprint's path and the faction as asked; the looks are never forgotten (looks_ is
+// node by node), so the address stays good.
+Exhausts::Quick& Exhausts::QuickOf(const std::string& blueprint, const std::string& faction, bool remastered) {
+  std::string key = blueprint;
+  key += '\n';
+  key += faction;
+  Quick& q = quick_[remastered ? 1 : 0][key];
+  if (!q.look) q.look = &LookOf(blueprint, faction, remastered);
+  return q;
+}
+
 bool Exhausts::Takes(const std::string& blueprint, const std::string& faction, bool remastered) {
+  if (!quick) return TakesNow(blueprint, faction, remastered);
+  Quick& q = QuickOf(blueprint, faction, remastered);
+  if (q.takes < 0) q.takes = TakesNow(blueprint, faction, remastered) ? 1 : 0;
+  return q.takes == 1;
+}
+
+bool Exhausts::TakesNow(const std::string& blueprint, const std::string& faction, bool remastered) {
   const Look& look = LookOf(blueprint, faction, remastered);
   if (!look.ok || look.exhaust == 0) return false;
   if (look.exhaust == 1) return true;
@@ -368,7 +386,7 @@ bool Exhausts::Takes(const std::string& blueprint, const std::string& faction, b
 void Exhausts::Add(uint64_t key, const std::string& blueprint, const std::string& faction, bool remastered, Vec3 start, Vec3 forward, float length,
                    float thickness, Vec3 origin) {
   if (!on_ || (drives_.size() >= kMostDrives * 2 && !drives_.count(key))) return;  // (a flood of new ones: those kept go on)
-  const Look& look = LookOf(blueprint, faction, remastered);
+  const Look& look = quick ? *QuickOf(blueprint, faction, remastered).look : LookOf(blueprint, faction, remastered);  // [gpudrive3]
   const float beam = length > -1e29f ? length : look.length;
   const float target = std::fabs(beam) * look.lengthScale;
   // [thinbeam] a thin drive stays a thin beam (2026-11-01, via visuals: the Cyclone's "wide soft cone" against the

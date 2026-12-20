@@ -211,14 +211,14 @@ float4 NormalDecalModern(float4 c, float4 options, float4 shape, float3 world) {
   float buried = NormalDecalBuried(options);
   [branch] if (buried > 0) tilted = normalize(lerp(tilted, ground, MarkSnowLying(world, ground, weather.y * (-1 - options.y)) * buried * 0.9));
   float3 sun = ToLinear(sunColor) * (lightMultiplier * modern.x * SunShadow(world, ground) * CloudShadow(world));
-  float3 fill = ToLinear(shadowFill) * 0.5;
+  float3 fill = ToLinear(shadowFill) * 0.5 * MapAmbient();  // [maplight]
   float3 skyFlat, skyTilted;
   [branch] if (skyZenith.w > 0.5) {  // the computed sky (sky.h)
     skyFlat = SkyAmbient(ground);
     skyTilted = SkyAmbient(tilted);
   } else {
-    skyFlat = ToLinear(environmentSky.SampleLevel(samplerLinear, ground, 8).rgb);
-    skyTilted = ToLinear(environmentSky.SampleLevel(samplerLinear, tilted, 8).rgb);
+    skyFlat = ToLinear(environmentSky.SampleLevel(samplerLinear, ground, 8).rgb) * MapAmbient();  // [maplight]
+    skyTilted = ToLinear(environmentSky.SampleLevel(samplerLinear, tilted, 8).rgb) * MapAmbient();
   }
   float3 before = sun * saturate(dot(sunDirection, ground)) + (skyFlat + fill) * modern.y;
   float3 after = sun * saturate(dot(sunDirection, tilted)) + (skyTilted + fill) * modern.y;

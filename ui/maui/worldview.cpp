@@ -3355,6 +3355,20 @@ void AdvanceCamera(lua_State* L, Camera* c, float seconds) {
     if (KeyIsDown(L, kKeyInsert)) SpinCamera(L, c, turn, 0, r.x1 - r.x0);
     else if (KeyIsDown(L, kKeyDelete)) SpinCamera(L, c, -turn, 0, r.x1 - r.x0);
   }
+  // [wishes2, PR-69] The keys the player bound to Move Camera Up / Down / Left / Right (Key Bindings), held: the view moves
+  // as the arrow keys move it (the same speed, ui_KeyboardPanSpeed; no Ctrl multiplier here: a Ctrl-held key is another
+  // binding's), over the same ground. Not while the photo mode is open, a control has the focus or the view's commands
+  // are not this view's.
+  if (v && v->globalCameraCommands && !v->inputLocked && !UserState::From(L)->photoMode.open) {
+    int kx = 0, ky = 0;
+    CameraMoveKeys(L, &kx, &ky);
+    if (kx != 0 || ky != 0) {
+      const float rate = CameraKeys().panSpeed * kPanFramesPerSecond * seconds;
+      Rect r;
+      v->GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
+      PanCamera(L, c, kx * rate, ky * rate, r.x1 - r.x0);
+    }
+  }
   // Space let go while the mouse stands still: the turn swings back, unless cam_Free (CUIWorldView::Frame 0x8711fa).
   if (v && v->spinning_ && !KeyIsDown(L, kKeySpace)) {
     v->spinning_ = false;

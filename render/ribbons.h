@@ -13,6 +13,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "gfx.h"
@@ -102,6 +103,15 @@ class Ribbons {
   // window's pixel, as the window shows it); 1 in the game's frames.
   float pixelScale = 1;
   int drawnBands = 0; // beams and trails in the last Draw
+  // [gpudrive3] The budget and the cut of what is laid (World::fxBudget, set each frame; render only): a beam or a trail that is
+  // outside the view is not laid (always: nobody sees it); and only while the beams and trails left are more than `cutBudget`,
+  // the smallest on the screen (a beam's extent, a trail's half the way it has gone, over the distance) are left out, as many as
+  // are over, so what a scene under the budget shows is all laid. The trails go on being moved and dying as they were: only what
+  // is laid for drawing is left out. Off (the default): all laid, as before.
+  bool cutOn = false;
+  int cutBudget = 12000;     // beams and trails laid in full for a view (0: no limit)
+  int laidTrails = 0, cutTrails = 0;  // in the last view laid: the trails laid, the trails left out
+  int laidBeams = 0, cutBeams = 0;    // ... and the beams
 
  private:
   struct Kind {  // a beam or trail blueprint
@@ -163,7 +173,10 @@ class Ribbons {
   gfx::Pipeline mirrorPipelines_[3];
   gfx::Buffer mirrorBuffer_;
   bool mirrorTried_ = false, mirrorMade_ = false;
-  void Lay(const View& view);  // (the bands of Draw, laid for that view's eye)
+  void Lay(const View& view, int budget);  // (the bands of Draw, laid for that view's eye; `budget`: the trails' cap if the cut is on)
+  void PrepareCut(const View& view, int budget);  // [gpudrive3] (Lay's: which beams and trails are left out)
+  std::vector<uint8_t> beamCut_, trailCut_;       // [gpudrive3] (PrepareCut's answer, by place in beams_ and trails_)
+  std::vector<std::pair<float, uint32_t>> cutNear_;
   std::unordered_map<std::string, std::unique_ptr<Kind>> kinds_;
   std::unordered_map<std::string, bool> factionFiles_;  // "<path>|remastered|<faction>" -> has the faction its own file
   // [zoomhitch] Blueprint's answers by the path as asked and the faction, for each look (the game's files, the remastered):

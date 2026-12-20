@@ -332,6 +332,7 @@ const std::vector<const char*>& ConsoleNames() {
         "remaster_water_mirror", "remaster_wrecks_once_seen", "remaster_allies_pause_marks", "remaster_head_lamp_colour",
         "remaster_wreck_poses", "remaster_land_mirror", "remaster_contrail_vapour", "remaster_outside_shadows",
         "remaster_gpu_driven",  // ([gpudrive] GPU-driven rendering)
+        "remaster_fx_budget",   // ([gpudrive3] its effects' budget)
         "remaster_birds", "remaster_grass",  // ([birdsgrass])
         "remaster_safe_graphics",  // ([gpuamd] Safe Graphics)
         "remaster_ray_tracing_own",  // ([gpuamd2] the player's own Ray Tracing on an AMD card)
@@ -466,6 +467,9 @@ int l_LooksForTests(lua_State* L) {
   lua_rawset(L, -3);
   lua_pushstring(L, "gpuDriven");  // [gpudrive]
   lua_pushboolean(L, looks.gpuDriven);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "fxBudget");  // [gpudrive3]
+  lua_pushnumber(L, looks.fxBudget);
   lua_rawset(L, -3);
   lua_pushstring(L, "shieldBend");
   lua_pushnumber(L, looks.shieldBend);
@@ -785,6 +789,30 @@ void KeyMapKeyUp(lua_State* L, int vk) {
 void KeyMapAllKeysUp(lua_State* L) {
   const std::vector<int> held(Map(L).down.begin(), Map(L).down.end());
   for (int vk : held) KeyMapKeyUp(L, vk);
+}
+
+// [wishes2, PR-69] see keymap.h. The held keys are looked up as bindings (the key with the modifiers held), so the cost is
+// a few lookups a frame while some key is down, nothing otherwise.
+void CameraMoveKeys(lua_State* L, int* dx, int* dy) {
+  *dx = 0, *dy = 0;
+  KeyMap& map = Map(L);
+  if (map.down.empty() || map.actions.empty() || UserState::From(L)->ui().focus) return;
+  const uint32_t mods = (KeyIsDown(L, 306) ? kShift : 0) | (KeyIsDown(L, 308) ? kCtrl : 0) | (KeyIsDown(L, 309) ? kAlt : 0);
+  for (int vk : map.down) {
+    auto it = map.actions.find(static_cast<uint32_t>(vk) | mods);
+    if (it == map.actions.end() || !IsActionOf(it->second, "REMASTER_CAMERA_MOVE")) continue;
+    const std::string& action = it->second;  // ("remaster_camera_move up": the way is the second word)
+    const size_t a = action.find_first_not_of(" \t"), b = a == std::string::npos ? a : action.find_first_of(" \t", a);
+    const size_t c = b == std::string::npos ? b : action.find_first_not_of(" \t", b);
+    const size_t e = c == std::string::npos ? c : action.find_first_of(" \t", c);
+    const std::string way = c == std::string::npos ? std::string() : Upper(action.substr(c, e == std::string::npos ? std::string::npos : e - c));
+    if (way == "LEFT") *dx += 1;
+    else if (way == "RIGHT") *dx -= 1;
+    else if (way == "UP") *dy += 1;
+    else if (way == "DOWN") *dy -= 1;
+  }
+  *dx = std::max(-1, std::min(1, *dx));
+  *dy = std::max(-1, std::min(1, *dy));
 }
 
 // The life bars over units. In the original UI_RenderUnitBars is a console variable: the game's
@@ -1473,6 +1501,9 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     return;
   }
   if (RangeConsoleCommand(L, Upper(name), rest)) return;  // range_RenderSelected and the range rings' others
+  // [wishes2, PR-69] Move Camera Up / Down / Left / Right (the key action "remaster_camera_move <way>"): the press itself does
+  // nothing here; the world view's frame moves the camera while the bound key is held (CameraMoveKeys).
+  if (Upper(name) == "REMASTER_CAMERA_MOVE") return;
   if (Upper(name) == "REMASTER_STATS") {  // the performance statistics over the interface (StatsOverlay)
     const size_t a = rest.find_first_not_of(" \t");
     bool& on = Overlay().on;
@@ -1643,6 +1674,10 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     if (key == "REMASTER_EFFECTS") return void(value.empty() ? false : (looks.remasteredEffects = on));
     if (key == "REMASTER_EFFECTS_QUALITY") {
       if (!value.empty()) looks.effectsQuality = std::max(0.05f, std::min(1.0f, static_cast<float>(std::atof(value.c_str()))));
+      return;
+    }
+    if (key == "REMASTER_FX_BUDGET") {  // [gpudrive3]
+      if (!value.empty()) looks.fxBudget = std::max(0, std::min(1000000, std::atoi(value.c_str())));
       return;
     }
     if (key == "REMASTER_TRACERS") return void(value.empty() ? false : (looks.tracers = on));

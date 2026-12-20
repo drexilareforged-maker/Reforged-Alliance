@@ -232,7 +232,7 @@ float3 RayLitAt(float3 p, float3 n, float3 albedo, uint seed, uint mostLights) {
     float3 gathered = BounceAt(p, n, inside);
     around = lerp(around, gathered / max(modern.y, 1e-4), inside);
   }
-  float3 fill = RayLinear(shadowFill) * 0.5;
+  float3 fill = RayLinear(shadowFill) * 0.5 * MapAmbient();  // [maplight]
   return albedo * (RaySunLight() * (saturate(dot(n, sunDirection)) * RaySunLit(p, n, seed)) + (around + fill) * modern.y +
                    RaySmallLights(p, n, mostLights));
 }

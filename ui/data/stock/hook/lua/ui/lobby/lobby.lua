@@ -328,6 +328,25 @@ do
         return table.concat(parts, " and ")
     end
 
+    -- (PR-152) what to do about a difference in the game's archives (an extra or changed one in gamedata), in English then
+    -- Russian, or nil: identity_diff.lua's Hint, long form (the chat has room)
+    function V.Hint(a, b)
+        if not a or not b or a.code == b.code then return nil end
+        local ok, hint = pcall(function() return import('/moho64ui/lua/identity_diff.lua').Hint(a, b, 'long') end)
+        if ok then return hint end
+        return nil
+    end
+    -- one line for each other player whose game differs that way
+    function V.LaunchHints()
+        local out = {}
+        if not Mine() then return out end
+        for _, peer in pairs(V.peers) do
+            local hint = peer.identity and V.Hint(Mine(), peer.identity)
+            if hint then table.insert(out, tostring(peer.name) .. ": " .. hint) end
+        end
+        return out
+    end
+
     -- this copy's map and mods for the game set up: { scenario, map, mods = { [uid] = id } }
     function V.ContentFor(info)
         local options = info and info.GameOptions or {}
@@ -390,10 +409,12 @@ do
                 LOG("SupCom 64 lobby: " .. name .. "'s game is the same version as ours")
                 return
             end
+            local hint = V.Hint(Mine(), data.Identity)
             Say(name .. " has a different version of the game (" .. differs .. " differ). You can't play together until both have the same version.")
+            if hint then Say(hint) end
             if comm and not comm:IsHost() and sender == V.hostID then
                 Box("The host, " .. name .. ", has a different version of the game (" .. differs .. " differ).\n\n" ..
-                    "You can't play together until you both have the same version.")
+                    "You can't play together until you both have the same version." .. (hint and ("\n\n" .. hint) or ""))
             end
         end)
     end
@@ -467,8 +488,9 @@ do
         end
         local differs = Mine() and V.Differs(Mine(), host.identity)  -- (not made here: the host's check had ours, so it was)
         if differs then
+            local hint = V.Hint(Mine(), host.identity)
             return "The host started the game with a different version (" .. differs .. " differ), so this PC didn't join it.\n\n" ..
-                "You can't play together until you both have the same version."
+                "You can't play together until you both have the same version." .. (hint and ("\n\n" .. hint) or "")
         end
         return nil
     end
@@ -542,12 +564,40 @@ do
         if not ok then WARN("SupCom 64: the version check is left out: " .. tostring(why)) end
     end
 
+    -- [wishes2, PR-61] (Reforged only; the players' wish, "a skirmish without any AI", for testing a build or a map alone)
+    -- The original lobby refuses a game with one army unless the Victory Condition is Sandbox ("There must be more than one
+    -- player or team or the Victory Condition must be set to Sandbox"), and the simulation's own victory check would end a
+    -- lone army's game 15 seconds after it began (the one army left is "the winner"). So in a Reforged game that has one
+    -- human in one slot and nothing else, the host's Launch sets Victory to Sandbox first (the lobby's own SetGameOption,
+    -- so that the other players, if any come as observers, and the game's setup have it too) and says so in the chat.
+    -- A Vanilla game keeps the original's refusal. Two or more armies: nothing changes.
+    function V.SoloLaunch()
+        local info = Game()
+        local options = info and info.GameOptions
+        if type(options) ~= 'table' or options.ReforgedMode == 'vanilla' or options.Victory == 'sandbox' then return false end
+        local armies, humans = 0, 0
+        for _, p in pairs(info.PlayerOptions or {}) do
+            if type(p) == 'table' then
+                armies = armies + 1
+                if p.Human then humans = humans + 1 end
+            end
+        end
+        if armies ~= 1 or humans ~= 1 then return false end
+        if type(SetGameOption) ~= 'function' then return false end
+        SetGameOption('Victory', 'sandbox')
+        Say("No opponent is in this game, so its Victory Condition is set to Sandbox: nothing ends it. Add an AI or a player to play for a win.")
+        return true
+    end
+
     -- the host's launch: refused while LaunchProblems has something to say (each said in the chat)
     local SC64GameTryLaunch = Upvalue(CancelLaunch, 'TryLaunch')
     local function CheckedTryLaunch(skipNoObserversCheck)
+        local solo, soloWhy = pcall(V.SoloLaunch)
+        if not solo then WARN("SupCom 64: the lone army's launch: " .. tostring(soloWhy)) end
         local ok, problems = pcall(V.LaunchProblems)
         if ok and table.getn(problems) > 0 then
             for _, p in ipairs(problems) do Say(p) end
+            for _, h in ipairs(V.LaunchHints()) do Say(h) end
             return
         end
         if not ok then WARN("SupCom 64: the version check failed, the launch goes on: " .. tostring(problems)) end

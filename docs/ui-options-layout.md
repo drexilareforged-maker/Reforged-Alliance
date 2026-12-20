@@ -396,6 +396,18 @@ mask). It costs the card a little more time, so a player whose card is the limit
 turns it off. `World::gpuDriven` and `World::cardScenery` 2 / 0 through `WorldLooks` (`LookSettings::gpuDriven`). Text in
 English, and in Russian when the game's language is Russian.
 
+[gpudrive3] The same switch also turns on the effects' budget and cut for a big battle (`World::fxBudget`, set with `gpuDriven`;
+render only, the simulation is not touched; Off: none of it runs and the picture is as before, to the pixel). What hangs on a unit
+(an emitter, an engine's beam or plume) and lies outside the picture is not placed (`Effects::Cut`), always; and only while more
+than 4,000 of them are on the picture, the smallest on the screen go (smallest first, as many as the count is over, by the size
+line of the frame before and then by this frame's own), so a scene under the budget loses nothing it shows. Beams and trails that
+lie outside the view are not laid, always; and only while there are more than three times the budget of them (12,000) the smallest
+on the screen are left out until the count is under it (`Ribbons::cutOn`).
+The effects' mirror image in the water is made only while some of the map's water is in the picture (`World::WaterInView`) and,
+for beams and trails, only with what its own half-size picture shows. A normal game has fewer effects than the budget: only what is off
+the picture is cut. The player's own settings are not touched. The budget is the console variable `remaster_fx_budget <n>`
+(0: no limit; not in the options screen). Viewer: `--fx-budget`, `--fx-budget-size <n>` (off unless asked).
+
 **Head Lamp Colour** (`remaster_head_lamp_colour`, console `white|faction|team` or 0|1|2; Team by default). The
 renderer's request 78 for the tester, on the redone units' head lamps: "option for either or follow the color of your team
 color is best". White: as the units' files have the lamps (a flashlight's warm white); Faction: the faction's own

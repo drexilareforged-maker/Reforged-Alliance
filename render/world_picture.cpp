@@ -1916,6 +1916,7 @@ void WorldPicture::PrepareWorld(const Camera& camera, int width, int height, dou
   // [views] with views, view 0 at its own place's size (where it does not fill the window: drawn into a picture of its own),
   // and frame generation off while a split screen is on (its picture made between would smear across the views' line)
   m.viewsNow = !m.photoFrame && !m.world->photo && m.ViewsOn(width, height);
+  m.world->singleView = !m.viewsNow;  // [gpudrive3] (what one view cuts, another may show: the budget and cut run for one view only)
   m.playingNow = playing;
   m.viewsCounted = false;
   int beginWidth = width, beginHeight = height;

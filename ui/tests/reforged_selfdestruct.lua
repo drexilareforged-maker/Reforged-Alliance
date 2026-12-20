@@ -95,7 +95,8 @@ ForkThread(function()
 
     -- the key action and its key
     local actions = import('/lua/keymap/keymapper.lua').GetKeyActions()
-    check("the instant key's action is listed", actions['reforged_self_destruct_instant'] ~= nil, true)
+    -- ([wishes2, PR-66b] a Reforged-only key action: listed in Key Bindings in a Reforged game, not in a Vanilla one)
+    check("the instant key's action is listed (Reforged games only)", actions['reforged_self_destruct_instant'] ~= nil, not vanilla)
     check("with a description", import('/lua/keymap/keydescriptions.lua').keyDescriptions['reforged_self_destruct_instant'] ~= nil, true)
     if not vanilla then
         local HK = import('/moho64ui/reforged/hotkeys.lua')

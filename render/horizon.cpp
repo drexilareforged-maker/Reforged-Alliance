@@ -61,7 +61,7 @@ float HzPhase(float c, float g) {
 // haze has (view.h's AirColor: so that a bank in thick air is never darker than the air round it).
 float3 HzLitAir(float3 p, float3 ray, float g, float sunShare, float skyShare) {
   float3 sun = ToLinear(sunColor) * (lightMultiplier * modern.x);
-  float3 sky = lerp(SkyAmbient(float3(0, 1, 0)), SkyAmbient(float3(0, -1, 0)), 0.25) * modern.y * 0.35 + AirColor() * 0.6;
+  float3 sky = lerp(SkyAmbientPlain(float3(0, 1, 0)), SkyAmbientPlain(float3(0, -1, 0)), 0.25) * modern.y * 0.35 + AirColor() * 0.6;
   float scattered = 3.14159265 * HzPhase(dot(ray, sunDirection), g) + 0.15 * saturate(sunDirection.y * 3 + 0.1);
   return sun * (scattered * sunShare * CloudShadow(p)) + sky * skyShare;
 }

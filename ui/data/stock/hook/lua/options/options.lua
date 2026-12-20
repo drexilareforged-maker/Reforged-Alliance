@@ -398,8 +398,8 @@ local looks = {
         -- game's language is Russian (as the lobby's Survival options).
         title = GpuTr("GPU-Driven Rendering", "Отрисовка силами видеокарты"),
         key = 'remaster_gpu_driven',
-        tip = GpuTr("On: the graphics card does work the processor would otherwise do for the picture (it picks the trees and rocks in view, and works out the sun's shadow on the ground once a pixel), which leaves the processor more time for big battles. It costs the card a little more time each frame, so if your graphics card is the limit, turn the other graphics settings down or switch this off. Off: the processor does it all.",
-                    "Вкл.: видеокарта сама делает часть работы для картинки, которую иначе делал бы процессор (выбирает деревья и камни в кадре и считает тень солнца на земле для каждого пикселя), и у процессора остаётся больше времени на большие бои. Это немного увеличивает нагрузку на видеокарту, поэтому, если именно она ограничивает частоту кадров, снизьте остальные настройки графики или выключите этот пункт. Выкл.: всё делает процессор."),
+        tip = GpuTr("On: the graphics card does work the processor would otherwise do for the picture (it picks the trees and rocks in view, and works out the sun's shadow on the ground once a pixel), which leaves the processor more time for big battles. It also leaves out effects that are off the screen and the water reflections of effects when no water is in view; and only in a very big battle, with more effects than can be drawn quickly, it leaves out the smallest ones (the engine glow, smoke and trails of far-away or tiny aircraft and units). A normal game and everything near the camera are drawn in full. It costs the card a little more time each frame, so if your graphics card is the limit, turn the other graphics settings down or switch this off. Off: the processor does it all.",
+                    "Вкл.: видеокарта сама делает часть работы для картинки, которую иначе делал бы процессор (выбирает деревья и камни в кадре и считает тень солнца на земле для каждого пикселя), и у процессора остаётся больше времени на большие бои. Она также не рисует эффекты за пределами экрана и отражения эффектов в воде, когда воды в кадре нет; и только в очень большом бою, когда эффектов больше, чем можно быстро нарисовать, не рисует самые мелкие (свечение двигателей, дым и следы далёких или совсем маленьких самолётов и юнитов). Обычная игра и всё рядом с камерой рисуются полностью. Это немного увеличивает нагрузку на видеокарту, поэтому, если именно она ограничивает частоту кадров, снизьте остальные настройки графики или выключите этот пункт. Выкл.: всё делает процессор."),
         type = 'toggle',
         default = 1,
         set = Look("remaster_gpu_driven"),
@@ -1578,6 +1578,9 @@ do
         "Under the score panel: your own and your allies' mass and energy income, units, army value and kills (every army's for an observer and in a replay). Enemies show only their score, above."))
     table.insert(items, Toggle("Economy Panel", 'reforged_economy_panel',
         "Under the economy bar: your mass extractors by tier, how many are upgrading, and buttons that upgrade idle tech 1 or tech 2 extractors: one a click, five with Shift and a click, the nearest to your commander first, and only while your spare mass and energy can carry the upgrade."))
+    -- (PR-67, 2026-12-19: the economy panel's Upgrade T1 / Upgrade T2 buttons on their own: on by default, as they have been)
+    table.insert(items, Toggle("Extractor Upgrade Buttons", 'reforged_extractor_buttons',
+        "The Upgrade T1 and Upgrade T2 buttons of the Economy Panel: a click upgrades one idle extractor of that tier, Shift and a click five. Off: the panel only counts your extractors and no click upgrades them (an extractor still upgrades from the build menu and its hotbuild key)."))
     -- ([ui3] 2026-12-11, F-ui-062) the mass fabricator panel; not offered in a Vanilla game
     if not import('/moho64ui/reforged/mode.lua').Vanilla() then
         table.insert(items, Toggle("Fabricator Panel", 'reforged_fabricator_panel',
@@ -1608,7 +1611,7 @@ do
     if reforgedHotkeys then table.insert(items, {
         title = "Hotkey Preset",
         key = 'reforged_hotkeys',
-        tip = "Which keys build. Original: the game's own keys, no hotbuild. Community: the game's own keys as the community version of the game revised them (Alt-R reclaim labels, G spread orders), no hotbuild. Reforged (Alt): Alt and a letter builds (Alt-E an extractor). Reforged (single key): the letter alone builds while the selection can build something of its family (E an extractor, at a factory E an engineer), and gives its order otherwise; Alt and the letter always gives the order (Alt-E Reclaim). Hotbuild: the classic hotbuild keyboard (W factory, S extractor, F power, M upgrade...; at a factory the rows are tech 1, 2 and 3), Q Patrol, A Reclaim, Z Repeat build, Tab Pause, Esc Stop. Alternative hotbuild: the community's other hotbuild keyboard (Z factory, X extractor, C power, G point defense or the selected buildings' upgrade...; at a factory each letter a role, the highest tier first), W Move, R Attack, Q Reclaim, T Repair, Esc Stop, Tab Pause. Key Bindings (F1) shows every key and lets you put any of them on any key. Reforged games only: a Vanilla game keeps the game's own keys.",
+        tip = "Which keys build. Original: the game's own keys, no hotbuild. Community: the game's own keys as the community version of the game revised them (Alt-R reclaim labels, G spread orders), no hotbuild. Reforged (Alt): Alt and a letter builds (Alt-E an extractor). Reforged (single key): the letter alone builds while the selection can build something of its family (E an extractor, at a factory E an engineer), and gives its order otherwise; Alt and the letter always gives the order (Alt-E Reclaim). Hotbuild: the classic hotbuild keyboard (W factory, S extractor, F power, M upgrade...; at a factory the rows are tech 1, 2 and 3), Q Patrol, A Reclaim, Z Repeat build, Tab Pause, Esc Stop. Alternative hotbuild: the community's other hotbuild keyboard (Z factory, X extractor, C power, G point defense or the selected buildings' upgrade...; at a factory each letter a role, the highest tier first), W Move, R Attack, Q Reclaim, T Repair, Esc Stop, Tab Pause. Key Bindings (F1) shows every key and lets you put any of them on any key. Reforged games only: a Vanilla game keeps the game's own keys. WASD camera: Reforged (Alt) with W, A, S and D moving the camera (up, left, down, right) while held; the orders those keys had move: Attack to G, Stop to X, Dive to K, Zoom Out to J (each with its Shift twin).",
         type = 'toggle',
         default = 'alt',
         set = function(key, value, startup)
@@ -1626,6 +1629,8 @@ do
                 { text = "Hotbuild", key = 'hotbuild' },
                 -- ([Q3-ui2] 2026-12-11: the community's alternative hotbuild keyboard, /moho64ui/reforged/hotkeys.lua)
                 { text = "Alternative hotbuild", key = 'alternative' },
+                -- (PR-69, 2026-12-19: the camera on W A S D; the orders those keys had move: /moho64ui/reforged/hotkeys.lua)
+                { text = "WASD camera", key = 'wasd' },
             },
         },
     }) end

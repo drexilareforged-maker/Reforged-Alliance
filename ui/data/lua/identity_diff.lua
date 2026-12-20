@@ -84,3 +84,95 @@ function Detail(mine, theirs)
     if not c then return nil end
     return Say(c, kWords.en) .. " / " .. Say(c, kWords.ru)
 end
+
+-- [supcom-fork] (PR-152, 2026-12-19) What to do about it. A player whose game was refused for "the game code" is told
+-- which archive differs (Detail above) but not what to do. The cause seen in the field is a mod copied straight into the
+-- game's own gamedata folder: extra .scd files and a changed stock archive such as lua.scd. Hint(mine, theirs, size)
+-- gives a short fix in English then Russian ("en / ru"), or nil when there is nothing to say: no sources (an older game),
+-- the lists agree, or the difference is not in a gamedata archive (then nothing is claimed).
+--   an archive on one PC only ("extra" / "missing" in Detail): the PC that has it removes it from the game's gamedata folder;
+--   a stock archive with other contents ("differs"): the store's file check repairs it (Steam: Verify integrity of game
+--   files; GOG Galaxy: Verify / Repair); a mod's own archive that differs on both: removed, as above;
+--   an archive whose name has "cap" in it: Reforged's lobby has its own Unit cap option (the launcher's lobby, "Unit cap",
+--   125 to 8,000 per army; checked in launcher/ui/data.js 2026-12-19), said in every size.
+-- size: 'long' (the log and the lobby's chat), 'short', 'tiny' (what is left when the launcher's 300 characters are used up).
+
+local kStock = {  -- the archives the original game ships in gamedata (Steam), without the loc_*.scd of each language
+    ambience = true, editor = true, effects = true, env = true, lua = true, meshes = true, mods = true, mohodata = true,
+    moholua = true, objects = true, projectiles = true, props = true, schook = true, skins = true, textures = true, units = true,
+}
+
+local function Gamedata(name)  -- "gamedata/xyz.scd" -> "xyz" (lower case), or nil for anything else
+    local _, _, base = string.find(string.lower(tostring(name)), "^gamedata/([^/]+)%.scd$")
+    return base
+end
+
+local function IsStock(base)
+    return kStock[base] == true or string.find(base, "^loc_") ~= nil
+end
+
+local kHints = {
+    long = {
+        remove = {
+            en = "Fix: the PC that has the extra .scd files deletes them from the game's gamedata folder (a mod was copied into the game's folder).",
+            ru = "Что делать: на ПК, где есть лишние .scd, удалите их из папки gamedata игры (мод скопирован в папку игры).",
+        },
+        verify = {
+            en = "A changed game archive is repaired by the store's file check (Steam: Verify integrity of game files; GOG Galaxy: Verify / Repair).",
+            ru = "Изменённый архив игры чинит проверка файлов в магазине (Steam: «Проверить целостность файлов игры»; GOG Galaxy: Verify / Repair).",
+        },
+        cap = {
+            en = "Reforged has its own Unit cap option in the lobby, so the mod is not needed.",
+            ru = "В лобби Reforged есть свой параметр «Лимит юнитов», так что мод не нужен.",
+        },
+    },
+    short = {
+        remove = {
+            en = "Delete the mod's .scd files from the game's gamedata folder.",
+            ru = "Удалите .scd мода из папки gamedata игры.",
+        },
+        verify = {
+            en = "Changed archive: Verify integrity of game files (Steam/GOG).",
+            ru = "Изменённый архив: проверьте целостность файлов игры (Steam/GOG).",
+        },
+        cap = { en = "Reforged has a lobby Unit cap option.", ru = "В лобби Reforged есть «Лимит юнитов»." },
+    },
+    tiny = {
+        remove = { en = "Delete the mod's .scd from gamedata.", ru = "Удалите .scd мода из gamedata." },
+        verify = { en = "Verify game files (Steam/GOG).", ru = "Проверьте файлы игры (Steam/GOG)." },
+        cap = { en = "Reforged has a lobby Unit cap option.", ru = "В лобби Reforged есть «Лимит юнитов»." },
+    },
+}
+
+function Hint(mine, theirs, size)
+    local c = Compare(mine, theirs)
+    if not c then return nil end
+    local text = kHints[size or 'long']
+    if not text then return nil end
+    local remove, verify, cap = false, false, false
+    for _, kind in { 'extra', 'missing' } do
+        for _, name in c[kind] do
+            local base = Gamedata(name)
+            if base then
+                remove = true
+                if string.find(base, "cap", 1, true) then cap = true end
+            end
+        end
+    end
+    for _, name in c.differs do
+        local base = Gamedata(name)
+        if base then
+            if IsStock(base) then verify = true else remove = true end
+        end
+    end
+    if not remove and not verify then return nil end
+    local en, ru = {}, {}
+    local function Add(part)
+        table.insert(en, part.en)
+        table.insert(ru, part.ru)
+    end
+    if remove then Add(text.remove) end
+    if verify then Add(text.verify) end
+    if cap and remove and text.cap then Add(text.cap) end
+    return table.concat(en, " ") .. " / " .. table.concat(ru, " ")
+end

@@ -134,6 +134,6 @@ end
 -- tooltips and lobby options we added, which the game's own strings file cannot hold). Both modes (a text only; the game's own
 -- texts are still the game's). Other languages: nothing happens.
 do
-    local ok, why = pcall(function() import('/moho64ui/reforged/locru.lua').Install() end)
+    local ok, why = pcall(function() import('/moho64ui/reforged/locru.lua').Install({ valueTags = true }) end)
     if not ok then WARN("Reforged: Russian texts: " .. tostring(why)) end
 end

@@ -165,6 +165,7 @@ keyActions['reforged_repeat_build'] = {
 keyActions['reforged_self_destruct_instant'] = {
     action = 'UI_Lua import("/moho64ui/reforged/selfdestruct.lua").Instant()',
     category = 'orders',
+    reforgedOnly = true,
 }
 -- [cmd] (2026-12-11, task AQ item 4) The cap key and its queued twin: a ring of structures round the structure under
 -- the mouse (/moho64ui/reforged/ring.lua). No key at first: the player picks one in Key Bindings.
@@ -285,6 +286,17 @@ do
             }
         end
     end
+end
+-- [wishes2, PR-69] (2026-12-19) Move Camera Up / Down / Left / Right, on the keys the player picks (the WASD camera preset puts
+-- them on W A S D): the press runs the engine's `remaster_camera_move <way>`, which does nothing by itself; the world view moves
+-- the camera each frame while a key bound to it is held, as the arrow keys move it (they keep working). Under the game's own
+-- Camera heading. Reforged games only (`reforgedOnly`).
+for i, way in { 'up', 'down', 'left', 'right' } do
+    keyActions['reforged_camera_move_' .. way] = {
+        action = 'remaster_camera_move ' .. way,
+        category = 'camera',
+        reforgedOnly = true,
+    }
 end
 -- [Q3-ui2] (2026-12-11; ui.md F-ui-029, F-ui-031) the ability switches, dive all and surface all, pause all and unpause
 -- all, teleport and hard move (/moho64ui/reforged/unitkeys.lua, which lists them), under the game's own Orders heading.

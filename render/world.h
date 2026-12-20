@@ -451,6 +451,17 @@ class World {
   // always on the card (cardScenery 2) and the sun's shadow mask (shadowMask, when the soft shadows ask for it). Off: the processor's
   // paths alone (cardScenery 0, no mask). The viewer has it on.
   bool gpuDriven = true;
+  // [gpudrive3] What the GPU-driven switch does for a big battle (render only; the game's WorldLooks sets fxBudget with gpuDriven; the
+  // viewer has it off, --fx-budget [n] turns it on): the effects' budget and cut (Effects::Cut: what hangs on a unit and is small,
+  // off the picture is not placed, and while there are more than `fxBudgetSize` of them the smallest on the screen go until the count
+  // is under it), the beams and trails cut as they are laid (Ribbons::cutOn: those off the picture are not laid, and while there
+  // are more than three times `fxBudgetSize` the smallest go until the count is under it), and the effects' mirror image in the water only while water is in view (WaterInView) and,
+  // for beams and trails, only what its own picture shows. Near the camera and in a normal game nothing is cut: the picture is the
+  // same. Off: nothing of this runs, to the pixel as before. `singleView`: WorldPicture says false while views, insets or a
+  // second window are drawn (what one view cuts, another may show): nothing is cut then.
+  bool fxBudget = false;
+  int fxBudgetSize = 4000;
+  bool singleView = true;
   // [cardcost] The sun's far shadow cascades drawn anew only every n-th frame, in turn, and kept in between while they
   // still serve (shadows.h, Shadows::keepEvery; the nearest every frame). The ground and the trees cast the same shadows;
   // a unit moving far off casts where it stood a frame or so before. 0 (or 1): every cascade every frame. Viewer
@@ -595,6 +606,11 @@ class World {
   float depositIconFrom = 1.0f;
   int lampShadowsDrawn = 0;
   float sun = 1.4f, sky = 1.1f, exposure = 0.55f, reflection = 0.7f;  // the modern look's strengths
+  // [maplight] The modern look starts from the map's own light (map_light.h): the colour of its sun and of its shade, and a
+  // brightness not below what the stock maps keep of the original look's, which a map that leans on its ambience or has a dark
+  // ground (the lava tileset) fell short of. false: as before (the viewer's --no-map-light; the game's MOHO64UI_NO_MAP_LIGHT=1).
+  bool mapLight = true;
+  float mapLightSky = 1, mapLightSun = 1;  // (what the last frame lifted the sky's light and the sun by; for the log and the checks)
   // The time of day, in hours (0..24; 6 sunrise, 12 noon, 18 sunset): the modern look's light is
   // then the computed sky's (sky.h). Negative: the map's own light, as the original has it.
   float timeOfDay = -1;
@@ -1343,6 +1359,14 @@ class World {
   Wakes wakes;            // the foam behind what moves on the water
   HullWash hullWash;      // [hulls] the waves meeting the ships' hulls on the lifted sea (hull_wash.h)
   FxMirror fxMirror;      // [fxmirror] the effects drawn mirrored for the water (fx_mirror.h; waterFxMirror)
+  // [gpudrive3] (fxBudget) whether any of the map's water is in the view: the map's water in squares of wetCell_, which hold some
+  // ground at or under the water's level (made the first time it is asked); false for a map without water
+  bool WaterInView(const View& v);
+  std::vector<uint8_t> wet_;
+  int wetAcross_ = 0, wetDown_ = 0, wetCount_ = 0;
+  bool wetMade_ = false;
+  static constexpr float wetCell_ = 32;
+  bool fxCutNow_ = false;  // (this frame: the budget and cut are on)
   // [hulls] (ListHull's: each hull's place and clock of the frame before, its speed eased, the frame it was last listed)
   struct HullSeen {
     Vec3 place;

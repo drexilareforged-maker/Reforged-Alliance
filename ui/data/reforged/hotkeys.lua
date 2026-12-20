@@ -55,7 +55,7 @@
 local Prefs = import('/lua/user/prefs.lua')
 local HB = import('/moho64ui/reforged/hotbuild.lua')
 
-PresetOrder = { 'original', 'community', 'alt', 'single', 'hotbuild', 'alternative' }
+PresetOrder = { 'original', 'community', 'alt', 'single', 'hotbuild', 'alternative', 'wasd' }
 
 -- Normalized key names: "Ctrl-Shift-Alt-E" (the modifiers in that order; the game's files write them so)
 function Normalize(key)
@@ -222,6 +222,24 @@ for _, f in HB.Families do
         if f.kind == 'unit' then Presets.alt.unit[f.key] = f.action else Presets.alt.build[f.key] = f.action end
     end
 end
+-- [wishes2, PR-69] (2026-12-19) WASD camera: Reforged (Alt) with the camera on W, A, S and D (the key actions Move Camera Up,
+-- Left, Down and Right, which move the view while the key is held, as the arrow keys do, which keep working). The game's own
+-- orders on those four keys, and their Shift twins, move to the keys the game leaves free: Attack to G, Stop to X, Dive to K,
+-- and Zoom Out (W) to J (Zoom In stays on Q); the Shift twins of W, A, S and D are left free. The tip says so, and Key
+-- Bindings shows the orders on their new keys. Any key can still be changed by the player. The hotbuild keys are Reforged (Alt)'s
+-- (Alt and a letter, each only where that key is free).
+Presets.wasd = {
+    name = 'WASD camera',
+    tip = "W A S D move the camera. Their orders moved: Attack to G, Stop to X, Dive to K, Zoom Out to J (and their Shift twins). Otherwise Reforged (Alt).",
+    onlyFree = true,
+    build = Copy(Presets.alt.build), unit = Copy(Presets.alt.unit),
+    orders = {
+        W = 'reforged_camera_move_up', A = 'reforged_camera_move_left', S = 'reforged_camera_move_down', D = 'reforged_camera_move_right',
+        G = 'attack', ['Shift-G'] = 'shift_attack', X = 'stop', ['Shift-X'] = 'shift_stop',
+        K = 'dive', ['Shift-K'] = 'shift_dive', J = 'zoom_out', ['Shift-J'] = 'zoom_out_fast',
+    },
+    unbind = { ['Shift-W'] = true, ['Shift-A'] = true, ['Shift-S'] = true, ['Shift-D'] = true },
+}
 -- [cmd] (2026-12-11, task AQ item 3) Self-Destruct at Once on Ctrl-Shift-K in the Hotbuild preset, as that layout has
 -- it (free in the game's own keys; Ctrl-K stays the countdown). The other presets leave it unbound: Key Bindings puts
 -- it on any key.
@@ -360,13 +378,13 @@ end
 
 -- The default order map of a preset: the game's own (and the program's own keys), with the preset's alternates where
 -- their keys are free. (`gameDefault`: keymapper's GetDefaultKeyMap before ours; RemasterAddOwnKeys adds the own keys)
-function DefaultOrders(name, includeDebugKeys)
+function DefaultOrders(name, includeDebugKeys, actions)
     local KM = import('/lua/keymap/keymapper.lua')
     local map = KM.RemasterAddOwnKeys(KM.RemasterGameDefaultKeyMap(includeDebugKeys))
     local def = Presets[name] or Presets.alt
     -- [hotbuild layout] the preset's own order keys, in place of what the game had there ([Q3-keys] each while the
     -- game has its action; and the keys the preset leaves free)
-    local put, off = PresetKeys(Presets[name] and name or 'alt', includeDebugKeys)
+    local put, off = PresetKeys(Presets[name] and name or 'alt', includeDebugKeys, actions)
     for k in off do Clear(map, k) end
     for k, action in put do
         Clear(map, k)
@@ -490,6 +508,35 @@ function Current(includeDebugKeys)
                 if k then preset[k] = action end
             end
             for _, own in KM.RemasterOwnKeys do ours[own.action] = true end
+            -- ([keys149b] PR-149 / ui-73 finding A) a game key the player took off on purpose stays off: the active preset
+            -- gives the action a key, the saved map (the preset's, written by the dialog's Bind / Unbind) has it on none.
+            -- (A preset that moved the action puts it on its new key in the saved map; one it leaves without a key is not
+            -- in the preset's map either, so those stay on the game's own keys. A program's own action counts only once the
+            -- profile has noted it as seen: UserKeyMapRemasterActions, written with every saved map.)
+            -- (a saved map with no key of the game's own in it, an import or a reset that left an empty table, is no
+            -- record of anything: the game's own keys stay)
+            local held, seenOwn, any = {}, {}, false
+            for _, action in saved do
+                if type(action) == 'string' then
+                    held[action] = true
+                    if not ours[action] then any = true end
+                end
+            end
+            for _, action in Prefs.GetFromCurrentProfile('UserKeyMapRemasterActions') or {} do seenOwn[action] = true end
+            -- (what the preset gives a Reforged game: with its own actions counted as there, as the saved map was made)
+            local every = Copy(actions)
+            local def = Presets[name]
+            for _, a in (def and def.orders) or {} do every[a] = true end
+            for _, when in (def and def.unbind) or {} do
+                if when ~= true then every[when] = true end
+            end
+            local given = {}
+            for _, action in DefaultOrders(name, debug, every) do given[action] = true end
+            for k, action in ground do
+                if any and given[action] and not held[action] and (not ours[action] or seenOwn[action]) then
+                    Clear(raw, k)
+                end
+            end
             for key, action in saved do
                 local k = Normalize(key)
                 if k and type(action) == 'string' and actions[action] and not (preset[k] == action and ground[k] ~= action)

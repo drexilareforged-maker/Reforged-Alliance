@@ -94,6 +94,12 @@ class Exhausts {
   // once made, a check alone.
   void Prepare() { Ready(); }
 
+  // [gpudrive3] (World::fxBudget, set each frame) The beams' looks and whether an engine's beam is a plume found once for the
+  // blueprint's path and faction, not worked out again for each beam each frame (the file's name made, the faction's file looked
+  // for, the name taken apart: some microseconds a beam, twice): the same answers, a late battle's thousands of engines sooner.
+  // Off (the default): as before.
+  bool quick = false;
+
   // Tuning (viewer --exhaust-tune): all plumes' brightness, their lights', the haze's, times their own.
   float brightness = 1, lightStrength = 1, hazeStrength = 1;
   int drawn = 0;  // drives drawn in the last frame
@@ -117,6 +123,13 @@ class Exhausts {
     uint32_t seed = 0;
   };
   const Look& LookOf(const std::string& blueprint, const std::string& faction, bool remastered);
+  struct Quick {  // [gpudrive3] (quick) what LookOf and Takes answered for a blueprint and faction
+    const Look* look = nullptr;
+    int takes = -1;  // -1 not asked, 0 no, 1 yes
+  };
+  Quick& QuickOf(const std::string& blueprint, const std::string& faction, bool remastered);
+  bool TakesNow(const std::string& blueprint, const std::string& faction, bool remastered);  // (Takes' own work)
+  std::unordered_map<std::string, Quick> quick_[2];  // by the look: the game's files, the remastered
   Vec3 TextureColor(const std::string& path);
   bool Ready();
 

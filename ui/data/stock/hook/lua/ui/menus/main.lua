@@ -352,6 +352,45 @@ function SC64GuardMatchmaking()
     rawset(SC64MenuEnv, 'ButtonMatchmaking', SC64Matchmaking)
 end
 
+-- [PR-46] (2026-12-19; players: on an online start the main menu opens, closes, and only then loading begins.) An online
+-- game (the launcher's link, --gpgnet) never wants the menu: the launcher answers the game's GameState Idle with
+-- CreateLobby at once, and the game's own MenuHide that CreateLobby calls first fades the buttons out (1.5 s) and slides
+-- the brackets shut, after the menu had begun to fade in. Here the menu is made as before, and in the same frame, before
+-- anything is drawn, the game's own MenuHide is run with its animation done at once (MenuAnimation answers its callback
+-- straight away): the menu's group and logo are hidden, the movie stopped, the background dimmed, as MenuHide leaves
+-- them, with no menu ever shown. The menu's own animation thread (0.2 s later) finds the same stub, so nothing
+-- fades in or plays its sound; MenuHide is a stub too, so CreateLobby's call goes straight on to the lobby. Should the
+-- launcher not send CreateLobby or ReforgedRejoin within SC64OnlineMenu.wait seconds, the real functions are put back and
+-- the menu shown (a player is never left with an empty screen). A game that is not an online game is not touched. The
+-- game's CreateUI defines the animation functions each time it makes the menu, so a menu made again is the real one.
+SC64OnlineMenu = { hidden = false, wait = 20 }
+
+local function SC64HideMenuAtOnce()
+    local env = SC64MenuEnv
+    local animate, hide, show = rawget(env, 'MenuAnimation'), rawget(env, 'MenuHide'), rawget(env, 'MenuShow')
+    if type(animate) ~= 'function' or type(hide) ~= 'function' then return false end
+    local instant = function(fadeIn, callback) if callback then callback() end end
+    rawset(env, 'MenuAnimation', instant)
+    hide()
+    rawset(env, 'MenuHide', function(callback) if callback then callback() end end)
+    SC64OnlineMenu.hidden = true
+    LOG("SupCom 64: an online start: the main menu is hidden at once, not shown")
+    ForkThread(function()
+        local waited = 0
+        while SC64GpgNet.state == 'idle' and waited < SC64OnlineMenu.wait do
+            WaitSeconds(0.5)
+            waited = waited + 0.5
+        end
+        if SC64GpgNet.state ~= 'idle' or rawget(env, 'MenuAnimation') ~= instant then return end
+        LOG("SupCom 64: the launcher sent no CreateLobby in " .. SC64OnlineMenu.wait .. " s: the main menu is shown")
+        rawset(env, 'MenuAnimation', animate)
+        rawset(env, 'MenuHide', hide)
+        SC64OnlineMenu.hidden = false
+        if type(show) == 'function' then pcall(show) end
+    end)
+    return true
+end
+
 -- The menu's own screen group is a local of the game's CreateUI: it is caught as CreateUI makes it, so the box is
 -- the menu's child and goes with it.
 local RemasterMenuCreateUI = CreateUI
@@ -413,6 +452,9 @@ function CreateUI(...)
     if rawget(_G, 'GpgNetActive') and GpgNetActive() and not SC64GpgNet.started then
         SC64GpgNet.started = true
         ForkThread(SC64GpgNetRun)
+        -- [PR-46] no menu on an online start (above)
+        local hid, whyNotHid = pcall(SC64HideMenuAtOnce)
+        if not hid then WARN("SupCom 64: hiding the main menu for an online start: " .. tostring(whyNotHid)) end
     end
     -- (a notice that comes while the menu is up, as when the graphics device was lost and the background could not
     -- be restored, is shown within two seconds too, with those already there)

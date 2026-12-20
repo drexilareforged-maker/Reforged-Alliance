@@ -467,7 +467,18 @@ local function CreateEconomyPanel()
         local c = economy
         local up = c.up and c.up > 0 and string.format('  (%d upgrading)', c.up) or ''
         self.text:SetText(string.format('Extractors  T1 %d  T2 %d  T3 %d%s', c[1] or 0, c[2] or 0, c[3] or 0, up))
-        if SessionIsReplay() or GetFocusArmy() == -1 then
+        -- (PR-67: the buttons are their own switch, the option "Extractor Upgrade Buttons"; the panel's back is only as wide
+        -- as what it holds)
+        local buttons = OptionOn('reforged_extractor_buttons')
+        if self.buttonsShown ~= buttons then
+            self.buttonsShown = buttons
+            if buttons then
+                self.back.Right:Set(function() return self.up2.Right() + 4 end)
+            else
+                self.back.Right:Set(function() return self.text.Right() + 6 end)
+            end
+        end
+        if SessionIsReplay() or GetFocusArmy() == -1 or not buttons then
             self.up1:Hide()
             self.up2:Hide()
         else
@@ -479,6 +490,8 @@ local function CreateEconomyPanel()
     controls.eco = g
 end
 
+-- (for the tests: the panel itself)
+function EconomyPanel() return controls.eco end
 -- (for the tests: the panel's two buttons, Upgrade T1 and Upgrade T2, once the panel is made)
 function EconomyButtons()
     if not controls.eco then return nil end

@@ -13,6 +13,7 @@
 #include <cctype>  // [glitches]
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>  // [maplight]
 #include <limits>  // [nightlight]
 
 #include "core/fpenv.h"    // [supcom-fork] (G3: the unit listing on worker threads)
@@ -25,6 +26,7 @@
 #include "volfx_log.h"  // (MOHO64_DEBUG_VOLFX)
 #include "bp_reader.h"  // [dents]
 #include "display_models.h"  // [fatboychoice]
+#include "map_light.h"  // [maplight]
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
 namespace render {
@@ -1340,6 +1342,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     }
   }
   if (haveMap_) {  // [restart] (the map as opened, for RestartGame)
+    wetMade_ = false;  // [gpudrive3] (WaterInView: a map's water is looked at anew)
     heightsAtOpen_ = map.heights;
     propsAtOpen_ = props_;
     decalsAtOpen_ = decals.LastAdded();
@@ -2482,6 +2485,41 @@ void World::TakeMomentOut() {
   momentShown_ = false;
 }
 
+// [gpudrive3] Is any of the map's water in the view? The map's squares of wetCell_ units that hold ground at or under the water's
+// level (a few steps over it: the shore's wet edge), as the map was opened; a square's box, from a little under to a little over the
+// level, in the view's planes. Not the streams' water, nor the sea beyond the map's edge: the effects mirrored are the map's own.
+bool World::WaterInView(const View& v) {
+  if (!map.water.present || map.width <= 0 || map.height <= 0) return false;
+  if (!wetMade_) {
+    wetMade_ = true;
+    wetAcross_ = static_cast<int>(std::ceil(static_cast<float>(map.width) / wetCell_));
+    wetDown_ = static_cast<int>(std::ceil(static_cast<float>(map.height) / wetCell_));
+    wet_.assign(static_cast<size_t>(wetAcross_) * static_cast<size_t>(wetDown_), 0);
+    wetCount_ = 0;
+    const float level = map.water.elevation + 1.5f;
+    for (int cz = 0; cz < wetDown_; ++cz)
+      for (int cx = 0; cx < wetAcross_; ++cx) {
+        bool wetHere = false;
+        for (int k = 0; k < 25 && !wetHere; ++k) {  // (a 5 by 5 lattice over the square, its edges too)
+          const float x = (static_cast<float>(cx) + static_cast<float>(k % 5) * 0.25f) * wetCell_;
+          const float z = (static_cast<float>(cz) + static_cast<float>(k / 5) * 0.25f) * wetCell_;
+          wetHere = map.Height(std::min(x, static_cast<float>(map.width)), std::min(z, static_cast<float>(map.height))) <= level;
+        }
+        wet_[static_cast<size_t>(cz) * static_cast<size_t>(wetAcross_) + static_cast<size_t>(cx)] = wetHere ? 1 : 0;
+        wetCount_ += wetHere ? 1 : 0;
+      }
+  }
+  if (wetCount_ == 0) return false;
+  const float level = map.water.elevation;
+  for (int cz = 0; cz < wetDown_; ++cz)
+    for (int cx = 0; cx < wetAcross_; ++cx) {
+      if (!wet_[static_cast<size_t>(cz) * static_cast<size_t>(wetAcross_) + static_cast<size_t>(cx)]) continue;
+      const Vec3 lo{static_cast<float>(cx) * wetCell_, level - 2.0f, static_cast<float>(cz) * wetCell_};
+      if (v.BoxVisible(lo, lo + Vec3{wetCell_, 4.0f, wetCell_})) return true;
+    }
+  return false;
+}
+
 void World::Begin(const Camera& cam, int width, int height, float time, double clock) {
   CpuTimes::Part("light, sky, weather set");
   // [hazeamt] the player's amount of haze and mist this frame (World::hazeMist; the modern look's)
@@ -2531,6 +2569,22 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   const int sceneHeight = share < 0.999f ? std::max(16, static_cast<int>(std::lround(static_cast<float>(height) * share))) : height;
   view = View::Make(camera, sceneWidth, sceneHeight, time);
   if (upscaleLod && sceneHeight < height) view.lodPixels = static_cast<float>(height) / static_cast<float>(sceneHeight);  // [uplod]
+  // [gpudrive3] the effects' budget and cut for this frame's view (fxBudget): the picture's planes and size for Effects and Ribbons
+  fxCutNow_ = fxBudget && singleView && !photo && !sidePicture && !extraView;
+  effects.cut.on = ribbons.cutOn = fxCutNow_;
+  if (fxCutNow_) {
+    Effects::Cut& c = effects.cut;
+    c.eye = view.eye;
+    c.pixelsPerUnit = static_cast<float>(height) / (2 * std::tan(view.fovY * 0.5f));
+    for (int i = 0; i < 5; ++i) {
+      const Vec4& p = view.planes[i];
+      const float inverse = 1.0f / std::max(std::sqrt(p.x * p.x + p.y * p.y + p.z * p.z), 1e-12f);
+      c.planes[i] = {p.x * inverse, p.y * inverse, p.z * inverse, p.w * inverse};
+    }
+    c.budget = std::max(fxBudgetSize, 0);
+    ribbons.cutBudget = std::max(fxBudgetSize, 0) * 3;  // (the beams and trails: three for each effect of the budget)
+  }
+  exhausts.quick = fxCutNow_;
   // the temporal upscaler (FSR 3): its shaders made the first time it is asked for
   temporalNow_ = false;
   if (temporalUpscale && !sidePicture && !photo && gSceneSamples == 1 && motionView <= 0) {
@@ -3003,6 +3057,38 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       c.winterWater[1] = map.water.elevation;
       c.winterWater[2] = static_cast<float>(map.width);
       c.winterWater[3] = static_cast<float>(map.height);
+    }
+  }
+  if (look == Look::Modern) {  // [maplight] the map's own light in the modern look (map_light.h)
+    mapLightSky = mapLightSun = 1;
+    c.sunAmbience[0] = c.sunAmbience[1] = c.sunAmbience[2] = 0;  // (the modern look's factor minus one; the map's ambience is read here)
+    if (mapLight && haveMap_) {
+      MapLightFrame f;
+      f.computed = c.skyZenith[3] > 0.5f;
+      f.sunScreen = {c.sunColor[0], c.sunColor[1], c.sunColor[2]};
+      f.sunUp = std::max(Normalize(Vec3{c.sunDirection[0], c.sunDirection[1], c.sunDirection[2]}).y, 0.02f);
+      if (f.computed) {
+        f.skyUp = Vec3{c.skyZenith[0], c.skyZenith[1], c.skyZenith[2]} * 0.8f + Vec3{c.skyHorizon[0], c.skyHorizon[1], c.skyHorizon[2]} * 0.2f;
+        f.daylight = skyLight.daylight;
+      } else {  // the map's own sky pictures light it: a clear morning's sky stands for them
+        static const SkyLight proxy = SkyAt(9.0f, 0.35f, false);
+        f.skyUp = proxy.zenith * 0.8f + proxy.horizon * 0.2f;
+      }
+      f.fillScreen = {c.shadowFill[0], c.shadowFill[1], c.shadowFill[2]};
+      f.sunStrength = c.modern[0], f.skyStrength = c.modern[1], f.exposure = c.modern[2];
+      f.multiplier = c.lightMultiplier;
+      const MapLightResult r = MapLightFor(map.lighting, f, MapLightTuning());
+      c.sunColor[0] = r.sunScreen.x, c.sunColor[1] = r.sunScreen.y, c.sunColor[2] = r.sunScreen.z;
+      c.sunAmbience[0] = r.ambient.x - 1, c.sunAmbience[1] = r.ambient.y - 1, c.sunAmbience[2] = r.ambient.z - 1;
+      mapLightSky = r.skyGain, mapLightSun = r.sunGain;
+      static const bool say = std::getenv("MOHO64_MAPLIGHT_LOG") != nullptr;
+      static float lastSky = -1, lastSun = -1;
+      if (say && !sidePicture && (std::fabs(lastSky - r.skyGain) > 0.02f || std::fabs(lastSun - r.sunGain) > 0.02f)) {
+        lastSky = r.skyGain, lastSun = r.sunGain;
+        printf("maplight: %s hour %.2f sky x%.2f sun x%.2f ambient (%.2f %.2f %.2f) sun (%.2f %.2f %.2f -> %.2f %.2f %.2f) skyUp (%.3f %.3f %.3f) exposure %.3f daylight %.2f sunUp %.3f fill (%.3f %.3f %.3f)\n",
+                    f.computed ? "computed" : "map", timeOfDay, r.skyGain, r.sunGain, r.ambient.x, r.ambient.y, r.ambient.z, f.sunScreen.x, f.sunScreen.y, f.sunScreen.z,
+                    r.sunScreen.x, r.sunScreen.y, r.sunScreen.z, f.skyUp.x, f.skyUp.y, f.skyUp.z, f.exposure, f.daylight, f.sunUp, f.fillScreen.x, f.fillScreen.y, f.fillScreen.z);
+      }
     }
   }
   {  // [sunlight] drifting cloud shadows and the light shafts' low band (sunlight.h), by the sky and the weather just reckoned
@@ -6764,7 +6850,8 @@ void World::Render() {
       const bool bands = hide.find("bands") == std::string::npos && ribbons.Any();
       const bool sparks = hide.find("particles") == std::string::npos && particles.Gathered() > 0;
       const bool bubbles = energy.Any();
-      if (bands || sparks || volumesDrawn_ || bubbles) {
+      if (fxCutNow_ && (bands || sparks || volumesDrawn_ || bubbles) && !WaterInView(view)) {  // [gpudrive3] (no water in view: none of it)
+      } else if (bands || sparks || volumesDrawn_ || bubbles) {
         Stage("effects mirrored in the water");
         const View mirrored = fxMirror.Begin(view, map.water.elevation, post.Depth(), camera.zNear);
         lights.Bind();

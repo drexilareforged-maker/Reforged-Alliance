@@ -40,6 +40,14 @@ void KeyMapAllKeysUp(lua_State* L);
 // the keyboard focus in the blocking way, nor while the host's window is not in front (0x79cb71).
 bool KeyIsDown(lua_State* L, int mauiCode);
 
+// [wishes2, PR-69] The camera keys the player bound (Key Bindings: Move Camera Up / Down / Left / Right, the key action
+// "remaster_camera_move up|down|left|right"): which of them are held right now, as -1, 0 or 1 along each axis (dx: +1
+// moves the view to the left, dy: +1 up the view, as the arrow keys' sign in the world view's frame). A binding counts
+// only while its modifiers are exactly the ones held (a plain W is not a Ctrl-W), and never while a control has the
+// keyboard focus (a text box: the key is typed). Both 0 when none is held or the key map has no such action (a Vanilla
+// game's has none).
+void CameraMoveKeys(lua_State* L, int* dx, int* dy);
+
 // Run a console command line. Built: UI_Lua <code> (the code runs in this state),
 // StartCommandMode <mode> <name>, UI_RenderUnitBars [true|false], UI_SelectByCategory,
 // UI_ExpandCurrentSelection, UI_MakeSelectionSet / UI_ApplySelectionSet <name>, the game speed's

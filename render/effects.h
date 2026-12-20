@@ -134,6 +134,30 @@ class Effects {
   // (unitsfx) The real exhausts (exhausts.h): told of every engine's beam on one thing while they are on, which they draw
   // as a plume in place of the band.
   void SetExhausts(Exhausts* exhausts) { exhausts_ = exhausts; }
+  // [gpudrive3] The effects' budget and cut (World::fxBudget, from the GPU-Driven Rendering switch; render only). What hangs on
+  // a unit is not placed when it is out of the picture (always: nobody can see it), and, only while there are more of them
+  // than the budget, when it is among the smallest on the screen, as many of the smallest as the count is over (so a scene under
+  // the budget loses nothing it shows): an emitter is hidden (its particles already out live on, as for a unit the army does not
+  // see), a beam (an engine's band, or its plume when the real exhausts are on) is not given to the ribbons or the exhausts.
+  // By the effect's size on the screen: the unit's size (its model's bounds) plus what the effect adds, over its distance, in
+  // pixels of radius; out of the picture is outside the view's planes by more than the margin a particle may drift. The size line
+  // (the budget's last one's size) of the frame before is what PlaceOne cuts by, so the placing is saved; Update then cuts by this
+  // frame's own line, so the count never passes the budget (the same cut every frame, by the numbers alone: no timing, so a
+  // fixed-step picture repeats). Set by World::Begin each frame; `on`
+  // false (the default: Off, or more than one view, a photo): nothing is cut and Update does as it did. Works through the pool
+  // (PlaceOnPool), so not with MOHO64UI_NO_EFFECT_POOL, nor below 192 effects.
+  struct Cut {
+    bool on = false;
+    Vec3 eye;
+    float pixelsPerUnit = 0;  // pixels one world unit measures at distance 1
+    Vec4 planes[5];           // the view's (View::planes), each of unit length: inside when dot(xyz, p) + w >= 0
+    int budget = 4000;        // most unit-hung emitters and beams on the picture kept in full a frame (0: no limit)
+    float margin = 12;        // how far outside the picture an aircraft's effect may be and still be placed (its particles drift in)
+    float marginGround = 60;  // ... and a ground unit's or a structure's (a smoke column stands tall and keeps its smoke while it is off)
+  };
+  Cut cut;
+  int cutSmall = 0, cutOver = 0, cutKept = 0;  // [gpudrive3] last frame: cut off the picture or by the line of the frame before, cut by the budget, kept in full
+  int cutOnPicture = 0;                          // [gpudrive3] last frame: the ones on the picture that may be cut
   int shotLights = 0;  // lights given this frame to shots in flight and to weapons' beams
   float shotLight = 1.0f;  // how strong those are (0: none)
   int started = 0;     // since the beginning
@@ -290,12 +314,19 @@ class Effects {
     bool here = false;      // AttachPoint's answer (or a beam's that stands where it was made)
     bool hidden = false;    // what hangs on is not seen
     int place = -1;         // an emitter's place among the particles' (-1: not an emitter, or none)
+    bool cut = false;       // [gpudrive3] too small, far or off the picture: not placed (Cut)
+    float pixels = -1;      // [gpudrive3] its radius on the screen where it can be cut (below 0: it cannot be)
+    bool moved = false;     // [gpudrive3] a trail already moved to its place (on the pool; each trail is its own: Cut on only)
   };
   std::vector<Effect*> placed_;      // Update's effects in the order its loop takes them
   std::vector<uint32_t> placedIds_;  // ... and their numbers
   std::vector<Probe> probes_;        // ... and what the pool worked out for each
+  std::vector<float> cutPixels_;     // [gpudrive3] (Update's budget: the sizes on the screen of what may be cut)
+  float sizeLine_ = 0;               // [gpudrive3] (the frame before's line: what is at or under it is not placed; 0: only what is off the picture)
   void PlaceOnPool(const Frame& frame);
   void PlaceOne(const Frame& frame, Effect& e, Probe* out) const;
+  bool Cuttable(const Effect& e) const;         // [gpudrive3] (an emitter or an engine's beam hung on a unit)
+  float PixelsOf(Vec3 at, float radius, float margin) const;  // [gpudrive3] (0: outside the picture)
   void CheckPlace(const Frame& frame, const Effect& e, const Probe& pr);  // (MOHO64UI_CHECK_EFFECT_PLACES)
   // (the id last looked for through that list, and its place: an effect asks for the same unit two or three times in a
   // row - where it hangs, whether it is hidden, whether it is listed)

@@ -508,7 +508,7 @@ bool Ribbons::MirrorReady() {
 void Ribbons::DrawMirror(const View& mirrored, const FxMirror& mirror) {
   if ((beams_.empty() && trails_.empty()) || !MirrorReady()) return;
   const int bands = drawnBands;
-  Lay(mirrored);
+  Lay(mirrored, cutBudget);  // [gpudrive3]
   drawnBands = bands;
   all_.clear();
   for (const Batch& b : batches_)
@@ -540,7 +540,7 @@ void Ribbons::DrawMirror(const View& mirrored, const FxMirror& mirror) {
 void Ribbons::Draw(const View& view) {
   gMeasuringNow = gMeasureTrails.load(std::memory_order_relaxed);  // [trails] (tests)
   if (gMeasuringNow) gMeasuring.clear();
-  Lay(view);
+  Lay(view, cutBudget);
   if (gMeasuringNow) {
     std::lock_guard<std::mutex> lock(gMeasuredMutex);
     gMeasured = "{" + gMeasuring + "}";
@@ -577,14 +577,79 @@ void Ribbons::Draw(const View& view) {
   }
 }
 
+// [gpudrive3] Which beams and trails Lay leaves out for this view (cutOn): those outside the view's planes, always; and, only when
+// the ones left are more than `budget`, the smallest on the screen, as many as are over. Size: a beam's radius (half its length and
+// its width) or a trail's (half of the way its head has gone since its oldest place, and its width: what it can lie in is a
+// sphere of that way's length round the head), over the distance, in pixels. By the numbers alone (no clock): the same views leave
+// out the same.
+void Ribbons::PrepareCut(const View& view, int budget) {
+  Vec4 plane[5];
+  for (int i = 0; i < 5; ++i) {
+    const Vec4& p = view.planes[i];
+    const float inverse = 1.0f / std::max(std::sqrt(p.x * p.x + p.y * p.y + p.z * p.z), 1e-12f);
+    plane[i] = {p.x * inverse, p.y * inverse, p.z * inverse, p.w * inverse};
+  }
+  const float perUnit = static_cast<float>(view.height) / (2 * std::tan(view.fovY * 0.5f)) / std::max(pixelScale, 1e-3f);
+  auto outside = [&](Vec3 at, float reach) {
+    for (const Vec4& p : plane)
+      if (p.x * at.x + p.y * at.y + p.z * at.z + p.w < -reach) return true;
+    return false;
+  };
+  constexpr uint32_t kBeam = 0x80000000u;
+  cutNear_.clear();
+  beamCut_.assign(beams_.size(), 0);
+  for (size_t i = 0; i < beams_.size(); ++i) {
+    const PendingBeam& b = beams_[i];
+    const Vec3 middle = (b.start + b.end) * 0.5f;
+    const float radius = Length(b.end - b.start) * 0.5f + b.halfWidth;
+    if (outside(middle, radius)) {
+      beamCut_[i] = 1;
+      continue;
+    }
+    cutNear_.push_back({radius * perUnit / std::max(Length(middle - view.eye), 1.0f), static_cast<uint32_t>(i) | kBeam});
+  }
+  trailCut_.assign(trails_.size(), 0);
+  for (size_t i = 0; i < trails_.size(); ++i) {
+    const Trail& t = trails_[i];
+    if (t.points.empty()) continue;
+    const Vec3 head = t.stopped ? t.points.back().position : t.head;
+    const float way = std::max((t.stopped ? t.points.back().travelled : t.travelled) - t.points.front().travelled, 0.0f);
+    const float width = 2 * t.kind->halfWidth + 0.5f;
+    const float distance = std::max(Length(head - view.eye), 1.0f);
+    if (outside(head, way + width)) {
+      trailCut_[i] = 1;
+      continue;
+    }
+    cutNear_.push_back({(0.5f * way + width) * perUnit / distance, static_cast<uint32_t>(i)});
+  }
+  if (budget > 0 && cutNear_.size() > static_cast<size_t>(budget)) {
+    std::nth_element(cutNear_.begin(), cutNear_.begin() + budget, cutNear_.end(),
+                     [](const std::pair<float, uint32_t>& a, const std::pair<float, uint32_t>& b) { return a.first > b.first; });
+    for (size_t k = static_cast<size_t>(budget); k < cutNear_.size(); ++k) {
+      const uint32_t at = cutNear_[k].second;
+      if (at & kBeam) beamCut_[at & ~kBeam] = 1;
+      else trailCut_[at] = 1;
+    }
+  }
+  laidTrails = 0;
+  for (uint8_t c : trailCut_) laidTrails += c ? 0 : 1;
+  cutTrails = static_cast<int>(trails_.size()) - laidTrails;
+  laidBeams = 0;
+  for (uint8_t c : beamCut_) laidBeams += c ? 0 : 1;
+  cutBeams = static_cast<int>(beams_.size()) - laidBeams;
+}
+
 // This frame's beams and all trails laid as bands facing `view`'s eye, batch by batch (Draw; [fxmirror] and DrawMirror,
 // for the mirrored eye: the beams stay until Draw forgets them).
-void Ribbons::Lay(const View& view) {
+void Ribbons::Lay(const View& view, int budget) {
   for (Batch& b : batches_) b.vertices.clear();
   drawnBands = 0;
   const float now = static_cast<float>(now_);
   const float noRamp[2] = {0.5f, 0.5f};
-  for (const PendingBeam& beam : beams_) {
+  if (cutOn) PrepareCut(view, budget);  // [gpudrive3]
+  for (size_t beamAt = 0; beamAt < beams_.size(); ++beamAt) {
+    if (cutOn && beamCut_[beamAt]) continue;  // [gpudrive3]
+    const PendingBeam& beam = beams_[beamAt];
     const Kind& k = *beam.kind;
     const float length = Length(beam.end - beam.start);
     // v runs along the beam and slides with time
@@ -601,7 +666,9 @@ void Ribbons::Lay(const View& view) {
     Band(BatchFor(&k), view, beam.start, beam.end, beam.halfWidth, beam.halfWidth, uvA, uvB, noRamp, noRamp, colorA, colorB);
     ++drawnBands;
   }
-  for (const Trail& t : trails_) {
+  for (size_t trailAt = 0; trailAt < trails_.size(); ++trailAt) {
+    if (cutOn && trailCut_[trailAt]) continue;  // [gpudrive3]
+    const Trail& t = trails_[trailAt];
     const Kind& k = *t.kind;
     Batch* batch = BatchFor(&k);
     struct {  // [trails] (tests: what is measured of it while gMeasuringNow)

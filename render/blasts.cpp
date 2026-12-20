@@ -196,8 +196,8 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   float3 n = normalize(i.world - i.centre + toward * (sqrt(saturate(1 - r2)) * i.shade.w));  // (a ball's)
   float sunSide = saturate((dot(n, sunDirection) + 0.35) / 1.35);
   float shadow = i.sunLit;
-  float3 skyDiffuse = skyZenith.w > 0.5 ? SkyAmbient(n) : ToLinear(environmentSky.SampleLevel(samplerLinear, n, 8).rgb);
-  float3 light = ToLinear(sunColor) * (lightMultiplier * modern.x) * (sunSide * lerp(0.35, 1, shadow)) + (skyDiffuse + ToLinear(shadowFill) * 0.5) * modern.y;
+  float3 skyDiffuse = skyZenith.w > 0.5 ? SkyAmbient(n) : ToLinear(environmentSky.SampleLevel(samplerLinear, n, 8).rgb) * MapAmbient();  // [maplight]
+  float3 light = ToLinear(sunColor) * (lightMultiplier * modern.x) * (sunSide * lerp(0.35, 1, shadow)) + (skyDiffuse + ToLinear(shadowFill) * 0.5 * MapAmbient()) * modern.y;
   float3 c = ThroughAirTo(i.colour * light, i.world);
   return float4(c, alpha);
 }

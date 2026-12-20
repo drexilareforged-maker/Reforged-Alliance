@@ -137,7 +137,15 @@ ForkThread(function()
     if EXPECT == '' then
         check("alike: nothing is said about a different version", Find({ V.said }, "different version"), nil)
         check("alike: the launch has no problem", table.getn(problems), 0)
+        check("alike: no fix is offered (PR-152)", Find({ V.said }, "gamedata folder") == nil and Find({ V.said }, "Verify integrity") == nil, true)
     else
+        -- (PR-152) the chat's next line says what to do: an extra or missing archive is deleted from the game's gamedata folder, a changed
+        -- stock archive is repaired by the store's file check; in English then Russian
+        local fix = KIND == 'differs' and "Verify integrity of game files" or "gamedata folder"
+        local hint = Find({ V.said }, fix)
+        check("the chat says what to do (" .. fix .. ")", hint ~= nil, true)
+        check("and says it in Russian too", hint ~= nil and string.find(hint, "[\208\209]") ~= nil, true)
+        check("the fix is not in the launch problem (its 200 characters stay as they were)", Find({ problems }, fix), nil)
         local line = Find({ V.said, problems }, EXPECT)
         check("the line names what differs (" .. EXPECT .. ")", line ~= nil, true)
         check("and says it in Russian (" .. EXPECT_RU .. ")", line ~= nil and string.find(line, EXPECT_RU, 1, true) ~= nil, true)

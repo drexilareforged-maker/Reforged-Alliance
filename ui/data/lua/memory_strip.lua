@@ -157,7 +157,9 @@ function UseRecommended(set, want)
     end
 end
 
-local function GB(mb) return string.format("%.1f GB", mb / 1024) end
+-- [PR-115] the texts of the strip go through LOC with their numbers left as %s, so that a Russian game (locru.lua) shows them in
+-- Russian with the numbers where its own word order wants them; in any other game LOC leaves a plain text as it is.
+local function GB(mb) return string.format(LOC("%.1f GB"), mb / 1024) end
 
 -- The lines for an estimate and the card's memory now (`now` nil: no card known). The first line holds what the game
 -- needs against THE CARD'S OWN memory, a figure that stands still (the Fable lead's check, 2026-11-17, with the
@@ -170,25 +172,25 @@ function Lines(e, now, advice)
     local needed, ahead = Needed(e)
     local card = now and now.total or nil
     local budget = now and now.budget and now.budget > 0 and now.budget < now.total and now.budget or card
-    local head = "Graphics memory, estimated for a large late game: about " .. GB(needed)
-    if e.margin > 0 then head = head .. string.format(" (+/- %.1f)", e.margin / 1024) end
-    if card then head = head .. " of the card's " .. GB(card) end
+    local head = string.format(LOC("Graphics memory, estimated for a large late game: about %s"), GB(needed))
+    if e.margin > 0 then head = head .. string.format(LOC(" (+/- %.1f)"), e.margin / 1024) end
+    if card then head = head .. string.format(LOC(" of the card's %s"), GB(card)) end
     local over = card ~= nil and needed > card
     table.insert(lines, { text = head, over = over })
     local parts, unmeasured = {}, {}
     for _, p in e.parts or {} do
         if p.mb > 0 and p.id ~= 'made_ahead' then table.insert(parts, p) end
-        if p.mb <= 0 and not p.measured then table.insert(unmeasured, p.name) end
+        if p.mb <= 0 and not p.measured then table.insert(unmeasured, LOC(p.name)) end
     end
     table.sort(parts, function(a, b) return a.mb > b.mb end)
     local largest = {}
-    for i = 1, math.min(4, table.getn(parts)) do table.insert(largest, parts[i].name .. " " .. GB(parts[i].mb)) end
-    if table.getn(largest) > 0 then table.insert(lines, { text = "Largest: " .. table.concat(largest, ", ") }) end
+    for i = 1, math.min(4, table.getn(parts)) do table.insert(largest, LOC(parts[i].name) .. " " .. GB(parts[i].mb)) end
+    if table.getn(largest) > 0 then table.insert(lines, { text = LOC("Largest: ") .. table.concat(largest, ", ") }) end
     if ahead > 0 then
-        table.insert(lines, { text = "Plus up to " .. GB(ahead) .. " made ahead while there is room (never over the card).", dim = true })
+        table.insert(lines, { text = string.format(LOC("Plus up to %s made ahead while there is room (never over the card)."), GB(ahead)), dim = true })
     end
     if table.getn(unmeasured) > 0 then
-        table.insert(lines, { text = "Not counted yet (not free): " .. table.concat(unmeasured, ", "), dim = true })
+        table.insert(lines, { text = LOC("Not counted yet (not free): ") .. table.concat(unmeasured, ", "), dim = true })
     end
     if over then
         local tips = {}
@@ -196,11 +198,11 @@ function Lines(e, now, advice)
             local a = advice[i]
             table.insert(tips, a.title .. " " .. a.value .. " (" .. GB(a.saves) .. ")")
         end
-        local text = "Over the card's memory by " .. GB(needed - card) .. "."
-        if table.getn(tips) > 0 then text = text .. " Gives the most back: " .. table.concat(tips, ", ") end
+        local text = string.format(LOC("Over the card's memory by %s."), GB(needed - card))
+        if table.getn(tips) > 0 then text = text .. LOC(" Gives the most back: ") .. table.concat(tips, ", ") end
         table.insert(lines, { text = text, over = true })
     elseif budget and needed > budget then
-        table.insert(lines, { text = "It fits the card, but Windows gives the game only " .. GB(budget) .. " of it right now: other programs hold the rest. Close them before a large game.", over = true })
+        table.insert(lines, { text = string.format(LOC("It fits the card, but Windows gives the game only %s of it right now: other programs hold the rest. Close them before a large game."), GB(budget)), over = true })
     end
     return lines, card, needed
 end
@@ -239,7 +241,7 @@ function Attach(dialog, tabNow, setNow)
     -- the recommendation's button, under the last line when the dialog's choice is not the recommended one
     local use = Bitmap(panel)
     use:SetSolidColor('FF244A68')
-    local useLabel = UIUtil.CreateText(use, "Use recommended", 13, UIUtil.bodyFont)
+    local useLabel = UIUtil.CreateText(use, LOC("Use recommended"), 13, UIUtil.bodyFont)
     useLabel:SetColor('FFE8F0F8')
     useLabel:DisableHitTest()
     LayoutHelpers.AtCenterIn(useLabel, use)
@@ -318,7 +320,7 @@ function Attach(dialog, tabNow, setNow)
                 local lines = Lines(e, now, advice)
                 local rec = Recommendation(set)
                 local offer = rec ~= nil and rec.differs
-                if offer then table.insert(lines, { text = "Recommended for this card: " .. rec.text .. ".", dim = true }) end
+                if offer then table.insert(lines, { text = string.format(LOC("Recommended for this card: %s."), rec.text), dim = true }) end
                 local key = (offer and "use|" or "")
                 for _, l in lines do key = key .. l.text .. "|" end
                 if key ~= shown then

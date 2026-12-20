@@ -758,6 +758,10 @@ struct LookSettings {
   // (World::cardScenery 2) and the sun's shadow mask. Off: the processor's paths alone (cardScenery 0, no mask). The same
   // picture but for the mask's soft edges. Console remaster_gpu_driven 0|1 (on|off).
   bool gpuDriven = true;
+  // [gpudrive3] With GPU-driven rendering on: how many unit-hung emitters and engine beams are kept in full a frame, and how many
+  // beams and trails are laid, three times it (the effects' budget; World::fxBudgetSize; Effects::Cut, Ribbons::cutBudget). A
+  // normal game has fewer, and loses only what is off the picture; a scene over it loses the smallest on the screen, as many as it is over. Console remaster_fx_budget <n> (0: no limit). Not in the options screen.
+  int fxBudget = 4000;
   // Scorch Glow (the renderer's HotMetal::softScorch, render 5d77cf6; the remastered look the default, the old one
   // kept): a death's fresh scorch on the ground with hot metal on: soft (true, the default: a deep-red bed with bright
   // cracks) or bright (the earlier orange-hot sheet). Console remaster_scorch soft|bright.

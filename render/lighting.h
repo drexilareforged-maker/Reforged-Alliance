@@ -973,10 +973,10 @@ float3 ModernLight(float3 albedo, float metallic, float roughness, float occlusi
     skyDiffuse = SkyAmbient(N);
     skySpecular = lerp(ComputedSky(R), SkyAmbient(R), saturate(roughness * 1.5));
   } else {
-    skyDiffuse = ToLinear(environmentSky.SampleLevel(samplerLinear, N, levels).rgb);
+    skyDiffuse = ToLinear(environmentSky.SampleLevel(samplerLinear, N, levels).rgb) * MapAmbient();  // [maplight]
     skySpecular = ToLinear(environmentSky.SampleLevel(samplerLinear, R, roughness * levels).rgb);
   }
-  float3 fill = ToLinear(shadowFill) * 0.5;
+  float3 fill = ToLinear(shadowFill) * 0.5 * MapAmbient();  // [maplight]
 #if RAYS
   [branch] if (rayEffects.x > 0.5 && roughness < 0.5) {
     // reflections by ray tracing (ray_scene.h): what the mirrored ray meets, lit as the probes light it (bounce.h)
@@ -996,7 +996,7 @@ float3 ModernLight(float3 albedo, float metallic, float roughness, float occlusi
   [branch] if (bounce.x > 0.5) {  // bounce light (bounce.h): the probes' light in place of the sky's fitted light, which stays outside their grid
     float inside;
     float3 gathered = BounceAt(world, N, inside);
-    skyDiffuse = lerp(skyDiffuse, gathered / max(modern.y, 1e-4), inside);
+    skyDiffuse = lerp(skyDiffuse, gathered * MapAmbient() / max(modern.y, 1e-4), inside);  // [maplight]
   }
   // [snowshade] the sky's light on lying snow under the overcast: cut by snowShadeMore.w of what the weak sun above now brings
   // to open level snow (at 1 that is as bright as before, and only what the sun does not reach loses light: the shade; less,

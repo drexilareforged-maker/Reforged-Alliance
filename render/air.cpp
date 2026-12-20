@@ -122,7 +122,7 @@ float SunInAir(float3 p) {
 
 // The sky's light from all sides (half from above, half from the ground under it).
 float3 SkyInAir() {
-  [branch] if (skyZenith.w > 0.5) return (SkyAmbient(float3(0, 1, 0)) + SkyAmbient(float3(0, -1, 0))) * 0.5;
+  [branch] if (skyZenith.w > 0.5) return (SkyAmbientPlain(float3(0, 1, 0)) + SkyAmbientPlain(float3(0, -1, 0))) * 0.5;  // [maplight]
   return (ToLinear(environmentSky.SampleLevel(samplerLinear, float3(0, 1, 0), 8).rgb) + ToLinear(environmentSky.SampleLevel(samplerLinear, float3(0, -1, 0), 8).rgb)) * 0.5;
 }
 

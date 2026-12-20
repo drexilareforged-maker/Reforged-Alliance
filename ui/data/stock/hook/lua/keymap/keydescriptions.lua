@@ -83,7 +83,7 @@ end
 keyDescriptions['reforged_stop_or_escape'] = 'Stop the selected units (nothing selected: what Escape always does)'
 keyDescriptions['reforged_repeat_build'] = 'Repeat build of the selected factories, on or off'
 -- [cmd] (2026-12-11, task AQ item 3)
-keyDescriptions['reforged_self_destruct_instant'] = 'Self-destruct at once: the selected units die now, no countdown'
+keyDescriptions['reforged_self_destruct_instant'] = 'Destroy at once: self-destruct the selected units now, no countdown'
 -- [cmd] (2026-12-11, task AQ item 4)
 keyDescriptions['reforged_cap'] = 'Cap the structure under the mouse (storages, again: fabricators; power round radar and artillery), replacing orders'
 keyDescriptions['reforged_cap_queued'] = 'Cap the structure under the mouse, after the current orders'
@@ -161,3 +161,8 @@ end
 -- [ui3] (2026-12-11) the range filter sets (multifunction.lua's hook)
 keyDescriptions['reforged_weapon_ranges_all'] = "Show or hide every weapon range filter: countermeasure, anti-naval, build range, anti-air, direct fire and indirect fire"
 keyDescriptions['reforged_intel_ranges_all'] = "Show or hide every intel range filter: counter-intelligence, omni, radar and sonar"
+-- [wishes2, PR-69] (2026-12-19) the camera keys: held, they move the view as the arrow keys do
+keyDescriptions['reforged_camera_move_up'] = 'Move the camera up (while the key is held, as the arrow keys do)'
+keyDescriptions['reforged_camera_move_down'] = 'Move the camera down (while the key is held)'
+keyDescriptions['reforged_camera_move_left'] = 'Move the camera left (while the key is held)'
+keyDescriptions['reforged_camera_move_right'] = 'Move the camera right (while the key is held)'
