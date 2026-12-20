@@ -2051,6 +2051,26 @@ do
     end
 end
 
+-- [ui8vis] (ours, 2026-12-19; a player's report on the Scathis: "the damage zone remains the same + it has contours") Show
+-- Artillery Landing Area, on the Gameplay tab after the splash row: a weapon that throws its shells anywhere within a fixed circle
+-- round the aimed spot (the Scathis) gets a soft ring at that circle, round the game's small splash disc, while an attack order
+-- is given (and with the splash row's "always" on). On at first. Not offered in a Vanilla game.
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local items = options.gameplay.items
+        local at = table.getn(items) + 1
+        for i, item in items do
+            if item.key == 'reforged_splash_always' then at = i + 1 break end
+        end
+        table.insert(items, at, {
+            title = "Show Artillery Landing Area", key = 'reforged_splash_spread', type = 'toggle', default = 1,
+            tip = "A weapon whose shells scatter over a wide circle round the aimed spot (the Scathis) shows that circle as a soft ring round the small splash disc under the cursor, so the disc is not mistaken for the whole damage zone.",
+            set = function(key, value, startup) end,
+            custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
+        })
+    end
+end
+
 -- [shieldlook] (ours, 2026-12-11; a player's report on ui-57: the shields hid too much of the units and ground under them)
 -- Shield Opacity in the Video tab, among the game's own graphics rows (before our header): how much of a shield's bubble
 -- shows at rest, in every look (100 is the look's own: with the Original look the game's own shield, with the Remastered
@@ -2488,5 +2508,103 @@ do
                 { text = "<LOC _On>", key = 3 },
             } },
         })
+    end
+end
+
+-- [ui8cmd] (2026-12-19; the players' 16.12 list: PR-134 radars spread out, PR-80 build limit lines) Four rows on the Gameplay tab after the
+-- water depth row, read by /moho64ui/reforged/placerings.lua. Not offered in a Vanilla game, which keeps the original's looks.
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local offOn = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } }
+        local items = options.gameplay.items
+        local at = table.getn(items) + 1
+        for i, item in items do
+            if item.key == 'reforged_water_depth' then at = i + 1 break end
+        end
+        local rows = {
+            {
+                title = "Show Build Range When Placing", key = 'reforged_build_range_placing', type = 'toggle', default = 1,
+                tip = "While you place a building, a ring round each selected builder shows how far it can build from where it stands, also when the Selection range overlay is off. Off: the ring shows only as the range overlays have it.",
+                set = function(key, value, startup) end, custom = { states = offOn },
+            },
+            {
+                title = "Radar Spread Warning", key = 'reforged_radar_spread_warning', type = 'toggle', default = 1,
+                tip = "While you place a radar, sonar or omni, the coverage rings of those you already have or have ordered are shown dimly, and the ring at the cursor turns yellow when more than half of it lies inside one of them and red when nearly all of it does. You can still place it there.",
+                set = function(key, value, startup) end, custom = { states = offOn },
+            },
+            {
+                title = "Spread Radars in a Row", key = 'reforged_radar_row_spread', type = 'toggle', default = 1,
+                tip = "Dragging out a row of radars, sonars or omnis places them as far apart as their coverage is wide, so that the rings just touch, in place of side by side. Off: side by side, as the original game.",
+                set = function(key, value, startup) end, custom = { states = offOn },
+            },
+            {
+                title = "Order Lines Without Shift", key = 'reforged_order_lines', type = 'toggle', default = 0,
+                tip = "The lines of queued orders, drawn in the original game only while Shift is held. Engineers: the lines of your engineers and commanders stay up, selected or not (so the buildings you queued show where they will stand). All units: the lines of every unit of yours. Shift held shows all of them as before.",
+                set = function(key, value, startup)
+                    if startup then return end
+                    pcall(function() ConExecute("ui_OrderLinesAlways " .. tostring(value)) end)
+                end,
+                custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "Engineers", key = 1 }, { text = "All units", key = 2 } } },
+            },
+        }
+        for i, row in rows do table.insert(items, at + i - 1, row) end
+    end
+end
+
+-- [ui8cmd] (2026-12-19; the players' 15.12 list, point 6: the kills of enemy units shown) One row on the Interface tab after the unit
+-- panel's, read by /moho64ui/reforged/enemykills.lua. Not offered in a Vanilla game.
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local offOn = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } }
+        local ui = options.ui.items
+        local from = table.getn(ui) + 1
+        for i, item in ui do
+            if item.key == 'reforged_single_unit_info' then from = i + 1 break end
+        end
+        table.insert(ui, from, {
+            title = "Show Enemy Kills", key = 'reforged_enemy_kills', type = 'toggle', default = 1,
+            tip = "The unit panel shows the number of units a unit has killed for any unit under the mouse or selected that you can see, an enemy's or an ally's too, not only your own. Off: the kills of an enemy's unit are left out of the panel.",
+            set = function(key, value, startup) end, custom = { states = offOn },
+        })
+    end
+end
+
+-- [ui8] (2026-12-20; the players' reports: 14.12 "the pause icon is too large, make it smaller or adjustable", 15.12 "unfinished buildings
+-- have icons, units in the factory too: confusing", "drones cover the screen, their build bars too", PR-137 shells hard to see zoomed out)
+-- Four rows on the Interface tab after the Extractor Upgrade Buttons, read by /moho64ui/reforged/lookopts.lua, which gives the renderer's
+-- console variables their values at each game's start (a Vanilla game keeps the original's). Not offered in a Vanilla game.
+do
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local function Apply()
+            pcall(function() import('/moho64ui/reforged/lookopts.lua').Apply() end)
+        end
+        local ui = options.ui.items
+        local from = table.getn(ui) + 1
+        for i, item in ui do
+            if item.key == 'reforged_extractor_buttons' then from = i + 1 break end
+        end
+        local function Row(title, key, default, tip, states)
+            return {
+                title = title, key = key, tip = tip, type = 'toggle', default = default,
+                -- (`set` runs before the value is saved: the console variables are read again a moment later)
+                set = function(k, value, startup) if not startup then ForkThread(function() WaitSeconds(0.1) Apply() end) end end,
+                custom = { states = states },
+            }
+        end
+        local rows = {
+            Row("Pause Icon Size", 'reforged_pause_icon', 75,
+                "How large the pause mark is over a unit that is paused or switched off, as a share of the original game's (which is large). Original size: as the original game.",
+                { { text = "Tiny (35%)", key = 35 }, { text = "Small (50%)", key = 50 }, { text = "Medium (75%)", key = 75 }, { text = "Original size", key = 100 } }),
+            Row("Unfinished Icons", 'reforged_unfinished_icons', 50,
+                "How the strategic symbol of a building that is going up, or of a unit still in a factory's bay, is drawn: dimmed or faint, so that it is not taken for a finished one. Off: as the original game, the full symbol.",
+                { { text = "<LOC _Off>", key = 100 }, { text = "Dimmed", key = 50 }, { text = "Faint", key = 25 } }),
+            Row("Drone Display", 'reforged_drone_display', 1,
+                "The small build drones (the Cybran and UEF ones) in large numbers cover the screen. Faded: their symbols are half see-through and their life and build bars show only while a drone is selected or under the mouse. Hidden: no symbol or bar until selected or under the mouse. Normal: as the original game.",
+                { { text = "Normal", key = 0 }, { text = "Faded", key = 1 }, { text = "Hidden", key = 2 } }),
+            Row("Projectile Marks", 'reforged_shot_marks', 150,
+                "The marks that show shells and missiles in flight when the camera is far out (artillery shells are hard to see otherwise): their size, and with the larger ones a soft glow round the picture marks. Normal: as the original game.",
+                { { text = "Normal", key = 100 }, { text = "Larger", key = 150 }, { text = "Largest", key = 200 } }),
+        }
+        for i, row in rows do table.insert(ui, from + i - 1, row) end
     end
 end

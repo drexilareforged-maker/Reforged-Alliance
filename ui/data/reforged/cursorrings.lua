@@ -16,10 +16,11 @@ local UIUtil = import('/lua/ui/uiutil.lua')
 local Prefs = import('/lua/user/prefs.lua')
 
 -- for the tests: what was worked out last
-State = { attack = nil, nuke = nil, tactical = nil, overcharge = nil, verdict = nil }
+State = { attack = nil, spread = nil, nuke = nil, tactical = nil, overcharge = nil, verdict = nil }
 
 local AttackTexture = '/textures/ui/common/game/AreaTargetDecal/weapon_icon_small.dds'
 local NukeTexture = '/textures/ui/common/game/AreaTargetDecal/nuke_icon_small.dds'
+local SpreadTexture = '/moho64ui/reforged/textures/spread_ring.dds'  -- [ui8vis] ours: a clean ring, no cross-hairs (made by code)
 local ShortCursor = '/moho64ui/reforged/textures/oc_cursor_short.png'     -- orange: the shot would not kill it
 local UnknownCursor = '/moho64ui/reforged/textures/oc_cursor_unknown.png' -- grey: nothing is known of the target
 local PerDamage = 6   -- energy per point of overcharge damage (the simulation's)
@@ -34,6 +35,12 @@ function Always()
     return v == 1 or v == true
 end
 
+-- [ui8vis] the option "Show Artillery Landing Area" (default on): a soft ring at the circle a spread weapon's shells land in
+function SpreadOn()
+    local v = Prefs.GetOption('reforged_splash_spread')
+    return v == nil or v == 1 or v == true
+end
+
 -- ---- what a blueprint's weapons give --------------------------------------------------------------------------------
 
 local Skip = { ['Anti Air'] = true, Death = true, Teleport = true, Defense = true }
@@ -42,16 +49,30 @@ local function Splash(w)
     return (tonumber(w.DamageRadius) or 0) + (tonumber(w.FixedSpreadRadius) or 0)
 end
 
--- the biggest splash of the weapons that fire by themselves (0 when none has any)
+-- [ui8vis, PR-135 / players' report on the Scathis "the damage zone remains the same"] A weapon with ReforgedFixedSpread (a
+-- radius in world units: the Scathis, 63; data/fixes-stock/reforged-hook/weapons-spread) throws its shells anywhere within that
+-- circle round the aimed spot, at any range, but the attack ring showed only the one shell's splash (12): the same small
+-- disc at every target and every distance, with the real zone ten times wider unmarked. The spread's circle (splash + spread)
+-- is worked out apart from the splash disc.
+local function Spread(w)
+    return tonumber(w.ReforgedFixedSpread) or 0
+end
+
+local function Fires(w)
+    return not (w.ManualFire or w.OverChargeWeapon or w.EnabledByEnhancement or w.DummyWeapon or w.NukeWeapon
+        or Skip[w.WeaponCategory] or w.CountedProjectile)
+end
+
+-- the biggest splash of the weapons that fire by themselves (0 when none has any); second: the biggest circle their shells land in
 local function AttackRadius(bp)
-    local best = 0
+    local best, outer = 0, 0
     for _, w in (bp.Weapon or {}) do
-        if not (w.ManualFire or w.OverChargeWeapon or w.EnabledByEnhancement or w.DummyWeapon or w.NukeWeapon
-            or Skip[w.WeaponCategory] or w.CountedProjectile) then
+        if Fires(w) then
             best = math.max(best, Splash(w))
+            outer = math.max(outer, Splash(w) + Spread(w))
         end
     end
-    return best
+    return best, outer
 end
 
 local function TacticalRadius(bp)
@@ -108,11 +129,21 @@ end
 -- the attack ring's diameter, or nil to leave it to the game's own
 function AttackSize(always)
     local units = always and (GetSelectedUnits() or {}) or Attackers()
-    if table.getn(units) == 0 then State.attack = nil return nil end
-    local r = Scan(units, AttackRadius)
+    if table.getn(units) == 0 then State.attack = nil State.spread = nil return nil end
+    local r, outer = Scan(units, AttackRadius)
     State.attack = r
+    State.spread = outer > r and outer or nil
     if r <= 0 then return nil end
     return r * 2
+end
+
+-- [ui8vis] the diameter of the circle a spread weapon's shells land in (see Spread), or nil when no selected weapon spreads or the
+-- option "Show Artillery Landing Area" is off. Call after AttackSize, which works it out.
+function SpreadSize()
+    if not SpreadOn() then return nil end
+    local outer = State.spread
+    if not outer or outer <= 0 then return nil end
+    return outer * 2
 end
 
 function NukeSizes()
@@ -231,8 +262,12 @@ function Update(view)
     if not Reforged() then DestroyRings(view) return end
     local mode = import('/lua/ui/game/commandmode.lua').GetCommandMode()
     local name = mode[1] == 'order' and mode[2] and mode[2].name or nil
-    local inner, tactical, oc, always = nil, nil, nil, nil
-    if name == 'RULEUCC_Nuke' then
+    local inner, tactical, oc, always, spread = nil, nil, nil, nil, nil
+    if name == 'RULEUCC_Attack' then
+        -- (the game's own decal is the splash disc; the landing circle of a spread weapon is ours, round it)
+        AttackSize(false)
+        spread = SpreadSize()
+    elseif name == 'RULEUCC_Nuke' then
         inner = NukeSizes()
     elseif name == 'RULEUCC_Tactical' then
         tactical = TacticalSize()
@@ -240,7 +275,9 @@ function Update(view)
         oc = OverchargeSize()
     elseif not mode[1] and Always() and view.bMouseIn then
         always = AttackSize(true)
+        spread = SpreadSize()
     end
+    Place(view, 'spread', SpreadTexture, spread)
     Place(view, 'nuke', NukeTexture, inner and inner > 0 and inner or nil)
     Place(view, 'tactical', AttackTexture, tactical)
     Place(view, 'overcharge', AttackTexture, oc)

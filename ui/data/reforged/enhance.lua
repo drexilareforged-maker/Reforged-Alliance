@@ -18,6 +18,12 @@
 -- the unit's queue): an order gone from the queue (done, stopped, cleared) drops out of it the next time it is read.
 -- The upgrade tab shows the steps of a line as choosable (they come by themselves now), and an upgrade that a queued
 -- one in the same slot rules out as not.
+-- (ui8sacu, 2026-12-19, J12 / A11) Several units at once: with two or more support commanders (or commanders) selected the
+-- upgrade tab is open (the game's own opens it for one unit only); it lists the upgrades of the biggest group of one kind
+-- (a preset counts as its plain unit), each icon with "x3", how many units will start it, and "has 2", how many have it
+-- or have it queued already. One click orders it for every unit that can take it, each with its own steps first; a unit
+-- that already has it, that lacks it altogether (another faction) or holds another upgrade in that slot is skipped
+-- without a question (a single unit still gets the question), and a notice counts started, had and skipped.
 
 local EnhanceCommon = import('/lua/enhancementcommon.lua')
 
@@ -145,6 +151,94 @@ function Plan(u, id, base)
     return out
 end
 
+-- ---- several units at once -------------------------------------------------------------------------------------------
+
+local function Alive(u) return u and not u:IsDead() end
+
+-- the units of `units` that have upgrades at all (a support commander, a commander), alive
+function Upgradable(units)
+    local out = {}
+    for _, u in units or {} do
+        if Alive(u) and List(u) then table.insert(out, u) end
+    end
+    return out
+end
+
+-- whether two or more of `units` have upgrades (stops looking at the second: a big selection costs one pass at most)
+function Several(units)
+    local n = 0
+    for _, u in units or {} do
+        if Alive(u) and List(u) then
+            n = n + 1
+            if n >= 2 then return true end
+        end
+    end
+    return false
+end
+
+-- the kind of a unit: its plain unit's id (a preset is its plain support commander)
+local function KindOf(u)
+    local id = u:GetBlueprint().BlueprintId
+    local ok, p = pcall(function() return import('/moho64ui/reforged/presets.lua').PresetOf(id) end)
+    if ok and p then return p.Base end
+    return id
+end
+
+-- `units` with the one the upgrade tab shows first: the first of the biggest group of one kind (the earliest on a
+-- tie). The list itself when that is its first already, else a new list (the selection's own is never changed).
+function Arrange(units)
+    local up = Upgradable(units)
+    if not up[1] then return units end
+    local count, first, order = {}, {}, {}
+    for i, u in up do
+        local k = KindOf(u)
+        if not count[k] then count[k] = 0 first[k] = u table.insert(order, k) end
+        count[k] = count[k] + 1
+    end
+    local best = order[1]
+    for _, k in order do
+        if count[k] > count[best] then best = k end
+    end
+    local ref = first[best]
+    if units[1] == ref then return units end
+    local out = { ref }
+    for _, u in units do
+        if u ~= ref then table.insert(out, u) end
+    end
+    return out
+end
+
+-- what an upgrade means for one unit: 'take' (it will start), 'have' (fitted, queued, or a later step of it fitted),
+-- 'skip' (it lacks it, a step is restricted, or another upgrade of its kind holds the slot)
+function Status(u, id, shift)
+    local all = List(u)
+    if not all or type(all[id]) ~= 'table' then return 'skip' end
+    local append = shift or Busy(u)
+    local base = append and Queued(u) or {}
+    local list, removal = Plan(u, id, base)
+    if not list then return 'skip' end
+    if removal then
+        local now = After(u, base)[all[id].Slot or '']
+        for _, step in Line(u, now) do
+            if step == id then return 'have' end
+        end
+        return 'skip'
+    end
+    if list[1] then return 'take' end
+    return 'have'
+end
+
+-- how many of the units that have upgrades will start `id`, have it, or are skipped: { take, have, skip, total }
+function Tally(units, id, shift)
+    local t = { take = 0, have = 0, skip = 0, total = 0 }
+    for _, u in Upgradable(units) do
+        local s = Status(u, id, shift)
+        t[s] = t[s] + 1
+        t.total = t.total + 1
+    end
+    return t
+end
+
 -- the orders, one per upgrade, the first replacing the unit's orders when `clear`
 local function Issue(u, list, clear)
     local key = Key(u)
@@ -165,19 +259,36 @@ function Click(item, modifiers, units, done)
     local shift = modifiers and modifiers.Shift
     local ready, asking = {}, {}
     Last = { asked = 0 }
-    for _, u in units or {} do
-        if not u:IsDead() and List(u) then
-            local append = shift or Busy(u)
-            local base = append and Queued(u) or {}
-            local list, removal = Plan(u, item.id, base)
-            if list and removal then
+    local up = Upgradable(units)
+    local group = table.getn(up) > 1
+    local had, skipped = 0, 0
+    for _, u in up do
+        local append = shift or Busy(u)
+        local base = append and Queued(u) or {}
+        local list, removal = Plan(u, item.id, base)
+        if list and removal then
+            if group then
+                -- (several units: no question; one that fits it as a later step already has it, any other is left out)
+                if Status(u, item.id, shift) == 'have' then had = had + 1 else skipped = skipped + 1 end
+            else
                 table.insert(asking, { u = u, list = list, removal = removal, clear = not append })
-            elseif list and list[1] then
-                table.insert(ready, { u = u, list = list, clear = not append })
             end
+        elseif list and list[1] then
+            table.insert(ready, { u = u, list = list, clear = not append })
+        elseif list then
+            had = had + 1
+        else
+            skipped = skipped + 1
         end
     end
     for _, r in ready do Issue(r.u, r.list, r.clear) end
+    if group then
+        Last.group = { take = table.getn(ready), have = had, skip = skipped, total = table.getn(up) }
+        pcall(function()
+            local text = string.format(LOC("Group upgrade: %d started, %d already have it, %d cannot take it"), table.getn(ready), had, skipped)
+            import('/moho64ui/reforged/hud.lua').Notice(text, 'ffb8e0ff', 4)
+        end)
+    end
     if asking[1] then
         Last.asked = table.getn(asking)
         local UIUtil = import('/lua/ui/uiutil.lua')
@@ -203,8 +314,21 @@ end
 -- The upgrade tab's items for unit `u` (the panel's FormatData list, changed in place): the steps of a line choosable,
 -- an upgrade ruled out by one queued in its slot not, and the queued ones marked (item.ReforgedQueued, their place in
 -- the queue from 1)
-function Adjust(items, u)
+function Adjust(items, u, units)
     if Vanilla() or not u or u:IsDead() then return items end
+    if units and table.getn(Upgradable(units)) > 1 then
+        -- several units: each icon by how many of them take it (ReforgedGroup = { take, have, skip, total })
+        for _, item in items or {} do
+            if item.type == 'enhancement' and item.id then
+                local t = Tally(units, item.id, false)
+                item.ReforgedGroup = t
+                item.ReforgedQueued = nil
+                item.Disabled = t.take == 0 and t.have == 0
+                item.Selected = t.have > 0 and t.take == 0
+            end
+        end
+        return items
+    end
     local queued = Queued(u)
     local fitted = EnhanceCommon.GetEnhancements(u:GetEntityId()) or {}
     local after = After(u, queued)

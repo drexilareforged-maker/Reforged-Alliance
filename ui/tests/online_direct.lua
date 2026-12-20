@@ -25,7 +25,7 @@ local ARMIES = rawget(_G, 'ONLINE_ARMIES') or 2
 local CLIENTS = rawget(_G, 'ONLINE_CLIENTS') or 2
 local EXPECT = rawget(_G, 'ONLINE_EXPECT') or 'battle'
 ForkThread(function()  -- (a hang ends the run after four minutes of the PC's clock)
-    local stop = moho64ui_WallSeconds() + 240
+    local stop = moho64ui_WallSeconds() + (rawget(_G, 'ONLINE_HANG_SECONDS') or 240)  -- ([net1] ONLINE_HANG_SECONDS: a long game's run)
     while moho64ui_WallSeconds() < stop do WaitFrames(1) end
     LOG("TEST FAIL the run took over four minutes")
     LOG("TEST done: hung")
@@ -62,12 +62,39 @@ if GetArmiesTable and GetArmiesTable() then
                 end
             end
         end)
+        -- ([net1] the beats that did not come: how long the game's tick stood still, by the PC's clock; each wait of over 3 s
+        -- is told when it ends, the longest at the end of the run)
+        local stillMax, stillAt = 0, 0
+        ForkThread(function()
+            local tick, since = GameTick(), moho64ui_WallSeconds()
+            while true do
+                WaitFrames(1)
+                local now, t = moho64ui_WallSeconds(), GameTick()
+                if t ~= tick then
+                    local still = now - since
+                    if tick > 60 and still > 3 then LOG(string.format("TEST note: STILL %.1f s at tick %d", still, tick)) end
+                    if tick > 60 and still > stillMax then stillMax, stillAt = still, tick end
+                    tick, since = t, now
+                end
+            end
+        end)
+        rawset(_G, 'NET1_STILL', function() return stillMax, stillAt end)
         -- (ONLINE_SPEED: this player asks for that game speed at tick 30, as the + key does)
         local speed = rawget(_G, 'ONLINE_SPEED')
         if speed then
             WaitFor(function() return GameTick() >= 30 end, 60)
             SetGameSpeed(speed)
             LOG("TEST note: game speed +" .. speed .. " asked at tick " .. GameTick())
+        end
+        -- ([net1] ONLINE_SLOW_AT: from that tick on this player asks for the normal game speed again, so that a long game can be
+        -- played fast to there and then goes at its own pace while a rejoining player catches up)
+        local slowAt = rawget(_G, 'ONLINE_SLOW_AT')
+        if slowAt then
+            ForkThread(function()
+                WaitFor(function() return GameTick() >= slowAt end, slowAt)
+                SetGameSpeed(0)
+                LOG("TEST note: game speed back to +0 asked at tick " .. GameTick())
+            end)
         end
         -- (ONLINE_SAVE_AT: this player saves the online game at that tick, as Save Game does; task F)
         local saveAt = rawget(_G, 'ONLINE_SAVE_AT')
@@ -103,7 +130,7 @@ if GetArmiesTable and GetArmiesTable() then
         -- move to a place no AI would pick, seen in a unit's queue a few seconds later)
         local orderAt = rawget(_G, 'ONLINE_ORDER_AT')
         if orderAt then
-            check("tick " .. orderAt .. " comes (back in the battle)", WaitFor(function() return GameTick() >= orderAt end, 200), true)
+            check("tick " .. orderAt .. " comes (back in the battle)", WaitFor(function() return GameTick() >= orderAt end, 900), true)
             UISelectionByCategory('MOBILE', false, false, false, false)
             local units = GetSelectedUnits() or {}
             check("this player's army has units to order", table.getn(units) > 0, true)
@@ -122,7 +149,11 @@ if GetArmiesTable and GetArmiesTable() then
             end
             SelectUnits(nil)
         end
+        -- ([net1] ONLINE_EXTRA(WaitFor, check): a test's own block, defined in front of this file: ui/tests/net1_*.lua)
+        local extra = rawget(_G, 'ONLINE_EXTRA')
+        if extra then extra(WaitFor, check) end
         check("beat " .. RUN_TO .. " comes", WaitFor(function() return GameTick() >= RUN_TO end, RUN_TO / 10 * 3 + 60), true)
+        do local m, a = NET1_STILL(); LOG(string.format("TEST note: the game's tick stood still at most %.1f s (at tick %d)", m, a)) end
         LOG("TEST note: the game ends at tick " .. GameTick())
         LOG(string.format("TEST note: the longest frame was %d ms (at tick %d); %d frames over 250 ms; game speed asked %s",
             longest, longestAt, slow, tostring(GetGameSpeed())))

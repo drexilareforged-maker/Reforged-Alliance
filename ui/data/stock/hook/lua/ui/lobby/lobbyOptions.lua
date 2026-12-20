@@ -324,4 +324,16 @@ do
             V('off', "Off", "Выкл.", "No nests: the waves are the same all game", "Без гнёзд: волны не меняются всю игру"),
         },
     })
+    table.insert(globalOpts, {
+        default = 1,
+        label = Tr("Survival Adaptive Difficulty", "Адаптивная сложность"),
+        help = Tr("The waves follow how the players are doing: a little smaller when they struggle, a little bigger when they have it easy. The enemy never gives up. The wave panel shows the change",
+            "Волны подстраиваются под игроков: чуть слабее, если им тяжело, чуть сильнее, если легко. Враг никогда не сдаётся. Изменение показано в панели волн"),
+        key = 'ReforgedSurvivalAdaptive',
+        pref = 'Lobby_Reforged_Survival_Adaptive',
+        values = {
+            V('on', "On", "Вкл.", "The size of each wave follows how the players are doing", "Размер каждой волны зависит от успехов игроков"),
+            V('off', "Off", "Выкл.", "The waves follow the difficulty and the wave number only", "Волны зависят только от сложности и номера волны"),
+        },
+    })
 end

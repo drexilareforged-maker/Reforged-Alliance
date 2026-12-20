@@ -96,6 +96,10 @@ void WorldLooks(render::World& w, const LookSettings& looks, bool photoLook) {
   w.icons.playerScale = looks.iconScale;
   w.depositIconScale = looks.depositScale;  // (ours: Mass Marker Size)
   w.icons.always = looks.iconsAlways;
+  w.icons.markScale = std::max(0.25f, std::min(1.0f, looks.pauseMarkSize));  // [ui8] (Pause Icon Size)
+  w.icons.shotScale = std::max(1.0f, std::min(3.0f, looks.shotMarkSize));    // [ui8] (Projectile Marks)
+  w.unfinishedDim = std::max(0.2f, std::min(1.0f, looks.unfinishedDim));     // [ui8] (Unfinished Icons)
+  w.droneMode = std::max(0, std::min(2, looks.droneMode));                   // [ui8] (Drone Display)
   w.icons.commanderHighlight = looks.commanderHighlight;  // [cmdring] (ours: Commander Highlight)
   w.bloom = looks.bloom;
   w.bloomIntensity = looks.bloomIntensity;
@@ -2003,6 +2007,13 @@ struct GameSession::Net {
   // (message 57, this program's maxSP: GameSession::measure_, the same in every game)
 };
 
+// [net1] (game_session.h)
+int GameSession::OrderEchoLead() const {
+  if (!sim_ || play_ || skyNow_.vanilla) return -1;
+  if (net_ && net_->lockstep) return static_cast<int>(net_->lockstep->inputDelay()) + 1;
+  return 0;
+}
+
 // The interface's side of it (user/user_state.h): what GetSessionClients, EjectSessionClient, SessionSendChatMessage
 // and SetGameSpeed ask of the game, and the events for the next frame.
 class NetLinkOf final : public NetGameLink {
@@ -2016,6 +2027,7 @@ class NetLinkOf final : public NetGameLink {
       s.sources = c.sources, s.ejectedBy = c.ejectedBy, s.maxSP = c.maxSP;
       s.protocol = c.protocol, s.bytesOut = c.bytesOut, s.bytesIn = c.bytesIn, s.packetsOut = c.packetsOut;  // [netstats]
       s.packetsIn = c.packetsIn, s.resends = c.resends, s.rateOut = c.rateOut, s.rateIn = c.rateIn;
+      s.rejoining = c.rejoining, s.rejoinAsking = c.rejoinAsking, s.rejoinAt = c.rejoinAt, s.rejoinHead = c.rejoinHead;  // [net1]
       out.push_back(std::move(s));
     }
     return out;
@@ -2218,6 +2230,19 @@ struct GameSession::Rejoin {
   std::vector<int> current;      // per command source: the source the game's last beat left its client with (0xff none)
   std::chrono::steady_clock::time_point looked{}, started{};
   bool waitTold = false;
+  // [net1] Fast rejoin (the lobby's ReforgedFastRejoin, on in a Reforged game by default): this game catches up with the
+  // replay first, as fast as it goes, and only then asks the others to let it back in (the others play on meanwhile: the
+  // old way asked at once, and every other player's game waited at the way back, with nothing moving, for the whole
+  // catch-up). It asks when what it still has to play can be done in about two seconds of their waiting, or at once when
+  // it cannot catch up in a reasonable time (then the others wait while it loads, with progress told). RejoinFast.
+  bool fast = false, asked = true;
+  uint32_t head = 0;            // the beats the replay holds so far (what the catch-up runs towards)
+  double speed = 0, grow = 0;   // beats played / beats the replay grew a second, over the last seconds
+  std::chrono::steady_clock::time_point rateAt{}, progressAt{};
+  uint32_t rateAtBeats = 0, rateAtHead = 0;
+  std::vector<double> growSamples;  // the replay's growth a second over the last windows: the middle one is the game's pace (the
+                                    // uploads come in bursts, the first ones with the backlog: a mean would take them for pace)
+  std::chrono::steady_clock::time_point askedAt{};
 };
 
 bool GameSession::RejoinActive() const { return rejoin_ && rejoin_->active; }
@@ -2357,9 +2382,15 @@ bool GameSession::LaunchRejoin(lua_State* L, int config, std::string* why) {
   // Then as ContinueSaved: the game's look options, its stream to catch up from
   skyNow_ = sky;
   seed_ = h.seed;
+  bool fastOption = false;  // [net1] (the lobby's Fast rejoin)
   if (PushSerializedLua(L, h.scenario) && lua_istable(L, -1)) {
     lua_getfield(L, -1, "Options");
-    if (lua_istable(L, -1)) ReadLookOptions(L, lua_gettop(L));
+    if (lua_istable(L, -1)) {
+      ReadLookOptions(L, lua_gettop(L));
+      lua_getfield(L, -1, "ReforgedFastRejoin");
+      fastOption = lua_isstring(L, -1) && std::string(lua_tostring(L, -1)) == "on";
+      lua_pop(L, 1);
+    }
   }
   lua_settop(L, top);
   profile_ = ProfileName(L);
@@ -2370,6 +2401,15 @@ bool GameSession::LaunchRejoin(lua_State* L, int config, std::string* why) {
   resumeData_ = std::move(data);
   PrepareSession(session, uids);
   resume_ = std::make_unique<CommandStream>(resumeData_, h.streamOffset);
+  r->head = ReplayBeats(resumeData_, h.streamOffset);  // [net1]
+  resumeBeats_ = r->head;
+  r->fast = fastOption && !skyNow_.vanilla;
+  r->asked = !r->fast;
+  r->rateAt = r->progressAt = r->started;
+  if (r->fast) {
+    net->exchange->HoldRejoinAsk(true);
+    Logf(LogLevel::Info, "moho64ui: Fast rejoin: this game catches up first (%u beats so far) and asks the others to let it back in when it is nearly there", r->head);
+  }
   gameHost_ = false;  // [supcom-fork] (gameHost: a player rejoining never hosts)
   net_ = std::move(net);
   rejoin_ = std::move(r);
@@ -2394,8 +2434,63 @@ void GameSession::RejoinMore() {
   r.read = bytes->size();
   const size_t whole = WholeBeatsEnd(r.pending, 0);
   if (whole == 0) return;
+  r.head += ReplayBeats(r.pending.substr(0, whole), 0);  // [net1]
+  resumeBeats_ = r.head;
   resumeData_.append(r.pending, 0, whole);
   r.pending.erase(0, whole);
+}
+
+// [net1] Fast rejoin and the progress told to the others (message 63), about twice a second. How fast this game plays the
+// replay (`speed`) and how fast the replay grows (`grow`, the others' game speed, as it reaches us) are measured over the
+// last second or more; the ask to be let back in goes when what is left to play (`lag`) plus the 79 beats the way back
+// asks for (RejoinLead 45 beats at the others' pace and the replay's own delay) fits in about seven seconds of this game's
+// speed: the others play on 4.9 s after the ask before they wait, so they wait about two seconds. It goes at once when
+// the lag does not close (speed within a beat a second of the growth) or would take over five minutes to close.
+void GameSession::RejoinFast() {
+  Rejoin& r = *rejoin_;
+  if (!resume_) return;
+  const auto now = std::chrono::steady_clock::now();
+  const double since = std::chrono::duration<double>(now - r.rateAt).count();
+  const uint32_t pos = resume_->beats();
+  if (since >= 2.0) {
+    const double s = (pos - r.rateAtBeats) / since, g = (static_cast<double>(r.head) - r.rateAtHead) / since;
+    r.speed = r.speed > 0 ? 0.5 * r.speed + 0.5 * s : s;
+    r.growSamples.push_back(g);
+    if (r.growSamples.size() > 9) r.growSamples.erase(r.growSamples.begin());
+    std::vector<double> sorted = r.growSamples;
+    std::sort(sorted.begin(), sorted.end());
+    r.grow = sorted[sorted.size() / 2];
+    r.rateAt = now, r.rateAtBeats = pos, r.rateAtHead = r.head;
+  }
+  if (!skyNow_.vanilla && std::chrono::duration<double>(now - r.progressAt).count() >= 0.5) {
+    r.progressAt = now;
+    net_->exchange->SendRejoinProgress(pos, r.head, r.asked);
+  }
+  if (r.asked) return;
+  const double lag = r.head > pos ? static_cast<double>(r.head - pos) : 0.0;
+  const double closing = r.speed - r.grow;
+  // (the others wait, after the ask, about what the catch-up still needs beyond the 4.9 s they play on to the way back: with
+  // `lag` beats left and `speed` beats a second that is about (lag + 79) / speed - 4.9 s, so a pause of S seconds is met when
+  // lag <= speed * (S + 4.9) - 79. Measured here: 2 s asked at 242 beats left at 47 beats a second, the others stood 10 s)
+  const double within = std::max(10.0, 6.9 * r.speed - 79.0);       // a pause of about 2 s
+  const double within15 = std::max(10.0, 19.9 * r.speed - 79.0);    // a pause of about 15 s
+  const double sinceStart = std::chrono::duration<double>(now - r.started).count();
+  const char* why = nullptr;
+  if (lag <= within) why = "it is nearly there";
+  else if (sinceStart > 12.0 && r.speed > 0) {
+    // the way it goes on: playing on towards the 2 s ask when that is within 150 s; else the others' pause of up to 15 s is
+    // taken when it is that near; and when even that is more than 300 s away (or it gains nothing), they wait while it loads
+    const bool soon = closing >= 1.0 && (lag - within) / closing <= 150.0;
+    if (!soon && lag <= within15) why = "it would need over two minutes more to be nearer: the others will wait a few seconds";
+    else if (!soon && (closing < 1.0 || (lag - within15) / closing > 300.0)) why = "it cannot catch up in reasonable time: the others will wait while it loads";
+  }
+  if (!why) return;
+  r.asked = true;
+  r.askedAt = now;
+  net_->exchange->HoldRejoinAsk(false);
+  net_->exchange->SendRejoinProgress(pos, r.head, true);
+  Logf(LogLevel::Info, "moho64ui: Fast rejoin: asks the others to let this player back in (%s): at beat %u of %u, %.0f beats a second against the game's %.0f (%.1f s after the start)",
+       why, pos, r.head, r.speed, r.grow, sinceStart);
 }
 
 // The next beat's orders while catching up: true with them; false when the stream has none yet (it grows), or when the
@@ -2404,6 +2499,7 @@ bool GameSession::RejoinBeatOrders(std::string* orders) {
   Rejoin& r = *rejoin_;
   net_->exchange->RejoinTick();
   RejoinMore();
+  RejoinFast();  // [net1]
   if (r.cutAt && resume_->beats() >= r.cutAt) {
     ActivateRejoin();
     return false;
@@ -2438,7 +2534,8 @@ bool GameSession::RejoinBeatOrders(std::string* orders) {
       r.fromBeat = b + r.lead;
       r.cutAt = at + r.lead - 1;
       Logf(LogLevel::Info, "moho64ui: rejoining: the others let this player back in at their beat %u (marked at their beat %u, the "
-           "replay's beat %u): %u more beats to catch up", r.fromBeat, b, at, r.lead - 1);
+           "replay's beat %u): %u more beats to catch up (%.1f s after the start)", r.fromBeat, b, at, r.lead - 1,
+           std::chrono::duration<double>(std::chrono::steady_clock::now() - r.started).count());
     }
     p += len;
   }
@@ -2461,8 +2558,8 @@ void GameSession::ActivateRejoin() {
   net_->exchange->Activate(r.fromBeat);
   net_->lockstep->StartAt(r.fromBeat);
   r.active = true;
-  Logf(LogLevel::Info, "moho64ui: rejoining: caught up (the replay's %u beats, tick %u): back in the game from beat %u",
-       resume_->beats(), sim_ ? sim_->tick() : 0u, r.fromBeat);
+  Logf(LogLevel::Info, "moho64ui: rejoining: caught up (the replay's %u beats, tick %u): back in the game from beat %u (%.1f s after the start)",
+       resume_->beats(), sim_ ? sim_->tick() : 0u, r.fromBeat, std::chrono::duration<double>(std::chrono::steady_clock::now() - r.started).count());
   resume_.reset();
   resumeData_.clear();
   resumeData_.shrink_to_fit();
@@ -3071,6 +3168,20 @@ void GameSession::PushSavedGameInfo(lua_State* L) const {
     SetNamed(L, name.c_str());
   }
   SetNamed(L, "callbacks");
+  if (rejoin_) {  // [net1] (a player catching up with a game under way: the progress line says how it goes)
+    lua_newtable(L);
+    lua_pushboolean(L, rejoin_->fast ? 1 : 0);
+    SetNamed(L, "fast");
+    lua_pushboolean(L, rejoin_->asked ? 1 : 0);
+    SetNamed(L, "asked");
+    lua_pushboolean(L, rejoin_->active ? 1 : 0);
+    SetNamed(L, "active");
+    lua_pushnumber(L, rejoin_->speed);
+    SetNamed(L, "speed");
+    lua_pushnumber(L, rejoin_->grow);
+    SetNamed(L, "grow");
+    SetNamed(L, "rejoin");
+  }
 }
 
 void GameSession::ResumeBeatOrders(std::string* orders) {
@@ -6349,6 +6460,7 @@ std::vector<GameSession::NetClient> GameSession::NetClients() const {
     c.packetsOut = static_cast<double>(l.traffic.packetsOut), c.packetsIn = static_cast<double>(l.traffic.packetsIn);
     c.resends = static_cast<double>(l.traffic.resends), c.rateOut = l.traffic.rateOut, c.rateIn = l.traffic.rateIn;
     c.ejectedBy.assign(l.ejectedBy.begin(), l.ejectedBy.end());
+    c.rejoining = l.rejoining, c.rejoinAsking = l.rejoinAsking, c.rejoinAt = l.rejoinAt, c.rejoinHead = l.rejoinHead;  // [net1]
   }
   return out;
 }

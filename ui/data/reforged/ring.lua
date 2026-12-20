@@ -57,7 +57,7 @@ function OptionRows()
             custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
         }
     end
-    return {
+    local rows = {
         Toggle("Assist to Cap Extractors with Storages", Options.storages,
             "Engineers told to assist one of your mass extractors also build mass storages on its four sides: a tech 2 or tech 3 extractor on any assist, an upgrading tech 1 or tech 2 one on a second assist with Shift."),
         {
@@ -73,6 +73,9 @@ function OptionRows()
         Toggle("Assist to Cap End-Game Artillery with Power", Options.artillery3,
             "Engineers told to assist one of your tech 3 or experimental artillery also build tech 3 power generators on its four sides (not round the Aeon rapid-fire artillery)."),
     }
+    -- (ui8sacu, PR-71) the button offered after an assisted extractor upgrade (/moho64ui/reforged/capprompt.lua)
+    table.insert(rows, import('/moho64ui/reforged/capprompt.lua').OptionRow())
+    return rows
 end
 
 -- (for the tests) the last request sent: { kind, target, clear } or why none was

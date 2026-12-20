@@ -61,6 +61,32 @@ ForkThread(function()
     check('the last line is the player\'s name and a space (no "to all:")', last and last.name, nick(1) .. ' ')
     check('the colour is the player\'s own', last and last.color, armies[1] and armies[1].color)
     LOG("TEST note: the chat entry name '" .. tostring(last and last.name) .. "' text '" .. tostring(last and last.text) .. "'")
+    -- [net1] a player catching up (message 63: rejoining, rejoinAt, rejoinHead, rejoinAsking): progress at 25, 50 and 75 percent, once each
+    local n0 = table.getn(P.Lines)
+    local dan = { name = 'Dan', uid = '12', connected = false, rejoining = true, rejoinAt = 300, rejoinHead = 1000, rejoinAsking = false }
+    P.Clients({ me, a, dan })
+    check('catching up, 30%: one line', table.getn(P.Lines) - n0, 1)
+    check('catching up, 30%: 25 percent', P.Lines[n0 + 1] and P.Lines[n0 + 1].text, 'is rejoining the game: caught up 25%.')
+    P.Clients({ me, a, dan })
+    check('catching up, nothing new: no line', table.getn(P.Lines) - n0, 1)
+    dan.rejoinAt = 560
+    P.Clients({ me, a, dan })
+    check('catching up, 56%: 50 percent', P.Lines[n0 + 2] and P.Lines[n0 + 2].text, 'is rejoining the game: caught up 50%.')
+    dan.rejoinAt = 800
+    P.Clients({ me, a, dan })
+    check('catching up, 80%: 75 percent', P.Lines[n0 + 3] and P.Lines[n0 + 3].text, 'is rejoining the game: caught up 75%.')
+    dan.rejoinAsking = true
+    P.Clients({ me, a, dan })
+    check('asking: the game waits a moment', P.Lines[n0 + 4] and P.Lines[n0 + 4].text, 'has caught up and joins the game now: the game waits a moment.')
+    P.Clients({ me, a, dan })
+    check('asking again: no new line', table.getn(P.Lines) - n0, 4)
+    -- the same lines in Russian
+    P.Config.language = 'ru'
+    P.Rejoining('Carl')
+    check('Russian: is rejoining', P.Lines[n0 + 5] and P.Lines[n0 + 5].text, 'возвращается в игру: загружает ход игры.')
+    check('Russian: the progress line', P.Tr('is rejoining the game: caught up %d%%.'), 'возвращается в игру: загружено %d%%.')
+    check('Russian: left', P.Tr('left the game.'), 'покинул игру.')
+    P.Config.language = nil
     LOG("TEST done: " .. failed .. " failed")
     ExitApplication()
 end)

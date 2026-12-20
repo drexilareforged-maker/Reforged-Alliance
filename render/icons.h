@@ -56,6 +56,13 @@ class StrategicIcons {
     // commander, preset or not, by its category: it keeps the plain icon it shares with the commander). Its symbol gets
     // the highlight ring while commanderHighlight is on.
     bool commander = false;
+    // [ui8] (ours, 2026-12-20, the players' 15.12 point 20) One of the small build drones (the Cybran ura0001 / ura0002, the
+    // UEF uea0001 / uea0003 / xea3204): World's drone display (droneMode) fades its symbol and keeps its bars away.
+    bool drone = false;
+    // [ui8] (ours, 2026-12-20, the players' 16.12 look-alike icons) Two kinds that the original draws with the symbol of another
+    // of their class (the Cybran Brick and the Loyalist; the UEF Cooper torpedo boat and the destroyers): a short gold bar under
+    // the symbol tells them apart; 0 none.
+    uint8_t variant = 0;
   };
   // The kind a unit blueprint file describes ("/units/uel0201/uel0201_unit.bp"); read once.
   // Never null.
@@ -76,7 +83,7 @@ class StrategicIcons {
   // `selected`: its selected form, where the game's files have one.
   // `blip`: the unit is known by radar alone: its symbol at any distance, without its detail unless
   // `known` (the army has seen it before and knows what it is).
-  void Add(const Kind* kind, Vec3 position, Vec3 color, bool selected = false, bool blip = false, bool known = false);
+  void Add(const Kind* kind, Vec3 position, Vec3 color, bool selected = false, bool blip = false, bool known = false, float dim = 1.0f);
   // [iconzoom] (the second test, 2026-11-04: "drones seem to be faded their icons at certain viewing distance then pop
   // to full color at others") Where a unit at that place stands against its kind's fadeIn, as the original measures it
   // (CWldSession::RenderStrategicIcons 0x85c6a1..0x85c6e0): the depth along the camera's view of the ground (or the water)
@@ -153,6 +160,10 @@ class StrategicIcons {
   // them three times as thick.
   float BarPixel() const { return barPixel_; }
   bool always = false;
+  // [ui8] (ours, 2026-12-20; the Options' Pause Icon Size and Projectile Marks) How large the pause mark over a paused unit is, as a
+  // share of the original's (1: as the original, a mark at twice its picture's size), and how large the projectiles' marks seen from
+  // far out are (1: as the original). Set per game by WorldLooks: 1 in a Vanilla game.
+  float markScale = 1.0f, shotScale = 1.0f;
   // A symbol comes in over this share of its zoom, ending at the zoom (0.1: from 90% of it). [iconzoom] 0: at once, as
   // the original (RenderStrategicIcons compares the zoom with IconFadeInZoom and draws the symbol whole or not at all);
   // was 0.1, which left a kind whose zoom differs from its neighbours' (the UEF drones' 175 against most units' 130)
@@ -181,6 +192,7 @@ class StrategicIcons {
     uint32_t color;  // 0xAABBGGRR; alpha: how far it has come in
     int priority;
     bool ring = false;  // [cmdring] the commander's highlight ring drawn under it
+    uint8_t tag = 0;    // [ui8] Kind::variant: a short bright bar under the symbol (0: none)
   };
   struct Vertex {
     float x, y, u, v;
@@ -205,7 +217,7 @@ class StrategicIcons {
   int GlowOf(int icon);
   std::vector<Shot> shots_;
   // [supcom-fork] (Add's, AddBar's and AddMark's own: what each lists, in `out`; false: nothing, as they list nothing)
-  bool MakeListed(Listed* out, const Kind* kind, Vec3 position, Vec3 color, bool selected, bool blip, bool known) const;
+  bool MakeListed(Listed* out, const Kind* kind, Vec3 position, Vec3 color, bool selected, bool blip, bool known, float dim) const;
   bool MakeBar(Bar* out, Vec3 position, float fraction, float widthPixels, int kind, float drop, float thick) const;
   bool MakeMark(Listed* out, int icon, Vec3 position, float lift) const;
   static bool AnchorOf(const std::vector<Bar>& bars, size_t from, float pixel, float* x, float* y);  // (BarsAnchor's own)
@@ -220,7 +232,7 @@ class StrategicIcons {
     std::vector<Bar> bars;
     void Clear() { listed.clear(), marks.clear(), bars.clear(); }
   };
-  void AddTo(Apart* to, const Kind* kind, Vec3 position, Vec3 color, bool selected = false, bool blip = false, bool known = false) const;
+  void AddTo(Apart* to, const Kind* kind, Vec3 position, Vec3 color, bool selected = false, bool blip = false, bool known = false, float dim = 1.0f) const;
   void AddBarTo(Apart* to, Vec3 position, float fraction, float widthPixels, int kind = 0, float drop = 0, float thick = 4) const;
   void AddMarkTo(Apart* to, int icon, Vec3 position, float lift) const;
   bool BarsAnchorIn(const Apart& in, size_t from, float* x, float* y) const { return AnchorOf(in.bars, from, barPixel_, x, y); }

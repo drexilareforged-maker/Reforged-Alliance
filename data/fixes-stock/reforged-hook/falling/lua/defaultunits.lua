@@ -83,6 +83,13 @@ do
         OnRunOutOfFuel = function(self)
             AirUnitBeforeFalling.OnRunOutOfFuel(self)
             self:SetSpeedMult(0.35)
+            -- (rules1, 2026-12-19: the bombs package makes a bomb as if the bomber still flew at its full speed)
+            self.ReforgedFuelMult = 0.35
+        end,
+
+        OnGotFuel = function(self)
+            AirUnitBeforeFalling.OnGotFuel(self)
+            self.ReforgedFuelMult = nil
         end,
 
         OnKilled = function(self, instigator, type, overkillRatio)

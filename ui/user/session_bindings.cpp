@@ -564,6 +564,12 @@ int l_GetSessionClients(lua_State* L) {
       SetField(L, "ping", static_cast<lua_Number>(c.ping));
       SetField(L, "quiet", static_cast<lua_Number>(c.quiet));
       SetField(L, "local", c.local);
+      if (c.rejoining) {  // [net1] (ours: a player catching up with the game, to be let back in)
+        SetField(L, "rejoining", true);
+        SetField(L, "rejoinAt", static_cast<lua_Number>(c.rejoinAt));
+        SetField(L, "rejoinHead", static_cast<lua_Number>(c.rejoinHead));
+        SetField(L, "rejoinAsking", c.rejoinAsking);
+      }
       lua_pushstring(L, "authorizedCommandSources");
       lua_newtable(L);
       for (size_t k = 0; k < c.sources.size(); ++k) {

@@ -20,11 +20,19 @@ end
 
 function Enabled() return Reforged() and On('reforged_single_unit_info') end
 
+-- ([ui8cmd] 2026-12-19) the unit's KILLS statistic as the simulation last set it: the table said 0 for every selected unit, the game's own
+-- (the unit under the mouse) its true number; the same for an enemy's unit that is selected and seen
+function KillsOf(u)
+    local ok, stat = pcall(function() return u:GetStat('KILLS', 0) end)
+    local n = ok and type(stat) == 'table' and tonumber(stat.Value) or 0
+    return n > 0 and math.floor(n + 0.5) or 0
+end
+
 -- the table the panel is given for a unit, as the game's own for the unit under the mouse
 function InfoOf(u)
     local bp = u:GetBlueprint()
     local info = {
-        blueprintId = bp.BlueprintId, health = u:GetHealth(), maxHealth = u:GetMaxHealth(), kills = 0,
+        blueprintId = bp.BlueprintId, health = u:GetHealth(), maxHealth = u:GetMaxHealth(), kills = KillsOf(u),
         fuelRatio = u:GetFuelRatio() or 0, shieldRatio = u:GetShieldRatio() or 0, workProgress = u:GetWorkProgress() or 0,
         userUnit = u, entityId = tostring(u:GetEntityId()), armyIndex = u:GetArmy() - 1, single = true,
     }

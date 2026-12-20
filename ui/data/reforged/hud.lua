@@ -74,6 +74,11 @@ function Notice(text, color, seconds)
     LayoutNotices()
 end
 
+-- (Survival's panel above them is taller while its extra lines show: the notices start `y` from the top of the screen, 110 at first)
+function SetNoticeTop(y)
+    if controls.noticeGroup then LayoutHelpers.AtTopIn(controls.noticeGroup, GetFrame(0), y or 110) end
+end
+
 local function FadeNotices()
     local now = CurrentTime()
     local changed = false
@@ -1122,7 +1127,12 @@ local function PollLauncher()
             local ok = rawget(_G, 'moho64ui_RejoinPeer') and moho64ui_RejoinPeer(tostring(m[2]), tonumber(m[4]) or -1)
             LOG("Reforged: " .. tostring(m[3]) .. " comes back into the battle at tick " .. GameTick() .. ": " .. (ok and "connecting" or "not in this game"))
             if ok then
-                Notice(tostring(m[3]) .. " is rejoining the battle: the game waits a moment for them", 'ff8fe388', 10)
+                -- ([net1] Fast rejoin, a lobby option: the player catches up first and the others play on)
+                local pl = import('/moho64ui/reforged/playerlines.lua')
+                local fast = false
+                pcall(function() fast = SessionGetScenarioInfo().Options.ReforgedFastRejoin == 'on' end)
+                Notice(tostring(m[3]) .. " " .. pl.Tr(fast and "is rejoining the battle: catching up with the game, the others play on"
+                    or "is rejoining the battle: the game waits a moment for them"), 'ff8fe388', 10)
                 pcall(function() import('/moho64ui/reforged/playerlines.lua').Rejoining(m[3]) end)  -- ([ui5] PR-113: the chat's line)
             end
         end

@@ -3032,6 +3032,30 @@ int l_IssueBuildMobile(lua_State* L) {
   return 1;
 }
 
+// [rules1] (2026-12-19, players' report 15.12 no. 25 "if a naval unit is ordered to surface or submerge while it is in
+// motion, the order is ignored") IssueDiveNow(units): a REFORGED game only (Vanilla: nothing happens, the original's
+// queued Dive stays as it is). The submarines of the list take the Dive order's effect at once, whatever they are
+// doing, and keep their orders: a diving unit starts to surface, a surfaced one starts to dive (CUnitMotion::
+// SetNewTargetLayer 0x6b8920, the call DispatchTask's Dive case makes when the order reaches the queue's head). A unit
+// between the layers already (MovingUp / MovingDown) is left alone: the order is not turned round half way. Returns
+// the number of units that took it. Only units in SUBMERSIBLE, on the Water or Sub layer, not carried.
+int l_IssueDiveNow(lua_State* L) {
+  Sim& sim = *S(L);
+  int n = 0;
+  if (sim.ReforgedRules()) {
+    for (Unit* u : UnitsArg(L, 1)) {
+      if (!IsAlive(u) || u->transportedBy || !u->motion.bp) continue;
+      if (!BpInCategory(sim, u->blueprint, "SUBMERSIBLE")) continue;
+      if (u->layer != "Sub" && u->layer != "Water") continue;
+      if (u->unitStates.Has(US("MovingUp")) || u->unitStates.Has(US("MovingDown"))) continue;
+      SetNewTargetLayer(sim, u, u->layer == "Sub" ? kLayerWater : kLayerSub);
+      ++n;
+    }
+  }
+  lua_pushnumber(L, n);
+  return 1;
+}
+
 int l_IssueStop(lua_State* L) {
   auto units = UnitsArg(L, 1);
   Issue(L, units, CommandType::Stop);
@@ -3706,6 +3730,7 @@ void RegisterCommandBindings(lua_State* L) {
   SetGlobal(L, "IssueSiloBuildTactical", l_IssueSilo<0>);
   SetGlobal(L, "IssueSiloBuildNuke", l_IssueSilo<1>);
   SetGlobal(L, "IssueDive", l_IssueOther<CommandType::Dive>);
+  SetGlobal(L, "IssueDiveNow", l_IssueDiveNow);  // [rules1] Reforged games only (acts at once, keeps the queue)
   SetGlobal(L, "IssueKillSelf", l_IssueOther<CommandType::KillSelf>);
   SetGlobal(L, "IssueDestroySelf", l_IssueOther<CommandType::DestroySelf>);
   SetGlobal(L, "IssueSacrifice", l_IssueOther<CommandType::Sacrifice>);

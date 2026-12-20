@@ -168,10 +168,107 @@ end
 -- [supcom-fork] A saved game continued (SupCom 64, the replay route, 2026-11-29: the host plays the save's own orders
 -- as fast as they go, then the game is the player's): a line at the screen's top while it catches up, as the player's
 -- orders meanwhile are not taken. It goes once the game has caught up.
+-- [net1] A player coming back into a battle under way (game session's rejoin: moho64ui_SavedGameInfo().rejoin): a line and a
+-- bar at the screen's top while the game catches up with the others' replay, as fast as the PC goes (nothing is drawn
+-- meanwhile). Fast rejoin (the lobby option, on in a Reforged game): the others play on until this game is nearly
+-- there; the line says so, and when the way back is asked for, that they wait a moment. How far: the beats played of the
+-- replay's beats so far (they grow as the others play), and the game time of both.
+function SC64RejoinNote()
+    local UIUtil = import('/lua/ui/uiutil.lua')
+    local LayoutHelpers = import('/lua/maui/layouthelpers.lua')
+    local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
+    local Tr = function(t) return import('/moho64ui/reforged/playerlines.lua').Tr(t) end
+    local frame = GetFrame(0)
+    local top = frame:GetTopmostDepth() + 10  -- (once: a lazy GetTopmostDepth of the frame holding the control is circular)
+    -- (a panel in the middle of the screen, a little over a third of the way down: clear of the economy panel, the top-centre
+    -- buttons, the score board on the right and the command bar below; about 40% of the screen's width, the text wrapped in it)
+    local width = math.max(400, math.min(760, math.floor(frame.Width() * 0.4)))
+    local rowHeight, rowsMax = 22, 4
+    local panel = Bitmap(frame)
+    panel:SetSolidColor('d0000000')
+    panel.Width:Set(width)
+    panel.Height:Set(rowHeight + 30)
+    panel:DisableHitTest()
+    panel.Depth:Set(top)
+    LayoutHelpers.AtHorizontalCenterIn(panel, frame)
+    LayoutHelpers.AtTopIn(panel, frame, math.floor(frame.Height() * 0.38))
+    local rows = {}
+    for i = 1, rowsMax do
+        local row = UIUtil.CreateText(panel, "", 17, UIUtil.bodyFont)
+        row:SetColor('FFE8C048')
+        row:SetDropShadow(true)
+        row:DisableHitTest()
+        row.Depth:Set(top + 1)
+        local at = 8 + (i - 1) * rowHeight
+        row.Left:Set(function() return panel.Left() + 12 end)
+        row.Top:Set(function() return panel.Top() + at end)
+        rows[i] = row
+    end
+    local back = Bitmap(panel)
+    back:SetSolidColor('ff30302a')
+    back.Width:Set(width - 24)
+    back.Height:Set(10)
+    back:DisableHitTest()
+    back.Depth:Set(top + 1)
+    local fill = Bitmap(back)
+    fill:SetSolidColor('ffe8c048')
+    fill.Height:Set(10)
+    fill.Width:Set(0)
+    fill:DisableHitTest()
+    fill.Depth:Set(top + 2)
+    LayoutHelpers.AtLeftTopIn(fill, back, 0, 0)
+    local function clock(beats)
+        local s = math.floor(beats / 10)
+        return string.format("%d:%02d", math.floor(s / 60), math.mod(s, 60))
+    end
+    local shown = nil
+    local function Show(text)
+        if text == shown then return end
+        shown = text
+        local wrapped = import('/lua/maui/text.lua').WrapText(text, width - 24, function(t) return rows[1]:GetStringAdvance(t) end)
+        local n = 0
+        for i = 1, rowsMax do
+            local w = wrapped[i]
+            rows[i]:SetText(w or "")
+            if w then n = i end
+        end
+        local barAt = 8 + n * rowHeight + 4
+        back.Left:Set(function() return panel.Left() + 12 end)
+        back.Top:Set(function() return panel.Top() + barAt end)
+        panel.Height:Set(barAt + 10 + 10)
+    end
+    LOG("SupCom 64: the rejoining game catches up")
+    local started = CurrentTime()
+    while moho64ui_SavedGameCatchingUp() do
+        local info = moho64ui_SavedGameInfo()
+        if info and info.beats and info.beats > 0 then
+            local at = math.min(info.at or 0, info.beats)
+            local percent = math.floor(100 * at / info.beats)
+            local text
+            if info.rejoin and info.rejoin.asked and info.rejoin.fast then
+                text = Tr("Rejoining the battle: you have caught up. Joining the game now, the others wait a moment.")
+            elseif info.rejoin and info.rejoin.fast then
+                text = string.format(Tr("Rejoining the battle: catching up with the game, %d%% (%s of %s). The others play on; you join when you have caught up."),
+                    percent, clock(at), clock(info.beats))
+            else
+                text = string.format(Tr("Rejoining the battle: catching up with the game, %d%% (%s of %s). The others wait for you."),
+                    percent, clock(at), clock(info.beats))
+            end
+            Show(text)
+            fill.Width:Set(math.floor((width - 24) * at / info.beats))
+        end
+        WaitSeconds(0.25)
+    end
+    LOG(string.format("SupCom 64: the rejoining game's catch-up took %.1f s", CurrentTime() - started))
+    panel:Destroy()
+end
+
 function SC64SavedGameNote()
     if not rawget(_G, 'moho64ui_SavedGameCatchingUp') or not moho64ui_SavedGameCatchingUp() then return end
     local UIUtil = import('/lua/ui/uiutil.lua')
     local LayoutHelpers = import('/lua/maui/layouthelpers.lua')
+    local first = rawget(_G, 'moho64ui_SavedGameInfo') and moho64ui_SavedGameInfo()
+    if first and first.rejoin then return SC64RejoinNote() end  -- ([net1] a player coming back into a battle under way)
     local line = UIUtil.CreateText(GetFrame(0), "Loading the saved game: catching up with it. Your orders count once it has.", 18, UIUtil.bodyFont)
     line:SetColor('FFE8C048')
     line:SetDropShadow(true)
@@ -275,6 +372,28 @@ do
         -- (not in a Vanilla game: /moho64ui/reforged/mode.lua)
         local ok, why = pcall(function() if not import('/moho64ui/reforged/mode.lua').Vanilla() then import('/moho64ui/reforged/hud.lua').Create() end end)
         if not ok then WARN("Reforged in-game information: " .. tostring(why)) end
+    end
+end
+
+-- [ui8cmd] (2026-12-19) The console variables of Reforged's placing rings, row spacing and order lines put as this game has them
+-- (/moho64ui/reforged/placerings.lua SessionStart): all off in a Vanilla game, the Options' for a Reforged one.
+do
+    local OnFirstUpdateBeforeCmd = OnFirstUpdate
+    function OnFirstUpdate()
+        OnFirstUpdateBeforeCmd()
+        local ok, why = pcall(function() import('/moho64ui/reforged/placerings.lua').SessionStart() end)
+        if not ok then WARN("Reforged placing rings: " .. tostring(why)) end
+    end
+end
+
+-- [ui8] (2026-12-20) The pause icon's size, the dimmed unfinished symbols, the drone display and the projectile marks' size put as this
+-- game has them (/moho64ui/reforged/lookopts.lua): the Options' for a Reforged game, the original's for a Vanilla one.
+do
+    local OnFirstUpdateBeforeLooks = OnFirstUpdate
+    function OnFirstUpdate()
+        OnFirstUpdateBeforeLooks()
+        local ok, why = pcall(function() import('/moho64ui/reforged/lookopts.lua').SessionStart() end)
+        if not ok then WARN("Reforged symbol looks: " .. tostring(why)) end
     end
 end
 

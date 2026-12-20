@@ -35,6 +35,17 @@ do
     end
 end
 
+-- [ui8cmd] (2026-12-19, the players' 15.12 point 6) The kills of an enemy's unit in the panel, with the Options' "Show Enemy Kills"
+-- (/moho64ui/reforged/enemykills.lua; Reforged games only): on, the panel as the game draws it; off, an enemy's kills left out.
+do
+    local UpdateWindowBeforeKills = UpdateWindow
+    function UpdateWindow(info)
+        UpdateWindowBeforeKills(info)
+        local ok, why = pcall(function() import('/moho64ui/reforged/enemykills.lua').Update(controls, info) end)
+        if not ok then WARN("Reforged enemy kills: " .. tostring(why)) end
+    end
+end
+
 -- [Q3-ui2] (2026-12-12, players' report PR-05) No range ring for a radar blip that is not identified: GetRolloverInfo, as
 -- this module sees it, is told to /moho64ui/reforged/ringguard.lua each time the panel asks (both game modes). This
 -- block comes before the single unit one below, so that it sees what the mouse is over, not the selected unit.

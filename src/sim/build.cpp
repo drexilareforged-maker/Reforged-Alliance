@@ -678,7 +678,19 @@ bool UpdateWorkProgress(Sim& sim, lua_State* L, Unit* builder, BuildTask& t) {
         }
         float amount = regen * builder->buildRate;
         if (sim.Rules3840()) amount = amount * rate;
-        EntityAdjustHealth(L, shield, nullptr, amount / k);  // (vt+0x78, instigator none)
+        float shieldHeal = amount / k;
+        // [rules1] (2026-12-19, a Reforged game only; Discord 15.12 #12 "engineers cannot raise a shield's strength by
+        // assisting") The original's shield repair is slow (about 6 % of a big shield in 12 s for three T3 engineers).
+        // Now an assisting or repairing engineer restores the shield by the same share of its maximum as it would repair
+        // the generator itself (BuildRate / BuildTime of the target, x0.1 a beat, x the resources granted, halved while
+        // the generator is damaged too: the same halving as `delta` above); the original's amount stays as the lower bound.
+        if (sim.ReforgedRules() && td.buildTime > 0.0f) {
+          float share = builder->buildRate / td.buildTime * 0.1f * rate;
+          if (damaged) share = share * 0.5f;
+          const float viaShare = shield->maxHealth * share;
+          if (viaShare > shieldHeal) shieldHeal = viaShare;
+        }
+        EntityAdjustHealth(L, shield, nullptr, shieldHeal);  // (vt+0x78, instigator none)
       }
     }
     // fuel (0x5f60d4..0x5f6171): a blueprint with a FuelUseTime refuels by FuelRechargeRate / FuelUseTime x 0.1 a

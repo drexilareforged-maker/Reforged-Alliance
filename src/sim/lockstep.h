@@ -85,6 +85,7 @@ class Lockstep {
   void BeginRejoin(const std::vector<uint8_t>& gone, const std::vector<int>& current, uint32_t fromBeat);
   void StartAt(uint32_t beat);
 
+  uint32_t inputDelay() const { return delay_; }  // [net1] (the beats an order written now waits for, GameSession::OrderEchoLead)
   uint32_t nextBeat() const { return next_; }   // the beat Ready() is waiting for (1-based)
   uint32_t rejected() const { return rejected_; }
   // Checksum differences found so far (the desync dialog's list); cleared by the caller as it shows them.

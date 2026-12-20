@@ -2169,6 +2169,13 @@ void MeshRenderer::SeeThroughGhostIn(Listed* to) {  // (SeeThroughGhost's own)
   to->culls.back().flags = e.flags;
 }
 
+void MeshRenderer::NoRaysIn(Listed* to) {  // [hidden hull] (NoRays' own)
+  if (to->entries.empty()) return;
+  Entry& e = to->entries.back();
+  e.flags = static_cast<uint8_t>(e.flags | kNoRays);
+  to->culls.back().flags = e.flags;
+}
+
 void MeshRenderer::TakeListed(const Listed& from, size_t begin, size_t end) {
   if (begin >= end) return;
   entries_.insert(entries_.end(), from.entries.begin() + static_cast<std::ptrdiff_t>(begin), from.entries.begin() + static_cast<std::ptrdiff_t>(end));
@@ -2341,6 +2348,13 @@ void MeshRenderer::SeeThroughGhost() {
   Entry& e = entries_.back();
   // (only the see-through pass takes it: none of the solid passes', the shadows' among them)
   e.flags = static_cast<uint8_t>((e.flags & ~kHasSolid) | kHasGlass | kGhost);
+  culls_.back().flags = e.flags;
+}
+
+void MeshRenderer::NoRays() {  // [hidden hull]
+  if (entries_.empty()) return;
+  Entry& e = entries_.back();
+  e.flags = static_cast<uint8_t>(e.flags | kNoRays);
   culls_.back().flags = e.flags;
 }
 

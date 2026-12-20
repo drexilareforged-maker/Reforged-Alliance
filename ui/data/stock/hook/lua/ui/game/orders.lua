@@ -603,3 +603,37 @@ end
 function ReforgedOrderButton(name)
     return orderCheckboxMap and orderCheckboxMap[name] or nil
 end
+
+-- [rules1] (2026-12-19, players' report 15.12 no. 25: "if a naval unit is ordered to surface or submerge while it is in motion,
+-- the order will be ignored") In a Reforged game a Dive / Surface click without Shift (the button, and the dive keys without
+-- Shift) takes effect at once: the simulation's ReforgedDiveNow turns the selected submarines to the other layer and their
+-- orders go on (a Move goes on under water). With Shift held it is the game's own order, queued behind what the units are
+-- doing. The game's own button is unchanged in a Vanilla game.
+do
+    local DiveBehaviorBefore = defaultOrdersTable.RULEUCC_Dive and defaultOrdersTable.RULEUCC_Dive.behavior
+
+    function ReforgedDiveBehavior(self, modifiers)
+        local vanilla = true
+        pcall(function() vanilla = import('/moho64ui/reforged/mode.lua').Vanilla() end)
+        if vanilla or not modifiers or not modifiers.Left or modifiers.Shift then
+            return DiveBehaviorBefore(self, modifiers)
+        end
+        local ids = {}
+        for _, u in (currentSelection or {}) do
+            if not u:IsDead() then table.insert(ids, u:GetEntityId()) end
+        end
+        if ids[1] then SimCallback({ Func = 'ReforgedDiveNow', Args = { Ids = ids } }) end
+        self:ToggleCheck()
+    end
+
+    if DiveBehaviorBefore then defaultOrdersTable.RULEUCC_Dive.behavior = ReforgedDiveBehavior end
+
+    local ToggleDiveOrderBefore = ToggleDiveOrder
+    function ToggleDiveOrder()
+        local diveCB = orderCheckboxMap and orderCheckboxMap["RULEUCC_Dive"]
+        if not diveCB or not DiveBehaviorBefore then return ToggleDiveOrderBefore() end
+        local shift = nil
+        pcall(function() if IsKeyDown('SHIFT') then shift = true end end)
+        ReforgedDiveBehavior(diveCB, { Left = true, Shift = shift })
+    end
+end

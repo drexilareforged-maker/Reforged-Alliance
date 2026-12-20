@@ -87,6 +87,11 @@ class MeshRenderer {
   // ground and what stands behind showing through. It casts no shadow, and is left out of what the rest of the frame takes
   // from the list (ForEachAdded: the ground cover's discs, the rays' scene): it is not there.
   void SeeThroughGhost();
+  // [hidden hull] The model just added is one whose script hid all of it (a mobile factory's helper: the unit's own model at
+  // 1.6 times, every bone hidden): the passes draw nothing of it (the hidden bones), but the rest of the frame took the whole
+  // model from the list (ForEachAdded: the rays' scene, the ground cover's discs) - an invisible Tempest's worth of shadow and
+  // dark on the sea round a Tempest. Left out of those, as a ghost is (it keeps its place in every pass).
+  void NoRays();
   // [fogbuild] The model just added (a building under construction) is one the army remembers under the fog of war: its
   // build look drawn still and faint (a photo of it as last seen, not at work: World's remembered buildings).
   void StillBuild();
@@ -293,7 +298,7 @@ class MeshRenderer {
       if (g < groups_.size())
         for (const Entry& e : groups_[g].entries) f(e.model, e.instance.row0, e.instance.row1, e.instance.row2, e.instance.color, true);
     for (const Entry& e : entries_)
-      if (!(e.flags & kGhost)) f(e.model, e.instance.row0, e.instance.row1, e.instance.row2, e.instance.color, e.scenery);  // ([glitches])
+      if (!(e.flags & (kGhost | kNoRays))) f(e.model, e.instance.row0, e.instance.row1, e.instance.row2, e.instance.color, e.scenery);  // ([glitches])
   }
   // [mcrec] The same list in pieces, for going through it on several threads: AddedPieces() of them in the list's order
   // (each listed group, then the frame's own list in stretches of kPieceModels); ForEachAddedIn(k, f) goes through the k-th.
@@ -309,7 +314,7 @@ class MeshRenderer {
     const size_t from = (piece - groupsListed_.size()) * kPieceModels, to = std::min(from + kPieceModels, entries_.size());
     for (size_t i = from; i < to; ++i) {
       const Entry& e = entries_[i];
-      if (e.flags & kGhost) continue;  // [glitches] (a see-through ghost is not there)
+      if (e.flags & (kGhost | kNoRays)) continue;  // [glitches] (a see-through ghost is not there)
       f(e.model, e.instance.row0, e.instance.row1, e.instance.row2, e.instance.color, e.scenery);
     }
   }
@@ -325,7 +330,7 @@ class MeshRenderer {
   };
   // What a pass tests first, for every model of the list, kept apart from the rest so that going
   // through tens of thousands of them reads little memory.
-  enum : uint8_t { kScenery = 1, kPosed = 2, kHasGlass = 4, kHasSolid = 8, kGhost = 16 };  // ([glitches] kGhost: SeeThroughGhost)
+  enum : uint8_t { kScenery = 1, kPosed = 2, kHasGlass = 4, kHasSolid = 8, kGhost = 16, kNoRays = 32 };  // ([glitches] kGhost: SeeThroughGhost)
   struct Cull {
     Vec3 centre;
     float radius;
@@ -381,6 +386,7 @@ class MeshRenderer {
   void AddTo(Listed* to, const Model* model, const Mat4& world, Vec3 teamColor, float built = 1, const Pose* pose = nullptr,
              const Vec3* tint = nullptr, const float* treads = nullptr, uint32_t key = 0) const;
   static void SeeThroughGhostIn(Listed* to);
+  static void NoRaysIn(Listed* to);  // [hidden hull]
   void TakeListed(const Listed& from, size_t begin, size_t end);
   // (TakeListed in two, for lists taken by several threads at once: room for `count` more models, whose first place is
   // returned; then each list's models laid at their places, PlaceListed: any thread, each place written once)

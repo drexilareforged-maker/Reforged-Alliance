@@ -88,7 +88,13 @@ function DiveAll(down)
             if submerged ~= down then table.insert(moved, u) end
         end
     end
-    if moved[1] then IssueUnitCommand(moved, "Dive") end
+    if moved[1] then
+        -- (a submarine on the move too: the order acts at once and its orders go on; a Vanilla game keeps the queued order)
+        local ids = {}
+        for _, u in moved do table.insert(ids, u:GetEntityId()) end
+        if import('/moho64ui/reforged/mode.lua').Vanilla() then IssueUnitCommand(moved, "Dive")
+        else SimCallback({ Func = 'ReforgedDiveNow', Args = { Ids = ids } }) end
+    end
     Last = { what = down and 'dive' or 'surface', units = table.getn(moved) }
     return table.getn(moved)
 end

@@ -31,6 +31,10 @@
 //      other client then marks it in its orders: sim/lockstep.h).
 //   62 BEAT BASE {i32 n} (ours): sent to a client let back in before anything else: "my next Advance closes my beat
 //      n + 1" (Advances count up from where the receiver stands; a newcomer's count starts here).
+//   63 REJOIN PROGRESS {i32 at, i32 head, u8 asking} (ours, net1 2026-12-19): from a client catching up with the game it
+//      left to the clients still in it, about once a second: it has played `at` beats of the `head` beats the game's
+//      replay holds so far, and has asked to be let back in (asking = 1) or not yet (a Fast rejoin's late ask, see
+//      GameSession::RejoinFast). Only the interface's "<name> is rejoining, 40%" and the progress line use it.
 #pragma once
 
 #include <chrono>
@@ -61,6 +65,10 @@ struct ClientLink {
   // own client and an ejected or lost one: all 0)
   ConnTraffic traffic;
   std::string protocol;
+  // [net1] a client that left and is catching up with the game (it has connected again, and is not let back in yet): the
+  // beats it has played of the game's replay so far, its message 63; rejoinHead 0: none came yet.
+  bool rejoining = false, rejoinAsking = false;
+  uint32_t rejoinAt = 0, rejoinHead = 0;
 };
 
 class NetBeatExchange final : public BeatExchange {
@@ -143,6 +151,10 @@ class NetBeatExchange final : public BeatExchange {
   // as each one's BEAT BASE said.
   void BeginRejoin(const std::vector<uint8_t>& gone);
   void RejoinTick();
+  // [net1] Fast rejoin: in the rejoining game, the ask to be let back in is held (not sent, to anyone) until released, so
+  // that the others play on while this game catches up; RejoinProgress (message 63) goes to the peers meanwhile.
+  void HoldRejoinAsk(bool hold);
+  void SendRejoinProgress(uint32_t at, uint32_t head, bool asking);
   void Activate(uint32_t beat);
   // A test's switch: the next beat of ours that holds orders (SendLocal with bytes) goes to `client` alone, and then
   // this program freezes (FreezeForTests): the other peers are one beat of ours short of it, the case of the eject's
@@ -168,6 +180,8 @@ class NetBeatExchange final : public BeatExchange {
     uint32_t joinFrom = 0;                  // (ours) back in the game from this beat: none of its beats before it
     bool rejoining = false;                 // (ours) a rejoin connection made, not yet let back in
     bool based = true;                      // (ours, the rejoining game) its BEAT BASE has come
+    uint32_t rejoinAt = 0, rejoinHead = 0;  // ([net1] a rejoining client's message 63)
+    bool rejoinAsking = false;
     std::chrono::steady_clock::time_point heard = std::chrono::steady_clock::now();  // last message from it
   };
   void Pump();                                   // (under mu_) the connector's events in
@@ -206,6 +220,7 @@ class NetBeatExchange final : public BeatExchange {
   std::vector<uint8_t> disconnects_;
   std::vector<uint8_t> rejoinAsks_;            // (ours)
   bool rejoinPending_ = false;                 // (ours, the rejoining game: not yet active)
+  bool rejoinHold_ = false;                    // ([net1] the ask held back)
   std::chrono::steady_clock::time_point askedAt_{};
 };
 

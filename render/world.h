@@ -213,6 +213,14 @@ class World {
   // original (false, the viewer's --pause-mark-high: above the unit's top and 16 pixels more, as before 2026-11-14).
   bool pauseMarksOnAllies = true;
   bool pauseMarkAtIcon = true;
+  // [ui8] (ours, 2026-12-20; the players' 15.12 points 5 and 20, 14.12 point 2: Options > Interface) Three looks of the symbols over the
+  // units, each with the original's way as its value 1 / 0 (a Vanilla game keeps it): `unfinishedDim` the share of its alpha the
+  // symbol of a unit still being built keeps (a building going up, a unit in a factory's bay); `droneMode` 0 as the original,
+  // 1 the build drones' symbols faded to half and their life and work bars only while selected or pointed at, 2 their symbols
+  // and bars only while selected or pointed at; `pauseMarkScale` is on the symbols (icons.markScale), `shotMarkScale` too.
+  float unfinishedDim = 1.0f;
+  int droneMode = 0;
+  static constexpr float kDroneFade = 0.5f;
   int focusArmy = -1;    // the army the picture is for, counted from 0 (-1: no one army): whose work is shown
   // The strategic icons' colours by army (from 0), in place of the armies' own (the game's "team colour"
   // button, TeamColorMode: only the icons change, the models keep their army's colour); empty: the

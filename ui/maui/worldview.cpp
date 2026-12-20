@@ -1232,7 +1232,11 @@ class WorldView : public Control {
     // (and the path preview, when the console's ui_DrawPathPreview is on: the Interface tab's Path Preview)
     PathPreviewView preview;
     if (hasSim && shiftHeld && GraphVars().drawPathPreview) PathPreviewViewOf(L, &preview);
-    OrderLinesForWorld(L, hasSim && shiftHeld, rollover, &scene, &orderEtas_, &preview);
+    // (ours, ui8cmd: ui_OrderLinesAlways, set by the Options' "Order Lines Without Shift": the lines of the player's engineers and
+    // commanders, or of every unit, with Shift not held; Shift held, the original's)
+    const int linesAlways = GraphVars().orderLinesAlways;
+    OrderLinesForWorld(L, hasSim && (shiftHeld || linesAlways > 0), rollover, &scene, &orderEtas_, &preview,
+                       !shiftHeld && linesAlways == 1);
     lap("(the picture's scene: the order lines)");
     std::string mode, name;
     CommandMode(L, &mode, &name);
@@ -2485,6 +2489,12 @@ class WorldView : public Control {
     }
     float alongX = 1, alongZ = 1;
     BuildSpacingOf(L, name, &alongX, &alongZ);
+    // (ours, ui8cmd: ui_SensorRowSpread, set by the Options' "Spread Radars in a Row": a radar, sonar or omni stands as far from the next as
+    // its coverage is wide times the value, 1 = the rings just touch; the original's: a building's room)
+    if (const float spread = GraphVars().sensorRowSpread; spread > 0) {
+      const float reach = SensorRadiusOf(L, name);
+      if (reach > 0) alongX = std::max(alongX, reach * 2 * spread), alongZ = std::max(alongZ, reach * 2 * spread);
+    }
     const float steps = std::max(std::fabs(dx) / alongX, std::fabs(dz) / alongZ);
     const int count = std::min(static_cast<int>(steps + 0.5f), 99);
     for (int k = 0; k <= count; ++k) {

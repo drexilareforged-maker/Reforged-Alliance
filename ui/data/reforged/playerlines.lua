@@ -11,6 +11,41 @@
 -- Each client works its lines out for itself from the same facts; nothing is sent, nothing of the simulation is touched.
 Lines = {}       -- (for the tests) every line made: { name, text }
 local seen = nil -- the clients' last state by uid: { connected, name }
+local rejoinSeen = {} -- [net1] a player catching up by uid: { told = the last of 25, 50, 75 said, asked }
+
+-- [net1] The same lines in Russian, for a game whose language is Russian (the table's key is the English text as said; the
+-- %d of the progress lines is kept).
+local ru = {
+    ["left the game."] = "покинул игру.",
+    ["rejoined the game."] = "вернулся в игру.",
+    ["is rejoining the game."] = "возвращается в игру: загружает ход игры.",
+    ["is rejoining the game: caught up %d%%."] = "возвращается в игру: загружено %d%%.",
+    ["has caught up and joins the game now: the game waits a moment."] = "догнал игру и входит в неё: игра ненадолго ждёт.",
+    ["took over %s's army."] = "взял под управление армию игрока %s.",
+    ["is replaced by an AI."] = "заменён ИИ.",
+    ["is back and commands their army again."] = "вернулся и снова командует своей армией.",
+    ["is rejoining the battle: the game waits a moment for them"] = "возвращается в бой: игра ненадолго подождёт",
+    ["is rejoining the battle: catching up with the game, the others play on"] = "возвращается в бой: догоняет игру, остальные играют дальше",
+    -- the line a player catching up sees on their own screen (gamemain.lua SC64SavedGameNote)
+    ["Rejoining the battle: catching up with the game, %d%% (%s of %s). The others play on; you join when you have caught up."] =
+        "Возвращение в бой: игра догоняется, %d%% (%s из %s). Остальные играют дальше; вы войдёте в игру, когда догоните её.",
+    ["Rejoining the battle: catching up with the game, %d%% (%s of %s). The others wait for you."] =
+        "Возвращение в бой: игра догоняется, %d%% (%s из %s). Остальные ждут вас.",
+    ["Rejoining the battle: you have caught up. Joining the game now, the others wait a moment."] =
+        "Возвращение в бой: вы догнали игру. Входите в неё, остальные ненадолго ждут.",
+}
+Config = {}      -- (for the tests: language = 'ru' or 'en')
+
+-- the text in the game's language (an English game: as it is)
+function Tr(text)
+    local l = Config.language
+    if not l then
+        local okl, got = pcall(function() return import('/moho64ui/reforged/locru.lua').Russian() end)
+        if okl and got then l = 'ru' end
+    end
+    if l == 'ru' and ru[text] then return ru[text] end
+    return text
+end
 
 Forced = false   -- (for the tests: lines in a game that is not a network game)
 
@@ -45,13 +80,47 @@ function Clients(list)
         for key, c in now do
             local before = seen[key]
             if before and before.connected and not c.connected then
-                Say(c.name, "left the game.")
+                Say(c.name, Tr("left the game."))
             elseif before and not before.connected and c.connected then
-                Say(c.name, "rejoined the game.")
+                Say(c.name, Tr("rejoined the game."))
             end
         end
     end
     seen = now
+    -- [net1] a player catching up with the game (message 63: GetSessionClients' rejoining, rejoinAt, rejoinHead, rejoinAsking):
+    -- how far they are at a quarter, a half and three quarters, and the word that they are joining now (the game waits for
+    -- them from then)
+    local rejoining = {}
+    for index, c in list or {} do
+        if type(c) == 'table' and not c['local'] and c.rejoining then
+            local key = tostring(c.uid or c.name or index)
+            rejoining[key] = true
+            local st = rejoinSeen[key]
+            if not st then
+                st = { told = 0, asked = false }
+                rejoinSeen[key] = st
+            end
+            local head = tonumber(c.rejoinHead) or 0
+            local at = tonumber(c.rejoinAt) or 0
+            if c.rejoinAsking then
+                if not st.asked then
+                    st.asked = true
+                    Say(c.name or key, Tr("has caught up and joins the game now: the game waits a moment."))
+                end
+            elseif head > 0 then
+                local percent = math.floor(100 * math.min(at, head) / head)
+                for _, step in { 25, 50, 75 } do
+                    if percent >= step and st.told < step then
+                        st.told = step
+                        Say(c.name or key, string.format(Tr("is rejoining the game: caught up %d%%."), step))
+                    end
+                end
+            end
+        end
+    end
+    for key, _ in rejoinSeen do
+        if not rejoining[key] then rejoinSeen[key] = nil end
+    end
 end
 
 function Poll()
@@ -62,7 +131,7 @@ end
 -- the launcher says a player comes back
 function Rejoining(name)
     if not Active() then return end
-    Say(tostring(name), "is rejoining the game.")
+    Say(tostring(name), Tr("is rejoining the game."))
 end
 
 -- Sync.ReforgedTakeover's entries { army, by, what }; `nickname(army)` the army's player name
@@ -72,11 +141,11 @@ function Takeover(list, nickname)
         if type(t) == 'table' and t.army then
             local who = nickname(t.army)
             if t.what == 'teammate' and t.by then
-                Say(nickname(t.by), "took over " .. who .. "'s army.")
+                Say(nickname(t.by), string.format(Tr("took over %s's army."), who))
             elseif t.what == 'ai' then
-                Say(who, "is replaced by an AI.")
+                Say(who, Tr("is replaced by an AI."))
             elseif t.what == 'back' then
-                Say(who, "is back and commands their army again.")
+                Say(who, Tr("is back and commands their army again."))
             end
         end
     end

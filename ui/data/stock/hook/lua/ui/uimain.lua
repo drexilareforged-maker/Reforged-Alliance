@@ -33,11 +33,18 @@ do
         done = true
         local how = GetCommandLineArg and GetCommandLineArg('/campaign', 1)
         how = type(how) == 'table' and how[1]
+        if how == 'new' or how == 'continue' or how == 'select' then
+            -- (the original keeps the operations won in the player's profile and its main menu, which makes a player
+            -- without one create it first, is skipped here: without a profile the win was not kept. Never changes a
+            -- profile that exists. ui/data/reforged/campaignprofile.lua)
+            pcall(function() import('/moho64ui/reforged/campaignprofile.lua').Ensure() end)
+        end
         if how == 'new' or how == 'continue' then
             local ok, why = pcall(function()
                 local op = how == 'new' and { opID = 'X1CA_001', campaignID = 'uef' } or NextOperation()
                 LOG("Reforged: the campaign from the launcher (" .. how .. "): " .. tostring(op.opID) .. " of " .. tostring(op.campaignID))
                 SetFrontEndData('NextOpBriefing', op)
+                pcall(function() import('/moho64ui/reforged/campaignprofile.lua').Started = op end)  -- (for the test)
             end)
             if not ok then WARN("Reforged: the campaign from the launcher: " .. tostring(why)) end
             local result = StartFrontEndUIBeforeCampaign()

@@ -106,6 +106,7 @@ struct OrderGraph {
     float size = 0;                // +0x40
     std::vector<int> in, out;      // its legs (+0x48, +0x60)
     std::string blueprint;         // a build order's blueprint (the command's +0x20)
+    bool provisional = false;      // [net1] its order is the interface's own copy still: the simulation's queue does not show it yet
     // When its order will be done, a beat number (+0x44, WorkOutEtas), and whether it is worked out
     // (the original's test is the value 0).
     int64_t eta = 0;
@@ -131,6 +132,7 @@ struct OrderGraph {
   std::vector<Record> records;  // 0x28 kinds
   bool made = false;            // it exists (Shift held); made again on the next press
   uint64_t builtSync = ~0ull;   // the sync it was worked out after
+  bool buildersOnly = false;    // (ours, ui8cmd) worked out for the engineers' and commanders' queues alone
   double buildMs = 0;           // what the last working out cost, in the PC's milliseconds (ours: for the scale test)
   std::vector<Node> nodes;
   std::vector<Leg> legs;
@@ -255,6 +257,10 @@ struct UnitStore : UserState::Extra {
     CommandView order;
     uint32_t insertBefore = 0xffffffffu;
     uint64_t firstSync = 0;
+    // [net1] A Reforged game's change (GameSession::OrderEchoLead >= 0): kept until the simulation's own queue shows the
+    // order (its id there), or until the beats an order takes to get there (a network game's input delay) have passed,
+    // not for one beat; and the order shows as provisional meanwhile (OrderGraph::Node::provisional).
+    bool echo = false;
   };
   std::vector<QueueChange> queueChanges;
   // In a test run (TestFileWritesAllowed): the messages of the batches handed to the simulation, {type, payload},
@@ -1516,7 +1522,12 @@ void NoteIssued(lua_State* L, const std::vector<uint32_t>& ids, const StreamIssu
   // it, so a factory's new entry showed, went for a beat and came back (the big test 2026-11-01, item 7: the
   // queue's icon flickered).
   const int owed = user->config().syncsOwed ? user->config().syncsOwed() : 0;
-  const uint64_t firstSync = user->syncCount + static_cast<uint64_t>(owed) + 1;
+  // [net1] (Reforged games: GameSession::OrderEchoLead) a network game's order reaches the simulation its input delay
+  // later than the next beat; the copy is kept that long, as the original's is (the sim driver's answer is the beat the
+  // message goes with, 0x8b040c, input delay included). Before, it went after one beat: the order's line and waypoint
+  // showed for a tenth of a second, were gone, and came back with the simulation's own queue half a second on.
+  const int echoLead = user->config().orderEchoLead ? user->config().orderEchoLead() : -1;
+  const uint64_t firstSync = user->syncCount + static_cast<uint64_t>(owed) + 1 + static_cast<uint64_t>(std::max(echoLead, 0));
   for (uint32_t unit : ids) {
     auto it = store.units.find(unit);
     if (it == store.units.end() || it->second->gone) continue;
@@ -1537,7 +1548,13 @@ void NoteIssued(lua_State* L, const std::vector<uint32_t>& ids, const StreamIssu
     UnitStore::QueueChange add;
     add.unit = unit, add.factory = factory, add.order = order, add.firstSync = firstSync;
     add.insertBefore = static_cast<uint32_t>(d.insertBefore);
+    add.echo = echoLead >= 0;
     store.queueChanges.push_back(add);
+  }
+  if (echoLead >= 0) {  // [net1] (the reset above too: its change was made before the order's)
+    for (UnitStore::QueueChange& c : store.queueChanges)
+      if (c.reset && c.firstSync == firstSync) c.echo = true;
+    store.graph.builtSync = ~0ull;  // the order lines are worked out again at once (when they are drawn), not with the next sync
   }
   store.orderedTick = 0xffffffffu;  // (the ordered buildings' ghosts again from the changed copies: SelectionForWorld)
   // (The original then marks its order lines to be made again, CWldSession::DirtyCommandGraph 0x8b05a5 -> 0x895f70:
@@ -1776,6 +1793,28 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
   // commandmode.lua's OnBuildMobileIssued sends CheatSpawnUnit for a building order without units. The other orders
   // here still want a unit (INFERRED: where the original's other ways to them test the selection is not read).
   if (ids.empty() && type != CommandType::BuildMobile) return false;
+  // [rules1] (2026-12-19, Discord 16.12 "you cannot drop only some of the units"; a Reforged game only) The Unload order
+  // given while cargo is marked in the construction panel (the buttons of the units attached to the selected transport,
+  // AddToSessionExtraSelectList: the original's own panel, which until now only drew the mark) unloads only the marked
+  // cargo: the order goes out as TransportUnloadSpecificUnits (25) for the selected transports and the marked units
+  // that ride one of them, the type the simulation's unload task already takes (its `which` list: it lets go of
+  // exactly the listed units attached to it). Nothing marked, or a Vanilla game: the plain unload of everything.
+  std::vector<uint32_t> chosenCargo;
+  if (type == CommandType::TransportUnloadUnits) {
+    Sim* liveSim = TheSim(L);
+    if (liveSim && liveSim->ReforgedRules()) {
+      UnitStore& st = Store(L);
+      for (uint32_t cid : st.extraSelect) {
+        auto cit = st.units.find(cid);
+        if (cit == st.units.end() || cit->second->gone || cit->second->view.dead || cit->second->view.army != focusArmy + 1) continue;
+        bool aboard = false;
+        for (const UserUnit* tr : units)
+          if (std::find(tr->view.attachedUnits.begin(), tr->view.attachedUnits.end(), cid) != tr->view.attachedUnits.end()) aboard = true;
+        if (aboard) chosenCargo.push_back(cid);
+      }
+      if (!chosenCargo.empty()) type = CommandType::TransportUnloadSpecificUnits;
+    }
+  }
   StreamIssueData d;
   d.type = static_cast<int>(type);
   d.target.type = entity != 0xffffffffu ? 1 : 2;  // a unit, or a position
@@ -1913,6 +1952,7 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
     (type != CommandType::BuildMobile && InCategory(L, u, "RALLYPOINT") && !assists ? factories : others).push_back(u->view.id);
   }
   if (structure) d.blueprint = rally.blueprint = structure->view.blueprint;
+  for (uint32_t cid : chosenCargo) others.push_back(cid);  // [rules1] the marked cargo is in the order's units
   // (remembered until the queues show it: SiteMeetsOrdered; an order without units is in no queue)
   if (type == CommandType::BuildMobile && !blueprint.empty() && !units.empty()) {
     UnitStore::SentSite e;
@@ -2688,6 +2728,26 @@ int l_IssueUnitCommand(lua_State* L) {
   IssuePlain(L, list, luaL_checkstring(L, 2), lua_istable(L, 3) ? 3 : 0, lua_toboolean(L, 4) != 0, std::string(), 1);
   return 0;
 }
+// [net1] moho64ui_IssueMoveForTests(units, x, y, z [, queued]): a Move to a place for the units, as a right click on the
+// ground writes it (IssueToUnits: the message, and the interface's copy of the queues), without the click; queued: behind
+// what they have (Shift). Returns the order's id (as GetCommandQueue's ID). For the tests of the order lines' delay.
+int l_IssueMoveForTests(lua_State* L) {
+  std::vector<UserUnit*> list;
+  ReadUnitList(L, 1, &list);
+  std::vector<uint32_t> ids;
+  std::vector<UserUnit*> units;
+  OwnIds(L, list, &ids, &units);
+  if (ids.empty()) return 0;
+  StreamIssueData d;
+  d.type = static_cast<int>(CommandType::Move);
+  d.target.type = 2;
+  d.target.pos.x = static_cast<float>(luaL_checknumber(L, 2));
+  d.target.pos.y = static_cast<float>(luaL_checknumber(L, 3));
+  d.target.pos.z = static_cast<float>(luaL_checknumber(L, 4));
+  const uint32_t id = IssueToUnits(L, ids, d, lua_toboolean(L, 5) == 0);
+  PushCommandId(L, id);
+  return 1;
+}
 // IssueBlueprintCommand(command, blueprintId, count [, clear]): for the selected units (a factory's
 // build order). It goes behind what is queued unless `clear` says otherwise.
 int l_IssueBlueprintCommand(lua_State* L) {
@@ -3136,6 +3196,31 @@ void ApplyQueueChanges(lua_State* L, const UserUnit* u, UnitStateView* out) {
   const uint64_t sync = UserState::From(L)->syncCount;
   changes.erase(std::remove_if(changes.begin(), changes.end(), [&](const UnitStore::QueueChange& c) { return c.firstSync <= sync; }),
                 changes.end());
+  // [net1] A Reforged game's change whose order the simulation's queue shows by now is done with, and so is every
+  // earlier change of that queue (the simulation took them in order): they would put the order in twice, or empty a
+  // queue the simulation has moved on in.
+  {
+    std::vector<size_t> done;
+    for (size_t i = 0; i < changes.size(); ++i) {
+      const UnitStore::QueueChange& c = changes[i];
+      if (c.unit != u->view.id || !c.echo || c.reset) continue;
+      const std::vector<CommandView>& q = c.factory ? out->factoryQueue : out->queue;
+      if (std::any_of(q.begin(), q.end(), [&](const CommandView& o) { return o.id == c.order.id; })) done.push_back(i);
+    }
+    if (!done.empty()) {
+      const size_t last = done.back();
+      const uint32_t unit = u->view.id;
+      const bool factory = changes[last].factory;
+      size_t at = 0;
+      changes.erase(std::remove_if(changes.begin(), changes.end(),
+                                   [&](const UnitStore::QueueChange& c) {
+                                     const bool drop = at <= last && c.unit == unit && c.factory == factory && c.echo;
+                                     ++at;
+                                     return drop;
+                                   }),
+                    changes.end());
+    }
+  }
   for (const UnitStore::QueueChange& c : changes) {
     if (c.unit != u->view.id) continue;
     std::vector<CommandView>& q = c.factory ? out->factoryQueue : out->queue;
@@ -3152,12 +3237,29 @@ void ApplyQueueChanges(lua_State* L, const UserUnit* u, UnitStateView* out) {
   }
 }
 
+// [net1] Whether the interface's own copy of an order is all there is of it yet (a Reforged game's change not yet
+// shown by the simulation's queue): the order lines draw it fainter.
+bool OrderIsProvisional(lua_State* L, uint32_t command) {
+  for (const UnitStore::QueueChange& c : Store(L).queueChanges)
+    if (c.echo && !c.reset && c.order.id == command) return true;
+  return false;
+}
+
 // Whether the interface's copy of the unit's own queue has changes the simulation's queue does not show yet (an order
 // sent since the last sync: its queue may be empty there still).
 bool QueueChangesFor(lua_State* L, uint32_t unit) {
   const uint64_t sync = UserState::From(L)->syncCount;
   for (const UnitStore::QueueChange& c : Store(L).queueChanges)
     if (c.unit == unit && !c.factory && c.firstSync > sync) return true;
+  return false;
+}
+
+// [net1] Whether the unit has an order shown at once (a Reforged game's echo, OrderEchoLead) that the simulation's queue does
+// not show yet: an idle unit's first order has no queue there until the order arrives (a network game: 5 beats).
+bool EchoChangesFor(lua_State* L, uint32_t unit) {
+  const uint64_t sync = UserState::From(L)->syncCount;
+  for (const UnitStore::QueueChange& c : Store(L).queueChanges)
+    if (c.echo && c.unit == unit && !c.factory && !c.reset && c.firstSync > sync) return true;
   return false;
 }
 
@@ -4200,6 +4302,26 @@ void BuildSpacingOf(lua_State* L, const std::string& blueprint, float* alongX, f
   *alongX = size[0], *alongZ = size[1];
 }
 
+// (ours, ui8cmd) The greatest coverage radius of the blueprint's radar, sonar and omni (Intel.RadarRadius, SonarRadius, OmniRadius); 0 for
+// a building that senses none of them.
+float SensorRadiusOf(lua_State* L, const std::string& blueprint) {
+  float reach = 0;
+  PushBlueprint(L, blueprint);
+  if (lua_istable(L, -1)) {
+    lua_getfield(L, -1, "Intel");
+    if (lua_istable(L, -1)) {
+      for (const char* name : {"RadarRadius", "SonarRadius", "OmniRadius"}) {
+        lua_getfield(L, -1, name);
+        if (lua_isnumber(L, -1)) reach = std::max(reach, static_cast<float>(lua_tonumber(L, -1)));
+        lua_pop(L, 1);
+      }
+    }
+    lua_pop(L, 1);
+  }
+  lua_pop(L, 1);
+  return reach;
+}
+
 const BuildTemplate* ActiveBuildTemplate(lua_State* L) {
   UserState* user = UserState::From(L);
   if (!user->units) return nullptr;
@@ -4347,7 +4469,9 @@ void BuildOrderSitesForWorld(lua_State* L, std::vector<WorldGhost>* out) {
   std::set<uint32_t> seen;
   for (auto& entry : store.units) {
     const UserUnit* u = entry.second.get();
-    if (u->gone || u->view.dead || (focus >= 1 && u->view.army != focus) || u->view.queueLength == 0) continue;
+    if (u->gone || u->view.dead || (focus >= 1 && u->view.army != focus) ||
+        (u->view.queueLength == 0 && !EchoChangesFor(L, u->view.id)))
+      continue;
     UnitStateView s;
     if (!StateOf(L, u, &s)) continue;
     for (const CommandView& c : s.queue) {
@@ -4595,7 +4719,7 @@ void NodePlace(const OrderGraph::Node& n, float out[3]) {
 }
 
 // The graph worked out afresh from the units' queues as of the last beat.
-void BuildOrderGraph(lua_State* L, Sim& sim, UnitStore& store, OrderGraph& g) {
+void BuildOrderGraph(lua_State* L, Sim& sim, UnitStore& store, OrderGraph& g, bool buildersOnly = false) {
   g.nodes.clear();
   g.legs.clear();
   g.queues.clear();
@@ -4621,13 +4745,15 @@ void BuildOrderGraph(lua_State* L, Sim& sim, UnitStore& store, OrderGraph& g) {
     const UserUnit* u = entry.second.get();
     if (u->gone || u->view.dead || !known[u->view.army]) continue;
     const bool factory = InCategory(L, u, "FACTORY") && !InCategory(L, u, "MOBILE");
-    if (u->view.queueLength == 0 && !factory) continue;
+    if (u->view.queueLength == 0 && !factory && !EchoChangesFor(L, u->view.id)) continue;
     UnitStateView s;
     if (!StateOf(L, u, &s)) continue;
     for (const CommandView& c : s.queue) g.carriers[c.id].push_back(u->view.id);
     if (factory && s.hasFactoryQueue)
       for (const CommandView& c : s.factoryQueue) g.carriers[c.id].push_back(u->view.id);
     if (InCategory(L, u, "INSIGNIFICANTUNIT") || BeingUpgraded(L, &sim, u)) continue;
+    // (ours, ui8cmd: the order lines kept up without Shift, for the player's builders alone)
+    if (buildersOnly && !InCategory(L, u, "ENGINEER") && !InCategory(L, u, "COMMAND")) continue;
     if (!s.queue.empty()) walks.push_back({u, std::move(s.queue)});
     if (factory && s.hasFactoryQueue && !s.factoryQueue.empty()) walks.push_back({u, std::move(s.factoryQueue)});
   }
@@ -4694,6 +4820,7 @@ void BuildOrderGraph(lua_State* L, Sim& sim, UnitStore& store, OrderGraph& g) {
         OrderGraph::Node n;
         n.command = c.id, n.type = c.type;
         n.blueprint = c.blueprint;
+        n.provisional = OrderIsProvisional(L, c.id);  // [net1]
         for (int i = 0; i < 3; ++i) n.sum[i] = at[i];
         n.count = 1;
         g.nodes.push_back(std::move(n));
@@ -4946,7 +5073,7 @@ uint32_t ColorTimes(uint32_t a, uint32_t b) {
 // The graph while it is held: Shift held (the world view's drawing, GetCommandGraph(true) 0x895eb0 at 0x86ed32), or a
 // waypoint being dragged (the dragger holds it too, 0x824026). Not held: let go (made again, its tables read again,
 // when next held). While a beat runs on its own thread the graph stays as it is (it would wait for the beat).
-OrderGraph& HoldOrderGraph(lua_State* L, bool held) {
+OrderGraph& HoldOrderGraph(lua_State* L, bool held, bool buildersOnly = false) {
   UserState* user = UserState::From(L);
   OrderGraph& g = Store(L).graph;
   held = held || g.drag.command != 0xffffffffu;
@@ -4968,9 +5095,10 @@ OrderGraph& HoldOrderGraph(lua_State* L, bool held) {
   }
   // INFERRED: worked out again after every beat (the original marks its graph to be worked out
   // again, the byte graph+0; what marks it is not read; its nodes follow their targets each frame).
-  if (g.builtSync != user->syncCount) {
+  if (g.builtSync != user->syncCount || g.buildersOnly != buildersOnly) {
     const auto start = std::chrono::steady_clock::now();
-    BuildOrderGraph(L, *sim, Store(L), g);
+    g.buildersOnly = buildersOnly;
+    BuildOrderGraph(L, *sim, Store(L), g, buildersOnly);
     WorkOutEtas(L, Store(L), g, sim->tick());
     g.buildMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     g.builtSync = user->syncCount;
@@ -5172,8 +5300,12 @@ void WorkOutPathPreview(lua_State* L, OrderGraph& g, uint32_t rollover, const Pa
   out->shown = !out->legs.empty();
 }
 
-void WorkOutOrderGraph(lua_State* L, bool shown, uint32_t rollover, OrderGraphOut* out, const PathPreviewView* preview = nullptr) {
-  OrderGraph& g = HoldOrderGraph(L, shown);
+// [net1] An order the simulation's queue does not show yet is drawn at 60% of its colour's opacity.
+uint32_t Fainter(uint32_t color) { return ((((color >> 24) * 6u) / 10u) << 24) | (color & 0x00ffffffu); }
+
+void WorkOutOrderGraph(lua_State* L, bool shown, uint32_t rollover, OrderGraphOut* out, const PathPreviewView* preview = nullptr,
+                       bool buildersOnly = false) {
+  OrderGraph& g = HoldOrderGraph(L, shown, buildersOnly);
   const CommandGraphVars& vars = GraphVars();
   out->settings.lineScale = vars.waypointLineScale;
   out->settings.curveSmoothness = vars.curveSmoothness;
@@ -5238,6 +5370,7 @@ void WorkOutOrderGraph(lua_State* L, bool shown, uint32_t rollover, OrderGraphOu
     for (int i = 0; i < 3; ++i) o.leg.ta[i] = aBends ? a.tangent[i] : chord[i], o.leg.tb[i] = bBends ? b.tangent[i] : chord[i];
     o.leg.baseWidth = WaypointLineWidth(L, &g, leg.units);
     o.leg.color = r.lineColor[slot(o.state)];
+    if (b.provisional) o.leg.color = Fainter(o.leg.color);  // [net1] (only the interface's copy of the order so far)
     o.leg.texture = texture(r.lineTexture);
     o.leg.uvAspect = r.uvAspect, o.leg.animRate = r.animRate;
     out->legs.push_back(o);
@@ -5253,6 +5386,7 @@ void WorkOutOrderGraph(lua_State* L, bool shown, uint32_t rollover, OrderGraphOu
     m.state = stateOf(n), m.node = static_cast<int>(i);
     NodePlace(n, m.mark.position);
     m.mark.color = r.markColor[slot(m.state)];
+    if (n.provisional) m.mark.color = Fainter(m.mark.color);  // [net1]
     m.mark.size = n.size * r.markScale[slot(m.state)];
     if (!r.markTexture.empty()) {
       m.mark.texture = texture(r.markTexture);
@@ -5309,11 +5443,13 @@ void WorkOutOrderGraph(lua_State* L, bool shown, uint32_t rollover, OrderGraphOu
 int l_OrderGraphForTests(lua_State* L) {
   uint32_t rollover = UnitUnderMouse(L);
   if (const UserUnit* u = ToUnit(L, 1)) rollover = u->view.id;
-  const bool shown = KeyIsDown(L, 306);
+  const bool shift = KeyIsDown(L, 306) || lua_toboolean(L, 2) != 0;  // [net1] (a second argument true: as if Shift were held, for a game with no window in front)
+  const int always = GraphVars().orderLinesAlways;  // (ours, ui8cmd: the lines kept up without Shift, as the world view asks)
+  const bool shown = shift || always > 0;
   OrderGraphOut out;
   PathPreviewView preview;
   const bool hasView = GraphVars().drawPathPreview && MainPathPreviewView(L, &preview);
-  WorkOutOrderGraph(L, shown, rollover, &out, hasView ? &preview : nullptr);
+  WorkOutOrderGraph(L, shown, rollover, &out, hasView ? &preview : nullptr, !shift && always == 1);
   const OrderGraph& g = Store(L).graph;
   auto vector = [&](const float v[3]) {
     lua_newtable(L);
@@ -5459,9 +5595,9 @@ int l_OrderGraphForTests(lua_State* L) {
 }  // namespace
 
 void OrderLinesForWorld(lua_State* L, bool shown, uint32_t rollover, WorldScene* scene, std::vector<OrderEta>* etas,
-                        const PathPreviewView* preview) {
+                        const PathPreviewView* preview, bool buildersOnly) {
   OrderGraphOut out;
-  WorkOutOrderGraph(L, shown, rollover, &out, preview);
+  WorkOutOrderGraph(L, shown, rollover, &out, preview, buildersOnly);
   scene->orderTextures = std::move(out.textures);
   scene->orderLegs.clear();
   scene->orderMarks.clear();
@@ -6591,6 +6727,7 @@ void RegisterUserUnitBindings(lua_State* L) {
   lua_register(L, "moho64ui_PropSeenBy", l_PropSeenByForTests);
   lua_register(L, "moho64ui_CanReclaimAt", l_CanReclaimAtForTests);
   lua_register(L, "moho64ui_OrderGraph", l_OrderGraphForTests);
+  lua_register(L, "moho64ui_IssueMoveForTests", l_IssueMoveForTests);  // [net1]
   // moho64ui_SentMessages() -> the command stream's messages handed to the simulation since the last call (in a test
   // run only: UnitStore::sentForTests), each {type = n, payload = its bytes as a string}, oldest first. The host's
   // own function for tests.

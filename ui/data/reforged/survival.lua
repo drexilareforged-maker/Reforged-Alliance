@@ -43,8 +43,28 @@ local Text = {
     stats = { "Enemy units destroyed: %d. Nests destroyed: %d of %d. Time: %s.",
         "Уничтожено вражеских юнитов: %d. Гнёзд уничтожено: %d из %d. Время: %s." },
     easy = { "easy", "лёгкая" }, normal = { "normal", "обычная" }, hard = { "hard", "тяжёлая" }, brutal = { "brutal", "жестокая" },
+    adaptive = { "Adaptive: %s", "Адаптивная сложность: %s" },
+    sites = { "Enemy sites: artillery %d, missiles %d, doomsday %d", "Вражеские объекты: артиллерия %d, ракеты %d, оружие конца света %d" },
+    nukeIn = { "MISSILE LAUNCH IN %s", "ЗАПУСК РАКЕТЫ ЧЕРЕЗ %s" },
+    pocketArty = { "The enemy has set up a long-range artillery position in the %s of the map, about %d units from your nearest base. It will shell your bases: go and destroy it.",
+        "Враг построил позицию дальнобойной артиллерии в %s карты, примерно в %d юнитов от ближайшей вашей базы. Она будет обстреливать ваши базы: уничтожьте её." },
+    pocketNuke = { "The enemy has set up a strategic missile launcher in the %s of the map, about %d units from your nearest base. Build missile defence, or go and destroy it.",
+        "Враг построил стратегическую ракетную установку в %s карты, примерно в %d юнитов от ближайшей вашей базы. Постройте ПРО или уничтожьте её." },
+    pocketDoom = { "The enemy has set up a doomsday weapon in the %s of the map, about %d units from your nearest base. Destroy it before it destroys you.",
+        "Враг построил оружие конца света в %s карты, примерно в %d юнитов от ближайшей вашей базы. Уничтожьте его, пока оно не уничтожило вас." },
+    pocketDown = { "Enemy site destroyed: %s.", "Вражеский объект уничтожен: %s." },
+    kindArty = { "artillery position", "артиллерийская позиция" },
+    kindNuke = { "missile launcher", "ракетная установка" },
+    kindDoom = { "doomsday weapon", "оружие конца света" },
+    nukeWarn = { "WARNING: a strategic missile will be launched in %d seconds!", "ВНИМАНИЕ: стратегическая ракета будет запущена через %d сек.!" },
+    nukeFire = { "A strategic missile was launched at your bases (%s of the map)!", "Стратегическая ракета запущена по вашим базам (в %s карты)!" },
+    sitesEnd = { "Enemy sites destroyed: %d of %d.", "Вражеских объектов уничтожено: %d из %d." },
     n = { "north", "север" }, ne = { "north-east", "северо-восток" }, e = { "east", "восток" }, se = { "south-east", "юго-восток" },
     s = { "south", "юг" }, sw = { "south-west", "юго-запад" }, w = { "west", "запад" }, nw = { "north-west", "северо-запад" },
+    -- (where on the map, as a phrase: "в юго-западной части карты")
+    part_n = { "north", "северной части" }, part_ne = { "north-east", "северо-восточной части" }, part_e = { "east", "восточной части" },
+    part_se = { "south-east", "юго-восточной части" }, part_s = { "south", "южной части" }, part_sw = { "south-west", "юго-западной части" },
+    part_w = { "west", "западной части" }, part_nw = { "north-west", "северо-западной части" },
 }
 
 function Russian()
@@ -100,27 +120,23 @@ local function CreatePanel()
     LayoutHelpers.FillParent(back, group)
     back:DisableHitTest()
     controls.group = group
-    controls.line1 = UIUtil.CreateText(group, '', 17, UIUtil.bodyFont)
-    controls.line1:SetDropShadow(true)
-    controls.line1:DisableHitTest()
-    LayoutHelpers.AtHorizontalCenterIn(controls.line1, group)
-    LayoutHelpers.AtTopIn(controls.line1, group, 4)
-    controls.line2 = UIUtil.CreateText(group, '', 14, UIUtil.bodyFont)
-    controls.line2:SetDropShadow(true)
-    controls.line2:DisableHitTest()
-    LayoutHelpers.AtHorizontalCenterIn(controls.line2, group)
-    LayoutHelpers.AtTopIn(controls.line2, group, 24)
-    controls.line3 = UIUtil.CreateText(group, '', 12, UIUtil.bodyFont)
-    controls.line3:SetDropShadow(true)
-    controls.line3:DisableHitTest()
-    LayoutHelpers.AtHorizontalCenterIn(controls.line3, group)
-    LayoutHelpers.AtTopIn(controls.line3, group, 41)
+    local sizes = { 17, 14, 12, 12, 12, 12 }
+    local tops = { 4, 24, 41, 57, 73, 89 }
+    controls.lines = {}
+    for i = 1, 6 do
+        local line = UIUtil.CreateText(group, '', sizes[i], UIUtil.bodyFont)
+        line:SetDropShadow(true)
+        line:DisableHitTest()
+        LayoutHelpers.AtHorizontalCenterIn(line, group)
+        LayoutHelpers.AtTopIn(line, group, tops[i])
+        controls.lines[i] = line
+    end
     State.created = true
 end
 
--- the three lines of the panel for a status `t`
+-- the lines of the panel for a status `t`
 function PanelText(t)
-    local one, two, three, color = '', '', '', 'ffe8eef2'
+    local one, two, three, four, five, color = '', '', '', '', '', 'ffe8eef2'
     local total = t.n or 0
     if t.s == 'wait' then
         one = Say('title') .. ": " .. Say('firstIn', Clock(t.t))
@@ -142,23 +158,57 @@ function PanelText(t)
         local nests = Say('nests', t.nests or 0, t.nestsTotal)
         if two == '' then two = nests elseif three == '' then three = nests else three = three .. "  -  " .. nests end
     end
-    return one, two, three, color
+    if t.a ~= nil then
+        local pct = t.a
+        local word = (pct > 0 and "+" or "") .. tostring(pct) .. "%"
+        four = Say('adaptive', word)
+    end
+    if (t.pa or 0) + (t.pn or 0) + (t.pd or 0) > 0 then
+        five = Say('sites', t.pa or 0, t.pn or 0, t.pd or 0)
+    end
+    return one, two, three, color, four, five
 end
 
 local function Update(t)
     if t.s == 'end' or t.s == 'none' then
         if controls.group then controls.group:Hide() end
+        if State.noticeTop and State.noticeTop ~= 110 then
+            State.noticeTop = nil
+            pcall(function() import('/moho64ui/reforged/hud.lua').SetNoticeTop(110) end)
+        end
         return
     end
-    local one, two, three, color = PanelText(t)
-    State.panel = { one, two, three }
+    local one, two, three, color, four, five = PanelText(t)
+    local nukeLine = ''
+    if t.nk and t.nk <= 90 then nukeLine = Say('nukeIn', Clock(t.nk)) end
+    State.panel = { one, two, three, four, five, nukeLine }
     CreatePanel()
     if not controls.group then return end
     controls.group:Show()
-    controls.line1:SetText(one)
-    controls.line1:SetColor(color)
-    controls.line2:SetText(two)
-    controls.line3:SetText(three)
+    local texts = { one, two, three, '', '', '' }
+    local colors = { color, 'ffe8eef2', 'ffe8eef2', 'ffa8c0d0', 'ffe0b080', 'fff06060' }
+    -- the extra lines follow each other: adaptive, enemy sites, the missile countdown (red)
+    local at = 4
+    for _, extra in { { four, 'ffa8c0d0' }, { five, 'ffe0b080' }, { nukeLine, 'fff06060' } } do
+        if extra[1] ~= '' then
+            texts[at] = extra[1]
+            colors[at] = extra[2]
+            at = at + 1
+        end
+    end
+    local last = 3
+    for i = 1, 6 do
+        controls.lines[i]:SetText(texts[i])
+        controls.lines[i]:SetColor(colors[i])
+        if texts[i] ~= '' and i > last then last = i end
+    end
+    local height = ({ 58, 58, 58, 76, 92, 108 })[last]
+    controls.group.Height:Set(height)
+    -- (the notices start below the panel)
+    if State.noticeTop ~= 52 + height then
+        State.noticeTop = 52 + height
+        pcall(function() import('/moho64ui/reforged/hud.lua').SetNoticeTop(State.noticeTop) end)
+    end
 end
 
 -- ---- the end ---------------------------------------------------------------------------------------------------------
@@ -174,6 +224,7 @@ local function ShowEnd(e)
         table.insert(lines, Say('lose', e.survived or 0))
     end
     table.insert(lines, Say('stats', e.killed or 0, e.nestsDestroyed or 0, e.nestsTotal or 0, Clock(e.seconds)))
+    if (e.pockets or 0) > 0 then table.insert(lines, Say('sitesEnd', e.pocketsCleared or 0, e.pockets)) end
     State.endLines = lines
     for i, line in lines do Notice(line, e.win and 'ff90e090' or 'fff08080') end
     if not GetFrame then return end
@@ -182,7 +233,7 @@ local function ShowEnd(e)
         local group = Group(frame)
         group.Depth:Set(1100)
         group.Width:Set(560)
-        group.Height:Set(120)
+        group.Height:Set(150)
         LayoutHelpers.AtHorizontalCenterIn(group, frame)
         LayoutHelpers.AtVerticalCenterIn(group, frame, -120)
         group:DisableHitTest(true)
@@ -232,6 +283,16 @@ local function Happened(e)
         Notice(Say('held', e.w or 0, e.alive or 0, e.cap or 0), 'ffe0a060')
     elseif k == 'nest' then
         Notice(Say('nest', Say(e.dir or 'n'), e.destroyed or 0, e.total or 0), 'ff90e090')
+    elseif k == 'pocket' then
+        local key = e.type == 'nuke' and 'pocketNuke' or (e.type == 'doom' and 'pocketDoom' or 'pocketArty')
+        Notice(Say(key, Say('part_' .. (e.dir or 'n')), e.dist or 0), 'fff08060')
+    elseif k == 'pocketDown' then
+        local key = e.type == 'nuke' and 'kindNuke' or (e.type == 'doom' and 'kindDoom' or 'kindArty')
+        Notice(Say('pocketDown', Say(key)), 'ff90e090')
+    elseif k == 'nukeWarn' then
+        Notice(Say('nukeWarn', e.t or 0), 'fff06060')
+    elseif k == 'nukeFire' then
+        Notice(Say('nukeFire', Say('part_' .. (e.dir or 'n'))), 'fff06060')
     elseif k == 'final' then
         Notice(Say('final'), 'fff0b070')
     elseif k == 'end' then

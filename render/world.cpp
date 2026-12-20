@@ -418,7 +418,14 @@ bool World::UnitList::ListApart(const World& w, uint32_t index, Chunk& out) cons
     const bool isSelected = !w.selected.empty() && w.selected.count(u.id) != 0;
     if (isSelected || u.id == w.hover) return false;  // (its brackets or ring, its bars at any distance)
     if (kind->commander && w.icons.commanderHighlight >= 2) return false;  // [cmdring] (its ring on the ground: ListUnit's)
-    w.icons.AddTo(&out.icons, kind, position, blip && !known ? color : w.IconColor(u.Army(), color), false, blip, known);
+    // [ui8] (ListUnit's own: an unfinished unit's symbol dimmed, a drone's faded or left out)
+    float dim = !blip && fractionComplete < 1 ? w.unfinishedDim : 1.0f;
+    bool leave = false;
+    if (kind->drone && w.droneMode > 0 && !blip) {
+      if (w.droneMode >= 2) leave = true;
+      dim *= kDroneFade;
+    }
+    if (!leave) w.icons.AddTo(&out.icons, kind, position, blip && !known ? color : w.IconColor(u.Army(), color), false, blip, known, dim);
   }
   // its model
   const Model* model = nullptr;
@@ -440,8 +447,9 @@ bool World::UnitList::ListApart(const World& w, uint32_t index, Chunk& out) cons
     const float away = Length(position - w.view.eye);
     const uint32_t army = (u.id >> 20) & 0xff;
     const bool friendly = own || (army < 64 && ((w.alliedArmies >> army) & 1) != 0);
-    const bool life = w.lifeBars && maxHealth > 0 && (friendly || w.lifeBarsOnEnemies) && (w.icons.Measure(position) < kind->fadeIn * 0.9f);
-    const bool work = w.workBars && own && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock);
+    const bool barsHidden = kind->drone && w.droneMode > 0;  // [ui8] (a drone's bars only while selected or pointed at: ListUnit's)
+    const bool life = !barsHidden && w.lifeBars && maxHealth > 0 && (friendly || w.lifeBarsOnEnemies) && (w.icons.Measure(position) < kind->fadeIn * 0.9f);
+    const bool work = !barsHidden && w.workBars && own && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock);
     if (life || work) {
       const float perPixel = std::max(2 * std::tan(w.camera.fovY * 0.5f) / static_cast<float>(std::max(w.screenHeight_, 1)) * away, 1e-5f);
       Vec3 right, up, back;
@@ -534,6 +542,7 @@ bool World::UnitList::ListApart(const World& w, uint32_t index, Chunk& out) cons
     const size_t entry = out.meshes.Size();
     w.meshes.AddTo(&out.meshes, model, Mat4::FromTRS(drawAt, drawTurn, model->scale), color, built, &pose, hitAt,
                    model->scrolls && !hitAt ? u.treads : nullptr, u.id + 1);
+    if (allHidden) MeshRenderer::NoRaysIn(&out.meshes);  // [hidden hull]
     bool veiled = w.stealthLook && fractionComplete >= 1 && u.Seen() && OurSide(w, u) && (u.intelOn & 1) != 0;
     if (w.stealthLook && !veiled && fractionComplete >= 1 && u.Seen() && OurSide(w, u))
       for (const StealthField& f : w.stealthFields_)
@@ -1819,6 +1828,15 @@ static float HullSink(const Model* model) {
 }
 
 void World::ListHull(uint32_t id, const Model* model, Vec3 position, const Quat& orientation, const Ocean::Bob& rode) {
+  static const bool debugHull = getenv("MOHO64_DEBUG_RIDE") != nullptr;
+  if (debugHull) {  // (checks, ui8vis: MOHO64_DEBUG_RIDE=1: each hull given to the water, once a second)
+    static std::unordered_map<uint32_t, double> toldHull;
+    double& told = toldHull.emplace(id, -1.0).first->second;
+    if (clock_ - told >= 1.0) {
+      told = clock_;
+      printf("render: hull listed: unit %u, %.1f x %.1f long at %.1f s\n", id, (model->boundsMax.x - model->boundsMin.x) * model->scale, (model->boundsMax.z - model->boundsMin.z) * model->scale, clock_);
+    }
+  }
   // (its speed from where it was the frames before, eased)
   HullSeen& seen = hullsSeen_[id];
   const double dt = clock_ - seen.clock;
@@ -1848,6 +1866,18 @@ bool World::RideWaves(const Model* model, Vec3* position, Quat* orientation, Oce
   // [hulls] (a ship, at the water's level itself: a little down in the sea)
   const float sink = std::fabs(position->y - map.water.elevation) < 0.02f ? HullSink(model) : 0.0f;
   position->y += bob.rise - sink;
+  {  // (checks, ui8vis: MOHO64_DEBUG_RIDE=1: what each hull rides, the longest of them twice a second - its size, rise, slopes and sink)
+    static const bool debugRide = getenv("MOHO64_DEBUG_RIDE") != nullptr;
+    static double told = -1;
+    static float longest = 0;
+    const float hull = std::max(size.x, size.z);
+    if (debugRide && hull >= longest - 0.01f && clock_ - told >= 0.5) {
+      told = clock_;
+      longest = hull;
+      printf("render: ride: hull %.1f x %.1f x %.1f at %.1f s: rise %.3f, slope %.4f %.4f (%.2f deg), sunk %.3f\n", size.x, size.y, size.z, clock_, bob.rise, bob.slopeX, bob.slopeZ,
+             std::atan(std::sqrt(bob.slopeX * bob.slopeX + bob.slopeZ * bob.slopeZ)) * 57.2958f, sink);
+    }
+  }
   if (rode) *rode = bob;
   if (sunk) *sunk = sink;
   // (turned from straight up to the surface's normal under it)
@@ -4680,7 +4710,14 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
     if (!kind) kind = icons.ForBlueprint(models.UnitBlueprintPath(blueprint));
     const bool isSelected = !selected.empty() && selected.count(u.id) != 0;
     if (l.noting && (isSelected || u.id == hover)) l.leftOnly = true;  // (its brackets or ring, its bars at any distance)
-    icons.Add(kind, position, blip && !known ? color : IconColor(u.Army(), color), isSelected, blip, known);
+    // [ui8] (an unfinished unit's symbol dimmed, a drone's faded or, while not selected or pointed at, left out; ListApart's own)
+    float dim = !blip && fractionComplete < 1 ? unfinishedDim : 1.0f;
+    bool leave = false;
+    if (kind->drone && droneMode > 0 && !blip && !isSelected && u.id != hover) {
+      if (droneMode >= 2) leave = true;
+      dim *= kDroneFade;
+    }
+    if (!leave) icons.Add(kind, position, blip && !known ? color : IconColor(u.Army(), color), isSelected, blip, known, dim);
     const Model* bracketed = (isSelected || u.id == hover) && !blip
                                  ? Known(unitModels_, u.blueprint, frame.blueprints->size(), [&] { return models.Unit(blueprint); })
                                  : nullptr;
@@ -4746,10 +4783,11 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
     const bool isSelected = !selected.empty() && selected.count(u.id) != 0;
     const uint32_t army = (u.id >> 20) & 0xff;
     const bool friendly = own || (army < 64 && ((alliedArmies >> army) & 1) != 0);
-    const bool life = lifeBars && !photo && maxHealth > 0 && (friendly || lifeBarsOnEnemies) && (isSelected || u.id == hover || icons.Measure(position) < kind->fadeIn * 0.9f);  // ([iconzoom] as the icons)
+    const bool barsHidden = kind->drone && droneMode > 0 && !isSelected && u.id != hover;  // [ui8] (a drone's bars only while selected or pointed at)
+    const bool life = !barsHidden && lifeBars && !photo && maxHealth > 0 && (friendly || lifeBarsOnEnemies) && (isSelected || u.id == hover || icons.Measure(position) < kind->fadeIn * 0.9f);  // ([iconzoom] as the icons)
     // (a firing cycle only on the unit under the mouse or selected: 2026-10-14, the Summit's
     // reload bar "should only show if I put my cursor over it instead of at all times")
-    const bool work = workBars && own && !photo && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock || isSelected || u.id == hover);
+    const bool work = !barsHidden && workBars && own && !photo && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock || isSelected || u.id == hover);
     if (life || work) {
       // (the size, height and place the unit's blueprint gives its life bar, in world units: the bar
       // lies that far from the unit's middle down the screen, along the ground)
@@ -4947,6 +4985,7 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
     meshes.Add(model, Mat4::FromTRS(drawAt, drawTurn, model->scale), color, built, asRemembered && !photo ? nullptr : &pose, hitAt,
                model->scrolls && !hitAt ? (photo ? photo->treads : u.treads) : nullptr, u.id + 1);
     meshes.Belt(belt);  // [machinery]
+    if (allHidden) meshes.NoRays();  // [hidden hull]
     if (asRemembered && fractionComplete < 1) meshes.StillBuild();  // [fogbuild] (a photo: its build look not at work)
     }
     // [stealthlook] hidden from radar (its stealth on, or within an allied stealth field), the player's side alone: a faint
@@ -5010,29 +5049,29 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
     if (l.noting && lampUnits_ != lampUnitsBefore) l.NoteLamps(u, model, drawAt, drawTurn, pose, color, building);
     // (movement dust: what the army sees moving raises dust, spray or contrails)
     lc.Mark(11, "units listed: dust, surf, ripples, wakes");
-    if (l.noting && !sidePasses && dustNow_ && u.Seen() && !asRemembered && fractionComplete >= 1) l.leftOnly = true;
-    if (!sidePasses && dustNow_ && u.Seen() && !asRemembered && fractionComplete >= 1) dust.AddUnit(u.id, blueprint, model, position, orientation);  // ([supcom-fork] else the side pass's)
+    if (l.noting && !sidePasses && dustNow_ && u.Seen() && !asRemembered && fractionComplete >= 1 && !allHidden) l.leftOnly = true;
+    if (!sidePasses && dustNow_ && u.Seen() && !asRemembered && fractionComplete >= 1 && !allHidden) dust.AddUnit(u.id, blueprint, model, position, orientation);  // ([supcom-fork] else the side pass's)
     if (sideCheck && sidePasses && dustNow_ && u.Seen() && !asRemembered && fractionComplete >= 1) checkDust.push_back(static_cast<uint32_t>(&u - frame.units.data()));
     // ([surf] a ship at speed throws spray off its bow)
     // ([hulls] riding the lifted waves: off the sea where it meets the bow)
     lc.Mark(21, "units listed: surf, ripples, afloat");
     if (l.noting) {  // ([supcom-fork] the check: the three calls below, where they are past their first tests - else they do nothing)
       const Vec3 lo = model->boundsMin * model->scale, hi = model->boundsMax * model->scale;
-      if (surfNow_ && u.Seen() && !asRemembered && fractionComplete >= 1 && water.surf.MayAddShip(blueprint, model, position))
+      if (surfNow_ && u.Seen() && !asRemembered && fractionComplete >= 1 && !allHidden && water.surf.MayAddShip(blueprint, model, position))
         l.Note(UnitList::kSurf, u, model, position, orientation, {riding ? rode.rise : 0.0f, riding ? rode.slopeX : 0.0f, riding ? rode.slopeZ : 0.0f});
-      if (u.Seen() && !asRemembered && !extraView && water.ripples.MayAddHull(position, lo, hi)) l.Note(UnitList::kRipple, u, model, position, orientation, lo, hi);
-      if (u.Seen() && !asRemembered && water.MayAddAfloat(position, orientation, lo, hi)) l.Note(UnitList::kAfloat, u, model, position, orientation, lo, hi);
+      if (u.Seen() && !asRemembered && !extraView && !allHidden && water.ripples.MayAddHull(position, lo, hi)) l.Note(UnitList::kRipple, u, model, position, orientation, lo, hi);
+      if (u.Seen() && !asRemembered && !allHidden && water.MayAddAfloat(position, orientation, lo, hi)) l.Note(UnitList::kAfloat, u, model, position, orientation, lo, hi);
     }
-    if (surfNow_ && u.Seen() && !asRemembered && fractionComplete >= 1)
+    if (surfNow_ && u.Seen() && !asRemembered && fractionComplete >= 1 && !allHidden)
       water.surf.AddShip(u.id, blueprint, model, position, orientation, riding ? rode.rise : 0.0f, riding ? rode.slopeX : 0.0f, riding ? rode.slopeZ : 0.0f);
     // ripples where it floats, hovers or wades in the water (what the army sees)
-    if (u.Seen() && !asRemembered && !extraView) water.ripples.AddHull(u.id, position, orientation, model->boundsMin * model->scale, model->boundsMax * model->scale);
+    if (u.Seen() && !asRemembered && !extraView && !allHidden) water.ripples.AddHull(u.id, position, orientation, model->boundsMin * model->scale, model->boundsMax * model->scale);
     // [floatfoam] (what floats, for the modern water: no foam slab under its floats)
-    if (u.Seen() && !asRemembered) water.AddAfloat(position, orientation, model->boundsMin * model->scale, model->boundsMax * model->scale);
+    if (u.Seen() && !asRemembered && !allHidden) water.AddAfloat(position, orientation, model->boundsMin * model->scale, model->boundsMax * model->scale);
     // a wake, when it goes on the water: by how far it has come since the frame before
     lc.Mark(22, "units listed: wakes");
-    if (l.noting && haveMap_ && map.water.present && u.Seen() && std::fabs(position.y - map.water.elevation) < 0.4f) l.leftOnly = true;
-    if (haveMap_ && map.water.present && u.Seen() && std::fabs(position.y - map.water.elevation) < 0.4f) {
+    if (l.noting && haveMap_ && map.water.present && u.Seen() && !allHidden && std::fabs(position.y - map.water.elevation) < 0.4f) l.leftOnly = true;
+    if (haveMap_ && map.water.present && u.Seen() && !allHidden && std::fabs(position.y - map.water.elevation) < 0.4f) {
       // [wakeway] What a ship's wake is laid from - how fast it goes, how far it has come, where it has been - is kept by
       // the game's own frames alone: a side picture (the minimap's ground, redrawn now and then with the last whole beat's
       // clock) and a further view read it and leave it, so that none of them can set a ship's clock ahead of the frames'.
@@ -5085,7 +5124,11 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
     }
     // [hulls] a ship sunk a little into the lifted sea: where the waves meet its hull (the water's shader: the white water
     // round it, its hull under the surface hidden by the sea; ocean.h, Ocean::AddHull), its waterline as its box's
-    if (riding && sunk > 0 && u.Seen() && fractionComplete >= 1) ListHull(u.id, model, position, orientation, rode);
+    // [hidden hull] (ui8vis: not a unit whose script hid all of it - a mobile factory's helper, the Tempest's, the Fatboy's, which
+    // stands in the same place with the unit's own model at 1.6 times, every bone hidden: it was listed as a ship's hull all the
+    // same, and the water laid its wash and hid the sea round a hull that is not there: a dark calm sea and a haze of a wake
+    // behind a Tempest on the move)
+    if (riding && sunk > 0 && u.Seen() && fractionComplete >= 1 && !allHidden) ListHull(u.id, model, position, orientation, rode);
     lc.Mark(12, "units listed: hulls, pick boxes");
     centre =position + Rotate(orientation, (model->boundsMin + model->boundsMax) * (0.5f * model->scale));
     radius = Length(model->boundsMax - model->boundsMin) * 0.5f * model->scale;
@@ -5653,7 +5696,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   const float shotZoom = 2.0f * camera.distance * std::tan(camera.fovY * 0.5f) *
                          std::max(1.0f, screenHeight_ > 0 ? static_cast<float>(screenWidth_) / static_cast<float>(screenHeight_) : 1.0f);
   const bool shotMarks = iconsOn && !camera.cinematic && !extraView && shotZoom >= strategicProjectileLod;
-  const float shotGlow = shotMarks ? ProjectileGlowNow() : 0.0f;  // [shotglow]
+  const float shotGlow = shotMarks ? std::max(ProjectileGlowNow(), icons.shotScale > 1.01f ? 0.7f : 0.0f) : 0.0f;  // [shotglow] ([ui8] larger marks keep a halo: Options > Projectile Marks)
   for (const FrameProjectile& p : frame.projectiles) {
     if (!p.seen) continue;
     const Vec3 position{p.position[0], p.position[1], p.position[2]};

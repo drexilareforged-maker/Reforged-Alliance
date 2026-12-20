@@ -690,6 +690,8 @@ bool Decals::IsScar(const std::string& texture) {
   return name.find("scorch") != std::string::npos || name.find("crater") != std::string::npos;
 }
 
+static bool layingGiven_ = false;  // [scarvary] (LayGivenScars is laying: marks already made, not varied again)
+
 bool Decals::Add(const std::string& texture, Vec3 centre, float sizeX, float sizeZ, float heading, float cutoff, double born, float seconds) {
   {  // a resource deposit's mark: remembered, for its icon from far up
     bool hydrocarbon = false;
@@ -699,6 +701,21 @@ bool Decals::Add(const std::string& texture, Vec3 centre, float sizeX, float siz
   bool ours = false;
   const gfx::Texture t = Resolve(texture, &relief, &ours, &lastFile_);
   if (!t || sizeX == 0 || sizeZ == 0) return false;  // (a negative size mirrors it)
+  if (remastered && !layingGiven_ && seconds > 0 && IsScar(texture)) {
+    // [scarvary] (ui8vis: a salvo's craters were all one size and one print, a row of identical holes: each one a little
+    // different in size, a little long one way, turned, by a hash of where and when it was laid - the picture's own,
+    // never the simulation's random numbers, so that a replay lays the same marks)
+    uint32_t h = static_cast<uint32_t>(std::lround(centre.x * 8.0f)) * 73856093u ^ static_cast<uint32_t>(std::lround(centre.z * 8.0f)) * 19349663u ^
+                 static_cast<uint32_t>(std::lround(born * 10.0)) * 83492791u;
+    h ^= h >> 13;
+    h *= 0x5bd1e995u;
+    h ^= h >> 15;
+    const float a = static_cast<float>(h & 1023u) / 1023.0f, b = static_cast<float>((h >> 10) & 1023u) / 1023.0f, c = static_cast<float>((h >> 20) & 1023u) / 1023.0f;
+    const float size = 0.7f + 0.55f * a, longer = 0.88f + 0.24f * b;
+    sizeX *= size * longer;
+    sizeZ *= size / longer;
+    heading += c * 6.2831853f;
+  }
   if (groundHeight) {  // (given far from the ground, beyond what its box reaches: on the ground)
     const float ground = groundHeight(centre.x, centre.z);
     if (std::fabs(centre.y - ground) > std::max(std::fabs(sizeX), std::fabs(sizeZ)) * 0.5f) centre.y = ground;
@@ -1251,6 +1268,7 @@ void Decals::LayGivenScars() {
   // long cold), the settled ones settled at once
   const bool scarsWere = battleScars, hotWas = hotMetal;
   battleScars = hotMetal = false;
+  layingGiven_ = true;  // [scarvary] (they come with their own look already)
   const std::vector<KeptScar> scars = std::move(givenScars_);
   givenScars_.clear();
   for (const KeptScar& k : scars) {
@@ -1270,6 +1288,7 @@ void Decals::LayGivenScars() {
       ++scars_;
     }
   }
+  layingGiven_ = false;
   battleScars = scarsWere;
   hotMetal = hotWas;
 }

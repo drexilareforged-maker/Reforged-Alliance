@@ -446,6 +446,7 @@ void UserState::LinkSession(const Config& links) {
   config_.groundHeight = links.groundHeight;
   config_.beatRunning = links.beatRunning;
   config_.syncsOwed = links.syncsOwed;
+  config_.orderEchoLead = links.orderEchoLead;
   config_.gameTime = links.gameTime;
   config_.commandSource = links.commandSource;
   config_.ownArmy = links.ownArmy;

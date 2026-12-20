@@ -1,39 +1,52 @@
--- Reforged's Survival mode, the simulation's half (ours, 2026-12-19). The interface's half is
+-- Reforged's Survival mode, the simulation's half (ours, 2026-12-19; second round 2026-12-19/20). The interface's half is
 -- /moho64ui/reforged/survival.lua; the lobby's options are in our hook of /lua/ui/lobby/lobbyOptions.lua. Reforged
 -- games only: the hooks that call this file are in data/fixes-stock/reforged-hook/survival and are never read in a
 -- Vanilla game.
 --
+-- Parts: survival_units.lua (unit ids by role, tier, faction; squads from a budget; what weapons can hit),
+-- survival_squads.lua (what a squad does: targets, formation, tactics, stuck units), survival_pockets.lua (the enemy's
+-- sites: artillery, missiles, a game-ender), this file (the map, the waves, the economy, adaptive difficulty, the end).
+--
 -- What it is. The players (every human, and the AIs on a human's team) defend against waves of enemy units that come
--- from the map's edges and march on their buildings. The lobby options (all keys start with ReforgedSurvival):
+-- from the map's edges (or from the map's own gate markers) and march on their buildings. The lobby options (all keys
+-- start with ReforgedSurvival):
 --   ReforgedSurvival            'off' (default) | 'on'
 --   ReforgedSurvivalDifficulty  'easy' | 'normal' (default) | 'hard' | 'brutal'
 --   ReforgedSurvivalFirstWave   seconds before the first wave (default 180)
 --   ReforgedSurvivalInterval    seconds between waves (default 90)
 --   ReforgedSurvivalWaves       a number (default 20) | 'endless'
---   ReforgedSurvivalSide        'all' (every edge, default) | 'far' (the side farthest from the players) | 'random'
+--   ReforgedSurvivalSide        'all' (every gate, default) | 'far' (the gates farthest from the players) | 'random'
 --   ReforgedSurvivalNests       'on' (default) | 'off'
+--   ReforgedSurvivalAdaptive    'on' (default) | 'off': the waves' size follows how the players are doing
 --
 -- The wave army. The lobby's enemy slots ARE the wave army: every AI slot that is not on a human's team (a different
 -- team, or no team) is made a "survival army". Its brain gets no AI and no commander and no base: units are made
--- for it by this file alone, and nothing else gives it orders. Humans are all made allies of each other, and so are
--- the AIs on their teams; the survival armies are allies of each other and enemies of everyone else. A game with
--- Survival on but no such slot (or no human) plays as an ordinary skirmish and says so.
+-- for it by this file alone, and nothing else gives it orders. Its economy is kept full (large storage, topped up)
+-- so that shields, stealth and upkeep work. Humans are all made allies of each other, and so are the AIs on their
+-- teams; the survival armies are allies of each other and enemies of everyone else. A game with Survival on but no
+-- such slot (or no human) plays as an ordinary skirmish and says so.
 --
 -- Waves. A countdown, then a wave every Interval seconds. A wave has a budget of mass that grows with its number
--- (1 + 0.2 (n-1) + 0.01 (n-1)^2), the difficulty, and the number of players (a human counts 1, an allied AI a half);
--- the budget is spent on land units and, from wave 3, on aircraft, in tiers that unlock over time (tech 2, tech 3,
--- experimentals; later on harder difficulties). The last wave of a finite game and every 10th wave is a boss wave:
--- experimentals (one, more from wave 20 on) with an escort. Units of a random faction each. Nests (optional): forts
--- at some of the entry points; each living one adds units to every wave at its own place, and the waves are weaker
--- for every nest destroyed. Spawn points are computed from the map's playable area when the game begins, away from
--- the players' start positions, on land the units can walk from (checked with a probe). At most Cap (500) wave units
--- live at once; units a wave cannot fit are not made. The wave army attack-moves to the players' nearest building.
+-- (1 + 0.2 (n-1) + 0.01 (n-1)^2), the difficulty, the number of players (a human counts 1, an allied AI a half) and the
+-- adaptive factor; the budget is spent on SQUADS: land squads (a core of tanks or bots with mobile AA, artillery behind,
+-- later shields, stealth, long-range artillery, heavy assault), air groups (bombers or gunships with fighters),
+-- naval squads when the water reaches the players, experimentals with escorts. Tiers unlock over time (tech 2, tech 3,
+-- experimentals; earlier on harder difficulties), and the tier before the last stops coming a few waves later (the
+-- tech floor). The last wave of a finite game and every 10th wave is a boss wave: experimentals with escorts.
+-- From a set wave on the enemy also sets up sites ("pockets") the players must clear. Nests (optional) add units.
+-- Spawn points ("gates") come from the map's SURVIVAL_GATE_<n> markers, else are computed from the playable area when
+-- the game begins, away from the players' start positions; land gates on land a walking unit can leave by, water
+-- gates on water that reaches the players. At most Cap (500) wave units live at once.
 --
 -- Win: the last wave of a finite game is destroyed. Lose: every player army is defeated (its commander dies; the
 -- game's Victory option decides what defeat is). The score: waves survived.
 --
 -- Determinism: only the simulation's own Random (synced), the tick, and arithmetic. No clock, no math.random, nothing
 -- of this client. Lists are arrays walked in order. The interface hears of it through Sync.ReforgedSurvival.
+
+local Units = import('/moho64ui/reforged/survival_units.lua')
+local Squads = import('/moho64ui/reforged/survival_squads.lua')
+local Pockets = import('/moho64ui/reforged/survival_pockets.lua')
 
 local DEFAULT_CAP = 500
 
@@ -42,8 +55,10 @@ Tuning = {
     BaseBudget = 700,    -- mass of wave 1 at normal difficulty with one player
     BudgetMul = 1,
     Cap = DEFAULT_CAP,   -- the most wave units alive at once
-    PerTick = 12,        -- units made a tick
-    SweepTicks = 50,     -- ticks between orders for idle units
+    PerTick = 12,        -- units made a beat of the manager (every 5 ticks)
+    StepTicks = 20,      -- ticks between the squads' turns
+    StartWave = nil,     -- (for the tests: the number of the first wave)
+    OnUnit = nil,        -- (for the tests: called with each wave unit as it is made)
 }
 
 Difficulties = {
@@ -53,34 +68,19 @@ Difficulties = {
     brutal = { budget = 2.2, tiers = 0.55, nests = 4, boss = 2.0 },
 }
 
--- The units, by kind, tier and faction (1 UEF, 2 Aeon, 3 Cybran, 4 Seraphim). Ids a game does not have are left
--- out when the mode begins.
-local Pools = {
-    land = {
-        t1 = { { 'uel0201', 'uel0106', 'uel0103' }, { 'ual0201', 'ual0106', 'ual0103' }, { 'url0107', 'url0106', 'url0103' }, { 'xsl0201', 'xsl0103' } },
-        t2 = { { 'uel0202', 'uel0203', 'uel0111' }, { 'ual0202', 'ual0111' }, { 'url0202', 'url0203', 'url0111' }, { 'xsl0202', 'xsl0203', 'xsl0111' } },
-        t3 = { { 'uel0303', 'uel0304', 'xel0305' }, { 'ual0303', 'ual0304', 'xal0305' }, { 'url0303', 'url0304', 'xrl0305' }, { 'xsl0303', 'xsl0304', 'xsl0305' } },
-        ex = { { 'uel0401' }, { 'ual0401' }, { 'url0402', 'xrl0403' }, { 'xsl0401' } },
-    },
-    air = {
-        t1 = { { 'uea0103' }, { 'uaa0103' }, { 'ura0103' }, { 'xsa0103' } },
-        t2 = { { 'uea0203' }, { 'uaa0203' }, { 'ura0203' }, { 'xsa0203' } },
-        t3 = { { 'uea0305', 'uea0304' }, { 'xaa0306', 'uaa0304' }, { 'xra0305', 'ura0304' }, { 'xsa0304', 'xsa0303' } },
-        ex = { {}, { 'uaa0310' }, {}, { 'xsa0402' } },
-    },
-}
 -- The nest: its core and its guards, by faction (a tech 2 and a tech 1 point defense).
 local NestUnits = {
     { core = 'ueb2301', guard = 'ueb2101' }, { core = 'uab2301', guard = 'uab2101' },
     { core = 'urb2301', guard = 'urb2101' }, { core = 'xsb2301', guard = 'xsb2101' },
 }
-local Tiers = { 't1', 't2', 't3', 'ex' }
+
+-- A hook for later special units: BossHooks.OnMade(S, unit, id, wave) runs for every boss unit made (nothing by default).
+BossHooks = { OnMade = nil }
 
 -- for the tests: what happened, in order
 State = nil      -- the running game's state, nil when Survival is not in play
 Log = {}
 local Roles = nil
-local Costs = {}
 
 local function Note(text)
     table.insert(Log, text)
@@ -178,8 +178,18 @@ local function GoodGround(x, z)
     return Land(x + r, z) and Land(x - r, z) and Land(x, z + r) and Land(x, z - r)
 end
 
+-- water a ship can float in: at least 5 deep
+local function Wet(x, z)
+    return GetSurfaceHeight(x, z) - GetTerrainHeight(x, z) >= 5
+end
+
+local function GoodWater(x, z)
+    local r = 10
+    return Wet(x, z) and Wet(x + r, z) and Wet(x - r, z) and Wet(x, z + r) and Wet(x, z - r)
+end
+
 -- the compass word of a step (north is up the screen: a smaller z)
-local function Compass(dx, dz)
+function Compass(dx, dz)
     local ax, az = math.abs(dx), math.abs(dz)
     local ns = dz < 0 and 'n' or 's'
     local ew = dx > 0 and 'e' or 'w'
@@ -207,7 +217,203 @@ local function EdgePoints(x0, z0, x1, z1, m, step)
     return list
 end
 
--- the entry points ("gates") and where they are; S.gates, S.gateSet = the ones in use by the Side option
+-- the map's markers: SURVIVAL_GATE_<n>, SURVIVAL_POCKET_<n>, SURVIVAL_EXTRA_MEX_<base>_<k>
+local function Markers()
+    local ok, m = pcall(function() return import('/lua/sim/ScenarioUtilities.lua').GetMarkers() end)
+    local out = {}
+    if ok and type(m) == 'table' then for name, mk in m do out[name] = mk end end
+    -- (a test's own markers, in a game option: 'NAME=x,z;NAME=x,z')
+    local spec = ScenarioInfo.Options and ScenarioInfo.Options.ReforgedSurvivalTestMarkers
+    if type(spec) == 'string' then
+        for name, x, z in string.gfind(spec, '([%w_]+)=([%d%.%-]+),([%d%.%-]+)') do
+            out[name] = { position = { tonumber(x), GetTerrainHeight(tonumber(x), tonumber(z)), tonumber(z) } }
+        end
+    end
+    return out
+end
+
+local function NumberedMarkers(prefix)
+    local list = {}
+    for name, mk in Markers() do
+        local a, b, n = string.find(name, '^' .. prefix .. '(%d+)$')
+        if a and type(mk) == 'table' and type(mk.position) == 'table' then
+            table.insert(list, { n = tonumber(n), x = mk.position[1], z = mk.position[3], name = name })
+        end
+    end
+    table.sort(list, function(a, b) return a.n < b.n end)
+    return list
+end
+
+-- The names of the extra mass markers to leave out (the hook of CreateResources reads this), by difficulty: easy all kept,
+-- normal the first half of each base's, hard the first one of each base's, brutal none. `markers` is the marker table
+-- (a test passes its own), `difficulty` the key.
+function ExtraMexToSkip(markers, difficulty)
+    local bases = {}
+    local order = {}
+    for name, mk in markers or {} do
+        local a, b, base, k = string.find(name, '^SURVIVAL_EXTRA_MEX_(.+)_(%d+)$')
+        if a then
+            if not bases[base] then bases[base] = {}; table.insert(order, base) end
+            table.insert(bases[base], { k = tonumber(k), name = name })
+        end
+    end
+    table.sort(order)
+    local skip = {}
+    for _, base in order do
+        local list = bases[base]
+        table.sort(list, function(x, y) return x.k < y.k end)
+        local n = table.getn(list)
+        local keep = n
+        if difficulty == 'normal' then keep = math.ceil(n / 2)
+        elseif difficulty == 'hard' then keep = 1
+        elseif difficulty == 'brutal' then keep = 0 end
+        for i = keep + 1, n do table.insert(skip, list[i].name) end
+    end
+    return skip
+end
+
+-- called by the hook of CreateResources, while Survival is in play: the markers to leave out of this game
+function ExtraMexForThisGame()
+    if not Active() then return nil end
+    local o = ScenarioInfo.Options
+    local key = Difficulties[o.ReforgedSurvivalDifficulty] and o.ReforgedSurvivalDifficulty or 'normal'
+    return ExtraMexToSkip(Markers(), key)
+end
+
+-- Picks the gates in use from a list `far` of places: by the Side option
+local function SelectGates(S, far, perimeter, px, pz)
+    local n = table.getn(far)
+    local count = math.min(8, math.max(2, math.floor(perimeter / 600)))
+    local function Evenly(k)
+        local chosen, seen = {}, {}
+        for i = 1, k do
+            local pick = far[math.floor((i - 1) * n / k) + 1]
+            if pick and not seen[pick] then seen[pick] = true; table.insert(chosen, pick) end
+        end
+        return chosen
+    end
+    local set = {}
+    if S.side == 'far' then
+        -- the farthest place from the players' middle, then up to two more among the farthest third, spread apart
+        local ranked = {}
+        for _, p in far do table.insert(ranked, p) end
+        table.sort(ranked, function(a, b)
+            local da, db = Dist2(a.x, a.z, px, pz), Dist2(b.x, b.z, px, pz)
+            if da ~= db then return da > db end
+            return (a.index or a.n or 0) < (b.index or b.n or 0)
+        end)
+        local top = math.max(1, math.floor(table.getn(ranked) / 3))
+        local gap = perimeter / 6
+        for i = 1, top do
+            local p = ranked[i]
+            local ok = true
+            for _, q in set do
+                if Dist2(p.x, p.z, q.x, q.z) < gap * gap then ok = false; break end
+            end
+            if ok then table.insert(set, p) end
+            if table.getn(set) >= 3 then break end
+        end
+        if not set[1] then set = { ranked[1] } end
+    elseif S.markerGates then
+        set = far            -- (the map's own gates are all used)
+    else
+        set = Evenly(count)
+    end
+    return set
+end
+
+local function MakeGate(S, p, px, pz, layer)
+    local cx, cz = S.center[1], S.center[2]
+    local vx, vz = cx - p.x, cz - p.z
+    if S.markerGates then vx, vz = px - p.x, pz - p.z end
+    local len = math.sqrt(vx * vx + vz * vz)
+    if len < 1 then vx, vz, len = 0, 1, 1 end
+    return {
+        x = p.x, z = p.z, ix = vx / len, iz = vz / len, dir = Compass(p.x - cx, p.z - cz),
+        away = Dist2(p.x, p.z, px, pz), used = 0, layer = layer, marker = p.name, src = p,
+    }
+end
+
+-- the water gates' bays: places in the water near the players' bases that a ship from a water gate can reach
+local function MakeBays(S, waterPoints)
+    S.bays, S.navalOK = {}, false
+    if not waterPoints[1] then return end
+    local army = S.armies[1]
+    local shipId
+    for f = 1, 4 do
+        if Units.Pools.navy[f].core[1] and Units.Pools.navy[f].core[1][1] then shipId = Units.Pools.navy[f].core[1][1]; break end
+    end
+    if not shipId then return end
+    -- candidate bays: the water round each start, thinned
+    local cands = {}
+    for _, s in S.starts do
+        for _, r in { 70, 110, 160, 230 } do
+            for a = 0, 11 do
+                local x = s[1] + r * math.cos(a * 0.5236)
+                local z = s[2] + r * math.sin(a * 0.5236)
+                if x > S.rect[1] + 12 and x < S.rect[3] - 12 and z > S.rect[2] + 12 and z < S.rect[4] - 12 and GoodWater(x, z) then
+                    local ok = true
+                    for _, c in cands do
+                        if Dist2(x, z, c.x, c.z) < 60 * 60 then ok = false; break end
+                    end
+                    if ok and table.getn(cands) < 14 then table.insert(cands, { x = x, z = z }) end
+                end
+            end
+        end
+    end
+    -- (and the water on the way from each gate toward the players: a river split by a dam has bays on each half)
+    for _, g in waterPoints do
+      for _, aim in { S.center, S.playerCentre } do
+        local vx, vz = aim[1] - g.x, aim[2] - g.z
+        local len = math.sqrt(vx * vx + vz * vz)
+        if len > 1 then
+            for d = 70, 520, 50 do
+                local x, z = g.x + vx / len * d, g.z + vz / len * d
+                if x > S.rect[1] + 12 and x < S.rect[3] - 12 and z > S.rect[2] + 12 and z < S.rect[4] - 12 and GoodWater(x, z) then
+                    local ok = true
+                    for _, c in cands do
+                        if Dist2(x, z, c.x, c.z) < 60 * 60 then ok = false; break end
+                    end
+                    if ok and table.getn(cands) < 30 then table.insert(cands, { x = x, z = z }) end
+                end
+            end
+        end
+      end
+    end
+    if not cands[1] then return end
+    for _, c in cands do c.from = {} end
+    local reach = {}
+    local passedGates = {}
+    local ok = pcall(function()
+        for _, g in waterPoints do
+            local probe = CreateUnitHPR(shipId, army.Name, g.x, GetSurfaceHeight(g.x, g.z), g.z, 0, 0, 0)
+            local got = 0
+            for i, c in cands do
+                if probe:CanPathTo({ c.x, GetSurfaceHeight(c.x, c.z), c.z }) then
+                    got = got + 1
+                    reach[i] = true
+                    c.from[g] = true
+                end
+            end
+            probe:Destroy()
+            if got > 0 then
+                table.insert(passedGates, g)
+            else
+                Note(string.format("water gate %s at (%d, %d) left out: a ship from it reaches none of the %d bays", tostring(g.name), g.x, g.z, table.getn(cands)))
+            end
+        end
+    end)
+    if not ok then return end
+    for i, c in cands do
+        if reach[i] then table.insert(S.bays, c) end
+    end
+    if S.bays[1] and passedGates[1] then
+        S.navalOK = true
+        S.waterPassed = passedGates
+    end
+end
+
+-- the entry points ("gates"); S.gates = the land ones in use, S.waterGates = the water ones, S.allGates = every one
 local function MakeGates(S)
     local x0, z0, x1, z1 = PlayableRect()
     local cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
@@ -218,6 +424,7 @@ local function MakeGates(S)
         local sx, sz = brain:GetArmyStartPos()
         if sx then table.insert(starts, { sx, sz }) end
     end
+    S.starts = starts
     local sumx, sumz = 0, 0
     for _, s in starts do sumx = sumx + s[1]; sumz = sumz + s[2] end
     local nStarts = table.getn(starts)
@@ -226,31 +433,65 @@ local function MakeGates(S)
     S.playerCentre = { px, pz }
     local width, height = x1 - x0, z1 - z0
     local small = math.min(width, height)
+    local perimeter = 2 * (width + height)
+
+    -- the map's own gates, when it has them
+    local landList, waterList = {}, {}
+    local marks = NumberedMarkers('SURVIVAL_GATE_')
+    if marks[1] then
+        S.markerGates = true
+        for _, m in marks do
+            if Wet(m.x, m.z) then table.insert(waterList, m) else table.insert(landList, m) end
+        end
+    end
+    S.pocketMarkers = {}
+    for _, m in NumberedMarkers('SURVIVAL_POCKET_') do
+        table.insert(S.pocketMarkers, { x = m.x, z = m.z, used = false, name = m.name })
+    end
 
     local all = EdgePoints(x0, z0, x1, z1, 14, 20)
-    local good = {}
-    for i, p in all do
-        if GoodGround(p.x, p.z) then table.insert(good, { x = p.x, z = p.z, index = i }) end
-    end
-    -- away from the players' starts: a third of the short side (80 at least), less until some place is left
-    local safe = math.max(80, small * 0.3)
-    local far = {}
-    while true do
-        far = {}
-        for _, p in good do
-            local ok = true
-            for _, s in starts do
-                if Dist2(p.x, p.z, s[1], s[2]) < safe * safe then ok = false; break end
-            end
-            if ok then table.insert(far, p) end
-        end
-        if table.getn(far) >= 2 or safe < 20 then break end
-        safe = safe * 0.8
-    end
-    if not far[1] then far = good end
-    S.safeDistance = safe
     S.edgeCandidates = table.getn(all)
-    S.edgeGood = table.getn(good)
+    S.edgeGood = 0
+    local far = landList
+    if not S.markerGates then
+        local good = {}
+        for i, p in all do
+            if GoodGround(p.x, p.z) then table.insert(good, { x = p.x, z = p.z, index = i }) end
+        end
+        S.edgeGood = table.getn(good)
+        -- away from the players' starts: a third of the short side (80 at least), less until some place is left
+        local safe = math.max(80, small * 0.3)
+        while true do
+            far = {}
+            for _, p in good do
+                local ok = true
+                for _, s in starts do
+                    if Dist2(p.x, p.z, s[1], s[2]) < safe * safe then ok = false; break end
+                end
+                if ok then table.insert(far, p) end
+            end
+            if table.getn(far) >= 2 or safe < 20 then break end
+            safe = safe * 0.8
+        end
+        if not far[1] then far = good end
+        S.safeDistance = safe
+        -- water gates: the edge's deep water, evenly
+        local wet = {}
+        for i, p in all do
+            if GoodWater(p.x, p.z) then
+                local ok = true
+                for _, s in starts do
+                    if Dist2(p.x, p.z, s[1], s[2]) < 120 * 120 then ok = false; break end
+                end
+                if ok then table.insert(wet, { x = p.x, z = p.z, index = i }) end
+            end
+        end
+        local wn = table.getn(wet)
+        local k = math.min(4, wn)
+        for i = 1, k do table.insert(waterList, wet[math.floor((i - 1) * wn / k) + 1]) end
+    else
+        S.safeDistance = 0
+    end
     if not far[1] then
         -- no dry land on the edge at all: the corners, for the aircraft (the land units are left out)
         S.airOnly = true
@@ -261,15 +502,14 @@ local function MakeGates(S)
         if not far[1] then far = { { x = cx, z = cz, index = 1 } } end
     end
 
-    -- probe: a gate must be somewhere a walking unit can reach the players from (up to 24 places, evenly spread)
-    if not S.airOnly and starts[1] then
+    -- probe: a land gate must be somewhere a walking unit can reach the players from (up to 24 places, evenly spread)
+    if not S.airOnly and starts[1] and table.getn(far) > 0 then
         local step = math.max(1, math.floor(table.getn(far) / 24))
         local probed, passed = {}, {}
         local army = S.armies[1]
         local ok = pcall(function()
             for i = 1, table.getn(far), step do
                 local p = far[i]
-                -- (the player's start nearest to the place)
                 local best, bd = starts[1], nil
                 for _, s in starts do
                     local d = Dist2(p.x, p.z, s[1], s[2])
@@ -292,137 +532,30 @@ local function MakeGates(S)
         end
     end
 
-    -- gates by the Side option
-    local n = table.getn(far)
-    local perimeter = 2 * (width + height)
-    local count = math.min(8, math.max(2, math.floor(perimeter / 600)))
-    local function Evenly(k)
-        local chosen, seen = {}, {}
-        for i = 1, k do
-            local pick = far[math.floor((i - 1) * n / k) + 1]
-            if pick and not seen[pick] then seen[pick] = true; table.insert(chosen, pick) end
-        end
-        return chosen
-    end
-    local set = {}
-    if S.side == 'far' then
-        -- the farthest place from the players' middle, then up to two more among the farthest third, spread apart
-        local ranked = {}
-        for _, p in far do table.insert(ranked, p) end
-        table.sort(ranked, function(a, b)
-            local da, db = Dist2(a.x, a.z, px, pz), Dist2(b.x, b.z, px, pz)
-            if da ~= db then return da > db end
-            return a.index < b.index
-        end)
-        local top = math.max(1, math.floor(table.getn(ranked) / 3))
-        local gap = perimeter / 6
-        for i = 1, top do
-            local p = ranked[i]
-            local ok = true
-            for _, q in set do
-                if Dist2(p.x, p.z, q.x, q.z) < gap * gap then ok = false; break end
-            end
-            if ok then table.insert(set, p) end
-            if table.getn(set) >= 3 then break end
-        end
-        if not set[1] then set = { ranked[1] } end
-    else
-        set = Evenly(count)
-    end
+    local set = SelectGates(S, far, perimeter, px, pz)
     S.gates = {}
-    for i, p in set do
-        local vx, vz = cx - p.x, cz - p.z
-        local len = math.sqrt(vx * vx + vz * vz)
-        if len < 1 then vx, vz, len = 0, 1, 1 end
-        table.insert(S.gates, {
-            x = p.x, z = p.z, ix = vx / len, iz = vz / len, dir = Compass(p.x - cx, p.z - cz),
-            away = Dist2(p.x, p.z, px, pz), used = 0,
-        })
-    end
-end
+    for _, p in set do table.insert(S.gates, MakeGate(S, p, px, pz, 'land')) end
 
--- ---- units -----------------------------------------------------------------------------------------------------------
-
-local function Known(id)
-    if Costs[id] ~= nil then return Costs[id] > 0 end
-    local ok, bp = pcall(GetUnitBlueprintByName, id)
-    local c = ok and bp and bp.Economy and bp.Economy.BuildCostMass
-    Costs[id] = (c and c > 0) and c or 0
-    return Costs[id] > 0
-end
-
-local function Cost(id)
-    Known(id)
-    return Costs[id] > 0 and Costs[id] or 100
-end
-
--- Pools without the ids this game lacks
-local function FilterPools()
-    local made = {}
-    for kind, tiers in Pools do
-        made[kind] = {}
-        for tier, factions in tiers do
-            made[kind][tier] = {}
-            for f = 1, 4 do
-                made[kind][tier][f] = {}
-                for _, id in factions[f] do
-                    if Known(id) then table.insert(made[kind][tier][f], id) end
-                end
-            end
+    -- water: can ships reach the players?
+    S.waterGates = {}
+    S.navalOK = false
+    S.bays = {}
+    if waterList[1] and starts[1] then
+        MakeBays(S, waterList)
+        if S.navalOK then
+            for _, p in S.waterPassed do table.insert(S.waterGates, MakeGate(S, p, px, pz, 'water')) end
         end
     end
-    return made
+    S.allGates = {}
+    for _, g in S.gates do table.insert(S.allGates, g) end
+    for _, g in S.waterGates do table.insert(S.allGates, g) end
 end
 
--- a random unit id of this kind and tier, of a faction that has one; nil when none
-local function PickUnit(S, kind, tier)
-    local pool = S.pool[kind][tier]
-    local factions = {}
-    for f = 1, 4 do
-        if pool[f][1] then table.insert(factions, f) end
-    end
-    if not factions[1] then return nil end
-    local f = factions[Random(1, table.getn(factions))]
-    local list = pool[f]
-    return list[Random(1, table.getn(list))], f
-end
+-- ---- the plan --------------------------------------------------------------------------------------------------------
 
-local function HasTier(S, kind, tier)
-    local pool = S.pool[kind][tier]
-    return pool[1][1] or pool[2][1] or pool[3][1] or pool[4][1]
-end
+local Cost = Units.Cost
 
-local function IsAirId(S, id)
-    for _, t in Tiers do
-        for f = 1, 4 do
-            for _, x in S.pool.air[t][f] do
-                if x == id then return true end
-            end
-        end
-    end
-    return false
-end
-
--- the waves at which the tiers unlock
-local function Unlocks(S)
-    local f = S.diff.tiers
-    local t2 = math.max(2, math.floor(4 * f + 0.5))
-    local t3 = math.max(t2 + 3, math.floor(10 * f + 0.5))
-    local ex = math.max(t3 + 5, math.floor(20 * f + 0.5))
-    return { t1 = 1, t2 = t2, t3 = t3, ex = ex }
-end
-
-local function Weights(S, w)
-    local u = Unlocks(S)
-    return {
-        t1 = math.max(1, 8 - w * 0.6),
-        t2 = w >= u.t2 and math.min(6, (w - u.t2 + 1) * 1.2) or 0,
-        t3 = w >= u.t3 and math.min(8, (w - u.t3 + 1) * 1.0) or 0,
-        ex = w >= u.ex and math.min(2.5, (w - u.ex + 1) * 0.5) or 0,
-    }
-end
-
--- the budget of wave w (before nests)
+-- the budget of wave w (before nests and the adaptive factor)
 local function WaveBudget(S, w)
     local g = 1 + 0.2 * (w - 1) + 0.01 * (w - 1) * (w - 1)
     return Tuning.BaseBudget * g * S.diff.budget * S.playerMul * Tuning.BudgetMul
@@ -433,81 +566,215 @@ local function IsBoss(S, w)
     return w >= 10 and math.mod(w, 10) == 0
 end
 
--- Spends `budget` on `kind` ('land' | 'air') for wave w: a list of { id, count, tier } (higher tiers first)
-local function Compose(S, kind, w, budget)
-    local out = {}
-    if budget <= 0 then return out end
-    local weights = Weights(S, w)
-    local sum = 0
-    for _, t in Tiers do
-        if HasTier(S, kind, t) then sum = sum + weights[t] else weights[t] = 0 end
+-- a weighted pick of a tier among 1..3
+local function PickTier(weights)
+    local sum = weights[1] + weights[2] + weights[3]
+    local r = Random(0, 9999) / 10000 * sum
+    for t = 1, 3 do
+        if weights[t] > 0 and r < weights[t] then return t end
+        r = r - weights[t]
     end
-    if sum <= 0 then return out end
-    for i = table.getn(Tiers), 1, -1 do
-        local t = Tiers[i]
-        if weights[t] > 0 then
-            local share = budget * weights[t] / sum
-            local key = kind .. t
-            local have = share + (S.carry[key] or 0)
-            local kinds = have > 4000 and 2 or 1
-            local spent = 0
-            for k = 1, kinds do
-                local id = PickUnit(S, kind, t)
-                if id then
-                    local c = Cost(id)
-                    local n = math.floor((have / kinds) / c)
-                    if n > 0 then
-                        table.insert(out, { id = id, count = n, tier = t })
-                        spent = spent + n * c
-                    end
-                end
-            end
-            S.carry[key] = math.min(have - spent, 30000)
-        end
-    end
-    return out
+    return 3
 end
 
--- the whole of a wave: { groups = { { id, count, tier, boss, where } }, boss = bool, budget }
+local SquadMass = { land = { 900, 2600, 6500 }, air = { 900, 2400, 6000 }, navy = { 1400, 3800, 9000 } }
+
+-- spends `mass` on squads of `kind`; returns the specs and what is left over
+local function PlanKind(S, kind, w, mass)
+    local specs = {}
+    if mass <= 0 then return specs, 0 end
+    local U = S.unl
+    local weights = Units.TierWeights(U, w)
+    local scale = 1 + 0.03 * (w - 1)
+    local remain = mass
+    local guard = 0
+    while remain >= 250 and table.getn(specs) < 14 and guard < 40 do
+        guard = guard + 1
+        local t = PickTier(weights)
+        local f
+        if kind == 'navy' then
+            local list = {}
+            for g = 1, 4 do if Units.HasNavy(g, t) then table.insert(list, g) end end
+            if not list[1] then t = 1; for g = 1, 4 do if Units.HasNavy(g, t) then table.insert(list, g) end end end
+            f = list[1] and list[Random(1, table.getn(list))]
+        elseif kind == 'air' then
+            local list = {}
+            for g = 1, 4 do
+                local T = Units.Pools.air[g]
+                if T.bomber[1][1] or T.bomber[3][1] or T.gunship[1][1] or T.gunship[2][1] or T.gunship[3][1] then table.insert(list, g) end
+            end
+            f = list[1] and list[Random(1, table.getn(list))]
+        else
+            f = Units.RandomFaction('land', 'core', t)
+        end
+        if not f then break end
+        local q = SquadMass[kind][t] * scale
+        if remain < q * 1.4 then q = remain end
+        local spec
+        if kind == 'land' then spec = Units.LandSquad(S, f, t, q, w)
+        elseif kind == 'air' then spec = Units.AirSquad(S, f, t, q, w)
+        else spec = Units.NavySquad(S, f, t, q, w) end
+        if spec then
+            table.insert(specs, spec)
+            remain = remain - math.max(q * 0.6, math.min(q, Units.SquadMass(spec)))
+        else
+            remain = remain - q * 0.5
+        end
+    end
+    return specs, math.max(0, remain)
+end
+
+local function Pick(list)
+    return list[Random(1, table.getn(list))]
+end
+
+-- one boss: an experimental with its escort squads (land, air or navy)
+local function PlanBoss(S, w, i)
+    local kinds = { 'land' }
+    if not S.airOnly then
+        for f = 1, 4 do if Units.AirEx(f) then table.insert(kinds, 'air'); break end end
+    end
+    if S.navalOK then
+        for f = 1, 4 do
+            local T = Units.Pools.navy[f]
+            if T.ex and T.ex[1] then table.insert(kinds, 'navy'); break end
+        end
+    end
+    if S.airOnly then
+        kinds = { 'air' }
+        if S.navalOK then
+            for f = 1, 4 do
+                local T = Units.Pools.navy[f]
+                if T.ex and T.ex[1] then table.insert(kinds, 'navy'); break end
+            end
+        end
+    end
+    local kind = kinds[1]
+    if table.getn(kinds) > 1 and Random(1, 4) == 1 then kind = kinds[Random(2, table.getn(kinds))] end
+    local scale = 1 + 0.03 * (w - 1)
+    local specs = {}
+    if kind == 'land' then
+        local fs = {}
+        for f = 1, 4 do
+            local T = Units.Pools.land[f]
+            if T.ex and T.ex[1] then table.insert(fs, f) end
+        end
+        local f = Pick(fs)
+        local exId = Pick(Units.Pools.land[f].ex)
+        local escort = math.max(4000, Cost(exId) * 0.3) * (0.7 + 0.3 * math.min(2, S.diff.boss))
+        local sq = Units.ExSquad(S, f, w, escort)
+        if sq then sq.ex = exId; table.insert(specs, sq) end
+        -- two more escort squads: heavy ones, with AA and shields
+        for k = 1, 2 do
+            local e = Units.LandSquad(S, f, 3, 5000 * scale, w)
+            if e then table.insert(specs, e) end
+        end
+    elseif kind == 'air' then
+        local fs = {}
+        for f = 1, 4 do if Units.AirEx(f) then table.insert(fs, f) end end
+        local f = Pick(fs)
+        local exId = Units.AirEx(f)
+        local sq = Units.AirSquad(S, f, 3, math.max(5000, Cost(exId) * 0.25), w) or { kind = 'air', faction = f, tier = 3, members = {} }
+        sq.ex = exId
+        sq.exRole = 'exair'
+        table.insert(specs, sq)
+        local e = Units.AirSquad(S, f, 3, 4000 * scale, w)
+        if e then table.insert(specs, e) end
+    else
+        local fs = {}
+        for f = 1, 4 do
+            local T = Units.Pools.navy[f]
+            if T.ex and T.ex[1] then table.insert(fs, f) end
+        end
+        local f = Pick(fs)
+        local sq = Units.NavyExSquad(S, f, w, 6000 * scale)
+        if sq then table.insert(specs, sq) end
+        local e = Units.NavySquad(S, f, 3, 5000 * scale, w)
+        if e then table.insert(specs, e) end
+    end
+    return specs
+end
+
+-- the whole of a wave: { squads = { spec }, nest = { [i] = { spec } }, bossSquads = { spec }, boss = bool, budget }
 local function PlanWave(S, w)
-    local plan = { groups = {}, boss = IsBoss(S, w), w = w }
-    local budget = WaveBudget(S, w) + S.held
+    local plan = { squads = {}, boss = IsBoss(S, w), w = w, bosses = 0 }
+    local base = WaveBudget(S, w) * S.adapt
+    local budget = base + S.held + S.refund
     S.held = 0
+    S.refund = 0
     plan.budget = budget
     local escort = plan.boss and 0.6 or 1
-    local living = 0
-    for _, n in S.nests do if n.alive then living = living + 1 end end
-    local base = budget * escort
+    local share = budget * escort
     local bonus = 0
     if S.nestsOn then
-        base = base * 0.8
+        share = share * 0.8
         bonus = budget * escort * 0.12   -- each living nest adds this, at its own place
     end
-    local airShare = 0
-    if S.airOnly then airShare = 1 elseif w >= 3 then airShare = math.min(0.3, 0.04 * (w - 2)) end
-    plan.land = Compose(S, 'land', w, base * (1 - airShare))
-    plan.air = Compose(S, 'air', w, base * airShare)
+    local airShare, navyShare = 0, 0
+    if S.airOnly then
+        -- (no way over land: aircraft, and ships where the water reaches the players)
+        airShare = 1
+        if S.navalOK and w >= 3 then navyShare = math.min(0.6, 0.15 * (w - 2)); airShare = 1 - navyShare end
+    else
+        if w >= 3 then airShare = math.min(0.3, 0.04 * (w - 2)) end
+        if S.navalOK and w >= 3 then navyShare = math.min(0.3, 0.05 * (w - 1)) end
+    end
+    local landShare = 1 - airShare - navyShare
+    -- experimentals: some of the land share is kept for them, from their unlock on
+    local exMass = 0
+    if S.unl.ex <= w and landShare > 0 and not S.airOnly then
+        exMass = share * landShare * math.min(0.3, 0.04 * (w - S.unl.ex + 1))
+    end
+    local landMass = share * landShare - exMass + (S.carry.land or 0)
+    if landShare > 0 then
+        local specs, left = PlanKind(S, 'land', w, landMass)
+        S.carry.land = math.min(left, 4000)
+        for _, s in specs do table.insert(plan.squads, s) end
+    end
+    if exMass > 0 then
+        S.carry.ex = (S.carry.ex or 0) + exMass
+        local f = Units.RandomFaction('land', 'core', 3)
+        if f and Units.Pools.land[f].ex[1] then
+            local exId = Pick(Units.Pools.land[f].ex)
+            if S.carry.ex >= Cost(exId) * 0.8 then
+                S.carry.ex = S.carry.ex - Cost(exId)
+                local sq = Units.ExSquad(S, f, w, math.max(3500, Cost(exId) * 0.25))
+                if sq then sq.ex = exId; table.insert(plan.squads, sq) end
+            end
+        end
+    end
+    if airShare > 0 then
+        local a, left2 = PlanKind(S, 'air', w, share * airShare + (S.carry.air or 0))
+        S.carry.air = math.min(left2, 3000)
+        for _, s in a do table.insert(plan.squads, s) end
+    end
+    if navyShare > 0 then
+        local a, left3 = PlanKind(S, 'navy', w, share * navyShare + (S.carry.navy or 0))
+        S.carry.navy = math.min(left3, 6000)
+        for _, s in a do table.insert(plan.squads, s) end
+    end
     plan.nest = {}
     for i, n in S.nests do
         if n.alive then
-            plan.nest[i] = {
-                land = Compose(S, 'land', w, bonus * (1 - airShare)),
-                air = Compose(S, 'air', w, bonus * airShare),
-            }
+            local p = {}
+            local s1 = PlanKind(S, 'land', w, bonus * (S.airOnly and 0 or (1 - airShare)))
+            for _, s in s1 do table.insert(p, s) end
+            if airShare > 0 then
+                local s2 = PlanKind(S, 'air', w, bonus * (S.airOnly and 1 or airShare))
+                for _, s in s2 do table.insert(p, s) end
+            end
+            plan.nest[i] = p
         end
     end
-    plan.bosses = {}
+    plan.bossSquads = {}
     if plan.boss then
-        local count = math.min(4, 1 + math.floor((w - 1) / 10))
+        local count = math.min(5, 1 + math.floor((w - 1) / 8))
+        plan.bosses = count
         for i = 1, count do
-            local kind = 'land'
-            if HasTier(S, 'air', 'ex') then
-                if Random(1, 4) == 1 then kind = 'air' end
+            for _, s in PlanBoss(S, w, i) do
+                s.boss = true
+                table.insert(plan.bossSquads, s)
             end
-            if S.airOnly then kind = 'air' end
-            local id = PickUnit(S, kind, 'ex')
-            if not id then id = PickUnit(S, 'land', 'ex') end
-            if id then table.insert(plan.bosses, id) end
         end
     end
     return plan
@@ -527,75 +794,38 @@ local function Clamp(S, x, z)
 end
 
 -- a place for the next unit at `g` (a gate or a nest: x, z, ix, iz, used)
-local function Slot(S, g, air)
+local function Slot(S, g, mode, size)
     local k = g.used
-    g.used = k + 1
-    local cols, spacing = 14, 4
+    -- (units made close together push each other about, and one pushed onto a ledge stays there: wider cells, and a big unit
+    --  keeps a few cells to itself)
+    g.used = k + 1 + ((size or 1) >= 4 and 2 or 0)
+    local cols, spacing = 10, 6
     local col = math.mod(k, cols) - (cols - 1) / 2
     local row = math.floor(k / cols)
     local depth = row * spacing + 4
     local x = g.x + g.ix * depth - g.iz * col * spacing
     local z = g.z + g.iz * depth + g.ix * col * spacing
     x, z = Clamp(S, x, z)
-    if not air and not Land(x, z) then x, z = g.x, g.z end
+    if mode == 'land' and not Land(x, z) then x, z = g.x, g.z end
+    if mode == 'naval' and not Wet(x, z) then x, z = g.x, g.z end
     return x, z
 end
 
-local function NearestTarget(S, x, z)
-    local best, bd = nil, nil
-    for _, t in S.targets do
-        local d = Dist2(x, z, t[1], t[3])
-        if not bd or d < bd then best, bd = t, d end
-    end
-    return best
+local function Event(S, e)
+    table.insert(S.events, e)
 end
 
--- where the players' buildings are: their structures; else any unit; else their start positions
-local function RefreshTargets(S)
-    local list = {}
-    for _, brain in S.players do
-        if not brain:IsDefeated() then
-            for _, u in brain:GetListOfUnits(categories.STRUCTURE - categories.WALL, false) or {} do
-                if table.getn(list) >= 600 then break end
-                if Alive(u) then table.insert(list, u:GetPosition()) end
-            end
-        end
+-- queues the units of one squad at gate g
+local function Queue(S, spec, sq, g, boss)
+    sq.gate = g
+    local function Job(id, role, air)
+        table.insert(S.pending, { id = id, g = g, sq = sq, role = role, air = air, boss = boss })
+        sq.left = sq.left + 1
     end
-    if not list[1] then
-        for _, brain in S.players do
-            if not brain:IsDefeated() then
-                for _, u in brain:GetListOfUnits(categories.ALLUNITS - categories.WALL, false) or {} do
-                    if table.getn(list) >= 200 then break end
-                    if Alive(u) then table.insert(list, u:GetPosition()) end
-                end
-            end
-        end
-    end
-    if not list[1] then
-        for _, brain in S.players do
-            local sx, sz = brain:GetArmyStartPos()
-            if sx then table.insert(list, { sx, GetTerrainHeight(sx, sz), sz }) end
-        end
-    end
-    S.targets = list
-    S.targetsAt = GetGameTick()
-end
-
-local function Orders(S, units)
-    if not units[1] then return end
-    if not S.targets[1] or GetGameTick() - S.targetsAt > 50 then RefreshTargets(S) end
-    local p = units[1]:GetPosition()
-    local t = NearestTarget(S, p[1], p[3])
-    if t then IssueAggressiveMove(units, t) end
-end
-
--- queues the units of one batch: `list` = { { id, count } }, at `g`; `bossHP` = a multiplier for each (nil: none)
-local function Queue(S, list, g, group)
-    for _, item in list do
-        for i = 1, item.count do
-            table.insert(S.pending, { id = item.id, g = g, group = group, boss = item.boss })
-            group.left = group.left + 1
-        end
+    if spec.ex then Job(spec.ex, spec.exRole or 'ex', Units.Motion(spec.ex) == 'air') end
+    for _, mem in spec.members do
+        local air = Units.Motion(mem.id) == 'air'
+        for i = 1, mem.count do Job(mem.id, mem.role, air) end
     end
 end
 
@@ -610,56 +840,52 @@ local function MakePending(S)
     local made = 0
     while S.pending[1] and made < Tuning.PerTick and S.alive < Tuning.Cap do
         local job = table.remove(S.pending, 1)
-        local air = job.group.air
-        local x, z = Slot(S, job.g, air)
+        local sq = job.sq
+        local mode = job.air and 'air' or (sq.class == 'navy' and 'naval' or 'land')
+        local fp = __blueprints[job.id] and __blueprints[job.id].Footprint
+        local x, z = Slot(S, job.g, mode, fp and math.max(fp.SizeX or 1, fp.SizeZ or 1) or 1)
         local army = NextArmy(S)
         local y = GetTerrainHeight(x, z)
-        if air then y = y + 6 end
-        local yaw = 0
-        local ok, unit = pcall(CreateUnitHPR, job.id, army.Name, x, y, z, 0, yaw, 0)
+        if mode == 'naval' then y = GetSurfaceHeight(x, z) end
+        if job.air then y = y + 6 end
+        local ok, unit = pcall(CreateUnitHPR, job.id, army.Name, x, y, z, 0, 0, 0)
         if ok and unit then
-            unit.ReforgedWave = job.group.wave
-            if job.boss then
+            unit.ReforgedWave = sq.wave
+            unit.SvRole = job.role
+            unit.SvBorn = GetGameTick()
+            unit.SvPx, unit.SvPz = x, z
+            unit.SvSpawnX, unit.SvSpawnZ = x, z
+            unit.SvLast = GetGameTick()
+            if job.boss and (job.role == 'ex' or job.role == 'exair') then
+                -- (the experimental of a boss squad: stronger, and a hook for special abilities later)
                 local hp = unit:GetBlueprint().Defense and unit:GetBlueprint().Defense.MaxHealth
                 if hp and hp > 0 then
-                    local mul = S.diff.boss * math.min(1, 0.4 + 0.06 * job.group.wave)
+                    local mul = math.max(0.7, math.min(3.5, S.diff.boss * (0.8 + 0.05 * sq.wave)))
                     unit:SetMaxHealth(hp * mul)
                     unit:SetHealth(unit, hp * mul)
                 end
                 unit.ReforgedBoss = true
                 S.bosses = S.bosses + 1
+                if BossHooks.OnMade then pcall(BossHooks.OnMade, S, unit, job.id, sq.wave) end
             end
             table.insert(S.units, unit)
-            table.insert(job.group.units, unit)
+            table.insert(sq.units, unit)
             S.alive = S.alive + 1
             S.spawned = S.spawned + 1
+            if Tuning.OnUnit then pcall(Tuning.OnUnit, unit, job.id, sq.wave, job.role) end
         else
             WARN("Reforged survival: could not make " .. tostring(job.id) .. ": " .. tostring(unit))
         end
-        job.group.left = job.group.left - 1
+        sq.left = sq.left - 1
         made = made + 1
-        if job.group.left == 0 then
-            Orders(S, job.group.units)
-            job.group.done = true
-        end
     end
     return made
 end
 
-local function Event(S, e)
-    table.insert(S.events, e)
-end
-
--- spreads `count` of a plan item over the gates
-local function Share(gates, count, shift)
-    local out = {}
-    local g = table.getn(gates)
-    for i = 1, g do
-        local n = math.floor(count / g)
-        if math.mod(i - 1 + shift, g) < math.mod(count, g) then n = n + 1 end
-        out[i] = n
-    end
-    return out
+local function SpecUnits(spec)
+    local n = spec.ex and 1 or 0
+    for _, m in spec.members do n = n + m.count end
+    return n
 end
 
 local function SpawnWave(S, w)
@@ -672,60 +898,68 @@ local function SpawnWave(S, w)
         S.wave = w
         return
     end
-    local gates = S.gates
-    local use = gates
-    if S.side == 'random' then use = { gates[Random(1, table.getn(gates))] } end
-    for _, g in gates do g.used = 0 end
+    local use = S.gates
+    if S.side == 'random' and S.gates[1] then use = { S.gates[Random(1, table.getn(S.gates))] } end
+    for _, g in S.allGates do g.used = 0 end
     for _, n in S.nests do n.used = 0 end
-    local landN, airN, bossN = 0, 0, 0
     local dirs, seen = {}, {}
     local function Add(g)
         if not seen[g.dir] then seen[g.dir] = true; table.insert(dirs, g.dir) end
     end
-    local shift = w
-    -- the bosses first (they take room first), each at a gate in turn
-    for i, id in plan.bosses do
-        local g = use[math.mod(i - 1 + w, table.getn(use)) + 1]
-        local group = { wave = w, units = {}, left = 0, air = IsAirId(S, id) }
-        Queue(S, { { id = id, count = 1, boss = true } }, g, group)
-        bossN = bossN + 1
-        Add(g)
+    local rr = { land = 0, air = 0, navy = 0 }
+    local function GateFor(kind)
+        local list = use
+        if kind == 'air' then list = S.allGates elseif kind == 'navy' then list = S.waterGates end
+        if not list[1] then list = S.allGates end
+        if S.side == 'random' and (kind == 'air' or kind == 'navy') then list = { list[Random(1, table.getn(list))] } end
+        rr[kind] = rr[kind] + 1
+        return list[math.mod(rr[kind] - 1 + w, table.getn(list)) + 1]
     end
-    local function Items(kind, items, targets, air)
-        for _, item in items do
-            local split = Share(targets, item.count, shift)
-            for i, g in targets do
-                if split[i] > 0 then
-                    local group = { wave = w, units = {}, left = 0, air = air }
-                    Queue(S, { { id = item.id, count = split[i] } }, g, group)
-                    if air then airN = airN + split[i] else landN = landN + split[i] end
-                    Add(g)
-                end
-            end
+    -- the cap: whole squads that do not fit are left out (the bosses never, the last queued first)
+    local room = Tuning.Cap - alive - queued
+    local chosen = {}
+    local count = { land = 0, air = 0, navy = 0 }
+    local left = 0
+    local function Take(spec, g)
+        local n = SpecUnits(spec)
+        if n <= room then
+            room = room - n
+            table.insert(chosen, { spec = spec, g = g, boss = false })
+        else
+            left = left + Units.SquadMass(spec)
         end
     end
-    Items('land', plan.land, use, false)
-    Items('air', plan.air, use, true)
+    -- the bosses first (they take room first)
+    for _, spec in plan.bossSquads do
+        room = room - SpecUnits(spec)
+        table.insert(chosen, { spec = spec, g = GateFor(spec.kind), boss = true })
+    end
+    for _, spec in plan.squads do Take(spec, GateFor(spec.kind)) end
     for i, n in S.nests do
         local p = plan.nest[i]
         if p then
-            Items('land', p.land, { n }, false)
-            Items('air', p.air, { n }, true)
+            for _, spec in p do Take(spec, n) end
         end
     end
-    -- (what does not fit under the cap is left out, the last queued first)
-    local over = alive + table.getn(S.pending) - Tuning.Cap
-    if over > 0 then
-        for i = 1, over do table.remove(S.pending) end
+    if left > 0 then S.held = S.held + left end
+    local units, bossN = 0, 0
+    for _, c in chosen do
+        local spec = c.spec
+        local sq = Squads.NewSquad(S, spec, w)
+        Queue(S, spec, sq, c.g, c.boss)
+        units = units + SpecUnits(spec)
+        count[spec.kind] = count[spec.kind] + 1
+        if c.boss and spec.ex then bossN = bossN + 1 end
+        Add(c.g)
     end
     S.wave = w
     S.lastSpawnTick = GetGameTick()
-    local total = landN + airN + bossN
-    Note(string.format("wave %d%s at tick %d: %d units (land %d, air %d, boss %d%s), budget %d, from %s; %d alive before",
-        w, plan.boss and " (boss)" or "", GetGameTick(), total - math.max(0, over), landN, airN, bossN,
-        over > 0 and (", " .. over .. " left out for the cap") or "", plan.budget, table.concat(dirs, ","), alive))
+    Note(string.format("wave %d%s at tick %d: %d units in %d squads (land %d, air %d, navy %d, boss units %d), budget %d (adaptive %.2f), from %s; %d alive before%s",
+        w, plan.boss and " (boss)" or "", GetGameTick(), units, table.getn(chosen), count.land, count.air, count.navy, bossN, plan.budget, S.adapt,
+        table.concat(dirs, ","), alive, left > 0 and (", " .. math.floor(left) .. " mass left out for the cap") or ""))
     S.survived = w - 1
-    Event(S, { k = 'wave', w = w, units = total, boss = plan.boss, air = airN > 0, dirs = dirs, bosses = bossN })
+    Event(S, { k = 'wave', w = w, units = units, boss = plan.boss, air = count.air > 0, navy = count.navy > 0, dirs = dirs, bosses = bossN, squads = table.getn(chosen) })
+    return units, plan.budget
 end
 
 -- ---- nests -----------------------------------------------------------------------------------------------------------
@@ -746,10 +980,10 @@ local function MakeNests(S)
         local f = Random(1, 4)
         local def = NestUnits[f]
         local nx, nz = Clamp(S, g.x + g.ix * 26, g.z + g.iz * 26)
-        local nest = { x = nx, z = nz, ix = g.ix, iz = g.iz, dir = g.dir, units = {}, alive = false, used = 0 }
+        local nest = { x = nx, z = nz, ix = g.ix, iz = g.iz, dir = g.dir, units = {}, alive = false, used = 0, layer = 'land' }
         local army = S.armies[1]
         local function Put(id, x, z, hp)
-            if not Known(id) then return nil end
+            if not Units.KnownId(id) then return nil end
             x, z = Clamp(S, x, z)
             local ok, u = pcall(CreateUnitHPR, id, army.Name, x, GetTerrainHeight(x, z), z, 0, 0, 0)
             if not ok or not u then return nil end
@@ -792,43 +1026,117 @@ local function CheckNests(S)
     S.nestsAlive = living
 end
 
+-- ---- the wave army's economy -----------------------------------------------------------------------------------------
+
+-- large energy storage, kept full: shields, stealth fields and the upkeep of every wave unit are paid. (The engine's
+-- GiveStorage holds one kind at a time, each call replaces the other: energy only. Mass: a stream of mass income on every
+-- turn, so a unit with a mass upkeep is paid too.)
+local FULL = 5000000
+local MASS_PER_TURN = 2000
+
+local function FundSetup(S)
+    for _, b in S.armies do
+        b:GiveStorage('ENERGY', FULL)
+        b:GiveResource('ENERGY', FULL)
+    end
+end
+
+local function Fund(S)
+    for _, b in S.armies do
+        local stored = b:GetEconomyStored('ENERGY')
+        if stored < FULL * 0.8 then b:GiveResource('ENERGY', FULL - stored) end
+        b:GiveResource('MASS', MASS_PER_TURN)
+    end
+end
+
+-- ---- adaptive difficulty -----------------------------------------------------------------------------------------------
+
+local function PlayerStat(S, name)
+    local sum = 0
+    for _, b in S.players do
+        local st = b:GetArmyStat(name, 0)
+        sum = sum + (st and st.Value or 0)
+    end
+    return sum
+end
+
+local function Clamped(v, lo, hi)
+    if v < lo then return lo elseif v > hi then return hi end
+    return v
+end
+
+-- a wave's result: how fast the players cleared it, what they lost, how strong they are. leftFrac: the share of the
+-- wave still alive when the next one came (nil when it was cleared in time)
+local function Adapt(S, rec, secs, leftFrac)
+    local ratio = (secs or S.interval) / math.max(5, S.interval)
+    local lost = PlayerStat(S, 'Units_MassValue_Lost') - rec.lost0
+    local lossRatio = lost / math.max(1, rec.budget)
+    local value = PlayerStat(S, 'Units_MassValue_Built') - PlayerStat(S, 'Units_MassValue_Lost')
+    local power = value / math.max(1, rec.budget * 4)
+    local s = 0
+    if leftFrac and leftFrac > 0.9 and lossRatio < 0.05 then
+        s = 0   -- (nothing of it has been fought yet and nothing lost: it is still on its way, a slow walk is not a hard wave)
+    elseif leftFrac then
+        s = s - (0.4 + 0.8 * leftFrac)
+    elseif ratio < 0.3 then s = s + 0.5
+    elseif ratio < 0.55 then s = s + 0.25
+    elseif ratio >= 0.9 then s = s - 0.3 end
+    local onTheWay = leftFrac and leftFrac > 0.9 and lossRatio < 0.05
+    if not onTheWay then
+        if lossRatio < 0.05 then s = s + 0.3
+        elseif lossRatio < 0.2 then s = s + 0.1
+        elseif lossRatio < 0.5 then s = s - 0.2
+        else s = s - 0.6 end
+        if power > 3 then s = s + 0.3 elseif power > 1.5 then s = s + 0.1 elseif power < 0.7 then s = s - 0.3 end
+    end
+    s = Clamped(s, -1, 1)
+    local before = S.adapt
+    if S.adaptive then
+        S.adapt = Clamped(S.adapt * (1 + 0.15 * s), 0.65, 1.6)
+    end
+    S.adaptLog[table.getn(S.adaptLog) + 1] = { w = rec.w, secs = secs, left = leftFrac, loss = lossRatio, power = power, s = s, mul = S.adapt }
+    Note(string.format("wave %d result: %s, lost %d mass (%.2f of its budget), strength %.2f: score %.2f, adaptive %.2f -> %.2f%s",
+        rec.w, leftFrac and string.format("not cleared in time (%.0f%% left)", leftFrac * 100) or string.format("cleared in %ds (%.2f of the interval)", secs or 0, ratio),
+        lost, lossRatio, power, s, before, S.adapt, S.adaptive and "" or " (adaptive off)"))
+end
+
+local function AdaptWatch(S)
+    local now = GetGameTick()
+    for i = table.getn(S.recs), 1, -1 do
+        local rec = S.recs[i]
+        local left = S.waveCount[rec.w] or 0
+        local pending = 0
+        for _, j in S.pending do if j.sq.wave == rec.w then pending = pending + 1 end end
+        if left + pending == 0 and rec.units > 0 and now - rec.tick >= 20 then   -- (not in the tick it was made: the count of living ones comes a little later)
+            Adapt(S, rec, (now - rec.tick) / 10, nil)
+            table.remove(S.recs, i)
+        elseif S.wave > rec.w and left + pending > 0 and rec.units > 0 and now - rec.tick >= S.interval * 10 then
+            Adapt(S, rec, nil, math.min(1, (left + pending) / rec.units))
+            table.remove(S.recs, i)
+        end
+    end
+end
+
 -- ---- the manager -----------------------------------------------------------------------------------------------------
 
 local function Prune(S)
     local keep, alive = {}, 0
+    local counts = {}
+    local waveAlive = 0
     for _, u in S.units do
         if Alive(u) then
             table.insert(keep, u)
             alive = alive + 1
+            local w = u.ReforgedWave
+            if w then counts[w] = (counts[w] or 0) + 1; waveAlive = waveAlive + 1 end
         else
             S.killed = S.killed + 1
         end
     end
     S.units = keep
     S.alive = alive
-end
-
-local function Sweep(S)
-    RefreshTargets(S)
-    local idle = {}
-    for _, u in S.units do
-        if Alive(u) and u:IsIdleState() then table.insert(idle, u) end
-    end
-    -- (in groups by the nearest target, so that one order is given to many)
-    local byTarget = {}
-    local order = {}
-    for _, u in idle do
-        local p = u:GetPosition()
-        local t = NearestTarget(S, p[1], p[3])
-        if t then
-            local key = math.floor(t[1]) * 10000 + math.floor(t[3])
-            if not byTarget[key] then byTarget[key] = { target = t, units = {} }; table.insert(order, key) end
-            table.insert(byTarget[key].units, u)
-        end
-    end
-    for _, key in order do
-        IssueAggressiveMove(byTarget[key].units, byTarget[key].target)
-    end
+    S.waveCount = counts
+    S.waveUnits = waveAlive
 end
 
 local function Publish(S)
@@ -846,28 +1154,38 @@ local function Publish(S)
     S.out = events
     S.pubTick = tick
     S.events = {}
+    local pa, pn, pd = Pockets.Info(S)
+    local pct
+    if S.adaptive then
+        local v = (S.adapt - 1) * 100
+        if v >= 0 then pct = math.floor(v + 0.5) else pct = -math.floor(-v + 0.5) end
+    end
     local t = {
         s = state, w = S.wave, n = S.total, next = S.nextWave, t = seconds, alive = S.alive, cap = Tuning.Cap,
         nests = S.nestsAlive, nestsTotal = S.nestsTotal, boss = S.nextBoss and true or false, d = S.difficulty,
-        survived = S.survived, e = events,
+        survived = S.survived, e = events, a = pct, pa = pa, pn = pn, pd = pd, nk = S.nukeIn,
     }
     Sync.ReforgedSurvival = t
 end
 
 local function Manage(S)
-    local sweep = 0
+    local step = 0
     while not S.ended and not IsGameOver() do
         WaitTicks(5)
         Prune(S)
-        local made = MakePending(S)
+        MakePending(S)
+        Fund(S)
         CheckNests(S)
-        sweep = sweep + 1
-        if sweep >= Tuning.SweepTicks / 5 then
-            sweep = 0
-            Sweep(S)
+        Pockets.Tick(S)
+        AdaptWatch(S)
+        step = step + 5
+        if step >= Tuning.StepTicks then
+            step = 0
+            if not S.targets[1] or GetGameTick() - S.targetsAt >= 50 then Squads.RefreshTargets(S) end
+            Squads.Step(S)
         end
         -- a wave is cleared when nothing of it is alive or waiting
-        if S.wave > 0 and S.alive == 0 and not S.pending[1] and S.survived < S.wave then
+        if S.wave > 0 and S.waveUnits == 0 and not S.pending[1] and S.survived < S.wave then
             S.survived = S.wave
         end
         if math.mod(GetGameTick(), 10) < 5 or S.events[1] then Publish(S) end
@@ -876,10 +1194,10 @@ end
 
 local function Main(S)
     WaitTicks(6)
-    Note(string.format("on: %s, %s waves, first at %ds, then every %ds, %s, nests %s; %d players (%d humans), %d survival armies, %d gates, %d nests; playable %d x %d",
-        S.difficulty, S.total > 0 and tostring(S.total) or "endless", S.first, S.interval, S.side, S.nestsOn and "on" or "off", S.playerCount,
-        S.humans, table.getn(S.armies), table.getn(S.gates), S.nestsTotal, S.rect[3] - S.rect[1], S.rect[4] - S.rect[2]))
-    Event(S, { k = 'start', n = S.total, first = S.first, interval = S.interval, d = S.difficulty, nests = S.nestsTotal, side = S.side })
+    Note(string.format("on: %s, %s waves, first at %ds, then every %ds, %s, nests %s, adaptive %s; %d players (%d humans), %d survival armies, %d gates (%s), %d water gates, %d nests; playable %d x %d",
+        S.difficulty, S.total > 0 and tostring(S.total) or "endless", S.first, S.interval, S.side, S.nestsOn and "on" or "off", S.adaptive and "on" or "off", S.playerCount,
+        S.humans, table.getn(S.armies), table.getn(S.gates), S.markerGates and "from the map's markers" or "computed", table.getn(S.waterGates), S.nestsTotal, S.rect[3] - S.rect[1], S.rect[4] - S.rect[2]))
+    Event(S, { k = 'start', n = S.total, first = S.first, interval = S.interval, d = S.difficulty, nests = S.nestsTotal, side = S.side, adaptive = S.adaptive })
     local w = 0
     S.nextTick = GetGameTick() + S.first * 10
     while not IsGameOver() do
@@ -888,7 +1206,17 @@ local function Main(S)
         S.nextBoss = IsBoss(S, w)
         while GetGameTick() < S.nextTick and not IsGameOver() do WaitTicks(5) end
         if IsGameOver() then return end
-        SpawnWave(S, w)
+        if w == 1 then
+            local startAt = Tuning.StartWave or tonumber(ScenarioInfo.Options and ScenarioInfo.Options.ReforgedSurvivalStartWave)   -- (a test's: begin at this wave)
+            if startAt and startAt > 1 then w = math.floor(startAt); S.nextWave = w end
+        end
+        local rec = { w = w, tick = GetGameTick(), lost0 = PlayerStat(S, 'Units_MassValue_Lost'), budget = 0, units = 0 }
+        local units, budget = SpawnWave(S, w)
+        if units then
+            rec.units, rec.budget = units, budget
+            table.insert(S.recs, rec)
+        end
+        Pockets.OnWave(S, w)
         if S.total > 0 and w >= S.total then break end
         S.nextTick = GetGameTick() + S.interval * 10
     end
@@ -899,7 +1227,7 @@ local function Main(S)
     -- the last wave: wait until nothing of it is left
     while not IsGameOver() do
         WaitTicks(10)
-        if S.alive == 0 and not S.pending[1] then
+        if S.waveUnits == 0 and not S.pending[1] then
             S.survived = S.total
             S.won = true
             Note(string.format("the last wave is destroyed at tick %d", GetGameTick()))
@@ -909,6 +1237,24 @@ local function Main(S)
 end
 
 -- ---- starting --------------------------------------------------------------------------------------------------------
+
+-- a probe unit made at a player start: can a walking unit reach (x, z) from there? nil when it cannot be asked
+local function CanReach(S, x, z)
+    local best, bd
+    for _, s in S.starts do
+        local d = Dist2(x, z, s[1], s[2])
+        if not bd or d < bd then best, bd = s, d end
+    end
+    if not best then return nil end
+    local ok, r = pcall(function()
+        local probe = CreateUnitHPR('uel0106', S.armies[1].Name, best[1], GetTerrainHeight(best[1], best[2]), best[2], 0, 0, 0)
+        local reach = probe:CanPathTo({ x, GetTerrainHeight(x, z), z })
+        probe:Destroy()
+        return reach and true or false
+    end)
+    if ok then return r end
+    return nil
+end
 
 -- Called after the game's own BeginSession (our hook of /lua/simInit.lua)
 function Begin()
@@ -928,9 +1274,13 @@ function Begin()
         total = 20,
         side = (o.ReforgedSurvivalSide == 'far' or o.ReforgedSurvivalSide == 'random') and o.ReforgedSurvivalSide or 'all',
         nestsOn = o.ReforgedSurvivalNests ~= 'off',
-        players = {}, armies = {}, units = {}, pending = {}, events = {}, targets = {}, carry = {}, nests = {},
-        alive = 0, wave = 0, nextWave = 1, spawned = 0, killed = 0, bosses = 0, held = 0, survived = 0, nextArmy = 0,
+        adaptive = o.ReforgedSurvivalAdaptive ~= 'off', adapt = 1, adaptLog = {}, recs = {},
+        players = {}, armies = {}, units = {}, pending = {}, events = {}, targets = {}, carry = {}, nests = {}, squads = {}, bad = {},
+        alive = 0, wave = 0, nextWave = 1, spawned = 0, killed = 0, bosses = 0, held = 0, refund = 0, survived = 0, nextArmy = 0,
         nestsDestroyed = 0, nestsTotal = 0, nestsAlive = 0, targetsAt = -1000, startTick = GetGameTick(),
+        waveCount = {}, waveUnits = 0, squadId = 0, recycled = 0, gaveUp = 0, kites = 0, fallbacks = 0, focus = 0,
+        pockets = {}, pocketsMade = {}, pocketCount = 0, pocketsCleared = 0, launches = 0,
+        hasRealTargets = false,
     }
     if o.ReforgedSurvivalWaves == 'endless' then S.total = 0
     else S.total = math.floor(Number(o.ReforgedSurvivalWaves, 20, 1, 1000)) end
@@ -962,13 +1312,26 @@ function Begin()
         end
         a.ReforgedSurvival = true
     end
-    S.pool = FilterPools()
+    Units.Setup()
+    S.unl = Units.Unlocks(S.diff)
+    -- what the other parts need of this file
+    S.note = Note
+    S.event = function(e) Event(S, e) end
+    S.compass = Compass
+    S.clamp = function(x, z) return Clamp(S, x, z) end
+    S.goodGround = GoodGround
+    S.canReach = function(x, z) return CanReach(S, x, z) end
+    S.waveBudget = function(w) return WaveBudget(S, w) end
+    S.waveCap = function() return Tuning.Cap end
     State = S
+    FundSetup(S)
     MakeGates(S)
     MakeNests(S)
     S.nestsAlive = S.nestsTotal
-    Note(string.format("gates: %d of %d edge places on dry land, %d far enough from the starts (%d units), %s%s",
-        S.edgeGood, S.edgeCandidates, table.getn(S.gates), math.floor(S.safeDistance), S.probe or "no probe", S.airOnly and "; AIRCRAFT ONLY" or ""))
+    Squads.RefreshTargets(S)
+    Note(string.format("gates: %d of %d edge places on dry land, %d used, far enough from the starts (%d units), %s%s; water: %d gates, %d bays%s; %d pocket markers",
+        S.edgeGood, S.edgeCandidates, table.getn(S.gates), math.floor(S.safeDistance or 0), S.probe or "no probe", S.airOnly and "; AIRCRAFT ONLY" or "",
+        table.getn(S.waterGates), table.getn(S.bays), S.navalOK and " (navy comes)" or "", table.getn(S.pocketMarkers)))
     ForkThread(function() Main(S) end)
     ForkThread(function() Manage(S) end)
 end
@@ -980,11 +1343,11 @@ local function Finish(S, win)
     S.ended = true
     local seconds = math.floor((GetGameTick() - S.startTick) / 10)
     if win then S.survived = S.total end
-    Note(string.format("ended: %s at tick %d, waves survived %d of %s, %d wave units made, %d destroyed, nests destroyed %d of %d, boss units %d",
+    Note(string.format("ended: %s at tick %d, waves survived %d of %s, %d wave units made, %d destroyed, nests destroyed %d of %d, boss units %d, recycled %d (stuck) + %d (arrived, nothing in reach), targets given up %d, pockets %d cleared of %d, launches %d, artillery step-backs %d, experimental fall-backs %d, focus bursts %d, adaptive %.2f",
         win and "victory" or "defeat", GetGameTick(), S.survived, S.total > 0 and tostring(S.total) or "endless", S.spawned, S.killed,
-        S.nestsDestroyed, S.nestsTotal, S.bosses))
+        S.nestsDestroyed, S.nestsTotal, S.bosses, S.recycled, S.recycledArrived or 0, S.gaveUp, S.pocketsCleared, table.getn(S.pockets), S.launches, S.kites, S.fallbacks, S.focus, S.adapt))
     Event(S, { k = 'end', win = win, survived = S.survived, n = S.total, killed = S.killed, nestsDestroyed = S.nestsDestroyed,
-        nestsTotal = S.nestsTotal, seconds = seconds })
+        nestsTotal = S.nestsTotal, seconds = seconds, pockets = table.getn(S.pockets), pocketsCleared = S.pocketsCleared })
     Publish(S)
 end
 

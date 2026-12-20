@@ -13,6 +13,34 @@ ForkThread(function()
     local limit = tonumber(opts.SurvivalLimit) or 6000
     local S = import('/moho64ui/reforged/survival.lua')
     if opts.SurvivalLang then S.Config.language = opts.SurvivalLang end
+    if opts.SurvivalTest and string.find(opts.SurvivalTest, 'photos', 1, true) then
+        -- the sim asks for pictures (Sync.TestPhoto): the camera goes there and the console's photo command is called
+        local heard = {}
+        AddConsoleOutputReciever(function(text) table.insert(heard, text) end)
+        local OnSyncBeforePhotos = OnSync
+        function OnSync()
+            OnSyncBeforePhotos()
+            local p = Sync.TestPhoto
+            if p then
+                ForkThread(function()
+                    for i = 1, 30 do
+                        local ok, err = pcall(function()
+                            GetCamera('WorldCamera'):SnapTo({ p.x, p.y, p.z }, { p.h, p.p, 0 }, p.zoom)
+                        end)
+                        if not ok then LOG("TEST note: photo " .. p.name .. ": the camera: " .. tostring(err)) return end
+                        WaitFrames(2)
+                    end
+                    heard = {}
+                    ConExecute("remaster_photo")
+                    for i = 1, 200 do
+                        if heard[1] then break end
+                        WaitFrames(1)
+                    end
+                    LOG("TEST note: photo " .. p.name .. ": " .. tostring(heard[1]))
+                end)
+            end
+        end
+    end
     SimCallback({ Func = 'TestSurvival', Args = {} }, true)
     local waited = 0
     local endEvent = nil

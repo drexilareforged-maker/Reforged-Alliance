@@ -69,9 +69,33 @@ do
         return nil
     end
 
-    -- the downward acceleration of one bomb (a positive number)
-    local function Acceleration(self, bp, proj, rec, size, short)
+    -- (rules1, 2026-12-19, sheet row 82) A bomber out of fuel flies at 0.35 of its speed (the falling package sets
+    -- unit.ReforgedFuelMult), and a bomb takes the bomber's speed with it, so it crept down 3 times slower than the same
+    -- bomb with fuel. The factor that brings the bomber's horizontal speed back to its blueprint's full airspeed (a tech 1
+    -- or 3 bomber on a run flies at it), 1 when it has fuel or is not slowed; never more than the nominal 1 / 0.35 and a
+    -- quarter over. The second value is that full speed, per beat.
+    local function FuelFactor(unit)
+        local m = unit and unit.ReforgedFuelMult
+        if not m or m >= 1 or m <= 0 then return 1 end
+        local vx, _, vz = unit:GetVelocity()
+        local hl = math.sqrt((vx or 0) * (vx or 0) + (vz or 0) * (vz or 0))
+        if hl < 0.0001 then return 1 end
+        local air = unit:GetBlueprint().Air
+        local full = air and air.MaxAirspeed and air.MaxAirspeed / 10
+        -- (a bomber that is not slowed down by the lack of fuel, as the tech 2 ones that bomb at 0.6 of their top speed
+        -- either way, is left as it is: only one at or under the slowed speed counts)
+        if not full or hl > m * full * 1.25 then return 1 end
+        local f = full / hl
+        local cap = 1.25 / m
+        if f < 1 then f = 1 elseif f > cap then f = cap end
+        return f, full
+    end
+
+    -- the downward acceleration of one bomb (a positive number); `scale` brings an out-of-fuel bomber's velocity to its
+    -- full-speed one
+    local function Acceleration(self, bp, proj, rec, size, short, scale)
         local unit = self.unit
+        scale = scale or 1
         local shift = (rec.n - (size + 1) / 2) * 5 * (bp.MuzzleSalvoDelay or 0)
         if not unit or unit:BeenDestroyed() then return GRAVITY end
         local bpos = proj:GetPosition()
@@ -90,6 +114,7 @@ do
             return 200 * h / (t * t)
         end
         local vx, vy, vz = unit:GetVelocity()
+        vx, vz = vx * scale, vz * scale
         local hl2 = vx * vx + vz * vz
         if hl2 <= 0 then return GRAVITY end
         local k = math.sqrt((hl2 + vy * vy) / hl2)
@@ -127,6 +152,26 @@ do
                 end
             end
             local proj = Base.CreateProjectileAtMuzzle(self, muzzle)
+            local scale = 1
+            if proj and not proj:BeenDestroyed() and aimed then
+                local full
+                scale, full = FuelFactor(self.unit)
+                if scale > 1 and full then
+                    -- (out of fuel: the bomb leaves at the speed it would have with fuel. A bomb's velocity cannot be
+                    -- read in the beat it is made, so a few beats later its direction is read and its speed set to the
+                    -- bomber's full one)
+                    ForkThread(function()
+                        WaitTicks(1)
+                        if proj:BeenDestroyed() then return end
+                        local pvx, pvy, pvz = proj:GetVelocity()
+                        local hl = math.sqrt(pvx * pvx + pvz * pvz)
+                        if hl > 0.001 then
+                            local k = full / hl
+                            proj:SetVelocity(10 * pvx * k, 10 * pvy, 10 * pvz * k)
+                        end
+                    end)
+                end
+            end
             if not aimed or not proj or proj:BeenDestroyed() then return proj end
             local size = math.max(1, bp.MuzzleSalvoSize or 1)
             local rec = SalvoRecord(self, bp, size)
@@ -136,7 +181,7 @@ do
                 local p = self:GetCurrentTargetPos()
                 if p then rec.pos = { p[1], p[2], p[3] } end
             end
-            local a = Acceleration(self, bp, proj, rec, size, short)
+            local a = Acceleration(self, bp, proj, rec, size, short, scale)
             if not Finite(a) or a <= 0 then a = GRAVITY end
             proj:SetBallisticAcceleration(-a)
             if carpet and rec.n == 1 and size > 1 and rec.pos then

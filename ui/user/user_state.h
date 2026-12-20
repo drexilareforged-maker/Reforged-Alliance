@@ -62,6 +62,10 @@ struct SessionClient {
   // rates in bytes a second over the last whole second measured). Only moho64ui_NetworkStats gives them to the scripts.
   std::string protocol;
   double bytesOut = 0, bytesIn = 0, packetsOut = 0, packetsIn = 0, resends = 0, rateOut = 0, rateIn = 0;
+  // [net1] (ours) a client that left and has connected again to catch up with the game (GameSession::NetClient): given to
+  // the scripts as rejoining, rejoinAt, rejoinHead (beats of the game's replay played / known so far), rejoinAsking.
+  bool rejoining = false, rejoinAsking = false;
+  uint32_t rejoinAt = 0, rejoinHead = 0;
 };
 
 // What a network game has for its interface since the last frame (NetGameLink::TakeEvents), in the original's order
@@ -174,6 +178,12 @@ class UserState {
     // How many beats' syncs are still to come before the one an order written now goes with (the host's
     // GameSession::SyncsOwed; unset: none).
     std::function<int()> syncsOwed;
+    // [net1] (Reforged games only; unset or negative: off) How many beats later than a local game's an order written
+    // now reaches the simulation: a network game's lockstep input delay (plus the beat a batch already sent for the
+    // next beat adds). The interface's copy of the queues keeps an order that long, so that it shows from the click on
+    // until the simulation's own queue has it, and not for one beat, then not at all for half a second.
+    // GameSession::OrderEchoLead.
+    std::function<int()> orderEchoLead;
     // The game's time with the frame's share of a beat, in seconds (the original's GameTimeSource,
     // 0x7a66a0: (beat + fraction) * 0.1; paused with the game, at its speed): the camera's game clock
     // (UseGameClock). Unset: there is no game.
@@ -826,6 +836,13 @@ struct LookSettings {
   // Console remaster_shield_opacity 0..1.5 (the Options' Shield Opacity sends its percent / 100).
   float shieldOpacity = 1.0f;
   float unitGlow = 0.75f, sharpen = 0.5f;
+  // OURS (2026-12-20, ui8, ENGINE CHANGE; 1 / 0 = the original, which a Vanilla game keeps): the Options' Pause Icon Size (console
+  // remaster_pause_icon_size 0.25..1: the pause mark's size as a share of the original's), Unfinished Icons (remaster_unfinished_dim
+  // 0.2..1: the share of its alpha the symbol of a unit still being built keeps), Drone Display (remaster_drone_display 0 as the
+  // original, 1 faded and no bars unless selected, 2 hidden unless selected) and Projectile Marks (remaster_shot_marks 1..3: the
+  // size of the projectiles' marks seen from far out). The renderer's World::icons.markScale / shotScale, unfinishedDim, droneMode.
+  float pauseMarkSize = 1.0f, unfinishedDim = 1.0f, shotMarkSize = 1.0f;
+  int droneMode = 0;
   // Haze & Mist (ours; the tester on the menu flight's dusk, 2026-11-09: "mist/haze should be an option we can adjust like
   // unit glow"; the renderer's World::hazeMist, its answer to request 50): how much of the clear weather's haze and
   // mist the modern look shows, 1 as made, 0 clear air, up to 2. The weather's own fog, storm and snowfall stay, and
@@ -1008,6 +1025,13 @@ struct CommandGraphVars {
   // node's time-left text in the normal state is not drawn where the camera's level of detail is
   // this or more (OrderEta)
   float maxTextLod = 80;
+  // OURS (2026-12-19, ui8cmd, ENGINE CHANGE; both off at first = the original, which a Reforged game's Options turn on):
+  // ui_SensorRowSpread: a row of radars, sonars or omnis dragged in a build mode stands this many times as far apart as the
+  // coverage is wide (1: the rings just touch; 0: as the original, a building's room apart);
+  // ui_OrderLinesAlways: the order lines (the command graph) without Shift held: 1 the orders of the player's engineers and
+  // commanders only, 2 every unit's; with Shift held as the original, every unit's.
+  float sensorRowSpread = 0;
+  int orderLinesAlways = 0;
 };
 CommandGraphVars& GraphVars();
 // A unit's custom name (nullptr: none or no such unit), its selection sets as the original writes
@@ -1268,7 +1292,7 @@ struct PathPreviewView {
   std::function<float(const float p[3])> pixelAt;
 };
 void OrderLinesForWorld(lua_State* L, bool shown, uint32_t rollover, WorldScene* scene, std::vector<OrderEta>* etas = nullptr,
-                        const PathPreviewView* preview = nullptr);
+                        const PathPreviewView* preview = nullptr, bool buildersOnly = false);
 // The main world view's PathPreviewView (worldview.cpp; for the tests' moho64ui_OrderGraph); false: no such view.
 bool MainPathPreviewView(lua_State* L, PathPreviewView* out);
 // The waypoint under the mouse and dragging it, as the original's command graph and its UICommandDragger
@@ -1330,6 +1354,8 @@ const BuildTemplate* ActiveBuildTemplate(lua_State* L);
 // How far apart buildings of a kind stand in a row (along x and along z, map units): the larger
 // of the blueprint's footprint and its skirt, at least 1.
 void BuildSpacingOf(lua_State* L, const std::string& blueprint, float* alongX, float* alongZ);
+// (ours, ui8cmd) The greatest radar, sonar or omni radius of a blueprint's Intel; 0: it senses none.
+float SensorRadiusOf(lua_State* L, const std::string& blueprint);
 // Whether a building of that kind at that site would lie over a building the player's units
 // have been ordered to build and have not begun (the ground of the two meets; edges may
 // touch). `adding`: the new order comes after the selected units' orders (Shift); without it

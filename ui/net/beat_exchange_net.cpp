@@ -15,7 +15,7 @@ constexpr uint8_t kLastStream = 49;                   // (0..49: the stream; CNe
 constexpr uint8_t kAck = 50, kDispatched = 51, kAvailable = 52, kReady = 53, kEject = 54, kChat = 55, kSpeed = 56,
                   kMaxSimRate = 57;
 constexpr uint8_t kDesyncParts = 60;  // (ours: beat_exchange_net.h)
-constexpr uint8_t kRejoin = 61, kBeatBase = 62;  // (ours: rejoining)
+constexpr uint8_t kRejoin = 61, kBeatBase = 62, kRejoinProgress = 63;  // (ours: rejoining)
 
 Message AdvanceMessage(uint32_t n) { return MessageWriter().U32(n).Done(kAdvance); }
 
@@ -120,14 +120,24 @@ void NetBeatExchange::Handle(ConnEvent& e) {
   if (c && c->rejoining) {
     if (e.kind == ConnEvent::Received && e.msg.type == kRejoin) {
       if (std::find(rejoinAsks_.begin(), rejoinAsks_.end(), c->who.client) == rejoinAsks_.end()) rejoinAsks_.push_back(c->who.client);
+      c->rejoinAsking = true;
+    } else if (e.kind == ConnEvent::Received && e.msg.type == kRejoinProgress) {  // [net1]
+      MessageReader r(e.msg.payload);
+      const int32_t at = r.I32(), head = r.I32();
+      const uint8_t asking = r.U8();
+      if (r.Ok()) c->rejoinAt = static_cast<uint32_t>(std::max(0, at)), c->rejoinHead = static_cast<uint32_t>(std::max(0, head)), c->rejoinAsking = asking != 0;
     } else if (e.kind == ConnEvent::Made) {
       Logf(LogLevel::Info, "net: the rejoining client %d's connection is made", c->who.client);
     }
     return;
   }
   if (c && rejoinPending_ && e.kind == ConnEvent::Made) {  // (the rejoining game: our ask to this peer)
-    connector_->Send(c->who.conn, MessageWriter().U8(local_).Done(kRejoin));
-    Logf(LogLevel::Info, "net: connected to client %d: asked to come back", c->who.client);
+    if (rejoinHold_) {  // [net1] (a Fast rejoin catches up first: asked from RejoinTick once released)
+      Logf(LogLevel::Info, "net: connected to client %d: the ask to come back is held until this game has caught up", c->who.client);
+    } else {
+      connector_->Send(c->who.conn, MessageWriter().U8(local_).Done(kRejoin));
+      Logf(LogLevel::Info, "net: connected to client %d: asked to come back", c->who.client);
+    }
   }
   // (a client ejected by our vote: its link is closed, nothing more comes from it; one left out by Eject(client, beat)
   // still sends its beats before that)
@@ -525,6 +535,7 @@ ClientLink NetBeatExchange::Link(uint8_t client) {
     return l;
   }
   l.connected = !c->ejected;
+  l.rejoining = c->rejoining, l.rejoinAt = c->rejoinAt, l.rejoinHead = c->rejoinHead, l.rejoinAsking = c->rejoinAsking;  // [net1]
   if (!l.connected) {  // (its connection closed by the eject: ping 0, quiet -1, CNetClient 0x53dc8f / 0x53dd1f)
     l.quiet = -1;
   } else if (c->lost || frozen_) {  // (a client with no connection from the start: quiet since the game began, so that
@@ -610,10 +621,26 @@ void NetBeatExchange::BeginRejoin(const std::vector<uint8_t>& gone) {
 void NetBeatExchange::RejoinTick() {
   std::lock_guard<std::mutex> g(mu_);
   Pump();
-  if (!rejoinPending_ || std::chrono::steady_clock::now() - askedAt_ < std::chrono::seconds(3)) return;
+  if (!rejoinPending_ || rejoinHold_ || std::chrono::steady_clock::now() - askedAt_ < std::chrono::seconds(3)) return;
   askedAt_ = std::chrono::steady_clock::now();
   for (const Client& c : clients_)
     if (Reachable(c) && !c.based) connector_->Send(c.who.conn, MessageWriter().U8(local_).Done(kRejoin));
+}
+
+void NetBeatExchange::HoldRejoinAsk(bool hold) {
+  std::lock_guard<std::mutex> g(mu_);
+  if (rejoinHold_ == hold) return;
+  rejoinHold_ = hold;
+  if (!hold) askedAt_ = std::chrono::steady_clock::time_point{};  // (asked at the next RejoinTick)
+  Logf(LogLevel::Info, "net: the ask to come back is %s", hold ? "held back" : "sent now");
+}
+
+void NetBeatExchange::SendRejoinProgress(uint32_t at, uint32_t head, bool asking) {
+  std::lock_guard<std::mutex> g(mu_);
+  if (!rejoinPending_) return;
+  const Message m = MessageWriter().I32(static_cast<int32_t>(at)).I32(static_cast<int32_t>(head)).U8(asking ? 1 : 0).Done(kRejoinProgress);
+  for (const Client& c : clients_)
+    if (!c.local && Reachable(c) && !c.based) connector_->Send(c.who.conn, m);
 }
 
 void NetBeatExchange::Activate(uint32_t beat) {

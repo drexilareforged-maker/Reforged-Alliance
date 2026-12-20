@@ -261,7 +261,7 @@ do
                 if item.type == 'enhancement' then any = true break end
             end
             if any then
-                local ok, why = pcall(function() import('/moho64ui/reforged/enhance.lua').Adjust(items, sortedOptions.selection[1]) end)
+                local ok, why = pcall(function() import('/moho64ui/reforged/enhance.lua').Adjust(items, sortedOptions.selection[1], sortedOptions.selection) end)
                 if not ok then WARN("Reforged upgrades: the tab's items: " .. tostring(why)) end
             end
         end
@@ -1232,5 +1232,190 @@ do
             if not ok then WARN("Reforged build menu: the factory's order: " .. tostring(why)) end
         end
         return items
+    end
+end
+
+-- [rules1] (2026-12-19; Discord 16.12 "you cannot drop only some of the units") Choosing the cargo to unload, Reforged games
+-- only (/moho64ui/reforged/cargo.lua): the buttons of the units aboard a selected transport (the selection tab's second
+-- strip) choose them for the next Unload order by a click (Ctrl: all of the kind, right click: none); the program then
+-- makes the Unload order a TransportUnloadSpecificUnits one for the chosen units. The strip shows again when the units
+-- aboard change (a unit loaded or let go), keeping the choices of those still aboard.
+do
+    local function Cargo()
+        local ok, c = pcall(function() return import('/moho64ui/reforged/cargo.lua') end)
+        if ok and c.Reforged() then return c end
+        return nil
+    end
+
+    local OnClickHandlerBeforeCargo = OnClickHandler
+    function OnClickHandler(button, modifiers)
+        local item = button and button.Data
+        if item and item.type == 'attachedunit' and modifiers then
+            local c = Cargo()
+            if c then
+                local ok, why = pcall(function()
+                    PlaySound(Sound({ Cue = "UI_MFD_Click", Bank = "Interface" }))
+                    c.Click(button, modifiers, controls.secondaryChoices.Items)
+                end)
+                if ok then return end
+                WARN("Reforged cargo: " .. tostring(why))
+            end
+        end
+        return OnClickHandlerBeforeCargo(button, modifiers)
+    end
+
+    local CommonLogicBeforeCargo = CommonLogic
+    function CommonLogic()
+        CommonLogicBeforeCargo()
+        local grid = controls.secondaryChoices
+        if not grid or not grid.SetControlToType or grid.ReforgedCargoWrapper == grid.SetControlToType then return end
+        local SetBefore = grid.SetControlToType
+        grid.ReforgedCargoWrapper = function(control, kind)
+            SetBefore(control, kind)
+            if kind ~= 'attachedunit' then return end
+            local c = Cargo()
+            if not c then return end
+            pcall(function()
+                if type(control.tooltipID) == 'string' then control.tooltipID = control.tooltipID .. c.Hint end
+                c.Restore(control)
+            end)
+        end
+        grid.SetControlToType = grid.ReforgedCargoWrapper
+        -- the strip is looked at four times a second
+        local since = 0
+        grid.OnFrame = function(self, delta)
+            since = since + (delta or 0)
+            if since < 0.25 then return end
+            since = 0
+            local c = Cargo()
+            if not c or not controls.selectionTab or not controls.selectionTab:IsChecked() then return end
+            if not sortedOptions or not sortedOptions.selection or controls.constructionGroup:IsHidden() then return end
+            local ok, why = pcall(function()
+                local list = EntityCategoryFilterDown(categories.MOBILE, GetAttachedUnitsList(sortedOptions.selection)) or {}
+                if c.Poll(list) then SetSecondaryDisplay('attached') end
+            end)
+            if not ok then WARN("Reforged cargo: the strip: " .. tostring(why)) end
+        end
+        grid:SetNeedsFrameUpdate(true)
+    end
+end
+
+-- [rules1] (2026-12-19; players' report 15.12 no. 8) Reforged games only: a commander (or support commander) with an upgrade
+-- of its tech in its orders, or a factory with upgrade orders, offers the buildings and units of the tier to come, so that
+-- they can be queued behind the upgrade with Shift (a factory: behind its upgrade); they are carried out when the upgrade is
+-- done (/moho64ui/reforged/futurebuild.lua widens GetUnitCommandData's buildable categories, which this panel, the build
+-- mode and the hotbuild keys all read). The panel is made again, as a click on the same selection does, when what the
+-- selected units will be able to build changes.
+do
+    local function Reforged()
+        local ok, vanilla = pcall(function() return import('/moho64ui/reforged/mode.lua').Vanilla() end)
+        return ok and not vanilla
+    end
+
+    local ok, why = pcall(function() import('/moho64ui/reforged/futurebuild.lua').Install() end)
+    if not ok then WARN("Reforged build menu: the coming tiers: " .. tostring(why)) end
+
+    local last, watching = '', false
+
+    local function Watch()
+        if watching then return end
+        watching = true
+        ForkThread(function()
+            while true do
+                WaitSeconds(0.4)
+                pcall(function()
+                    local sel = sortedOptions and sortedOptions.selection
+                    if Reforged() and sel and sel[1] and controls.constructionGroup and not controls.constructionGroup:IsHidden() then
+                        local sig = import('/moho64ui/reforged/futurebuild.lua').Signature(sel)
+                        if sig ~= last then
+                            last = sig
+                            local _, _, cats = GetUnitCommandData(sel)
+                            if cats then OnSelection(cats, sel, true) end
+                        end
+                    end
+                end)
+            end
+        end)
+    end
+
+    local OnSelectionBeforeFuture = OnSelection
+    function OnSelection(buildableCategories, selection, isOldSelection)
+        if Reforged() then
+            pcall(function()
+                if selection and selection[1] then last = import('/moho64ui/reforged/futurebuild.lua').Signature(selection) else last = '' end
+            end)
+            Watch()
+        end
+        return OnSelectionBeforeFuture(buildableCategories, selection, isOldSelection)
+    end
+end
+
+-- [ui8sacu] (2026-12-19, J12 / A11) Upgrades for several units at once: with two or more support commanders (or commanders)
+-- selected the upgrade tab is open and one click orders an upgrade for every unit that can take it
+-- (/moho64ui/reforged/enhance.lua; Reforged games only). The game opens the tab for a single unit alone, and lists the
+-- upgrades of selection[1]: the selection handed to the game is arranged so that its first unit is of the biggest group of
+-- one kind (only when it is not already; the selection itself is never changed). Each icon shows "x3" (units that will
+-- start it) at its bottom right and "has 2" (units that have or have queued it) at its top right.
+do
+    local function Reforged() return not import('/moho64ui/reforged/mode.lua').Vanilla() end
+
+    local OnSelectionBeforeGroup = OnSelection
+    function OnSelection(buildableCategories, selection, isOldSelection)
+        local grouped = false
+        if selection and selection[1] and table.getn(selection) > 1 and Reforged() then
+            local ok, why = pcall(function()
+                local E = import('/moho64ui/reforged/enhance.lua')
+                if E.Several(selection) then
+                    selection = E.Arrange(selection)
+                    grouped = true
+                end
+            end)
+            if not ok then WARN("Reforged upgrades: the group: " .. tostring(why)) end
+        end
+        local result = OnSelectionBeforeGroup(buildableCategories, selection, isOldSelection)
+        if grouped then
+            local ok, why = pcall(function()
+                controls.enhancementTab:Enable()
+                if controls.enhancementTab:IsChecked() then ReforgedEnhanceRefresh() end
+            end)
+            if not ok then WARN("Reforged upgrades: the group's tab: " .. tostring(why)) end
+        end
+        return result
+    end
+
+    local function Label(control, field, color, text, atRight, atTop)
+        if not control[field] then
+            if text == '' then return end
+            local t = UIUtil.CreateText(control.Icon, '', 11, UIUtil.bodyFont)
+            t:SetColor(color)
+            t:SetDropShadow(true)
+            t:DisableHitTest()
+            if atTop then LayoutHelpers.AtTopIn(t, control, 3) else LayoutHelpers.AtBottomIn(t, control, 4) end
+            LayoutHelpers.AtRightIn(t, control, 4)
+            t.Depth:Set(function() return control.Icon.Depth() + 2 end)
+            control[field] = t
+        end
+        control[field]:SetText(text)
+    end
+
+    local CommonLogicBeforeGroup = CommonLogic
+    function CommonLogic()
+        CommonLogicBeforeGroup()
+        local SetBefore = controls.choices and controls.choices.SetControlToType
+        if not SetBefore or not Reforged() then return end
+        controls.choices.SetControlToType = function(control, type)
+            SetBefore(control, type)
+            local ok, why = pcall(function()
+                local g = (type == 'enhancement' and control.Data) and control.Data.ReforgedGroup or nil
+                local take, have = '', ''
+                if g then
+                    if g.take > 0 then take = 'x' .. g.take end
+                    if g.have > 0 then have = string.format(LOC("has %d"), g.have) end
+                end
+                Label(control, 'ReforgedGroupTake', 'ffffd060', take, true, false)
+                Label(control, 'ReforgedGroupHave', 'ff9be08a', have, true, true)
+            end)
+            if not ok then WARN("Reforged upgrades: the group's marks: " .. tostring(why)) end
+        end
     end
 end

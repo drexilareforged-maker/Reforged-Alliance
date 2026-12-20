@@ -145,3 +145,16 @@ do
         pcall(function() import('/moho64ui/reforged/placerings.lua').End() end)
     end)
 end
+
+-- [ui8sacu] (2026-12-19, PR-71) Engineers told to assist an extractor that is upgrading are remembered; once it is finished
+-- and they are idle, a button offers storages round it (/moho64ui/reforged/capprompt.lua; Reforged games only).
+do
+    local OnCommandIssuedBeforeCapPrompt = OnCommandIssued
+    function OnCommandIssued(command)
+        if command and command.CommandType == 'Guard' then
+            local ok, why = pcall(function() import('/moho64ui/reforged/capprompt.lua').OnAssist(command) end)
+            if not ok then WARN("Reforged storages offer: " .. tostring(why)) end
+        end
+        return OnCommandIssuedBeforeCapPrompt(command)
+    end
+end

@@ -32,6 +32,8 @@
 --   engineers assisting them are told to assist them again (they look again from where they are). Once per sender per
 --   6 beats; the sender is told how many were stopped, or why none.
 -- ReforgedClearOrders { Ids = { entity ids } or none }: the orders of those units (none given: the selection) cleared.
+-- ReforgedDiveNow { Ids = { entity ids } or none }: those units (none given: the selection) that are submarines dive or
+-- surface at once and keep their orders (the engine's IssueDiveNow).
 -- ReforgedNote { ... }: nothing at all. It puts an interface's message with its data in the game's orders, where every
 --   player's interface and every replay sees it.
 do
@@ -229,6 +231,23 @@ do
         if list[1] then IssueClearCommands(list) end
     end
 
+    -- rules1 (players' report 15.12 no. 25) ---------------------------------------------------------------------------
+    -- ReforgedDiveNow { Ids }: the submarines dive (or surface) at once and keep their orders; a Dive order that sits
+    -- behind a Move in the queue waited for the move's end in the game (the interface's Dive button, our hook of
+    -- /lua/ui/game/orders.lua, sends this instead of that queued order when Shift is not held).
+    local function DiveNow(data, units)
+        local list = units
+        if type(data) == 'table' and type(data.Ids) == 'table' then
+            list = {}
+            for _, id in data.Ids do
+                local u = UnitOf(id)
+                if u then table.insert(list, u) end
+            end
+        end
+        list = Owned(list)
+        if list[1] and IssueDiveNow then IssueDiveNow(list) end
+    end
+
     local Orders = {
         ReforgedRebuildWreck = RebuildWreck,
         ReforgedStationsUpgrade = StationsUpgrade,
@@ -237,6 +256,7 @@ do
         ReforgedStopPathing = StopPathing,
         ReforgedClearOrders = ClearOrders,
         ReforgedAreaAssist = AreaAssist,
+        ReforgedDiveNow = DiveNow,
         ReforgedNote = function() end,   -- F-sim-109
     }
     local DoCallbackBeforeOrders = DoCallback

@@ -41,8 +41,10 @@ Q3Tests['g4 2 carriers (PR-98)'] = function(T)
         local exf = T.reforged and import('/lua/defaultunits.lua').ReforgedExFacOf
         if exf and exf(car) then builder = exf(car) end
         T.check(c[1] .. ' builds its T2 bomber ' .. c[2], builder:CanBuild(c[2]) and true or false, true)
-        T.check(c[1] .. ' does not build the T1 bomber ' .. c[3] .. ' (the original: AIR ANTINAVY, INTELLIGENCE, ANTIAIR)', builder:CanBuild(c[3]) and true or false, false)
-        T.check(c[1] .. ' does not build the T3 bomber ' .. c[4], builder:CanBuild(c[4]) and true or false, false)
+        -- (2026-12-19, rules1: in a Reforged game the carriers build every bomber they can hold, rules/52-carrier-bombers.lua;
+        -- Vanilla keeps the original's AIR ANTINAVY, INTELLIGENCE, ANTIAIR)
+        T.check(c[1] .. (T.reforged and ' builds' or ' does not build') .. ' the T1 bomber ' .. c[3], builder:CanBuild(c[3]) and true or false, T.reforged and true or false)
+        T.check(c[1] .. (T.reforged and ' builds' or ' does not build') .. ' the T3 bomber ' .. c[4], builder:CanBuild(c[4]) and true or false, T.reforged and true or false)
         T.clear({ car })
     end
     local atl = T.spawn('ues0401', 0, 80)

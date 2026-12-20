@@ -122,6 +122,10 @@ class GameSession {
     // [netstats] (E20) its link's traffic (net::ConnTraffic, as numbers) and protocol: user_state.h SessionClient
     std::string protocol;
     double bytesOut = 0, bytesIn = 0, packetsOut = 0, packetsIn = 0, resends = 0, rateOut = 0, rateIn = 0;
+    // [net1] a client that left and is catching up with the game (message 63): the beats it has played of the game's
+    // replay so far, and whether it has asked to be let back in
+    bool rejoining = false, rejoinAsking = false;
+    uint32_t rejoinAt = 0, rejoinHead = 0;
   };
   std::vector<NetClient> NetClients() const;
   // What netLink() passes on (0-based clients): this player's vote to eject one (EjectSessionClient), a chat message
@@ -581,6 +585,10 @@ class GameSession {
   // finished (FinishBeat: also after a script waited for it, WaitForWorker), and the syncs taken but not given. An
   // order written now goes with the beat after them (the interface's copy of the queues: ui::NoteIssued).
   int SyncsOwed() const;
+  // [net1] (ui::Config::orderEchoLead) -1: the interface's copy of the queues as the original keeps it (a Vanilla game,
+  // a replay); else the beats an order written now takes more than a local game's to reach the simulation: the
+  // network game's input delay + 1 (a batch for the next beat may be sent already), 0 in a local Reforged game.
+  int OrderEchoLead() const;
   // While a beat runs there: the time that passes (the picture's moment moves on; no beat starts).
   void AdvanceClock(double seconds);
   // A beat still on its thread: wait for it and finish it (its sounds, its sync).
@@ -689,11 +697,12 @@ class GameSession {
   // [supcom-fork] a saved game continued (ContinueSaved): its bytes and the stream over them, until it has caught up
   std::string resumeData_;
   std::unique_ptr<CommandStream> resume_;
-  uint32_t resumeBeats_ = 0;  // (0: this session is no continued save)
+  uint32_t resumeBeats_ = 0;  // (0: this session is no continued save; [net1] a rejoining game: the beats its replay holds so far)
   std::map<std::string, SavedCallback> resumeCallbacks_;
   struct Rejoin;  // [supcom-fork] (LaunchRejoin)
   std::unique_ptr<Rejoin> rejoin_;
   void RejoinMore();
+  void RejoinFast();  // [net1] (Fast rejoin: when to ask the others, the progress told)
   bool RejoinBeatOrders(std::string* orders);
   void ActivateRejoin();
   bool RejoinActive() const;

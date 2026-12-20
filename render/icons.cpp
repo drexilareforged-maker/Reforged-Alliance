@@ -239,6 +239,16 @@ const StrategicIcons::Kind* StrategicIcons::ForBlueprint(const std::string& blue
     }
     kind->commander = command && !support;
   }
+  {  // [ui8] the kinds that share a symbol with another of their class (icons.h Kind::variant)
+    static const char* const twins[] = {"/xrl0305/", "/xes0102/"};
+    for (const char* d : twins)
+      if (blueprintPath.find(d) != std::string::npos) kind->variant = 1;
+  }
+  {  // [ui8] the small build drones (icons.h Kind::drone), by their blueprint's file
+    static const char* const drones[] = {"/ura0001/", "/ura0002/", "/uea0001/", "/uea0003/", "/xea3204/"};
+    for (const char* d : drones)
+      if (blueprintPath.find(d) != std::string::npos) kind->drone = true;
+  }
   auto said = said_.find(blueprintPath);
   if (said != said_.end()) {  // the simulation's word for it, in place of the file's
     const Said& s = said->second;
@@ -438,7 +448,7 @@ bool StrategicIcons::SameAs(size_t listedAt, size_t barsAt, size_t marksAt, cons
                             size_t bars1, size_t marks0, size_t marks1) const {
   if (listed_.size() != listedAt + (listed1 - listed0) || bars_.size() != barsAt + (bars1 - bars0) || marks_.size() != marksAt + (marks1 - marks0)) return false;
   auto bits = [](const auto& a, const auto& b) { return std::memcmp(&a, &b, sizeof a) == 0; };  // (floats: bit for bit)
-  auto listed = [&](const Listed& a, const Listed& b) { return bits(a.x, b.x) && bits(a.y, b.y) && a.icon == b.icon && a.color == b.color && a.priority == b.priority && a.ring == b.ring; };
+  auto listed = [&](const Listed& a, const Listed& b) { return bits(a.x, b.x) && bits(a.y, b.y) && a.icon == b.icon && a.color == b.color && a.priority == b.priority && a.ring == b.ring && a.tag == b.tag; };
   for (size_t i = listed0; i < listed1; ++i)
     if (!listed(listed_[listedAt + (i - listed0)], from.listed[i])) return false;
   for (size_t i = marks0; i < marks1; ++i)
@@ -543,12 +553,13 @@ void StrategicIcons::BlitShot(int icon, float size, uint32_t color, int cx, int 
 }
 
 // [supcom-fork] (Add's body as it was: what it lists made in `out`, for Add and AddTo, icons.h)
-bool StrategicIcons::MakeListed(Listed* out, const Kind* kind, Vec3 position, Vec3 color, bool selected, bool blip, bool known) const {
+bool StrategicIcons::MakeListed(Listed* out, const Kind* kind, Vec3 position, Vec3 color, bool selected, bool blip, bool known, float dim) const {
   if (kind->icon < 0) return false;
   const int icon = blip && !known && kind->iconBlip >= 0 ? kind->iconBlip : selected && kind->iconSelected >= 0 ? kind->iconSelected : kind->icon;
   // how far it has come in ([iconzoom] ComeIn: by the zoom, as the original measures it)
   float alpha = ComeIn(kind, position);
   if (blip || always) alpha = 1;  // (a blip is all there is to see of the unit; or the player wants them at every distance)
+  alpha *= dim;  // [ui8] (an unfinished unit's symbol, or a drone's: dimmed; 1: as the original)
   if (alpha <= 0) return false;
   float x, y;
   if (!OnScreen(position, &x, &y)) return false;
@@ -558,18 +569,19 @@ bool StrategicIcons::MakeListed(Listed* out, const Kind* kind, Vec3 position, Ve
   auto byte = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
   *out = {x, y, icon, byte(alpha) << 24 | byte(color.z) << 16 | byte(color.y) << 8 | byte(color.x), kind->priority};
   // [cmdring] a commander's ring under its symbol (not on a blip that shows only the generic symbol: it would tell)
+  out->tag = blip ? 0 : kind->variant;  // [ui8]
   out->ring = commanderHighlight >= 1 && kind->commander && ringIcon_ >= 0 && !(blip && !known && kind->iconBlip >= 0);
   return true;
 }
 
-void StrategicIcons::Add(const Kind* kind, Vec3 position, Vec3 color, bool selected, bool blip, bool known) {
+void StrategicIcons::Add(const Kind* kind, Vec3 position, Vec3 color, bool selected, bool blip, bool known, float dim) {
   Listed l;
-  if (MakeListed(&l, kind, position, color, selected, blip, known)) listed_.push_back(l);
+  if (MakeListed(&l, kind, position, color, selected, blip, known, dim)) listed_.push_back(l);
 }
 
-void StrategicIcons::AddTo(Apart* to, const Kind* kind, Vec3 position, Vec3 color, bool selected, bool blip, bool known) const {
+void StrategicIcons::AddTo(Apart* to, const Kind* kind, Vec3 position, Vec3 color, bool selected, bool blip, bool known, float dim) const {
   Listed l;
-  if (MakeListed(&l, kind, position, color, selected, blip, known)) to->listed.push_back(l);
+  if (MakeListed(&l, kind, position, color, selected, blip, known, dim)) to->listed.push_back(l);
 }
 
 // [iconzoom] The original (CWldSession::RenderStrategicIcons): the unit's x and z, the map's elevation there
@@ -634,7 +646,7 @@ void StrategicIcons::Draw() {
     for (int pass = ring ? 0 : 1; pass < 2; ++pass) {
       const Rect& r = rects_[static_cast<size_t>(pass == 0 ? ringIcon_ : l.icon)];
       const uint32_t color = pass == 0 ? (l.color & 0xff000000u) | 0xffffffu : l.color;
-      const float big = n < last ? 1.0f : 2.0f;  // (a mark at twice its picture's size: it must be seen)
+      const float big = n < last ? 1.0f : 2.0f * markScale;  // (a mark at twice its picture's size: it must be seen; [ui8] markScale 1 as the original)
       // on whole pixels, so every pixel of the symbol covers the same number of the screen's ([iconsize] and a whole
       // number of them across at any scale: the symbol looks the same wherever it is, and does not shimmer as it moves)
       const float wide = std::max(1.0f, std::round(static_cast<float>(r.width) * pixel_ * big)), high = std::max(1.0f, std::round(static_cast<float>(r.height) * pixel_ * big));
@@ -663,13 +675,22 @@ void StrategicIcons::Draw() {
     const float filled = bar.kind == 1 ? std::floor(2 * half * bar.fraction + 0.5f) : std::max(2 * barPixel_, 2 * half * bar.fraction);
     if (bar.fraction > 0 && filled > 0) rect(x0, y0, x0 + filled, y0 + high, color);
   }
+  // [ui8] the variant bar under a symbol that shares its picture with another kind (Kind::variant): gold, as far come in as the symbol
+  for (const Listed& l : listed_) {
+    if (!l.tag || l.icon < 0) continue;
+    const Rect& r = rects_[static_cast<size_t>(l.icon)];
+    const float wide = std::max(1.0f, std::round(static_cast<float>(r.width) * pixel_)), high = std::max(1.0f, std::round(static_cast<float>(r.height) * pixel_));
+    const float barWide = std::max(2.0f, std::floor(wide * 0.6f * 0.5f) * 2.0f), barHigh = std::max(2.0f, std::round(pixel_ * 1.5f));
+    const float x0 = std::floor(l.x - barWide * 0.5f + 0.5f), y0 = std::floor(l.y - high * 0.5f + 0.5f) + high + std::max(1.0f, pixel_);
+    rect(x0, y0, x0 + barWide, y0 + barHigh, (l.color & 0xff000000u) | 0x004ad2ffu);
+  }
   // [shoticons] the projectiles' marks, over everything: the original's square of StrategicIconSize pixels (half of it
   // each side of the projectile's pixel) or its StrategicIconName picture at the picture's size; here both at the
   // symbols' scale (pixel_: the screen's size times the player's icon size), as every symbol is, whole pixels across
   // [shotglow] (PR-19) a picture in its own colours (its texture place 2 along u: the shader's plain path), its halo under it
   auto picture = [&](int icon, float x, float y, uint32_t color) {
     const Rect& r = rects_[static_cast<size_t>(icon)];
-    const float wide = std::max(1.0f, std::round(static_cast<float>(r.width) * pixel_)), high = std::max(1.0f, std::round(static_cast<float>(r.height) * pixel_));
+    const float wide = std::max(1.0f, std::round(static_cast<float>(r.width) * pixel_ * shotScale)), high = std::max(1.0f, std::round(static_cast<float>(r.height) * pixel_ * shotScale));  // [ui8] shotScale 1 as the original
     const float x0 = std::floor(x - wide * 0.5f + 0.5f), y0 = std::floor(y - high * 0.5f + 0.5f);
     const float u0 = static_cast<float>(r.x) * texel + 2, v0 = static_cast<float>(r.y) * texel;
     const float u1 = static_cast<float>(r.x + r.width) * texel + 2, v1 = static_cast<float>(r.y + r.height) * texel;
@@ -678,7 +699,7 @@ void StrategicIcons::Draw() {
   };
   for (const Shot& s : shots_) {
     if (s.icon < 0) {
-      const float wide = std::max(1.0f, std::round(s.size * pixel_));
+      const float wide = std::max(1.0f, std::round(s.size * pixel_ * shotScale));
       const float x0 = std::floor(s.x - wide * 0.5f + 0.5f), y0 = std::floor(s.y - wide * 0.5f + 0.5f);
       rect(x0, y0, x0 + wide, y0 + wide, s.color);
       continue;

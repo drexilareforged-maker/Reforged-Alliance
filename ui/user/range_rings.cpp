@@ -152,6 +152,13 @@ struct RangeStore : UserState::Extra {
   // army's (an enemy's, an ally's; any unit for an observer), in the rollover colour. range_RenderHighlightedAll,
   // on at first; the Options' "Range rings of any unit under the mouse" sets it.
   bool highlightedAll = true;
+  // OURS (2026-12-19, ui8cmd, ENGINE CHANGE; the players' "radars are built one by one, spread them"): range_RenderBuildCovered (off
+  // at first, as the original has none): while a building with a Radar, Sonar or Omni ring is placed, pass 1b draws that
+  // filter's rings of what the player already has of it (see Passes). Only a Reforged game's interface turns it on.
+  bool buildCovered = false;
+  // OURS (ui8cmd): range_RenderBuilderReach (off at first): while a building is placed, the build range of the selected
+  // builders is drawn even when range_RenderSelected is off (pass 1c).
+  bool buildReach = false;
   float innerCoeff = 1.0f / 1024, outerCoeff = 1.0f / 1024;
   std::map<std::string, BlueprintRanges> blueprints;
   // The last scene the world view was given (for the test hook): its groups, and per group its pass, its
@@ -464,6 +471,66 @@ void Passes(lua_State* L, RangeStore& store, const RangeView& view, std::vector<
       p.rings.push_back({{view.mouse[0], view.mouse[1], view.mouse[2]}, r->second.first, r->second.second, 0xffffffffu});
       out->push_back(std::move(p));
     }
+    // 1b. OURS (range_RenderBuildCovered; ui8cmd, 2026-12-19): with a Radar, Sonar or Omni ring on the building placed, the
+    // same filter's rings of what the focus army already has: its units in the view that carry that intel, standing or
+    // half built (a half-built one at the blueprint's radius), and the sites of its ordered buildings that have the radius,
+    // each in the filter's SELECT colour (the placed building's own ring keeps the normal one), so that the player can
+    // spread them out. Nothing without a focus army.
+    if (store.buildCovered && own >= 0) {
+      std::vector<uint32_t> all, inView;
+      UserUnitIds(L, false, &all);
+      const bool listed = view.unitsInView && view.unitsInView(&inView);
+      std::sort(inView.begin(), inView.end());
+      std::vector<WorldGhost> sites;
+      BuildOrderSitesForWorld(L, &sites);
+      for (size_t i = 0; i < entries.size(); ++i) {
+        const std::string& name = entries[i]->first;
+        if (name != "Radar" && name != "Sonar" && name != "Omni") continue;
+        if (!k.in[i] || k.ranges->build.find(name) == k.ranges->build.end()) continue;
+        Pass p{"covered", &entries[i]->first, &entries[i]->second, entries[i]->second.select, {}};
+        for (uint32_t id : all) {
+          const UnitView* u = UserUnitView(L, id);
+          if (!u || u->army != own) continue;
+          if (listed ? !std::binary_search(inView.begin(), inView.end(), id) : !PlaceInCameraView(L, u->position)) continue;
+          const Kind& uk = kindOf(u->blueprint);
+          if (!uk.in[i]) continue;
+          float radius = 0;
+          if (u->beingBuilt) {
+            auto r = uk.ranges->build.find(name);
+            if (r == uk.ranges->build.end()) continue;
+            radius = r->second.second;
+          } else if (Extract(L, id, *u, *uk.ranges, name, &inner, &outer)) {
+            radius = outer;
+          }
+          if (!(radius > 0)) continue;
+          placeOf(id, *u, at);
+          p.rings.push_back({{at[0], at[1], at[2]}, 0, radius, id});
+        }
+        for (const WorldGhost& g : sites) {
+          const Kind& gk = kindOf(g.blueprint);
+          auto r = gk.ranges->build.find(name);
+          if (!gk.in[i] || r == gk.ranges->build.end() || !(r->second.second > 0)) continue;
+          p.rings.push_back({{g.position[0], g.position[1], g.position[2]}, 0, r->second.second, 0xffffffffu});
+        }
+        if (!p.rings.empty()) out->push_back(std::move(p));
+      }
+    }
+  }
+  // 1c. OURS (range_RenderBuilderReach; ui8cmd, 2026-12-19): while a building is placed and range_RenderSelected is off (pass 3
+  // would draw them), the Miscellaneous ring (the build range, in a Reforged game: rangeoverlayparams.lua's hook) of the
+  // selected units of the focus army, in the filter's select colour.
+  if (store.buildReach && !store.selected && view.placing && own >= 0) {
+    size_t at1 = entries.size();
+    for (size_t i = 0; i < entries.size(); ++i)
+      if (entries[i]->first == "Miscellaneous") at1 = i;
+    if (at1 < entries.size()) {
+      std::vector<uint32_t> ids;
+      UserUnitIds(L, true, &ids);
+      std::vector<Unit> selection;
+      for (uint32_t id : ids)
+        if (const UnitView* u = UserUnitView(L, id); u && u->army == own && !u->beingBuilt) selection.push_back({id, u, &kindOf(u->blueprint)});
+      ringsOf("reach", at1, entries[at1]->second.select, selection, nullptr, out);
+    }
   }
   // 4 for a unit that is not the focus army's (ours: highlightedAll), and for an observer's any unit
   auto others = [&]() {
@@ -680,6 +747,8 @@ const RangeVar kRangeVars[] = {
     {"RANGE_RENDERBUILD", "range_RenderBuild", &RangeStore::build, nullptr},
     {"RANGE_FILL", "range_Fill", &RangeStore::fill, nullptr},
     {"RANGE_RENDERHIGHLIGHTEDALL", "range_RenderHighlightedAll", &RangeStore::highlightedAll, nullptr},  // (ours)
+    {"RANGE_RENDERBUILDCOVERED", "range_RenderBuildCovered", &RangeStore::buildCovered, nullptr},  // (ours, ui8cmd)
+    {"RANGE_RENDERBUILDERREACH", "range_RenderBuilderReach", &RangeStore::buildReach, nullptr},    // (ours, ui8cmd)
     {"RANGE_INNERTHICKNESSCOEFF", "range_InnerThicknessCoeff", nullptr, &RangeStore::innerCoeff},
     {"RANGE_OUTERTHICKNESSCOEFF", "range_OuterThicknessCoeff", nullptr, &RangeStore::outerCoeff},
     {"REN_RANGES", "ren_Ranges", &RangeStore::ranges, nullptr},

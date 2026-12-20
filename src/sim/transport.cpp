@@ -62,6 +62,7 @@ struct TransportTaskData {
   // unload
   std::vector<uint32_t> which;
   bool specific = false;
+  int unloadTries = 0;  // [rules1] how often a Reforged unload has gone on to a nearer place for cargo that did not fit
   Vec3 goal;
   std::weak_ptr<UnitCommand> goalCmd;  // a ferry's unload child: the route point it unloads at (unload task +0x80)
   std::weak_ptr<UnitCommand> legCmd;   // a ferry's own leg (states 1 and 3): the route point its move task links
@@ -1824,6 +1825,49 @@ bool AnyEntityAttached(Sim& sim, const Unit* T) {
   return false;
 }
 
+// [rules1] (2026-12-19, Reforged only) The nearest place to `goal` (rings of 2 up to 40 out) where every unit of `rem`, still
+// aboard `T`, would fit if the transport hovered there (each unit keeps its offset from the transport: TransportDetachUnit's
+// own footprint test at the shifted place); failing that, the nearest where more of them fit than now. false: none better.
+bool FindUnloadSpot(Sim& sim, const Unit* T, const std::vector<Unit*>& rem, const Vec3& goal, Vec3* out) {
+  const Vec3 base = T->position;
+  auto fitting = [&](float px, float pz) {
+    int n = 0;
+    for (const Unit* c : rem) {
+      Vec3 at = CommittedUnitPos(sim, c);
+      at.x += px - base.x;
+      at.z += pz - base.z;
+      if (FootprintFitsAt(sim, c, at)) ++n;
+    }
+    return n;
+  };
+  const int need = static_cast<int>(rem.size());
+  int bestN = fitting(base.x, base.z);
+  bool found = false;
+  Vec3 best = goal;
+  for (int r = 2; r <= 40; r += 2) {
+    const int steps = std::max(8, r * 2);
+    for (int k = 0; k < steps; ++k) {
+      const float a = 6.2831853f * static_cast<float>(k) / static_cast<float>(steps);
+      const float px = goal.x + static_cast<float>(r) * std::cos(a), pz = goal.z + static_cast<float>(r) * std::sin(a);
+      if (sim.map() && !sim.IsWithin(px, pz, 4.0f, Sim::UseWholeMap(T->army))) continue;
+      const int n = fitting(px, pz);
+      if (n > bestN) {
+        bestN = n;
+        best = Vec3{px, goal.y, pz};
+        found = true;
+        if (n == need) {
+          if (sim.map()) best.y = sim.map()->TerrainHeight(px, pz);
+          *out = best;
+          return true;
+        }
+      }
+    }
+  }
+  if (found && sim.map()) best.y = sim.map()->TerrainHeight(best.x, best.z);
+  *out = best;
+  return found;
+}
+
 int TickUnload(Sim& sim, Unit* T, BuildTask& t, TransportTaskData& d) {
   TransportObj& O = *T->transport;
 
@@ -1932,6 +1976,22 @@ int TickUnload(Sim& sim, Unit* T, BuildTask& t, TransportTaskData& d) {
         } else {
           for (uint32_t r : d.which)
             if (Unit* u = UnitRef(sim, r)) TransportDetach(sim, O, u);
+        }
+        // [rules1] (2026-12-19, a Reforged game only; Discord 16.12 "you cannot drop all the units") The original lets
+        // a unit go only where its footprint fits under the hovering transport (TransportDetachUnit's test) and ends the
+        // order with the rest still aboard, silently. Now, while some of the units the order is for are still aboard, the
+        // transport goes on to the nearest place where they fit (up to 5 times, at most 40 away) and lets them go there.
+        if (sim.ReforgedRules() && d.unloadTries < 5 && !O.isAirStaging && CanFly(T) && T->layer == "Air") {
+          std::vector<Unit*> rem;
+          for (Unit* o : LoadedUnits(sim, T))
+            if (d.which.empty() || std::find(d.which.begin(), d.which.end(), EntityRef(o)) != d.which.end()) rem.push_back(o);
+          Vec3 spot;
+          if (!rem.empty() && FindUnloadSpot(sim, T, rem, d.goal, &spot)) {
+            ++d.unloadTries;
+            d.goal = spot;
+            t.state = 2;
+            continue;
+          }
         }
         if (!O.isAirStaging && CanFly(T)) AirSetTargetNow(sim, T, T->position, 0x10);
         return kTaskDone;

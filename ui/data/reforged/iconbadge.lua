@@ -24,19 +24,19 @@ function Label(id)
     local bp = bps and bps[id]
     if not bp then return nil end
     local f, p = bp.ReforgedFactory, bp.ReforgedPreset
-    local text, color
+    local text, color, border
     if type(f) == 'table' then
-        if f.kind == 'hq' then text, color = 'HQ', GOLD
+        if f.kind == 'hq' then text, color, border = 'HQ', GOLD, 3
         elseif f.kind == 'support' then text, color = 'SUP', BLUE end
     elseif type(p) == 'table' then
         text, color = PresetWords[p.Key] or string.upper(string.sub(tostring(p.Key), 1, 3)), GREEN
     elseif NewAA[id] then
-        text, color = 'T3 AA', ORANGE
+        text, color, border = 'T3 AA', ORANGE, 2
     end
     if not text then return nil end
     local ok, vanilla = pcall(function() return import('/moho64ui/reforged/mode.lua').Vanilla() end)
     if ok and vanilla then return nil end
-    return text, color
+    return text, color, border
 end
 
 --- what an HQ factory's description gets after the game's own words ("Land Factory" -> "Land Factory HQ"), or ''
@@ -48,12 +48,50 @@ function DescriptionSuffix(id)
     return ''
 end
 
+-- the four edges of a frame round `holder`, made once on `icon`; `color` nil hides them
+local function Border(holder, icon, color, thick)
+    local edges = holder.ReforgedFrame
+    if not edges then
+        if not color then return end
+        local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
+        edges = {}
+        for i = 1, 4 do
+            local e = Bitmap(icon)
+            e:DisableHitTest()
+            e.Depth:Set(function() return icon.Depth() + 2 end)
+            edges[i] = e
+        end
+        holder.ReforgedFrame = edges
+        holder.ReforgedFrameThick = 3
+    end
+    holder.ReforgedFrameThick = thick or 3
+    local n = holder.ReforgedFrameThick
+    local top, bottom, left, right = edges[1], edges[2], edges[3], edges[4]
+    local function W() return holder.Width() end
+    local function H() return holder.Height() end
+    top.Left:Set(holder.Left); top.Top:Set(holder.Top); top.Width:Set(W); top.Height:Set(n)
+    bottom.Left:Set(holder.Left); bottom.Top:Set(function() return holder.Top() + holder.Height() - n end); bottom.Width:Set(W); bottom.Height:Set(n)
+    left.Left:Set(holder.Left); left.Top:Set(holder.Top); left.Width:Set(n); left.Height:Set(H)
+    right.Left:Set(function() return holder.Left() + holder.Width() - n end); right.Top:Set(holder.Top); right.Width:Set(n); right.Height:Set(H)
+    for _, e in edges do
+        if color then
+            e:SetSolidColor(color)
+            e:Show()
+        else
+            e:Hide()
+        end
+    end
+end
+
 --- Writes the unit's word over the bottom left corner of `holder`, on `icon` (a Bitmap), or clears it. `holder` is the control
 --- the text is kept on (a field of its own, ReforgedBadge) and laid out against.
 --- A text child is made once, and only for a unit that has a word.
 function Mark(holder, icon, id, size)
     local ok, why = pcall(function()
-        local text, color = Label(id)
+        local text, color, border = Label(id)
+        -- ([ui8] 2026-12-20, 15.12 point 4 "the HQ and support icons are the same: at least bold borders round the HQ") a bold frame in the
+        -- word's colour round the icon of an HQ factory (3 pixels, gold) and of the new tier 3 anti-air units (2 pixels, orange)
+        Border(holder, icon, border and color, border)
         local t = holder.ReforgedBadge
         if not t then
             if not text then return end

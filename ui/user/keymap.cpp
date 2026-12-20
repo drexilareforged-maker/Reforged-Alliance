@@ -326,6 +326,7 @@ const std::vector<const char*>& ConsoleNames() {
         "remaster_palette", "remaster_timeline", "remaster_follow_cam", "remaster_lamp_colour", "remaster_scorch",
         "remaster_ocean_glitter", "remaster_shore_soak", "remaster_shield_bend", "remaster_unit_glow", "remaster_sharpen",
         "remaster_shield_opacity",  // ([shieldlook])
+        "remaster_pause_icon_size", "remaster_unfinished_dim", "remaster_drone_display", "remaster_shot_marks",  // ([ui8])
         "remaster_gateway", "remaster_ghost_look", "remaster_guide", "remaster_cloak_look", "remaster_stealth_veil",
         "remaster_sea_sparkle", "remaster_unit_detail", "remaster_cloud_layout", "remaster_storm_clouds", "remaster_night_sky",
         "remaster_menu_background", "remaster_menu_sound", "remaster_haze_mist", "remaster_warpin_colours",
@@ -485,6 +486,18 @@ int l_LooksForTests(lua_State* L) {
   lua_rawset(L, -3);
   lua_pushstring(L, "sharpen");
   lua_pushnumber(L, looks.sharpen);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "pauseMarkSize");
+  lua_pushnumber(L, looks.pauseMarkSize);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "unfinishedDim");
+  lua_pushnumber(L, looks.unfinishedDim);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "shotMarkSize");
+  lua_pushnumber(L, looks.shotMarkSize);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "droneMode");
+  lua_pushnumber(L, looks.droneMode);
   lua_rawset(L, -3);
   lua_pushstring(L, "hazeMist");
   lua_pushnumber(L, looks.hazeMist);
@@ -1421,6 +1434,8 @@ ConVarNow ConVarOf(lua_State* L, const std::string& key) {
   else if (key == "UI_MAXWAYPOINTSIZE") set("ui_MaxWaypointSize", 'f', GraphVars().maxWaypointSize);
   else if (key == "UI_WAYPOINTLINESCALE") set("ui_WaypointLineScale", 'f', GraphVars().waypointLineScale);
   else if (key == "UI_MAXTEXTLOD") set("ui_MaxTextLOD", 'f', GraphVars().maxTextLod);
+  else if (key == "UI_SENSORROWSPREAD") set("ui_SensorRowSpread", 'f', GraphVars().sensorRowSpread);  // (ours, ui8cmd)
+  else if (key == "UI_ORDERLINESALWAYS") set("ui_OrderLinesAlways", 'i', GraphVars().orderLinesAlways);  // (ours, ui8cmd)
   else if (key == "UI_DRAWPATHPREVIEW") set("ui_DrawPathPreview", 'b', GraphVars().drawPathPreview);
   else if (key == "UI_PATHPREVIEW") set("ui_PathPreview", 'b', GraphVars().pathPreview);
   else if (const KeptConVar* kept = KeptConVarOf(key)) set(kept->name, kept->kind, kept->value);
@@ -1608,6 +1623,8 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     if (key == "UI_MAXWAYPOINTSIZE") return set(graph.maxWaypointSize);
     if (key == "UI_WAYPOINTLINESCALE") return set(graph.waypointLineScale);
     if (key == "UI_MAXTEXTLOD") return set(graph.maxTextLod);
+    if (key == "UI_SENSORROWSPREAD") return set(graph.sensorRowSpread);
+    if (key == "UI_ORDERLINESALWAYS") return set(graph.orderLinesAlways);
     // (the path preview's bools, 0x10a6443 and 0x10a6448: none turns it over, else the word's "true" or a number)
     auto flag = [&](bool& field) {
       field = !given ? !field : (rest[at] != '0' && Upper(rest.substr(at)).rfind("FALSE", 0) != 0);
@@ -1842,6 +1859,16 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
       if (!value.empty())
         (key == "REMASTER_UNIT_GLOW" ? looks.unitGlow : looks.sharpen) =
             std::max(0.0f, std::min(1.0f, static_cast<float>(std::atof(value.c_str()))));
+      return;
+    }
+    if (key == "REMASTER_PAUSE_ICON_SIZE" || key == "REMASTER_UNFINISHED_DIM" || key == "REMASTER_SHOT_MARKS" || key == "REMASTER_DRONE_DISPLAY") {  // ([ui8] see user_state.h)
+      if (!value.empty()) {
+        const float v = static_cast<float>(std::atof(value.c_str()));
+        if (key == "REMASTER_PAUSE_ICON_SIZE") looks.pauseMarkSize = std::max(0.25f, std::min(1.0f, v));
+        else if (key == "REMASTER_UNFINISHED_DIM") looks.unfinishedDim = std::max(0.2f, std::min(1.0f, v));
+        else if (key == "REMASTER_SHOT_MARKS") looks.shotMarkSize = std::max(1.0f, std::min(3.0f, v));
+        else looks.droneMode = std::max(0, std::min(2, static_cast<int>(v + 0.5f)));
+      }
       return;
     }
     if (key == "REMASTER_HAZE_MIST") {  // (Haze & Mist: 0 clear air, 1 as made, up to 2; the bare name keeps it)
