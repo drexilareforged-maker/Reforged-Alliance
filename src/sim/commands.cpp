@@ -1837,6 +1837,7 @@ bool RefusesWhileEnhancing(const Unit* u, bool clear, int type) {
 bool RefusesTargetOutside(Sim& sim, const Unit* u, const Vec3* target) {
   if (!target) return false;
   if (sim.map() && !sim.IsWithin(target->x, target->z, 0.0f, Sim::UseWholeMap(u->army))) return true;
+  if (sim.OutsideDome(target->x, target->z)) return true;  // [rsurv1] (Reforged Survival's dome: nothing is ordered to a place outside it)
   return NoRushRefuses(sim, u->army, target->x, target->z);  // [norush]
 }
 
@@ -2212,8 +2213,34 @@ std::shared_ptr<UnitCommand> IssueFactoryFromStream(Sim& sim, const std::vector<
   return c;
 }
 
-std::shared_ptr<UnitCommand> IssueFromStream(Sim& sim, const std::vector<Unit*>& given, const StreamIssueData& d,
+std::shared_ptr<UnitCommand> IssueFromStream(Sim& sim, const std::vector<Unit*>& given, const StreamIssueData& dIn,
                                              bool clear) {
+  // [rsurv1] (ours, Reforged Survival; sim.h domeLimit) While the dome is up a player's order to a POINT outside it (a move, patrol,
+  // attack on the ground, teleport, unload, ferry: the places a unit may be sent to, not built on) is cut to the dome's edge, a few
+  // units inside, so that the unit goes as far as it may; every other order to a place outside is refused below (RefusesTargetOutside).
+  // Nothing is copied or changed unless the limit is set and the point is outside it.
+  StreamIssueData domeCut;
+  const StreamIssueData* domePick = &dIn;
+  if (dIn.target.type == 2 && sim.OutsideDome(dIn.target.pos.x, dIn.target.pos.z)) {
+    switch (static_cast<CommandType>(dIn.type)) {
+      case CommandType::Move: case CommandType::FormMove: case CommandType::AggressiveMove:
+      case CommandType::FormAggressiveMove: case CommandType::Patrol: case CommandType::FormPatrol:
+      case CommandType::AssistMove: case CommandType::Attack: case CommandType::FormAttack: case CommandType::Teleport:
+      case CommandType::TransportUnloadUnits: case CommandType::TransportUnloadSpecificUnits: case CommandType::Ferry: {
+        domeCut = dIn;
+        const float dx = dIn.target.pos.x - sim.domeLimit[0], dz = dIn.target.pos.z - sim.domeLimit[1];
+        const float len = std::sqrt(dx * dx + dz * dz);
+        const float to = std::max(sim.domeLimit[2] - 3.0f, 0.0f) / len;
+        domeCut.target.pos.x = sim.domeLimit[0] + dx * to;
+        domeCut.target.pos.z = sim.domeLimit[1] + dz * to;
+        domePick = &domeCut;
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  const StreamIssueData& d = *domePick;
   // 0x6ef660 (0x6f1315), before anything else: a TransportReverseLoadUnits goes to the transport chosen for its target
   // and to the target, not to the units it was given (transport.cpp ReverseLoadIssueSet). Every test below sees that
   // set, ProcessUnitCommand's "units of this message" included (it gets a copy of it, 0x6f137b).

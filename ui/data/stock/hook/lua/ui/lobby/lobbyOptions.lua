@@ -336,4 +336,50 @@ do
             V('off', "Off", "Выкл.", "The waves follow the difficulty and the wave number only", "Волны зависят только от сложности и номера волны"),
         },
     })
+    -- Reforged Survival (ours, 2026-12-20; builder rsurv1; the rules: /moho64ui/reforged/rsurv_mode.lua): a single-player mode, you alone under a
+    -- peacetime dome, the waves one after another, the dome growing over more mass points after each. Needs a map with an enemy AI slot
+    -- ("Reforged Survival: Crater"). The launcher offers the same options (same keys and values).
+    table.insert(globalOpts, {
+        default = 1,
+        label = Tr("Reforged Survival", "Reforged Survival"),
+        help = Tr("Alone in the middle of the map under a peacetime dome with four extractors. After the build time the dome goes down and a wave of enemy units appears at once at the edge of the dark; destroy it and the dome comes back, a little bigger, over more mass points. Units left outside when it closes are destroyed. No radar of any kind; outside the dome it is dark and you see only what your units see. You lose when your commander dies",
+            "Вы один в центре карты под мирным куполом с четырьмя экстракторами. После времени на постройку купол опускается, и на краю тьмы сразу появляется волна врагов; уничтожьте её, и купол вернётся чуть больше, накрыв новые точки массы. Юниты, оставшиеся снаружи, когда он закроется, уничтожаются. Никакого радара; вне купола темно, видно только то, что видят ваши юниты. Вы проигрываете, когда погибает командир"),
+        key = 'ReforgedRSurvival',
+        pref = 'Lobby_Reforged_RSurvival',
+        values = {
+            V('off', "Off", "Выкл.", "A normal game", "Обычная игра"),
+            V('on', "On", "Вкл.", "Reforged Survival: needs a map made for it and an enemy AI slot", "Reforged Survival: нужна подходящая карта и вражеский слот ИИ"),
+        },
+    })
+    table.insert(globalOpts, {
+        default = 1,
+        label = Tr("Reforged Survival Mode", "Режим Reforged Survival"),
+        help = Tr("Ranked: the waves follow a fixed curve and strategic missiles are banned. Practice: the waves follow how you are doing",
+            "Рейтинговый: волны идут по неизменной кривой, стратегические ракеты запрещены. Тренировка: волны подстраиваются под вас"),
+        key = 'ReforgedRSurvivalMode',
+        pref = 'Lobby_Reforged_RSurvival_Mode',
+        values = {
+            V('ranked', "Ranked", "Рейтинговый", "A fixed curve, strategic missiles banned: scores can be compared", "Неизменная кривая, стратегические ракеты запрещены: результаты можно сравнивать"),
+            V('easy', "Practice, Easy", "Тренировка, лёгкая", "Smaller waves that follow how you are doing", "Волны меньше, подстраиваются под вас"),
+            V('hard', "Practice, Hard", "Тренировка, тяжёлая", "Bigger waves that follow how you are doing", "Волны больше, подстраиваются под вас"),
+        },
+    })
+    do
+        local seedValues = { V('off', "Off", "Выкл.", "Every game plays other waves", "Каждая игра — другие волны") }
+        local now = nil
+        pcall(function() now = GetSystemTimeSeconds() end)
+        if not now then pcall(function() now = os.time() end) end
+        if type(now) == 'number' and now > 1000000 then
+            local week = math.floor(now / 604800)
+            table.insert(seedValues, V(tostring(week), "This Week's Seed", "Семя недели", "The same waves as everyone playing this week", "Те же волны, что и у всех, кто играет на этой неделе"))
+        end
+        table.insert(globalOpts, {
+            default = 1,
+            label = Tr("Reforged Survival Seed", "Семя Reforged Survival"),
+            help = Tr("The waves of a game with this week's seed are the same in every game that week", "Волны игры с семенем недели одинаковы во всех играх этой недели"),
+            key = 'ReforgedRSurvivalSeed',
+            pref = 'Lobby_Reforged_RSurvival_Seed',
+            values = seedValues,
+        })
+    end
 end

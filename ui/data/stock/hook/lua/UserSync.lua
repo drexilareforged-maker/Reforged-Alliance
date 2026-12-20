@@ -226,3 +226,17 @@ do
         end
     end
 end
+
+-- [rsurv1] (ours, 2026-12-20) Reforged Survival: each beat's Sync.ReforgedRS (the dome: /moho64ui/reforged/rsurv_sim.lua) goes to
+-- /moho64ui/reforged/rsurv.lua, which hands it to the renderer (the dark world and the ring). A new game starts with the dome off.
+do
+    local OnSyncBeforeRSurv = OnSync
+    pcall(function() ConExecute("remaster_dome") end)
+    function OnSync()
+        OnSyncBeforeRSurv()
+        if Sync.ReforgedRS and not import('/moho64ui/reforged/mode.lua').Vanilla() then
+            local ok, why = pcall(function() import('/moho64ui/reforged/rsurv.lua').OnSync(Sync.ReforgedRS) end)
+            if not ok then WARN("Reforged survival (rsurv): " .. tostring(why)) end
+        end
+    end
+end

@@ -1,0 +1,404 @@
+-- Reforged Survival, the interface's half (ours, 2026-12-20; builder rsurv1). The simulation's halves are
+-- /moho64ui/reforged/rsurv_sim.lua (the dome: Sync.ReforgedRS.dome) and rsurv_mode.lua (the rounds: Sync.ReforgedRS.round and .result).
+-- Reforged games only (UserSync.lua checks), and only in a game whose option ReforgedRSurvival is 'on'.
+--   - the dome is handed to the renderer (the console command remaster_dome: the dark world outside it, the bubble, the ring, the next
+--     dome's outline);
+--   - a panel at the top: the round, the phase and its clock, the enemies left, the mass points under the dome; the wave card of the next
+--     wave; the closing countdown (red) with the Recall button; arrows for 5 seconds with a sound when a wave comes;
+--   - at the end the result (rounds survived, time, score) is shown, logged ("Reforged Survival result: ...") and kept in the profile
+--     (ReforgedRSurvival_Last, and _Best by rounds, then time, then score) where the launcher can read it.
+-- English, and Russian when the game's language is Russian.
+local UIUtil = import('/lua/ui/uiutil.lua')
+local LayoutHelpers = import('/lua/maui/layouthelpers.lua')
+local Group = import('/lua/maui/group.lua').Group
+local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
+
+-- for the tests: what the interface heard and showed
+State = { dome = nil, sent = '', last = nil, round = nil, lines = {}, panel = {}, said = {}, arrows = {}, recall = false, result = nil, saved = nil, night = false }
+Config = {}
+
+local Text = {
+    title = { "Reforged Survival", "Reforged Survival" },
+    round = { "Round %d", "Раунд %d" },
+    roundBoss = { "Round %d  -  BOSS", "Раунд %d  -  БОСС" },
+    build = { "Build time: %s", "Время на постройку: %s" },
+    wave = { "The wave is here: %d enemies left", "Волна пришла: врагов осталось %d" },
+    waveLit = { "The last enemies are lit and charge: %d left", "Последние враги подсвечены и идут на штурм: осталось %d" },
+    closing = { "THE DOME CLOSES IN %d", "КУПОЛ ЗАКРОЕТСЯ ЧЕРЕЗ %d" },
+    closingHelp = { "Everything outside the new edge is destroyed. Recall brings your units home.", "Всё, что останется за новым краем, будет уничтожено. «Домой» вернёт ваши юниты." },
+    recall = { "Recall", "Домой" },
+    points = { "Mass points under the dome: %d of %d", "Точек массы под куполом: %d из %d" },
+    noGrow = { "The dome can grow no further.", "Купол больше не может расти." },
+    grow = { "Next dome: radius %d, +%d mass points", "Следующий купол: радиус %d, +%d точек массы" },
+    card = { "Next wave: %d units%s", "Следующая волна: юнитов — %d%s" },
+    cardKinds = { "land %d, air %d", "наземных %d, воздушных %d" },
+    cardTier = { "tier %d", "уровень %d" },
+    scouts = { "scouts", "разведчики" }, arty = { "artillery", "артиллерия" }, stealth = { "stealth", "невидимки" }, lrarty = { "siege artillery", "осадная артиллерия" },
+    raider = { "raiders", "рейдеры" }, shield = { "shields", "щиты" }, heavy = { "heavy assault", "тяжёлый штурм" }, ex = { "experimental", "экспериментальный юнит" },
+    bossLine = { "%d boss(es) with escorts", "боссов с охраной: %d" },
+    mod_armoured = { "Armoured: enemies have half as much health again", "Бронированные: у врагов здоровья в полтора раза больше" },
+    mod_fast = { "Fast: enemies move a third faster", "Быстрые: враги быстрее на треть" },
+    mod_double = { "Double swarm: nearly twice the enemies", "Двойной рой: врагов почти вдвое больше" },
+    mod_air = { "Air only: the whole wave flies", "Только воздух: вся волна летит" },
+    mod_night = { "Night: you see even less outside the dome", "Ночь: вне купола видно ещё меньше" },
+    arrow = { "WAVE: %s", "ВОЛНА: %s" },
+    n = { "north", "север" }, ne = { "north-east", "северо-восток" }, e = { "east", "восток" }, se = { "south-east", "юго-восток" },
+    s = { "south", "юг" }, sw = { "south-west", "юго-запад" }, w = { "west", "запад" }, nw = { "north-west", "северо-запад" },
+    straggle = { "Five minutes in: the last %d enemies are lit and charge the dome.", "Прошло пять минут: последние враги (%d) подсвечены и идут на купол." },
+    closed = { "The dome is closed. %d of your units outside were destroyed.", "Купол закрыт. Уничтожено ваших юнитов снаружи: %d." },
+    over = { "Reforged Survival is over", "Reforged Survival окончен" },
+    result = { "Rounds survived: %d.  Time: %s.  Score: %d.", "Раундов пережито: %d.  Время: %s.  Счёт: %d." },
+    best = { "A new best.", "Новый рекорд." },
+    modeRanked = { "Ranked", "Рейтинговый" }, modeEasy = { "Practice, easy", "Тренировка, лёгкая" }, modeHard = { "Practice, hard", "Тренировка, тяжёлая" },
+}
+
+function Russian()
+    if Config.language then return Config.language == 'ru' end
+    local l = ''
+    pcall(function() l = tostring(rawget(_G, '__language') or '') end)
+    l = string.lower(l)
+    return l == 'ru' or string.sub(l, 1, 3) == 'ru-' or string.sub(l, 1, 3) == 'ru_'
+end
+
+function Say(key, ...)
+    local row = Text[key]
+    if not row then return tostring(key) end
+    local text = Russian() and row[2] or row[1]
+    if arg.n > 0 then return string.format(text, unpack(arg)) end
+    return text
+end
+
+local function Clock(seconds)
+    seconds = math.max(0, math.floor(seconds or 0))
+    return string.format("%d:%02d", math.floor(seconds / 60), math.mod(seconds, 60))
+end
+
+local function Notice(text, color)
+    table.insert(State.lines, text)
+    if table.getn(State.lines) > 100 then table.remove(State.lines, 1) end
+    pcall(function() import('/moho64ui/reforged/hud.lua').Notice(text, color, 14) end)
+end
+
+-- ---- the dome, for the renderer -----------------------------------------------------------------------------------------------
+
+-- The renderer's dark world and ring, from the last state: "x z radius light ring next height".
+function Apply(d)
+    State.dome = d
+    local ring = 0
+    if d.closing then ring = 2 elseif d.up then ring = 1 end
+    local light = d.light or 0.55
+    if State.night then light = 0.12 end
+    local text = string.format("%.2f %.2f %.2f %.2f %d %.2f %.2f", d.x, d.z, d.r, light, ring, d.nxt or 0, d.h or 0)
+    if text ~= State.sent then
+        State.sent = text
+        ConExecute("remaster_dome " .. text)
+    end
+end
+
+-- Off: the original's fog (no game, or a game that is not this mode).
+function Off()
+    State.dome = nil
+    State.sent = ''
+    ConExecute("remaster_dome")
+end
+
+-- ---- the panel ---------------------------------------------------------------------------------------------------------------
+
+local controls = {}
+
+local function CreatePanel()
+    if controls.group or not GetFrame then return end
+    local frame = GetFrame(0)
+    local group = Group(frame)
+    group.Depth:Set(1000)
+    group.Width:Set(560)
+    group.Height:Set(112)
+    LayoutHelpers.AtHorizontalCenterIn(group, frame)
+    LayoutHelpers.AtTopIn(group, frame, 48)
+    group:DisableHitTest(true)
+    local back = Bitmap(group)
+    back:SetSolidColor('90000000')
+    LayoutHelpers.FillParent(back, group)
+    back:DisableHitTest()
+    controls.group = group
+    local sizes = { 18, 15, 13, 13, 13, 13 }
+    local tops = { 4, 26, 46, 63, 80, 97 }
+    controls.lines = {}
+    for i = 1, 6 do
+        local line = UIUtil.CreateText(group, '', sizes[i], UIUtil.bodyFont)
+        line:SetDropShadow(true)
+        line:DisableHitTest()
+        LayoutHelpers.AtHorizontalCenterIn(line, group)
+        LayoutHelpers.AtTopIn(line, group, tops[i])
+        controls.lines[i] = line
+    end
+    -- the Recall button (shown while the dome is closing)
+    local button = Bitmap(frame)
+    button:SetSolidColor('dd5a1a14')
+    button.Depth:Set(1010)
+    button.Width:Set(140)
+    button.Height:Set(34)
+    LayoutHelpers.AtHorizontalCenterIn(button, frame)
+    LayoutHelpers.AtTopIn(button, frame, 190)
+    local label = UIUtil.CreateText(button, '', 18, UIUtil.bodyFont)
+    label:SetDropShadow(true)
+    label:DisableHitTest()
+    LayoutHelpers.AtCenterIn(label, button)
+    button.label = label
+    button.HandleEvent = function(self, event)
+        if event.Type == 'MouseEnter' then
+            self:SetSolidColor('ffa02a20')
+        elseif event.Type == 'MouseExit' then
+            self:SetSolidColor('dd5a1a14')
+        elseif event.Type == 'ButtonPress' and not (event.Modifiers and (event.Modifiers.Middle or event.Modifiers.Right)) then
+            PlaySound(Sound({ Cue = 'UI_Economy_Click', Bank = 'Interface' }))
+            Recall()
+            return true
+        end
+        return false
+    end
+    button:Hide()
+    controls.button = button
+end
+
+-- the Recall button's work (also the tests')
+function Recall()
+    State.recall = true
+    SimCallback({ Func = 'ReforgedRSurvRecall', Args = {} }, true)
+end
+
+-- the wave card's words
+function CardText(c)
+    if not c then return '' end
+    local kinds = Say('cardKinds', c.land or 0, c.air or 0) .. ", " .. Say('cardTier', c.tier or 1)
+    local has = {}
+    for _, k in { 'scout', 'raider', 'arty', 'lrarty', 'stealth', 'shield', 'heavy', 'ex' } do
+        if c.has and c.has[k] then table.insert(has, Say(k == 'scout' and 'scouts' or k)) end
+    end
+    local extra = ' (' .. kinds .. (has[1] and (": " .. table.concat(has, ", ")) or "") .. ')'
+    return Say('card', c.units or 0, extra)
+end
+
+local PhaseColor = { build = 'ffe8eef2', wave = 'fff0b070', closing = 'fff06060' }
+
+-- the panel's lines for a round state `t` (also the tests')
+function PanelText(t)
+    local color = PhaseColor[t.ph or 'build'] or 'ffe8eef2'
+    local one = Say(t.boss and 'roundBoss' or 'round', t.r or 0)
+    if t.mode then one = one .. "   [" .. Say(t.mode == 'easy' and 'modeEasy' or (t.mode == 'hard' and 'modeHard' or 'modeRanked')) .. "]" end
+    local lines = { one }
+    if t.ph == 'build' then
+        table.insert(lines, Say('build', Clock(t.t)))
+    elseif t.ph == 'wave' then
+        table.insert(lines, Say(t.straggle and 'waveLit' or 'wave', t.alive or 0))
+    elseif t.ph == 'closing' then
+        table.insert(lines, Say('closing', t.t or 0))
+        table.insert(lines, Say('closingHelp'))
+    end
+    if (t.mt or 0) > 0 then table.insert(lines, Say('points', t.mx or 0, t.mt or 0)) end
+    if t.ph ~= 'closing' then
+        if t.grow then
+            table.insert(lines, Say('grow', math.floor((t.nxt or 0) + 0.5), t.card and t.card.add or 0))
+        else
+            table.insert(lines, Say('noGrow'))
+        end
+    end
+    if t.ph == 'build' and t.card then
+        table.insert(lines, CardText(t.card))
+        if (t.card.boss or 0) > 0 then table.insert(lines, Say('bossLine', t.card.boss)) end
+        if t.card.mod and t.card.mod ~= '' then table.insert(lines, Say('mod_' .. t.card.mod)) end
+    end
+    return lines, color
+end
+
+local function Update(t)
+    if t.ph == 'over' then
+        if controls.group then controls.group:Hide() end
+        if controls.button then controls.button:Hide() end
+        return
+    end
+    CreatePanel()
+    if not controls.group then return end
+    local lines, color = PanelText(t)
+    State.panel = lines
+    controls.group:Show()
+    local shown = 0
+    for i = 1, 6 do
+        local text = lines[i] or ''
+        controls.lines[i]:SetText(text)
+        local c = 'ffd0dce4'
+        if i == 1 then c = color elseif i <= 3 and t.ph == 'closing' then c = 'fff09080' end
+        controls.lines[i]:SetColor(c)
+        if text ~= '' then shown = i end
+    end
+    local height = ({ 28, 46, 64, 82, 98, 115, 132 })[math.max(1, shown + 1)] or 132
+    controls.group.Height:Set(height)
+    -- (the notices start below the panel)
+    if State.noticeTop ~= 52 + height then
+        State.noticeTop = 52 + height
+        pcall(function() import('/moho64ui/reforged/hud.lua').SetNoticeTop(State.noticeTop) end)
+    end
+    if controls.button then
+        if t.ph == 'closing' then
+            controls.button.label:SetText(Say('recall'))
+            controls.button:Show()
+        else
+            controls.button:Hide()
+        end
+    end
+end
+
+-- ---- the arrows --------------------------------------------------------------------------------------------------------------
+
+-- screen places (fractions of the screen) and the signs of the eight directions (north is up)
+local Places = {
+    n = { 0.5, 0.2, "^" }, ne = { 0.86, 0.24, "/" }, e = { 0.93, 0.5, ">" }, se = { 0.88, 0.86, "\\" },
+    s = { 0.5, 0.88, "v" }, sw = { 0.12, 0.86, "/" }, w = { 0.07, 0.5, "<" }, nw = { 0.14, 0.24, "\\" },
+}
+
+local function Arrows(e)
+    local words = {}
+    for _, d in e.dirs or {} do table.insert(words, Say(d)) end
+    local text = Say('arrow', table.concat(words, ", "))
+    State.arrows = { text = text, dirs = e.dirs }
+    Notice(text, e.boss and 'fff0b070' or 'fff09080')
+    pcall(function() PlaySound(Sound({ Cue = 'UI_Menu_Error_01', Bank = 'Interface' })) end)
+    if not GetFrame then return end
+    local ok, why = pcall(function()
+        local frame = GetFrame(0)
+        if controls.arrowGroup then controls.arrowGroup:Destroy() end
+        local group = Group(frame)
+        group.Depth:Set(1050)
+        LayoutHelpers.FillParent(group, frame)
+        group:DisableHitTest(true)
+        controls.arrowGroup = group
+        for _, d in e.dirs or {} do
+            local p = Places[d]
+            if p then
+                local glyph = UIUtil.CreateText(group, p[3] .. " " .. string.upper(d), 44, UIUtil.titleFont)
+                glyph:SetColor('fff04030')
+                glyph:SetDropShadow(true)
+                glyph:DisableHitTest()
+                glyph.Left:Set(function() return group.Left() + group.Width() * p[1] - glyph.Width() / 2 end)
+                glyph.Top:Set(function() return group.Top() + group.Height() * p[2] - glyph.Height() / 2 end)
+            end
+        end
+        ForkThread(function()
+            WaitSeconds(e.t or 5)
+            if controls.arrowGroup == group then group:Destroy(); controls.arrowGroup = nil end
+        end)
+    end)
+    if not ok then LOG("Reforged Survival: the arrows: " .. tostring(why)) end
+end
+
+-- ---- what happened -----------------------------------------------------------------------------------------------------------
+
+local function Happened(e)
+    local k = e.k
+    if k == 'arrows' then
+        Arrows(e)
+    elseif k == 'straggle' then
+        Notice(Say('straggle', e.n or 0), 'fff0b070')
+    elseif k == 'closed' then
+        if (e.killed or 0) > 0 then Notice(Say('closed', e.killed), 'fff08080') end
+    end
+end
+
+-- ---- the result ---------------------------------------------------------------------------------------------------------------
+
+-- ranking: rounds survived, then the shorter time, then the score
+local function Better(a, b)
+    if not b then return true end
+    if (a.rounds or 0) ~= (b.rounds or 0) then return (a.rounds or 0) > (b.rounds or 0) end
+    if (a.seconds or 0) ~= (b.seconds or 0) then return (a.seconds or 0) < (b.seconds or 0) end
+    return (a.score or 0) > (b.score or 0)
+end
+
+function Result(r)
+    if State.result then return end
+    State.result = r
+    local line = string.format("rounds=%d round=%d seconds=%d score=%d mode=%s seed=%s ended=%s", r.rounds or 0, r.round or 0, r.seconds or 0, r.score or 0, tostring(r.mode), tostring(r.seed or ''), tostring(r.ended or 'dead'))
+    LOG("Reforged Survival result: " .. line)
+    -- kept in the profile, where the launcher reads it
+    local ok, why = pcall(function()
+        local Prefs = import('/lua/user/prefs.lua')
+        local mine = { rounds = r.rounds or 0, round = r.round or 0, seconds = r.seconds or 0, score = r.score or 0, mode = r.mode or 'ranked', seed = r.seed or '', ended = r.ended or 'dead' }
+        Prefs.SetToCurrentProfile('ReforgedRSurvival_Last', mine)
+        local best = Prefs.GetFromCurrentProfile('ReforgedRSurvival_Best')
+        if type(best) ~= 'table' or Better(mine, best) then
+            Prefs.SetToCurrentProfile('ReforgedRSurvival_Best', mine)
+            State.saved = 'best'
+        else
+            State.saved = 'last'
+        end
+        Prefs.SavePreferences()
+    end)
+    if not ok then LOG("Reforged Survival: the result could not be kept: " .. tostring(why)) end
+    local lines = { Say('over'), Say('result', r.rounds or 0, Clock(r.seconds), r.score or 0) }
+    if State.saved == 'best' then table.insert(lines, Say('best')) end
+    State.endLines = lines
+    for _, l in lines do Notice(l, 'fff0b070') end
+    if not GetFrame then return end
+    local ok2, why2 = pcall(function()
+        local frame = GetFrame(0)
+        local group = Group(frame)
+        group.Depth:Set(1100)
+        group.Width:Set(560)
+        group.Height:Set(40 + 30 * table.getn(lines))
+        LayoutHelpers.AtHorizontalCenterIn(group, frame)
+        LayoutHelpers.AtVerticalCenterIn(group, frame, -120)
+        group:DisableHitTest(true)
+        local back = Bitmap(group)
+        back:SetSolidColor('c0000000')
+        LayoutHelpers.FillParent(back, group)
+        back:DisableHitTest()
+        local y = 12
+        for i, l in lines do
+            local text = UIUtil.CreateText(group, l, i == 1 and 22 or 17, i == 1 and UIUtil.titleFont or UIUtil.bodyFont)
+            text:SetColor('ffe8eef2')
+            text:SetDropShadow(true)
+            text:DisableHitTest()
+            LayoutHelpers.AtHorizontalCenterIn(text, group)
+            LayoutHelpers.AtTopIn(text, group, y)
+            y = y + (i == 1 and 36 or 28)
+        end
+        controls.endGroup = group
+        ForkThread(function()
+            WaitSeconds(60)
+            if controls.endGroup then controls.endGroup:Destroy(); controls.endGroup = nil end
+        end)
+    end)
+    if not ok2 then LOG("Reforged Survival: the end panel: " .. tostring(why2)) end
+end
+
+-- A round cleared is a result already: the same line as a leaving player's (ended=quit), written when the round is cleared, so that a game
+-- that ends in a way the mode cannot hear (the window closed, a crash, the program ended) still has its rounds. The launcher takes the log's
+-- last "Reforged Survival result:" line: the death's or the leaving's, when there is one, is after these.
+local function Checkpoint(t)
+    local n = t.survived or 0
+    if n <= (State.checkpoint or 0) or State.result then return end
+    State.checkpoint = n
+    LOG(string.format("Reforged Survival result: rounds=%d round=%d seconds=%d score=%d mode=%s seed=%s ended=quit", n, t.r or n, t.sec or 0, t.score or 0, tostring(t.mode or 'ranked'), tostring(t.seed or '')))
+end
+
+-- ---- the beat ------------------------------------------------------------------------------------------------------------------
+
+function OnSync(t)
+    State.last = t
+    if t.round then
+        State.round = t.round
+        State.night = t.round.night and true or false
+        for _, e in t.round.e or {} do
+            local ok, why = pcall(Happened, e)
+            if not ok then WARN("Reforged Survival: " .. tostring(why)) end
+        end
+        local ok, why = pcall(Update, t.round)
+        if not ok then WARN("Reforged Survival panel: " .. tostring(why)) end
+        pcall(Checkpoint, t.round)
+    end
+    if t.dome then Apply(t.dome) end
+    if t.result then
+        local ok, why = pcall(Result, t.result)
+        if not ok then WARN("Reforged Survival result: " .. tostring(why)) end
+    end
+end

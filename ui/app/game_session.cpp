@@ -100,6 +100,8 @@ void WorldLooks(render::World& w, const LookSettings& looks, bool photoLook) {
   w.icons.shotScale = std::max(1.0f, std::min(3.0f, looks.shotMarkSize));    // [ui8] (Projectile Marks)
   w.unfinishedDim = std::max(0.2f, std::min(1.0f, looks.unfinishedDim));     // [ui8] (Unfinished Icons)
   w.droneMode = std::max(0, std::min(2, looks.droneMode));                   // [ui8] (Drone Display)
+  w.sight.dome.x = looks.domeX, w.sight.dome.z = looks.domeZ, w.sight.dome.radius = looks.domeRadius;  // [rsurv1] (Reforged Survival's dark)
+  w.sight.dome.outsideLight = looks.domeLight, w.sight.dome.ring = looks.domeRing, w.sight.dome.next = looks.domeNext, w.sight.dome.height = looks.domeHeight;
   w.icons.commanderHighlight = looks.commanderHighlight;  // [cmdring] (ours: Commander Highlight)
   w.bloom = looks.bloom;
   w.bloomIntensity = looks.bloomIntensity;

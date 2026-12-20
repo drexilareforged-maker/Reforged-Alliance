@@ -673,6 +673,7 @@ do
     local function ReforgedSurvivalOff()
         local Prefs = import('/lua/user/prefs.lua')
         if Prefs.GetFromCurrentProfile('Lobby_Reforged_Survival') ~= nil then Prefs.SetToCurrentProfile('Lobby_Reforged_Survival', nil) end
+        if Prefs.GetFromCurrentProfile('Lobby_Reforged_RSurvival') ~= nil then Prefs.SetToCurrentProfile('Lobby_Reforged_RSurvival', nil) end   -- [rsurv1] (Reforged Survival too)
     end
     local function Offer(on)
         local ok, why = pcall(ReforgedOfferPathing, on)

@@ -306,7 +306,7 @@ function LandSquad(S, f, t, mass, w)
     Role('core', shares.core, math.min(lowestCore, t))
     if shares.raider and not floorT1 and w < U.t2 + 3 then Role('raider', shares.raider, 1) end
     if shares.heavy and w >= U.t3 then Role('heavy', shares.heavy, 3) end
-    if shares.arty and w >= 3 then Role('arty', shares.arty, floorT1 and 2 or 1) end
+    if shares.arty and w >= (U.artyFrom or 3) then Role('arty', shares.arty, floorT1 and 2 or 1) end
     if shares.lrarty and t >= 3 then Role('lrarty', shares.lrarty, 3) end
     if shares.aa and w >= 2 then Role('aa', shares.aa, floorT1 and 2 or 1) end
     if shares.shield and t >= 2 then Role('shield', shares.shield, 2) end

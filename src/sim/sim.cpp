@@ -316,6 +316,18 @@ int l_SetPlayableRect(lua_State* L) {
   return 0;
 }
 
+// [rsurv1] SetDomeLimit(x, z, radius): Reforged Survival's dome (sim.h domeLimit); radius 0 or less: no limit. Reforged games only.
+int l_SetDomeLimit(lua_State* L) {
+  Sim& sim = *S(L);
+  if (!sim.ReforgedRules()) return luaL_error(L, "SetDomeLimit is for Reforged games");
+  const float x = static_cast<float>(luaL_checknumber(L, 1)), z = static_cast<float>(luaL_checknumber(L, 2)),
+              r = static_cast<float>(luaL_checknumber(L, 3));
+  sim.domeLimit[0] = x;
+  sim.domeLimit[1] = z;
+  sim.domeLimit[2] = r > 0 ? r : 0.0f;
+  return 0;
+}
+
 // SetIgnorePlayableRect(army, flag) 0x709230: the army's flag (army vt+0xb4 = CArmyImpl::SetIgnorePlayableRect
 // 0x6fdec0, +0x178), a boolean (GetBoolean: nil is false)
 int l_SetIgnorePlayableRect(lua_State* L) {
@@ -954,6 +966,7 @@ void RegisterSimBindings(lua_State* L) {
   SetGlobal(L, "SetArmyColor", l_SetArmyColor);
   SetGlobal(L, "SetArmyShowScore", l_SetArmyShowScore);
   SetGlobal(L, "SetPlayableRect", l_SetPlayableRect);
+  SetGlobal(L, "SetDomeLimit", l_SetDomeLimit);  // [rsurv1] (refuses in a game that is not Reforged)
   SetGlobal(L, "SetIgnorePlayableRect", l_SetIgnorePlayableRect);
   SetGlobal(L, "SetArmyFactionIndex", l_SetArmyFactionIndex);
   SetGlobal(L, "SetArmyColorIndex", l_SetArmyColorIndex);

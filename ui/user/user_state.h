@@ -843,6 +843,12 @@ struct LookSettings {
   // size of the projectiles' marks seen from far out). The renderer's World::icons.markScale / shotScale, unfinishedDim, droneMode.
   float pauseMarkSize = 1.0f, unfinishedDim = 1.0f, shotMarkSize = 1.0f;
   int droneMode = 0;
+  // OURS (2026-12-20, rsurv1, ENGINE CHANGE): Reforged Survival's dark world and dome ring, from the mode's interface script alone
+  // (never an option; not kept between games: the script and the session start set it). Console remaster_dome "x z radius light ring next height":
+  // the dome's centre and radius (radius 0 or the bare name: off, the original's fog), the light kept by ground seen outside it, the ring
+  // (0 none, 1 glowing, 2 closing: red, pulsing) and the next dome's radius (0 none: a dashed outline). The renderer's SightShade::dome.
+  float domeX = 0, domeZ = 0, domeRadius = 0, domeLight = 0.55f, domeNext = 0, domeHeight = 0;
+  int domeRing = 0;
   // Haze & Mist (ours; the tester on the menu flight's dusk, 2026-11-09: "mist/haze should be an option we can adjust like
   // unit glow"; the renderer's World::hazeMist, its answer to request 50): how much of the clear weather's haze and
   // mist the modern look shows, 1 as made, 0 clear air, up to 2. The weather's own fog, storm and snowfall stay, and

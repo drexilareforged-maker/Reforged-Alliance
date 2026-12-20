@@ -2541,6 +2541,7 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
   // light (7/8 under radar or sonar), so the whole map stays readable from the first second
   if (!m.seen.empty() && m.seenCells > 0 && m.mapX1 != m.mapX0 && m.mapY1 != m.mapY0) {
     const float sx = static_cast<float>(m.seenCells) / (m.mapX1 - m.mapX0), sy = static_cast<float>(m.seenCells) / (m.mapY1 - m.mapY0);
+    const bool dark = w.sight.dome.On();  // [rsurv1]
     for (int y = 0; y < height; ++y) {
       const int cz = static_cast<int>((static_cast<float>(y) + 0.5f - m.mapY0) * sy);
       if (cz < 0 || cz >= m.seenCells) continue;
@@ -2548,7 +2549,16 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
       uint32_t* out = &m.mapPixels[static_cast<size_t>(y) * static_cast<size_t>(width)];
       for (int x = 0; x < width; ++x) {
         const int cx = static_cast<int>((static_cast<float>(x) + 0.5f - m.mapX0) * sx);
-        if (cx < 0 || cx >= m.seenCells || (row[cx] & kSightNow)) continue;
+        if (cx < 0 || cx >= m.seenCells) continue;
+        if (dark) {  // [rsurv1] (Reforged Survival: the dome's area as it is, outside it black except what is seen now, and that dimmed)
+          const float dx = (static_cast<float>(x) + 0.5f - m.mapX0) / (m.mapX1 - m.mapX0) * static_cast<float>(w.map.width) - w.sight.dome.x;
+          const float dz = (static_cast<float>(y) + 0.5f - m.mapY0) / (m.mapY1 - m.mapY0) * static_cast<float>(w.map.height) - w.sight.dome.z;
+          if (dx * dx + dz * dz <= w.sight.dome.radius * w.sight.dome.radius) continue;
+          const uint32_t q = out[x];
+          out[x] = (row[cx] & kSightNow) ? (q & 0xff000000u) | (((q >> 1) & 0x007f7f7fu) + ((q >> 4) & 0x000f0f0fu)) : (q & 0xff000000u);
+          continue;
+        }
+        if (row[cx] & kSightNow) continue;
         const uint32_t p = out[x];
         if (!(row[cx] & kSightEver) && w.unexplored) out[x] = (p & 0xff000000u) | ((p >> 4) & 0x000f0f0fu);  // never seen: next to none of it
         else if (row[cx] & (kSightRadar | kSightSonar)) out[x] = (p & 0xff000000u) | ((p & 0x00ffffffu) - ((p >> 3) & 0x001f1f1fu));

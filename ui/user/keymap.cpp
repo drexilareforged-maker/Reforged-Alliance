@@ -327,6 +327,7 @@ const std::vector<const char*>& ConsoleNames() {
         "remaster_ocean_glitter", "remaster_shore_soak", "remaster_shield_bend", "remaster_unit_glow", "remaster_sharpen",
         "remaster_shield_opacity",  // ([shieldlook])
         "remaster_pause_icon_size", "remaster_unfinished_dim", "remaster_drone_display", "remaster_shot_marks",  // ([ui8])
+        "remaster_dome",  // ([rsurv1] Reforged Survival's dark world)
         "remaster_gateway", "remaster_ghost_look", "remaster_guide", "remaster_cloak_look", "remaster_stealth_veil",
         "remaster_sea_sparkle", "remaster_unit_detail", "remaster_cloud_layout", "remaster_storm_clouds", "remaster_night_sky",
         "remaster_menu_background", "remaster_menu_sound", "remaster_haze_mist", "remaster_warpin_colours",
@@ -1869,6 +1870,18 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
         else if (key == "REMASTER_SHOT_MARKS") looks.shotMarkSize = std::max(1.0f, std::min(3.0f, v));
         else looks.droneMode = std::max(0, std::min(2, static_cast<int>(v + 0.5f)));
       }
+      return;
+    }
+    if (key == "REMASTER_DOME") {  // ([rsurv1] "x z radius light ring next"; see user_state.h)
+      float x = 0, z = 0, r = 0, light = 0.55f, next = 0, height = 0;
+      int ring = 0;
+      const int got = std::sscanf(value.c_str(), "%f %f %f %f %d %f %f", &x, &z, &r, &light, &ring, &next, &height);
+      looks.domeHeight = got >= 7 ? height : 0.0f;
+      looks.domeX = x, looks.domeZ = z;
+      looks.domeRadius = got >= 3 && r > 0 ? r : 0.0f;
+      looks.domeLight = got >= 4 ? std::max(0.0f, std::min(1.0f, light)) : 0.55f;
+      looks.domeRing = got >= 5 ? std::max(0, std::min(39, ring)) : 0;
+      looks.domeNext = got >= 6 && next > 0 ? next : 0.0f;
       return;
     }
     if (key == "REMASTER_HAZE_MIST") {  // (Haze & Mist: 0 clear air, 1 as made, up to 2; the bare name keeps it)

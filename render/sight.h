@@ -46,6 +46,19 @@ class SightShade {
   // on, as before: at the farthest zoom a paler frame of land lay round the dimmed map.
   bool holdOutside = true;
 
+  // [rsurv1] (ours, 2026-12-20, Reforged Survival) The dark world: with `radius` above 0 the picture outside the circle (x, z, radius,
+  // world units) is black except where a unit sees right now (no memory: a place seen earlier goes black again, not grey), and
+  // what is seen there keeps only `outsideLight` of its light; inside the circle all is lit. `ring`: 0 no ring on the ground, 1 a
+  // glowing ring at the circle's edge, 2 the same red and pulsing (the dome is closing); `next` > 0: a dashed outline of a bigger
+  // circle (the next dome). Set each frame from the console (remaster_dome: WorldLooks); radius 0: the original's fog.
+  struct Dome {
+    float x = 0, z = 0, radius = 0, outsideLight = 0.55f, next = 0, height = 0;  // height: the bubble's equator
+    int ring = 0;
+    bool On() const { return radius > 0; }
+  } dome;
+  // The ring and the outline: added to the picture (after the fog pass), once a frame, as the other passes of sight.
+  void DrawDomeRing(const View& view, const Camera& camera, gfx::Texture sceneDepth, float mapWidth, float mapHeight, gfx::Texture heights, float heightUnit);
+
   float darkness = 0.5f;  // how much of the light an unseen place keeps
   // How much a place never seen keeps: the same, when the game's map is known from the start
   // (the game's option FogOfWar "explored", the usual); next to nothing when it is not ("unexplored").
@@ -63,7 +76,7 @@ class SightShade {
     return grid_[static_cast<size_t>(v * static_cast<float>(cells_)) * static_cast<size_t>(cells_) + static_cast<size_t>(u * static_cast<float>(cells_))];
   }
   gfx::Device* device_;
-  gfx::Pipeline pipeline_, boundary_;
+  gfx::Pipeline pipeline_, boundary_, ring_;
   gfx::Texture texture_;
   std::vector<uint8_t> pixels_, grid_;
   int cells_ = 0;

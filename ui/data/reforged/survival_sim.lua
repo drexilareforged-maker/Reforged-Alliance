@@ -101,9 +101,16 @@ end
 -- whether this game asked for Survival at all (a Reforged skirmish)
 function Asked()
     local o = ScenarioInfo and ScenarioInfo.Options
-    if type(o) ~= 'table' or o.ReforgedSurvival ~= 'on' or o.ReforgedMode == 'vanilla' then return false end
+    if type(o) ~= 'table' or (o.ReforgedSurvival ~= 'on' and o.ReforgedRSurvival ~= 'on') or o.ReforgedMode == 'vanilla' then return false end
     if ScenarioInfo.campaignInfo or ScenarioInfo.type == 'campaign' then return false end
     return true
+end
+
+-- [rsurv1] Reforged Survival (the lobby's option ReforgedRSurvival, /moho64ui/reforged/rsurv_mode.lua) is played on this file's
+-- machinery: the wave army, the squads, the units. Off: nothing here changes.
+function RsOn()
+    local o = ScenarioInfo and ScenarioInfo.Options
+    return type(o) == 'table' and o.ReforgedRSurvival == 'on' and Asked()
 end
 
 -- Roles[armyName] = 'player' | 'survival' | 'civilian'; Roles.humans, Roles.survival (count)
@@ -414,6 +421,27 @@ local function MakeBays(S, waterPoints)
 end
 
 -- the entry points ("gates"); S.gates = the land ones in use, S.waterGates = the water ones, S.allGates = every one
+-- [rsurv1] eight places on a ring round (px, pz), clockwise from the north, on dry land (the ring is made smaller until a place is dry)
+local function RingMarks(x0, z0, x1, z1, px, pz)
+    local list = {}
+    local ring = math.min(x1 - x0, z1 - z0) * 0.5 - 20
+    for i = 1, 8 do
+        local a = (i - 1) * 0.785398
+        local r = ring
+        local x, z = px + math.sin(a) * r, pz - math.cos(a) * r
+        local tries = 0
+        while not GoodGround(x, z) and tries < 30 do
+            r = r - 8
+            x, z = px + math.sin(a) * r, pz - math.cos(a) * r
+            tries = tries + 1
+        end
+        if x > x0 + 6 and x < x1 - 6 and z > z0 + 6 and z < z1 - 6 then
+            table.insert(list, { n = i, x = x, z = z, name = 'RS_RING_' .. i })
+        end
+    end
+    return list
+end
+
 local function MakeGates(S)
     local x0, z0, x1, z1 = PlayableRect()
     local cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
@@ -437,7 +465,9 @@ local function MakeGates(S)
 
     -- the map's own gates, when it has them
     local landList, waterList = {}, {}
-    local marks = NumberedMarkers('SURVIVAL_GATE_')
+    local marks = NumberedMarkers(S.rs and 'RS_SPAWN_' or 'SURVIVAL_GATE_')
+    if S.rs and not marks[1] then marks = NumberedMarkers('SURVIVAL_GATE_') end
+    if S.rs and not marks[1] then marks = RingMarks(x0, z0, x1, z1, px, pz) end   -- [rsurv1] (no markers: eight places on a ring)
     if marks[1] then
         S.markerGates = true
         for _, m in marks do
@@ -557,11 +587,13 @@ local Cost = Units.Cost
 
 -- the budget of wave w (before nests and the adaptive factor)
 local function WaveBudget(S, w)
+    if S.rsBudget then return S.rsBudget(w) * S.playerMul * Tuning.BudgetMul end   -- [rsurv1]
     local g = 1 + 0.2 * (w - 1) + 0.01 * (w - 1) * (w - 1)
     return Tuning.BaseBudget * g * S.diff.budget * S.playerMul * Tuning.BudgetMul
 end
 
 local function IsBoss(S, w)
+    if S.rsBoss then return S.rsBoss(w) > 0 end   -- [rsurv1]
     if S.total > 0 and w == S.total then return true end
     return w >= 10 and math.mod(w, 10) == 0
 end
@@ -651,6 +683,12 @@ local function PlanBoss(S, w, i)
     end
     local kind = kinds[1]
     if table.getn(kinds) > 1 and Random(1, 4) == 1 then kind = kinds[Random(2, table.getn(kinds))] end
+    if S.rsBossKind then   -- [rsurv1] (the mode says which: round 15's second boss flies)
+        local want = S.rsBossKind(w, i)
+        if want then
+            for _, k in kinds do if k == want then kind = want end end
+        end
+    end
     local scale = 1 + 0.03 * (w - 1)
     local specs = {}
     if kind == 'land' then
@@ -716,7 +754,8 @@ local function PlanWave(S, w)
         airShare = 1
         if S.navalOK and w >= 3 then navyShare = math.min(0.6, 0.15 * (w - 2)); airShare = 1 - navyShare end
     else
-        if w >= 3 then airShare = math.min(0.3, 0.04 * (w - 2)) end
+        local airFrom = S.airFrom or 3   -- [rsurv1]
+        if w >= airFrom then airShare = math.min(0.3, 0.04 * (w - airFrom + 1)) end
         if S.navalOK and w >= 3 then navyShare = math.min(0.3, 0.05 * (w - 1)) end
     end
     local landShare = 1 - airShare - navyShare
@@ -753,6 +792,9 @@ local function PlanWave(S, w)
         S.carry.navy = math.min(left3, 6000)
         for _, s in a do table.insert(plan.squads, s) end
     end
+    if S.rsExtra then   -- [rsurv1] (squads the wave table adds: scouts, raiders)
+        for _, sp in S.rsExtra(w) do table.insert(plan.squads, sp) end
+    end
     plan.nest = {}
     for i, n in S.nests do
         if n.alive then
@@ -768,7 +810,7 @@ local function PlanWave(S, w)
     end
     plan.bossSquads = {}
     if plan.boss then
-        local count = math.min(5, 1 + math.floor((w - 1) / 8))
+        local count = S.rsBoss and S.rsBoss(w) or math.min(5, 1 + math.floor((w - 1) / 8))
         plan.bosses = count
         for i = 1, count do
             for _, s in PlanBoss(S, w, i) do
@@ -888,8 +930,8 @@ local function SpecUnits(spec)
     return n
 end
 
-local function SpawnWave(S, w)
-    local plan = PlanWave(S, w)
+local function SpawnWave(S, w, planned)
+    local plan = planned or PlanWave(S, w)
     local alive, queued = S.alive, table.getn(S.pending)
     if alive + queued >= Tuning.Cap then
         S.held = math.min(S.held + plan.budget, plan.budget * 3)
@@ -1140,6 +1182,7 @@ local function Prune(S)
 end
 
 local function Publish(S)
+    if S.rs then S.events = {}; return end   -- [rsurv1] (Reforged Survival has its own panel: rsurv_mode.lua)
     local seconds = 0
     if S.nextTick then seconds = math.max(0, math.ceil((S.nextTick - GetGameTick()) / 10)) end
     local state = 'wait'
@@ -1256,6 +1299,12 @@ local function CanReach(S, x, z)
     return nil
 end
 
+-- [rsurv1] what the mode's own file (rsurv_mode.lua) uses of this one
+function Api()
+    return { SpawnWave = SpawnWave, PlanWave = PlanWave, PlayerStat = PlayerStat, Adapt = Adapt, IsBoss = IsBoss, Alive = Alive, Note = Note, Event = Event, Clamp = Clamp, Land = Land,
+             Ground = function(x, z) return { x, GetTerrainHeight(x, z), z } end }
+end
+
 -- Called after the game's own BeginSession (our hook of /lua/simInit.lua)
 function Begin()
     if not Asked() then return end
@@ -1267,6 +1316,7 @@ function Begin()
     end
     local o = ScenarioInfo.Options
     local diffKey = Difficulties[o.ReforgedSurvivalDifficulty] and o.ReforgedSurvivalDifficulty or 'normal'
+    if RsOn() then diffKey = (o.ReforgedRSurvivalMode == 'easy' or o.ReforgedRSurvivalMode == 'hard') and o.ReforgedRSurvivalMode or 'normal' end   -- [rsurv1]
     local S = {
         difficulty = diffKey, diff = Difficulties[diffKey],
         first = Number(o.ReforgedSurvivalFirstWave, 180, 1, 7200),
@@ -1282,7 +1332,12 @@ function Begin()
         pockets = {}, pocketsMade = {}, pocketCount = 0, pocketsCleared = 0, launches = 0,
         hasRealTargets = false,
     }
-    if o.ReforgedSurvivalWaves == 'endless' then S.total = 0
+    if RsOn() then
+        S.rs = true   -- [rsurv1]
+        S.nestsOn = false
+        S.adaptive = false
+        S.total = 0
+    elseif o.ReforgedSurvivalWaves == 'endless' then S.total = 0
     else S.total = math.floor(Number(o.ReforgedSurvivalWaves, 20, 1, 1000)) end
     local roles = RolesOf()
     for i = 1, table.getn(ArmyBrains) do
@@ -1332,7 +1387,12 @@ function Begin()
     Note(string.format("gates: %d of %d edge places on dry land, %d used, far enough from the starts (%d units), %s%s; water: %d gates, %d bays%s; %d pocket markers",
         S.edgeGood, S.edgeCandidates, table.getn(S.gates), math.floor(S.safeDistance or 0), S.probe or "no probe", S.airOnly and "; AIRCRAFT ONLY" or "",
         table.getn(S.waterGates), table.getn(S.bays), S.navalOK and " (navy comes)" or "", table.getn(S.pocketMarkers)))
-    ForkThread(function() Main(S) end)
+    if S.rs then
+        Tuning.PerTick = 400   -- [rsurv1] (a wave is made at once)
+        ForkThread(function() import('/moho64ui/reforged/rsurv_mode.lua').Main(S, Api()) end)   -- (no pcall: it waits)
+    else
+        ForkThread(function() Main(S) end)
+    end
     ForkThread(function() Manage(S) end)
 end
 
@@ -1346,6 +1406,7 @@ local function Finish(S, win)
     Note(string.format("ended: %s at tick %d, waves survived %d of %s, %d wave units made, %d destroyed, nests destroyed %d of %d, boss units %d, recycled %d (stuck) + %d (arrived, nothing in reach), targets given up %d, pockets %d cleared of %d, launches %d, artillery step-backs %d, experimental fall-backs %d, focus bursts %d, adaptive %.2f",
         win and "victory" or "defeat", GetGameTick(), S.survived, S.total > 0 and tostring(S.total) or "endless", S.spawned, S.killed,
         S.nestsDestroyed, S.nestsTotal, S.bosses, S.recycled, S.recycledArrived or 0, S.gaveUp, S.pocketsCleared, table.getn(S.pockets), S.launches, S.kites, S.fallbacks, S.focus, S.adapt))
+    if S.rs then pcall(function() import('/moho64ui/reforged/rsurv_mode.lua').Ended(S, seconds) end) end   -- [rsurv1]
     Event(S, { k = 'end', win = win, survived = S.survived, n = S.total, killed = S.killed, nestsDestroyed = S.nestsDestroyed,
         nestsTotal = S.nestsTotal, seconds = seconds, pockets = table.getn(S.pockets), pocketsCleared = S.pocketsCleared })
     Publish(S)
@@ -1364,6 +1425,8 @@ function CheckVictory(scenarioInfo)
         check = categories.STRUCTURE + categories.ENGINEER - categories.WALL
     elseif victory == 'eradication' then
         check = categories.ALLUNITS - categories.WALL
+    elseif RsOn() then
+        check = categories.COMMAND   -- [rsurv1] (Reforged Survival: the commander's death always loses)
     else
         return   -- (no victory conditions: the waves play on)
     end

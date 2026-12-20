@@ -7143,6 +7143,12 @@ void World::Render() {
     // (the same over the picture the temporal upscaler's reactive mask compares with: the fog of war stands still)
     if (temporalNow_ && post.BeginKept()) sight.Draw(view, camera, post.Depth(), static_cast<float>(map.width), static_cast<float>(map.height));
   }
+  if (haveMap_ && sight.On() && sightShown && sight.dome.On() && (sight.dome.ring > 0 || sight.dome.next > 0)) {  // [rsurv1] the dome's ring and the next dome's outline
+    post.BeginColorOnly();
+    sight.DrawDomeRing(view, camera, post.Depth(), static_cast<float>(map.width), static_cast<float>(map.height), terrain.HeightTexture(), terrain.HeightUnit());
+    if (temporalNow_ && post.BeginKept())
+      sight.DrawDomeRing(view, camera, post.Depth(), static_cast<float>(map.width), static_cast<float>(map.height), terrain.HeightTexture(), terrain.HeightUnit());
+  }
   if (haveMap_ && playable[2] > playable[0]) {  // what lies beyond the part of the map that can be played now
     post.BeginColorOnly();
     sight.DrawBoundary(view, camera, post.Depth(), playable, static_cast<float>(map.width), static_cast<float>(map.height), look == Look::Modern && worldBeyond);

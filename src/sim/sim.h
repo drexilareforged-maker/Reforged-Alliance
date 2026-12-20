@@ -331,6 +331,15 @@ class Sim {
   // (0, 0, width, height); the scripts' SetPlayableRect changes it (STIMap::SetPlayableMapRect 0x577df0). A campaign
   // operation keeps the player inside part of the map; skirmish maps leave it whole.
   int playableRect[4] = {0, 0, 0, 0};
+  // [rsurv1] (ours, 2026-12-20, Reforged Survival; Reforged games only, the scripts' SetDomeLimit(x, z, radius)) While the radius is above 0 an
+  // order whose place lies outside the circle is cut to its edge (a point of a move, patrol, attack, teleport, unload, ferry) or refused
+  // (everything else: a build, a reclaim of something out there). 0: no limit, the original's rule (and every game that is not the mode).
+  float domeLimit[3] = {0, 0, 0};
+  bool OutsideDome(float x, float z) const {
+    if (!(domeLimit[2] > 0)) return false;
+    const float dx = x - domeLimit[0], dz = z - domeLimit[1];
+    return dx * dx + dz * dz > domeLimit[2] * domeLimit[2];
+  }
   // STIMap::IsWithin 0x62ca60: (x, z) with a margin m inside the playable rect (none of x0 > x - m, z0 > z - m,
   // x + m > x1, z + m > z1, compared as floats), or with wholeMap inside the map itself (x - m and z - m not below 0,
   // x + m < width, z + m < height: strictly).

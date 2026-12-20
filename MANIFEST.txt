@@ -126,7 +126,7 @@ b655b26bf0df158e763f516aefc82faae81bdaa9213585a406bfa2be77515e01         837  th
 9527e2f3157da76e8e7f51dc681d9ce84acd9edd0849c9506625a82ac392da77         903  ui/tests/units_pr20.lua
 8a1a7dcce19c54a45ed7d77011855b61195d59f4ad55f434e62ce61a4befabb1         915  data/fixes-stock/rules/54-novax-crash.lua
 75e05f731089bc5aa06659bcb970ef80852b4b4dfe00ee287d4cf28eaaf47adc         919  render/framegen_check.h
-769c2db18036c903eed3e1816523ac9f96c6fe285b62ae9ada165558043ecb50         930  EXCLUDED.md
+73241da035e9edb3c3e9136f907e99da49d7712a32b5f7fd41eef425eea6407f         930  EXCLUDED.md
 d57f21406c04bd6df2fa2f49739f4c7b112fac09fe82ae42851c3bac44c018cb         931  tools/compare_rules_log.py
 5f3eaada112a85592db3d3231c481f450d05a2b3755db774bddfad7b977e928b         943  ui/tests/upgrade_chain_sim.lua
 3d8e924edf7c60262a2375cb606a5360af3b17eb0c65fd5787fa1bc3a98e0f5a         945  third_party/tracy/client/TracyCallstack.h
@@ -140,6 +140,7 @@ c5418b6d1c5f802caba4874e09e88e6fcfd28c627e74e32a6491b666c0fc9759         965  da
 b5113ee040521690fecda79e1e00d078166d2ec2632153a8ee498f3bcbf40886         984  ui/third_party/SDL3/include/SDL3/SDL_copying.h
 f7139218295820ba7b66ce645ba7d0540f8a65243d880ce67af7521a96cf1c95         988  tests/two_copies_tostring.txt
 845efc77857d485d91fb3e0b884aaa929368c717ae8186b66fe1ed2495753243        1002  third_party/zlib/LICENSE.txt
+e7bc19808a7c801e5e343ec52b98f8171ce3f1fcff2859747c09bc4562e2d323        1005  data/fixes-stock/reforged-hook/rsurv/lua/sim/Unit.lua
 675c6e27d6cf578615f03af79dd216edead3e30eabbf54d455715abcee89d933        1009  data/fixes-stock/reforged-hook/units-subspeed/units/xss0201/xss0201_script.lua
 4e74b87b8e6e3da0ed4e3b178fcd18c8cc8edfe56f8ebf7d9320eaf679b1fd66        1017  ui/tests/ai_chat_sim.lua
 fcb3cbd28fcf142421b3ecf20b567a3bd01f4be608a67f2c5b3169ffd6480de6        1019  src/core/zip.h
@@ -149,6 +150,7 @@ f2f914282bf323c8bf8560e2e5b1687d275f186917feeca68df4986fbbfc5596        1028  da
 e7424716a882189b1188e0a26296ee08bd625b133fd8f10dc196b5379671ad8f        1031  third_party/lua/lvm.h
 977088f1277cec221c265f131133077392f4b8e06167057fa4fe76337dcf91cf        1033  ui/tests/maps/lobby_test/lobby_test_scenario.lua
 a34b46eb011e3852807bb891b723dfffb0148b035275e481ac7c5834a010cfb5        1044  data/fixes-stock/reforged-hook/weapons-dot/lua/sim/weapon.lua
+feaeb08d3185115b163cbf5ad37924fbbfc3a558e2a7518661d5f9b963588102        1046  data/fixes-stock/reforged-hook/rsurv/lua/SimCallbacks.lua
 cc77850a177b15a3e781788521280f664c9d81c4d649f3694e627e8d728c9a5e        1046  data/fixes-stock/rules/64-prop-health.lua
 02aeba97baaa946f9d55b0d91887c9237f4050f42ae746fd3191f548c4d821ec        1047  ui/tests/factory_queue_sim.lua
 3390a24a11aa5f87f6a1c826950b6b89624d0cb8592757276cc31ae7161a47d7        1048  data/fixes-stock/rules/57-quick-decay.lua
@@ -288,6 +290,7 @@ ce79dd0427fa1ffead8005a1f10ca313a4a69e856aa58cb811e980b5165d3ee4        1601  ui
 11ba888ac1822b203566fa6f90bab8c8ab0e15eb3c181879936d5b280c9129b4        1612  ui/tests/nuke_sim.lua
 27ab6b51e57f7e263a6e953d9c8984cd26e69d2f7606bde81e4b3048acf30732        1618  third_party/tracy/LICENSE
 30a87206634bf3675326eecf52674dbca585d0f81e9c83a096206998fd9d4ff3        1620  tests/dialect_test.cpp
+eaea11f6d19487c37e1bda3c16a832e7818636f4d5fa4401eca4d40720b4c153        1624  ui/tests/rsurv_mm_run.lua
 1b64db2232316f786ca7fde8a6a7c232a5f78d26b72a609cd883da78ee72a675        1625  data/fixes-stock/reforged-hook/campaign/lua/SimObjectives.lua
 e9008a9941f55a58d7aa978b0e0917a4b110c77c41610a2a12d032a3d3aa8d31        1625  data/fixes-stock/reforged-hook/give/lua/sim/ScriptTask.lua
 6a9db339d14169473380908237799d49833165c7d20b155dab48a4b9ab5caddb        1625  ui/tests/engine5_capture_sim.lua
@@ -454,6 +457,7 @@ c4b9773afe6a6e2bb49e5effd9ab8d15b9cea60286df6932ab7fbe9375edd6f0        2445  th
 f01dec32040e1b4c8b229542468493d7ed0ff0bf25df28d3988324c753853ad6        2449  render/jobs.cpp
 95dd5be2ab022fda10dc5f7d6e47d791297e3f330152eb4a70a6dde33d9005ad        2450  ui/tests/reforged_keys_pr66.lua
 a51fa80f20a93196d995415d4b5512881f8ee1d7ddf66fd709b025407748b0f4        2451  render/jobs.h
+004dcb71768da168369fca1459e1b6ba23a150f0b87d62a2a7a0943ee90f702b        2460  ui/tests/rsurv_look_run.lua
 8152843a165429a9ca76e2afa2c489c55589b3d5d1da99f85d04123af93dd630        2467  ui/data/stock/hook/lua/ui/dialogs/createunit.lua
 9f12260eca5cb21ae599f32c61e771adc1c08ced177a1f0ba520937ddb623356        2481  ui/tests/net_game_replay.lua
 287231c871d64166748ccfb49dfe9a18c695493236fbab0e287874add4edb950        2484  ui/tests/briefing.lua
@@ -516,6 +520,7 @@ a4e08d09090471eb789135b6e501c2b2f1fb066b4a702a1eee9e90fcc0cc0f1c        2755  ui
 b9d5e77746541c656d064a388e431557d0656f1cf304a168a795fa3ecab6c8f2        2782  render/display_models.h
 508ee3fc803e35636bfa31e51be74a51929c75055f949f4244b3e021e888a0f1        2787  ui/tests/wishes2_destroy_keys.lua
 0f79f3bd43064890d80d3524baf9954cd76aa10ef1346d943238f98fadc504be        2789  render/cpu_times.h
+5673f89bc45a8582ff5dea6e25270dae5e8a939eaf459a70702e75b39800d3dc        2791  ui/tests/rsurv_plain_run.lua
 45395c029607c7dce9582aeebf4dfc2fa2c68d451957c269db2ed66bb1069c7f        2811  ui/tests/score_screen_click_pr54.lua
 d0068a91f699ed002f64c4beaf279fe22324d3c4b32ae53297d900f98a6375b2        2813  render/snow_ground.h
 6a9002e5a1c4e3d14a3a3d6e763f761044877c7a489cceb435072bb8735c440a        2814  ui/tests/resumed_by_replay_ui3.lua
@@ -562,6 +567,7 @@ fd64da9367da44b80b99076b3a2aba279fc89d8249b784ca67d0f7fad0a567f3        3050  th
 a4b7049f6d1544fe786a5c82b4ea1660614160362cd010e3e22a1b34c7ad9bc7        3050  ui/net/socket.h
 2837d5785f5d1d8209145eef5329b39f13aefcec9f964c50694079efc42917a2        3063  render/frame_stats.h
 f3d4fb828e41acde4231b2e84a82598c1b0478cfec9eeb246cc29c77ef7dd60c        3065  render/third_party/fsr3/ffx_frameinterpolation_disocclusion_mask_pass.hlsl
+65a8cf938c99257ab7d7cec1cd431eb9545874134c65f5a932f8b77296d7a6d2        3065  ui/tests/rsurv_quit_run.lua
 3d5be83c9d7ec601af52708788a8fc991c529a2e29fe4e340dc4b840a7154bc4        3072  render/third_party/fsr3/ffx_fsr3upscaler_luma_pyramid_pass.hlsl
 e00bf7287ee283792222295f216fb1d98cbaacb01883413507797e2e81018fb1        3076  data/fixes-stock/reforged-hook/unit-modes/units/urs0201/urs0201_script.lua
 ed7092596d671020b940b3a26ad7589262d599f80b149f3adabc939a7d4fa537        3091  tests/transport_reverse_load.txt
@@ -757,7 +763,6 @@ a2805e1b679309fcb6c98b5c2b8f7710f04b90fe08f15ec489189f6eb4c6f0ee        4411  ui
 0303731c552a3a3c76699da87c7a8de68c477348932c0657fe6f19cfd460c72b        4485  ui/tests/panels_stock.lua
 6735e880d62608b9a6c331789f278f8f59f75800afbd64a1bf16170c2e82acc7        4505  third_party/tracy/common/TracyStackFrames.cpp
 b23d65baeeb9aaae8d7a0c4527ccf58a063bd8a5f3f55b448b75368f9cc8272c        4506  ui/tests/fixes_move_sim.lua
-05d39cf9d0e47f1dab69b5fe250f64dba8d7c06f2735f5870be2883d09719039        4508  render/sight.h
 909dbec3fbd0d231186596dd7b2d0ff453b7dd745f78c9505b71b10455c92c73        4522  ui/sound/xact.h
 9da171084d714f6cb7c2e87fc5779c3223f498ec32ab42ba7ddca99124924ae8        4522  ui/tests/reforged_q3_intel_sim.lua
 a65538f0a78a6fc5477c41a0ef359c8b57eacf03c2998d48cac48dd7645bd6f8        4524  ui/third_party/SDL3/include/SDL3/SDL_locale.h
@@ -794,7 +799,7 @@ ee9d3465ae60e10db35360f19d0be85535ee0464385581af80acccdd1972d444        4746  th
 c8588b4d130742bd896fe6a87776def6e8da41d46a2a13d9aac7abc662d9f09e        4783  ui/tests/reforged_distribute_vanilla.lua
 2644c891f1a62e952a5b6340b2cc1b8ae2f2ede1b836ec4c136e88e12c2e1e89        4801  ui/tests/rules1_shield_assist_sim.lua
 619d47c4b924f8b20d74d249a9f151c1714522a4ff5f1c307a75cb790b4720fe        4813  ui/tests/reforged_queueorders_click.lua
-bb7b9a4ae3b47c67215425df1e82fc2542742430fd54c66ba64e09ba9547621b        4832  README.md
+3cdb78e570751493c7762b3e026c117e9c9ab6ed20f7ea18a4949b9a2e645840        4832  README.md
 682d01efa7444b5d402da86653e574ba9737648ef8c6561eec5549f26bc0d001        4835  ui/tests/zoom_pop.lua
 17b8919c511f41caeb5c3aef611bfadb5363b202617f25de168a9bcc7e2ad631        4837  docs/ui-window.md
 bb6a091fd928dcc20848592ac61c8b099fe432bf850c6ec04aae87ed04a65aac        4845  ui/tests/reforged_queueorders_split.lua
@@ -886,11 +891,13 @@ bcfe6ce240afa60ad7bfd262786632b37462b3709a561c8ef6b791b30962f9c4        5579  da
 4417cd258aba663298125081a4e0b583131a8c92bfadae65133106fe8ccd16ba        5583  src/sim/economy.h
 ab0b732319761b2c0b42952159bf78a7dafeb9fd007d25d3f2ef1b1ef54c43d2        5593  ui/tests/reforged_q3_silos_sim.lua
 f0f4868484cd82e615bf6ab78a782f056c268e2b3bc2c42b3523bf508497c9f6        5618  render/display_models.cpp
+99b6784c417e5ab33ac64f362f3bc6a635e81c9a1b4d05af18f30a0a964a236a        5619  ui/tests/rsurv_spike_run.lua
 69067eb78de7b95b60beb4a4aa774403750f38b0f12a3f2186b05bd3d5da265c        5629  data/fixes-stock/reforged-hook/weapons-beams/lua/sim/CollisionBeam.lua
 6846ea386e45945f78a784ffd63a411e56daa59643ec07b15f16371c33b6fee2        5630  render/photo.h
 30cf7deb9534d1e8c36029e93a913e9687dd9ab353bb381b36db206747e4a3fd        5634  ui/tests/ui8vis_spread_ring.lua
 8d788f86a7648b3d17fdd1982ab6cb9c2d37bb0fb3332356ba7267f07b25a867        5635  ui/data/reforged/selecttab.lua
 526a7f6648d66e49725e6ff54852d362f12dc5a3d59a5b2c952eb58cd87a455e        5637  docs/render-photo-look.md
+b4bbe1d8d4949c1555b247388411eed3b57653bd437d21170a370e6b912c5ef2        5639  render/sight.h
 ce7ec40fcdc0adc78467f6aeedddf066078a2047888249b0216f5bc7585d664b        5640  data/fixes-stock/reforged-hook/balance/lua/sim/weapon.lua
 c51e391cc456acb645669e93194744a3783916511cb13f193d27ef0a0f35a0cf        5648  render/bp_reader.cpp
 3dc0a780cf2a750de232c0bd81b42451a40d4e61d207d9a111c3a030d79b4ffd        5690  render/tracks.cpp
@@ -1120,6 +1127,7 @@ c8c27317483aa2198b8e771d82a7bc659a7b30865f7c2b52f5e6da010916124a        8246  re
 5ea8e165c74073f008e6d46f35d149b82f06926867f4432acf86317eab862ea3        8255  ui/tests/ownkeys.lua
 596f3d250916fdf0fd382bede5e659358db0134ed4959640523bda931fe678f9        8260  ui/data/reforged/queuedrag.lua
 b79d12404cf762cdd91456f9aaee006caff6999a6c876d036efc0ff9a8f0cbef        8271  docs/architecture.md
+7fd005da56a1f0a0e78620908dc72217ba392cb6c897bacdd0778994766102d8        8275  ui/tests/rsurv_mode_sim.lua
 501dd0dc19235b4b2d136e5888ff683d6b4aa0654256dc9a37ccb9d1ab0ca7da        8282  ui/data/stock/hook/lua/ui/game/avatars.lua
 30cf6dacd1a7ce079c4c2e53df32f85ecdf1f4056fce08089abc26208bb32055        8289  ui/third_party/SDL3/include/SDL3/SDL_pen.h
 bfac56a07b2eb8fef65e06e23a33291f57eefc26b21c97398cabf9ebe3183579        8291  third_party/mimalloc/src/prim/wasi/prim.c
@@ -1132,6 +1140,7 @@ d349b7e296bd7de690328df1f5d923b3e04a0875cfc5b00e506e02cc9eed7a64        8322  ui
 5a3c9909c9a49289fe93fa4e6acb1f84834e55ac76fb9d971172384f6ead1235        8322  ui/tests/leftover3_locru_ui.lua
 8201d2c960deca669da4e0239f1c4cfe453c5fec4f224e54844ddf924fe96f93        8340  src/sim/session.h
 6360874c3c4ae12d34c886fefb51154ed083555f7d79910a10a728de6c2658f5        8342  render/order_lines.cpp
+b2d1f25e2ab8467e963eeae6729eccfe5a2c9de00a7b73b536bfca07ea0a696e        8362  ui/tests/rsurv_mode_run.lua
 3764862b5d158dc42ed69e0de8a9e38c698ee5d7a6394d0271be91298f69d952        8396  src/core/log.cpp
 3a9a7b43ccde9ea30b1fb29f6ff8a2765c6c0942589df8a7fc34b70bab34b969        8400  render/original_shield.h
 7f5feb136c113ac843ad6083ea26f827b5b0cec3bb7bdcde2f0261f6bd0165c8        8403  render/rock_hits.cpp
@@ -1208,6 +1217,7 @@ ffef9b0f1d9712d45c75b15284d303061eba2fdddc6f5c70a1b5c7b9bcf4b9ce        9362  ui
 76bc4e6e4c080bb55e3ccf1292f44c931f28cfc925713822f18cb4b85be98b87        9383  ui/tests/templates.lua
 33864a77586274c0e1658c4a9e0b27d1191c12d848cbdbc719ab72ad6c8ecf54        9386  ui/user/console_names.inc
 266bb1db08a3f1072e4880d615faceab8a492bbe93e0312e9431febb071d4c6d        9395  third_party/tracy/libbacktrace/backtrace.hpp
+d05aa412e1171226264093eae0d468e6ae9f1ff78d3657b1d2386d4df1f239b7        9399  ui/tests/rsurv_spike_sim.lua
 b2e587c5f301bf7f5cb1ca0e9cccb109eb270ef8532dbecd7ef02f3d17e17f18        9417  ui/tests/camera.lua
 941ee9eb8a4119fd8aac6169bb976f225808f46660e2e3c270a8805f8dd62918        9423  docs/render-vulkan.md
 b9e88e4cfb76bf166e59bcb5df21021e3fc7dc582b37f2647f13dd27340ed9e0        9445  ui/tests/replay_play.lua
@@ -1216,6 +1226,7 @@ b9e88e4cfb76bf166e59bcb5df21021e3fc7dc582b37f2647f13dd27340ed9e0        9445  ui
 7b496f9718a3784d5902cab080fd061912a18999ca02c4d69bfdfb3528e6d6ac        9465  ui/maui/scrollbar.cpp
 69c7d21737ff16affe10fe27053b762debe535f304a451832dc20beadfe56301        9467  render/third_party/fsr3/ffx_fsr3upscaler_shading_change_pyramid.h
 277ac1085cbd32e8e11a5c00ea6a7d027c806b86a308ba231c4bf721469314d5        9471  ui/tests/trails_sweep.lua
+8c0bcf4df18284b1280b67b1b7335091e4f6a561592680bb040463c9202864d9        9480  ui/data/reforged/rsurv_sim.lua
 7828e11b045c31b0fe319644b27a19d6061a6ca77b360842466b0ff2d837c518        9484  ui/tests/net_stats.lua
 c097b707363f1155efd09def6e4d778334f24f662858e7873dc5e0a8aaf13bbe        9527  src/core/trace.cpp
 4f934fac13f89227ac0d7b21608d16522eb43ae571aaa6f2924c3e87e55e5286        9572  data/fixes-stock/reforged-hook/novax/units/xeb2402/xeb2402_script.lua
@@ -1281,7 +1292,6 @@ bf1a41f442a123b22d33b58218e4aab6a3a8747caf3e163f212c6d779606224c       10688  ui
 1d6c089348f26eca310e5230c20c6f3a05e3d70d750c2b568ec8fbacd2665088       10783  render/scmap.cpp
 2d4a0734457227ba741cff839ae5c7db8904c187c468e00ac3ecb31db81c6ba3       10786  ui/tests/share_u3_sim.lua
 71f884a055aa5d2709f5b681c056c59d38e3cd4b7560b35b14d4b20f523ff254       10802  ui/data/reforged/taunts.lua
-a8771aca395553c1f87d74c1391966b8d2f73086ef1c00f6f663ed216fa65c26       10804  render/sight.cpp
 89add197fd53ed41adac6d2665be5f57906ae956c241d0ff5eae0fa1c0d792cc       10829  src/sim/entity.h
 4a59ea6ef6a0a8bc71546e4682f3ebb1f52e8cd258932fdf1caef117f7a3bc3f       10830  render/dds.cpp
 3916f4f8609ef2ce2656b6d64bf4b6d52b0041b228bd3bd827c79f6c82e30992       10837  ui/data/stock/hook/lua/ui/dialogs/disconnect.lua
@@ -1318,7 +1328,6 @@ c21101b5b4d2ac25a5cd9bce52ecafa566746ce022078ab90a11e0ffa09f61e6       11559  ui
 91addf0d0d55aa9926aabc9942459fc1fd751521947adb3b50c43b1e8f7e1ef7       11608  ui/app/backdrop.h
 62e747c01f9868232d9873de99d42f0a02e800849bc2f7f905f37c01781813b4       11630  ui/tests/reclaim_labels.lua
 66add3683c79c735d6eb355c775fbc104cbab0613ed293e61d85d094ebf6d908       11723  render/sun_mask.cpp
-67e954035159cbdcb4f817ce6cdf254e6088727cc0e4d9a88ec8be2536d9c745       11725  ui/data/stock/hook/lua/UserSync.lua
 6a0d8344b1c3156c2e44293c7e47e1e8b4f4e1f3397ad05c31035e90e717dcdd       11742  ui/tests/cursor_rings_ui3.lua
 11f9f01bfc795be3a9fe8538b5d51082c97846f98fcdd685266fb2ddb9324e0a       11749  render/post.h
 610abb666c294e93c037b4ecc800d291d73d0ed0bf25810ca2ae4961987525d6       11801  ui/data/menuflight/menu_battle.lua
@@ -1347,6 +1356,7 @@ f088fbcafab14503e65aef8575a048da1e866ed40baf770c0a0ae222360e9118       12238  ui
 2688f8bc98be23d66b32d540e6c5e6e606bcdcc87b9c184641c3e1f89f24c1af       12406  ui/tests/sim_commands.lua
 521b95ea959fc86a9d8d34a35b2c965687c83f17772abf48565b364b0bb3ee23       12429  ui/data/reforged/netstats.lua
 6351b0b419168c98f95d2f131bc2f2208fbe0171ab32085488d25adffe8f6e37       12441  ui/third_party/SDL3/include/SDL3/SDL_clipboard.h
+46804fb4237b9d8a5142e6da20e3bbb24bfc4a15ec6973f6588ab7fdef1fe57e       12442  ui/data/stock/hook/lua/UserSync.lua
 1346c7dd03c39430bcac4e482fb4a33b3e45af76ecfb214cd61b833b036c59ee       12463  render/third_party/fsr3/ffx_fsr3upscaler_prepare_reactivity.h
 780e5d646ecc21e8884e8860be3c1afc0ac4aa165f5aaeca7cbd6238061d4a36       12470  render/third_party/vulkan/include/vulkan/vulkan_fuchsia.h
 663322cd3fdcdaf72f63591819976b862409d2082622ec395264345ecbbcc7fa       12512  ui/tests/reforged_templates.lua
@@ -1492,6 +1502,7 @@ e8f88eaaffc10532c1516371f3111cd3a656c76a6d928c6aa09f30fbeacd8f33       16775  th
 b10986c2c67d9407acd578a9878573bc825098e26fb149b6c01c97d875999beb       16859  render/recover_test.cpp
 807591718a3252e3eb7c28d600f37bd8732c1b2f734e9d2b085dba5e49e7b476       16897  third_party/tracy/tracy/TracyLua.hpp
 ef86d47159770ab0c8376f4bca3032e680c422392344bcaf30cd1bf62a5df6f1       16908  ui/data/reforged/paint.lua
+130f65c9d7bf075077e93d2fb189a02a9af5676ce24aaf7b0dc8844cc50aa2f9       16915  render/sight.cpp
 6c4bc78bd81d4c9da80ad91214042163a6e84f300d9715a42ce95f2d4f81defd       16933  ui/tests/transport.lua
 dfda47cb0dbe67d72a2c7fc97e81ad56c5889cd3bb414b526554159f934bf932       16943  render/surround.h
 9fb64be39216e8945f50596743422a67ca7eca790bcff809ee5d418cd598af27       16952  third_party/mimalloc/include/mimalloc/atomic.h
@@ -1575,6 +1586,7 @@ e0f55f51146a00b535cdfd1265fa149156673a0c149994de4af0cbabb9805d0b       19875  do
 2b08c7dd0e9f8ab57640510c1e6bb0a1cabee74cba782cacc3ee6a19a189c67d       19875  src/sim/session.cpp
 d5b6c540636096968bbe408722665fa5e5b340f0dbbfe10fd0236693b4d46beb       19898  ui/tests/ui8cmd_radar.lua
 6024f6a9629fec4441519a7d80f7250d65232892a758799c878bc6c174a5ab9c       19934  ui/tests/net_game_join.lua
+ac9ff8765ac8452b9e90794f0c216d461b3ca5d9f5c64afaef4b0782af3000ad       19965  ui/data/reforged/rsurv.lua
 6a31ac68583a0df0d308bfe15f02a4824060b0775dbf13453e9f047d5bb5c737       20050  ui/user/world_meshes.cpp
 6284759c4a4c92750a61158af8c891b74cb7200a0931dd11faaf3e4d40004620       20095  third_party/tracy/common/tracy_lz4hc.hpp
 19405eb59c29e5a4eb69afdcf3c38bd678fcf5660a529ec0b8015a82ba602d91       20162  ui/third_party/SDL3/include/SDL3/SDL_endian.h
@@ -1611,9 +1623,9 @@ f66f24869b582b8afdf5813ccdf669144638827ddea7fe206856ed5c6a356bb5       21573  th
 dde8c3501935b29be069a571a8950efa7a4d637b3f249fec90a07ff23b40d87d       21637  third_party/mimalloc/src/free.c
 e36d7840a75f1281cc54929effbfb530b876ef8d9f4d0660e77a768ed4577a2f       21819  ui/data/lua/sc64_direct.lua
 77c1b070f6e7328aef84d919b5f0f9ff992cb718028e12ecde3d2901e007491e       21918  ui/tests/photomode.lua
-c202f434767cdce9b10cc0706ebf13719969fe1cabc8ba58a1091ff81a245cf5       21950  ui/data/reforged/survival_units.lua
 6845fbc543ced316bfdca1a6285d71f5a0e8694c99ad223c588c6da691d8e29d       21951  render/photo.cpp
 d70d43ce6f82a4b592ab87730d4279452c05a598cc331a821d0f863f14608da1       21957  src/core/vfs.cpp
+d2547bad57cdfae7b3653a960261a0d006b87043a3a22b013de813e9ef989af2       21966  ui/data/reforged/survival_units.lua
 47cd8fad988f94215f4584a0a6699826f53711dfb7000122430a39556d01545d       21970  render/photo_look.cpp
 735e699c95e7de1f833f984624a4a28b50ab64f887a77ba865a3064f9d94b596       21990  ui/maui/control.h
 3fb917dca33c3aa6cafeb1944b785fda176ffd8a0a122440a6228808a8afbcd2       22037  ui/tests/dualhead.lua
@@ -1644,7 +1656,6 @@ acec5e4c8cbcfe8dc371adb63ad986ff3521685bca9b683ac4cc18ed13b1e840       23450  ui
 b5f2b2d88729338cb0c1e95398f112bccbb343fcf960e2dae080e3695be1be76       23725  ui/third_party/SDL3/include/SDL3/SDL_thread.h
 f1c2fc7f1808b30b54cfa21d8c043a08772585fce8b0a6276d675f602ef2003b       23868  src/script/threads.cpp
 f39f15cdbbf9c2e374edf98eb11f1a645c40ebb92ff9c63fe696ce640bafcfed       24259  docs/parallelism.md
-9775f177e1f8912d60d48a1947a0c848079601e2c4fedd877d16aedc1f61cde0       24260  ui/data/stock/hook/lua/ui/lobby/lobbyOptions.lua
 706fa418be1204c847209e17b959b50339740852c1a1a0366a413d5312bb06c6       24512  ui/tests/net_game_host.lua
 d9e3ce2a4e82fd6c886abc6b384aa5354b4697162e4f5926e7a7432e4f9923ca       24536  ui/tests/toggles.lua
 8e6c1a449488344a3c7e4d54d929b4f66f8e7c165aaa93aa76f0ffd76ccb1c6d       24558  ui/user/user_state.cpp
@@ -1699,6 +1710,7 @@ ccff9b22f7051b864d46d1d11a8efd0a0b8dd96d0cb2b94515e61df579deaf60       28487  re
 3fecc3f7e319be8ddd372b9dd1b241440cf31586a0654f4cfbef33b95911ba70       28584  third_party/tracy/common/TracyQueue.hpp
 b369d7822a7a18228551d598c590057d1a5e6aa0a11705f189b8c3ad1db1a524       28607  ui/tests/survival_test_sim.lua
 4544285468a0ff3987d24e7a5f8d5c084c8508b2b605a71e2d2704d6c8fa5ed9       28672  render/gfx_latency.h
+c865b63c21e582d2a6f0a6f5cc7dfd77a7a6df02018fcf2c5e417428f8afdba4       28852  ui/data/stock/hook/lua/ui/lobby/lobbyOptions.lua
 f6d392289dbaac4bd5e95d7818f4b43407409e94c85742b26e3872b49365b0b9       28979  ui/net/beat_exchange_net.cpp
 6b1f50cba4530024d633de54dc33a7dfbffa5a8d7c7e4dd8caccef455a1a2509       29121  ui/app/window_sdl.cpp
 7cc346c802a77d0741e8d6d221fe463a3b66480de78f5475d8a4bc0e5948ada6       29191  render/unit_wear.h
@@ -1715,6 +1727,7 @@ b67f22877524477b3eb729ca1d045597be398f4ce7c900d3b3079066310c2509       30845  sr
 d722a44892461f4cbfd93ac1bd5521307dcc6820a8fcd86bdb2d79f9211dc3ae       31032  ui/data/lua/retest.lua
 3b1302051dfe42d23c06fa672ec11f90a2de23e31f6536c09a9e2ad136159563       31069  ui/tests/reforged_leftovers.lua
 93cfc8da259ed6dbf90e16a757edad431ab19d274ddc27cd5089c06c752ce633       31100  data/fixes-stock/reforged-hook/formations/lua/formations.lua
+2725204b7551c0af8a95f87b3fa7b6186e446f7016fa496335c080e0d082795d       31146  ui/data/reforged/rsurv_mode.lua
 afc40971f3bde7edbe60dc4ce5a0a756988192b328a23e8d34c305796b3d1caa       31174  ui/data/lua/palette.lua
 d346d4b0a85fe72ea52119fbabce1761c9f0031b883812bc0fe3039b48d5481e       31223  ui/data/stock/hook/lua/ui/game/orders.lua
 8fd16f0a7714d51c89c2eb37eb98ec15e8a4dc57ba343e7b7398b19144039fda       31605  third_party/zlib/crc32.c
@@ -1768,7 +1781,7 @@ f1b3032e9f3357f3f61d3eb59a0bde302d5264befc0725d86514a7745b1ec35e       38735  da
 4ba43c2a0cd58350492a3ad55258423d5aa16e073127f99523074c82000e771f       39176  docs/ui-options-layout.md
 d77fc984bdd2338c8ecc4d409a32c2cf883f1e40d6de2a9901933c4506758118       39313  src/sim/ai_brain.cpp
 99d09919ac67d9065f4e0bdf8eabe55a79e06a260534505bebd70914be1f20a1       39446  ui/data/reforged/reclaimlabels.lua
-b5f2d0bb9574277784bb6df68996788ec2c29ce4a9005bc370b30c051fd4f80d       39506  ui/data/stock/hook/lua/ui/lobby/lobby.lua
+206b5a208b39c94edd2cc3ed5a9e72ae60a7d9b0d9bab9af8be7ecc9d5dc1466       39686  ui/data/stock/hook/lua/ui/lobby/lobby.lua
 c118878ce244f11a393ce69947e87046a80ec3401bd7674748c3c4003955ba8a       39734  docs/ui-dualscreen.md
 300eae1b6e5750bf1bfc4a187d102547c8b5f795712cf238b5acff073ef6b090       40133  ui/tests/lobby.lua
 e2e4c021d4701b4214e7029075124017e23a18448ffc92ccdf1d87caa4b1338c       40165  src/sim/sim_snapshot.cpp
@@ -1841,7 +1854,6 @@ dec4dbc9a99ddde8e50c6634bcd6cb7dbb8cb62e0663a735a8871313231cf078       58742  do
 a29348c6738fb3da8aea02e727a318ade7620e5dee7c309cd84c181c2766aa88       59407  src/sim/ai_build.cpp
 93beab034992a9ff3392dfbfb461862fca22301ea5eb9f7d96c2dc37457fb487       59643  ui/third_party/SDL3/include/SDL3/SDL_gamepad.h
 a4c17ec0b7bd9ddd631cad62cb38bae7d3e1f2b9522914a816a5e86433691ade       59712  ui/third_party/SDL3/include/SDL3/SDL_pixels.h
-7eef79b823b2b3584470a38175514f7db0e8f71499f8667e159c85c0b8cf930c       60043  ui/data/reforged/survival_sim.lua
 93c3922362ea7fc99cbcc698ca30c98de4f8c246d1fbb0b09e015ddef38ce3a5       60310  render/third_party/fsr1/ffx_fsr1.h
 7a08255b6f0f831152347c85b44459c2d17a25f71ef3dc6719fd71d6b548c531       60788  ui/data/reforged/eco/power.lua
 103b04deb3eabfd5940ac458db2e96a96ac6029323170b2efc0496c727c3caf7       61452  render/energy_shields.cpp
@@ -1849,6 +1861,7 @@ c14a6bcb12f40284412b54c584bc86d424e5231fc579211008bcda547c3d5d05       61821  re
 cb944b6924860f418079a56f0377e6cbd998ba5022f3fa7018c42051bc7c607a       61851  render/stream_water.cpp
 2a18140ce29bc69c66bb1312d3e42773b5d807377085645d321dbf0b8cc23375       62171  ui/data/reforged/eco/siege.lua
 3cfd0c3a38869d88177adc1824f9e09ff25b7d238db727aefb1d8a63e9afba7a       63018  render/lighting.h
+4fe9b89524acc4ca62e32cee68d824881aac6af2d7add8ff097f6095b1db6814       63379  ui/data/reforged/survival_sim.lua
 0338d9ed350c288bcb857c152f28fa286b68d748895ccfd9fac8ac64a8505471       64134  third_party/lua/lgcinc.c
 a6d6318587f3e967fbe025e3368b32b5fb0be15955dfa1dac5b39f8120e86b3c       65069  third_party/mimalloc/src/segment.c
 2b65de4df5a406b7b7d224f1f2137001484ee3dd6547e81ad3c0e59294eef153       65449  docs/benchmarks.md
@@ -1877,8 +1890,8 @@ c7151612e2e5269c822e072352d293ba6b40dc53721117a1e5cc79e9e6053125       75040  re
 d9a81d3771d3e2f6438b92bb4b82ae9e0a565619cd844183cfcfde821c7307af       78538  render/particles.cpp
 150bbaffac894b3a1ffbc533780f08113dc98fdccf030261ae60f8ee57ad703d       79731  src/sim/intel.cpp
 59cb5dde7a441d0b208c52f12f73a949dd747ce6b053f31b356cb64cef20e6dc       80730  ui/third_party/SDL3/include/SDL3/SDL_oldnames.h
-d67417717137339cb09feac7dca54641e86f3771d0b1323b4732456d024c8fc4       81287  src/sim/sim.h
 3b956337350f94c34987750f785587ef33d9c89ceaebb7c2afb189c956360cbe       81731  third_party/zlib/deflate.c
+1e3b00339c2f78a66d39eda5296cab3e5a87c0bb0ad77586d7170427bc3e6ca1       81957  src/sim/sim.h
 1d858d4e911448a14fc47a79dc77c8d1f16812658800fd6b7b2aa3429f7b5e39       83443  render/world_picture.h
 c84d455834520dd204c7f7b8f8e6ee406873d3f3c71595a4eba4bcee5925cb55       86010  render/decals.cpp
 2c372c63978ebdd665f69ccf93b9ee09d2a04923db20ae636fdcf4dcc463c876       86156  src/ai/unit_index.cpp
@@ -1894,15 +1907,15 @@ c9163af18dcb50c71b6df96cb49ca8dc25c2143d310e796caf37f917cbc8f5c2      105292  re
 2c2ab81344d9f07b8b2177bd22ab6bcb503ef0e4f81530c43871e8eabab8cfe6      109071  ui/data/reforged/eco/factories.lua
 3a003b1a5b8ee53bb307349076a5e120026cedc57b19a0f4b475867ff1fb05a0      109190  src/sim/entities.cpp
 6c98186f11c1944dc339908059e8b25afc6afcf5d6a31988587c8f38f900d448      110094  render/water.cpp
-5e36baef4006f22d73099fbb39ed7b2eba6190b1bc2cf1b326a9c3db13e2865e      113368  ui/user/user_state.h
 0e010e8ee986bea9cec7c394e0e2c2f22274e4677a9a680e1d3cb7c03710bc08      113400  third_party/tracy/common/tracy_lz4.cpp
+ed8bef3bca66d87d6016585a9686a55b83b22da6fab8e538a1e9aa06f17a2ca1      114040  ui/user/user_state.h
 ff1231a6402da33c0d94961f7be3352dde04c74e63637f0e77e3530f5a2ed821      116970  render/models.cpp
 eebcf9694cdc08fb7e17126c6bdfb7ca9465462a1ff1ea7b0299c7320a4f7c0e      118988  src/app/main.cpp
 f913faddf569839de2915b702d04aec569edf21e140a8a78647c66f755605ca9      119813  src/sim/motion.cpp
 647de5e2eb359f4b5d5d9f7266c10001804342b651ccc32e6e2e600852205203      123846  third_party/tracy/libbacktrace/dwarf.cpp
 8b4089b344dad75821dd54bc091ea4a05957c2ef6221fcb49f6674ed8ef109cf      124776  render/grass.cpp
-dbbeb779fbe4e0b4b4fff6de82a2e58dd9293c007275a6a737485e9f490c6893      125195  ui/user/keymap.cpp
 1290f6a1ac2de40ea6c62fad53a7538ac2d0d04f9deae504e8b295835f1aa4d1      125882  third_party/tracy/client/tracy_rpmalloc.cpp
+aa6531bb7099ca41c71b2072c0648d26c164a6e2650647e7c8667db3cc18c0a1      125947  ui/user/keymap.cpp
 110376ab20590a303ea8430d2311d0a4f9dc18f8b59f0c5e520c4dcd624901bb      128038  ui/third_party/SDL3/include/SDL3/SDL_render.h
 9b66fa041bc2ac2b98844a30de933be3e76d3f7dbfea7619671f9feda2d3ea58      129823  src/sim/air.cpp
 f6ccb76a63b5a336dad21a2e52af2bf208c00e5237062030e4454705639efed9      135846  ui/app/main.cpp
@@ -1919,7 +1932,7 @@ d47a37c21db9dab22cadb985245d5f5b775930710a072954b5be930cf0b39a57      170827  ui
 0b72b789a04b6c185eac3e56c26284ee98b22387ee8e39639734899dcf3528d2      174904  data/art/units/uel0401/uel0401_lod1_albedo.dds
 f60e2722fcd13989523b9164d776ab382b3692791767f3bf8bb19967f763f3fb      181915  render/third_party/fsr1/ffx_a.h
 126b7407f5a81448a8888e435dee49a1c1c9808e6c3f4eb93a91778066b8c3e5      182900  ui/third_party/SDL3/include/SDL3/SDL_gpu.h
-bd67b540fbffd599089acb75f259d12ce8280ad44222b8b128fdbbdac2f71274      186825  render/world_picture.cpp
+4c2fb24d4c15335d8c9442a193419086301056e4da0ef637eeb1e2768cf55121      187613  render/world_picture.cpp
 6d021aee3e715888df47299a8bebcfd210948fae4cff40ba6fcf999f0eb29e69      193775  render/terrain.cpp
 6256a9d2faa909cddc6762929f35b77450b18d2b82e24c0f1efcd26c98438220      194334  render/mesh_renderer.cpp
 3627e723f7ce50bafacadbdaa2c417d5308f96d37a5a5f41f87abef11ffb327b      198292  third_party/tracy/client/TracyProfiler.cpp
@@ -1930,11 +1943,11 @@ e0d5fca5b28872c2bb67daed0d4c3ad38d349a5a790b85193f02b917f941ce35      205971  ui
 ae243a22ec220f1120b7586fa1089ffb5ddd1283cbef4f2a2d43d8a6df436d0c      210746  ui/data/reforged/command.lua
 5dadc35bc0340c6381eae3a959700d36ff1dfdd2668cd9643df3b90c83cb9a77      210974  ui/data/reforged/locru.lua
 36e9131828e06e5df27004f80d2c5e97535455317d0e4a3be5b405d90c808a43      225006  src/sim/transport.cpp
-765902b11df8f5fe318724192d228eaef73e44b7ac7fd0e84c5c62d96e582ea6      225702  src/sim/commands.cpp
 2d732a9abedab08047ea3fcccdfa24e89855b2cf9f336dc20356604fa80694a2      226490  docs/render-answers.md
+0cde83db5105ea9f083d94b1f0514bf3745a6e590b2924e347d10d2944635c7a      227477  src/sim/commands.cpp
 7eb9ac991dce85f387aaa41e750900c0daecb805fefdb9f248caa3b613f1c6e1      242840  render/fsr1_source.cpp
 a5de2ba0ff7a8136c7d553b8f37538cf5c1dde1317f277bc2a9e67cab8b70a32      253718  docs/render-lighting.md
-e2a22a4e1be3caad9179922e76c3cfe1a29330327058ea84b8482cc688afdbc4      256910  src/sim/sim.cpp
+6a3f682b6546f99a6176489d093dc970633d16a22c85e6df2b888e85c39ef2ef      257562  src/sim/sim.cpp
 9ce17fcaa92460c00bba8da232fc4a9af79dc2f7f1bfd2194f8d960c3442b2dd      258227  docs/engine-answers.md
 aa14ed8f8317336118682bf777ce89fa9d1d2eb5933be2f67356c6221cefce7b      260722  ui/data/reforged/eco/plan_data10.lua
 50d69c9d8bf3737335aa9319b6c1e53134fc71695e49571dd78b3772739872a7      261585  ui/REQUESTS.md
@@ -1947,7 +1960,7 @@ a295499b897bb174d93813c07472bcee7aff524a7e4c44126032f9b8d4c68933      269576  do
 a5c6424496944fc1928037bcf551f15ba9a61e8bfe2356d838136689208de446      289068  docs/images/showcase/31_scenery_rain.jpg
 90a36a10593a4da7183f633858ca4cd3a0aaff5d3a427bebf6fae284ff7e457a      299028  docs/images/showcase/25_factory_building.jpg
 df76b5b9e343a47aa6572715afefea75e4661126e6dfd8c60714a65ac0dd4dc8      302707  render/gfx_vulkan.cpp
-3597f01a5389f12e8fba6d6157f02b45fa69c8757f300c57bc068521d827684e      315312  CHANGES-Reforged.md
+cb3e57519b2525dc2af1dd766d5b26af2916c0cedbb5e5ba687a6876e9f37a79      317067  CHANGES-Reforged.md
 a5d01b4031e1b9479aa50d6f5c8eaad6dd920b80cb2aa48f7afdfb423c482e77      322645  docs/images/showcase/28_scenery_dusk_bay.jpg
 23edabfb1fcb653a546bf0cb3f62c3584df5b4f7201708936ce4f9536a85c5d9      333065  docs/images/showcase/18_battle_beach_day.jpg
 84bfae2422a3998f5846a705ac821129377dcd7f38b91a14f620f470ef305c4e      334090  src/sim/combat.cpp
@@ -1957,7 +1970,7 @@ df9c84d3f0bc72f16acdf6dd26cc8bb6658eafe2b20b47366e0324a8729c3fd3      343954  ui
 fcee451500e359c2f5cccaab4d778336093fc7aa9b2383a1a19ccc25ef5c6cf0      356661  docs/images/showcase/22_storm_battle.jpg
 047e81809566c6701c7280cfc48d708c63ef486087709558c33a5bb539865e10      358851  docs/images/showcase/21_titans_beams.jpg
 b3414dbca3785cef1c1f5eb858669a738c49b1f90a7a82dd732daeb29b3db288      366545  ui/user/user_units.cpp
-6de259eaf67baaec747e1bed811b8b4cccec38033060b9bb08fa0d8a8826edbf      380485  ui/app/game_session.cpp
+eb19f1d570a7a64cf4e7d7379ecabdbe962e79af5429cb16474777e8d9aab8be      380786  ui/app/game_session.cpp
 e14c26324a1d0853730714e926c795853dbfbbdb84610c87bf7c9e8d60f41b4e      392096  docs/images/showcase/29_scenery_coast.jpg
 2ceb10139a9cd175b338478685273bdd628468a35f0ec786a8aeb5cc99f60f0f      414901  render/main.cpp
 06d8e10cd926c9ae06fc4edc157229e1630a1867b50a24d8d6303752bd0e2b15      415602  render/fsr3_source.cpp
@@ -1966,7 +1979,7 @@ e14c26324a1d0853730714e926c795853dbfbbdb84610c87bf7c9e8d60f41b4e      392096  do
 cbf8be0656cd2fc4792f678d2b5f11e10cd7b99e15616c5e090302c7d4dcec9f      453481  docs/images/showcase/23_snow_battle.jpg
 81c0ec7e81451c05dc1dacf4b9108100df8f5d32944fd9fc94ca034985d24441      459410  render/fsr3_framegen_source.cpp
 e60f8e2793c8ce7ea42e9cfd6e140e37585db20e87194dfd5ef761f3944f6743      464292  docs/images/showcase/17_battle_bridge_ocean.jpg
-017bfa38ef9e72b26403fcbb479e62b64887e8a2d3a43986ea6c0cdd6056dfe3      467631  render/world.cpp
+00c88bf4e410e9ce06f0cf8bb3dec4b679f922bf4c9f7fd48d439cf38f55dc35      468200  render/world.cpp
 02126c444905c34606b72ec310896c0fee16a1a30645c12438bbb3815d7aac2d      489983  docs/images/showcase/19_ships_sunset.jpg
 546e121a1db3b9799c78a70f7ce21b694dc286011657bab276817bb8e1d23da3      561399  ui/data/reforged/ai.lua
 9a2223575183ac2ee8a247f20bf3ac066e8bd0140369556bdbdffc777435749e      591749  third_party/zlib/crc32.h
