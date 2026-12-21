@@ -112,3 +112,24 @@ Tooltips['reforged_menu_scenario'] = {
     title = 'Scenario',
     description = 'Opens a window with the map, the objective, the players and the game options of this game.',
 }
+
+-- (2026-12-20) the LOUD AI's lobby entry (lua/ui/lobby/aitypes.lua; the game options of its strength and adaptive settings
+-- are in lobbyOptions.lua). English, and Russian when the game's language is Russian. The credit is the LOUD project's ask.
+do
+    local l = ''
+    pcall(function() l = string.lower(tostring(rawget(_G, '__language') or '')) end)
+    local ru = (l == 'ru' or string.sub(l, 1, 3) == 'ru-' or string.sub(l, 1, 3) == 'ru_')
+    if ru then
+        Tooltips['aitype_loud'] = {
+            title = 'ИИ: LOUD',
+            description = 'ИИ проекта LOUD для Reforged: строит несколько баз, ведёт сильную экономику и атакует волнами. Силу и приспособление ИИ задают настройки игры «Сила ИИ LOUD» и «Подстройка ИИ LOUD». Работает только в играх Reforged и на картах с маркерами путей; на других картах играет ИИ Reforged. Опция «Без раша» игры работает и для него. LOUD AI by Sprouto and the LOUD team.',
+        }
+    else
+        Tooltips['aitype_loud'] = {
+            title = 'AI: LOUD',
+            description = 'The LOUD project\'s AI, for Reforged: it builds several bases, keeps a strong economy and attacks in waves. Its strength and how it adapts are the game options "LOUD AI Strength" and "LOUD AI Adaptive". Reforged games only, and only on maps with path markers; on other maps the Reforged AI plays instead. The game\'s No Rush option works for it as well. LOUD AI by Sprouto and the LOUD team.',
+        }
+    end
+    Tooltips['Lobby_Loud_Mult'] = { title = ru and 'Сила ИИ LOUD' or 'LOUD AI Strength', description = ru and 'Во сколько раз ИИ LOUD быстрее строит и добывает. Выше 1 — это уже читерство ИИ. LOUD AI by Sprouto and the LOUD team.' or 'How much faster the LOUD AI builds and gathers. Above 1 the AI cheats. LOUD AI by Sprouto and the LOUD team.' }
+    Tooltips['Lobby_Loud_Adaptive'] = { title = ru and 'Подстройка ИИ LOUD' or 'LOUD AI Adaptive', description = ru and 'Как ИИ LOUD меняет свои бонусы по ходу игры: по соотношению сил, по времени или и так и так.' or 'How the LOUD AI changes its bonus as the game goes on: by how the armies compare, by time, or both.' }
+end

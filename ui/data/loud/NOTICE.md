@@ -1,0 +1,25 @@
+# Notice: the LOUD AI in this folder
+
+This folder (`ui/data/loud`, mounted by the game as `/moho64ui/loud/`) holds the **LOUD AI**: the skirmish AI of the
+LOUD project, used and changed for Reforged with the written permission of the LOUD developer (2026-12-20).
+**Credit: LOUD AI by Sprouto and the LOUD team.** The full list of LOUD's contributors is in [CREDITS](CREDITS).
+
+**Licence.** This folder is **not** under the MIT licence that covers the rest of this repository. It stays LOUD's work,
+used under that permission; ask the LOUD project before using it anywhere else. Nothing in it is sold, and no price,
+supporter perk or paid tier is tied to it.
+
+**Our own files** in this folder are under the MIT licence (see the repository's LICENSE): `adaptive.lua`, `audit.lua`,
+`basetemplates.lua`, `brain.lua`, `buff.lua`, `core.lua`, `enhancedlobby.lua`, `extrasai.lua`, `game.lua`,
+`registry.lua`, `setup.lua`, `unithooks.lua`, `utilities.lua`, `ai/aiarchetype-managerloader.lua`,
+`ai/platoontemplates/structureplatoontemplates.lua`, `ai/sorianutilities.lua`, `editor/miscbuildconditions.lua` and
+`sim/builder.lua`.
+
+**What was changed from LOUD's files.** Import paths point into this folder; LOUD's builder tables and constructors,
+and its cheat buffs, have names of their own (`Loud...`) so that they cannot collide with the game's; LOUD's
+"*AI DEBUG" messages go through one switch (the game option `LOUDDebug`); the two "adaptive bonus" functions are our own
+(`adaptive.lua`); the few helpers LOUD took from Sorian's AI are written anew (`ai/sorianutilities.lua`); LOUD's
+unit hooks are in `unithooks.lua`. The folder is made by a script from LOUD's own source plus our files.
+
+**The original game.** No file of the original game is in this folder. LOUD's scripts began from the original game's
+skirmish AI scripts and were rewritten; we measured the lines that equal the original's and shipped only files with a low
+share of them. The game's own scripts are read from your own install, as the rest of Reforged does.

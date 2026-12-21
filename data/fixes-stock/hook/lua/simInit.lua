@@ -320,3 +320,18 @@ do
         return slider
     end
 end
+
+-- [loudai2] (2026-12-20) The LOUD AI (ours, adapted from the LOUD project's AI with its developer's permission; the AI is
+-- /moho64ui/loud/). Its brains are made in the armies' set-up (aibrain.lua's hook); what it needs of the whole game
+-- (teams, the mass points, the cheat set-up) is done here, once the game's BeginSession has put the armies and their
+-- alliances in place. Nothing when no army plays the LOUD AI.
+do
+    local BeginSessionBeforeLoud = BeginSession
+    function BeginSession()
+        BeginSessionBeforeLoud()
+        if ScenarioInfo.LoudBrains then
+            local ok, why = pcall(function() import('/moho64ui/loud/setup.lua').Run() end)
+            if not ok then WARN("SupCom 64: the LOUD AI's start-up failed: " .. tostring(why)) end
+        end
+    end
+end

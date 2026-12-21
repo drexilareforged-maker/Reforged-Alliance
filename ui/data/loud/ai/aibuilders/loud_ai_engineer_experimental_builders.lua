@@ -1,0 +1,1495 @@
+--  Loud_AI_Engineer_Experimental_Builders.lua
+
+local UCBC  = '/moho64ui/loud/editor/unitcountbuildconditions.lua'
+local EBC   = '/moho64ui/loud/editor/economybuildconditions.lua'
+local LUTL  = '/moho64ui/loud/loudutilities.lua'
+local BHVR  = '/moho64ui/loud/ai/aibehaviors.lua'
+
+local LessThan20MinutesRemain = function(self, aiBrain)
+
+	if aiBrain.VictoryTime then
+
+		if aiBrain.VictoryTime < ( aiBrain.CycleTime + ( 60 * 20 ) ) then	-- less than 20 minutes left
+
+			return 0, false
+
+		end
+
+	end
+
+	return (self.OldPriority or self.Priority), true
+end
+
+local LessThan30MinutesRemain = function(self, aiBrain)
+
+	if aiBrain.VictoryTime then
+
+		if aiBrain.VictoryTime < ( aiBrain.CycleTime + ( 60 * 30 ) ) then	-- less than 30 minutes left
+
+			return 0, false
+
+		end
+
+	end
+
+	return (self.OldPriority or self.Priority), true
+end
+
+
+-- Land Experimental are built using 4 definitions - to have control over which ones get built - according to resource availability
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer T4 Construction Land', BuildersType = 'EngineerBuilder',
+
+-- This should be used for a light experimental - lowest eco requirements
+    LoudBuilder {BuilderName = 'Land Experimental 1',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+		
+		PriorityFunction = LessThan20MinutesRemain,
+		
+		InstanceCount = 2,
+		
+        BuilderConditions = {
+            
+			{ LUTL, 'GreaterThanEnergyIncome', { 12600 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+           
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2, 75, 1.0125, 1.025 }},
+        },
+		
+        BuilderType = { 'SubCommander' },
+		
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 2,
+
+            Construction = {
+				Radius = 50,
+                NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,
+				
+				Iterations = 1,
+
+                BuildStructures = {'T4LandExperimental1' },
+            }
+        }
+    },
+	
+-- This one builds medium experimentals but has slightly higher eco needs
+    LoudBuilder {BuilderName = 'Land Experimental 2',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+
+		PriorityFunction = LessThan20MinutesRemain,
+		
+		InstanceCount = 2,
+		
+        BuilderConditions = {
+            
+			{ LUTL, 'LandStrengthRatioGreaterThan', { 1 } },
+            
+			{ LUTL, 'GreaterThanEnergyIncome', { 16800 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+            
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2, 75, 1.015, 1.025 }},
+        },
+		
+        BuilderType = { 'SubCommander' },
+		
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 2,
+            Construction = {
+				Radius = 50,
+				NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,
+
+				Iterations = 1,
+
+                BuildStructures = {'T4LandExperimental2'},
+            }
+        }
+    },
+
+-- This one builds heavy experimentals but has the highest eco needs
+	LoudBuilder {BuilderName = 'Land Experimental 3',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+
+		PriorityFunction = LessThan20MinutesRemain,
+		
+		InstanceCount = 2,
+		
+        BuilderConditions = {
+			{ LUTL, 'NoBaseAlert', { 'LocationType' }},
+            
+			{ LUTL, 'LandStrengthRatioGreaterThan', { 1.3 } },
+            
+			{ LUTL, 'GreaterThanEnergyIncome', { 21000 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+            
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2.5, 100, 1.02, 1.03 }},
+        },
+		
+        BuilderType = { 'SubCommander' },
+		
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 4,
+            Construction = {
+				Radius = 50,
+				NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,
+
+				Iterations = 1,
+
+                BuildStructures = {'T4LandExperimental3' },
+            }
+        }
+    },
+	
+-- This one builds the heaviest experiementals of all
+	LoudBuilder {BuilderName = 'Land Experimental 4',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+
+		PriorityFunction = LessThan30MinutesRemain,
+		
+		InstanceCount = 1,
+		
+        BuilderConditions = {
+			{ LUTL, 'NoBaseAlert', { 'LocationType' }},
+            
+			{ LUTL, 'LandStrengthRatioGreaterThan', { 1.5 } },
+            
+			{ LUTL, 'GreaterThanEnergyIncome', { 21000 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+            
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2.75, 120, 1.02, 1.0275 }},
+        },
+		
+        BuilderType = { 'SubCommander' },
+		
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 6,
+            Construction = {
+				Radius = 50,
+				NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,
+
+				Iterations = 1,
+
+                BuildStructures = {'T4LandExperimental4'},
+            }
+        }
+    },
+}
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer T4 Construction Land - Expansions', BuildersType = 'EngineerBuilder',
+
+    LoudBuilder {BuilderName = 'Land Exp 1 Expansion',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+
+		PriorityFunction = LessThan20MinutesRemain,
+		
+		InstanceCount = 2,
+		
+        BuilderConditions = {
+            
+			{ LUTL, 'GreaterThanEnergyIncome', { 12600 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+            
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2, 75, 1.0125, 1.025 }},
+        },
+		
+        BuilderType = { 'SubCommander' },
+		
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 3,
+            Construction = {
+				Radius = 45,
+				NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'ALL',
+				BasePerimeterSelection = true,
+
+				Iterations = 1,
+
+                BuildStructures = {'T4LandExperimental1'},
+
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'Land Exp 2 Expansion',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+
+        Priority = 750,
+
+		PriorityFunction = LessThan20MinutesRemain,
+
+		InstanceCount = 1,
+
+        BuilderConditions = {
+        
+			{ LUTL, 'LandStrengthRatioGreaterThan', { 1.1 } },
+            
+			{ LUTL, 'GreaterThanEnergyIncome', { 16800 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+            
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2, 75, 1.015, 1.025 }},
+        },
+		
+        BuilderType = { 'SubCommander' },
+		
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 3,
+            Construction = {
+				Radius = 45,
+				NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'ALL',
+				BasePerimeterSelection = true,
+
+				Iterations = 1,
+
+                BuildStructures = {'T4LandExperimental2'},
+            }
+        }
+    },
+	
+	LoudBuilder {BuilderName = 'Land Exp 3 Expansion',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+
+        Priority = 750,
+
+		PriorityFunction = LessThan20MinutesRemain,
+
+		InstanceCount = 1,
+
+        BuilderConditions = {
+			{ LUTL, 'NoBaseAlert', { 'LocationType' }},
+            
+			{ LUTL, 'LandStrengthRatioGreaterThan', { 1.3 } },
+            
+			{ LUTL, 'GreaterThanEnergyIncome', { 21000 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+            
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2, 75, 1.015, 1.025 }},
+        },
+		
+        BuilderType = { 'SubCommander' },
+		
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 3,
+            Construction = {
+				Radius = 45,
+				NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'ALL',
+				BasePerimeterSelection = true,
+
+				Iterations = 1,
+
+                BuildStructures = {'T4LandExperimental3'},
+            }
+        }
+    },
+	
+	LoudBuilder {BuilderName = 'Land Exp 4 Expansion',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+
+        Priority = 750,
+
+		PriorityFunction = LessThan30MinutesRemain,
+
+		InstanceCount = 1,
+
+        BuilderConditions = {
+			{ LUTL, 'NoBaseAlert', { 'LocationType' }},
+            
+			{ LUTL, 'LandStrengthRatioGreaterThan', { 1.5 } },
+            
+			{ LUTL, 'GreaterThanEnergyIncome', { 21000 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+            
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2.75, 120, 1.02, 1.0275 }},
+        },
+		
+        BuilderType = { 'SubCommander' },
+		
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 5,
+            Construction = {
+				Radius = 45,
+				NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'ALL',
+				BasePerimeterSelection = true,
+
+				Iterations = 1,
+
+                BuildStructures = {'T4LandExperimental4'},
+            }
+        }
+    },
+}
+
+-- This BuilderGroup is used when a land solution from this base can be found
+-- to the current enemy - otherwise the Air version is used. 
+LoudBuilderGroup {BuilderGroupName = 'Engineer T4 Construction Air - Land Map', BuildersRestriction = 'AIREXPERIMENTALS', BuildersType = 'EngineerBuilder',
+	
+-- Like the land experimentals - we Tier the AirExps in 2 groups 
+-- We also have different priorities on land maps versus water maps - Air Exps more necessary on Water maps and trigger earlier
+    LoudBuilder {BuilderName = 'Air Experimental - Land Map',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+
+        Priority = 750,
+
+		PriorityFunction = LessThan20MinutesRemain,
+
+		InstanceCount = 1,
+
+        BuilderConditions = {
+			{ LUTL, 'NoBaseAlert', { 'LocationType' }},
+            
+            { LUTL, 'BaseInLandMode', { 'LocationType' }},
+            
+			{ LUTL, 'AirStrengthRatioGreaterThan', { 1.8 } },
+			
+			{ LUTL, 'GreaterThanEnergyIncome', { 12600 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+            
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2, 75, 1.0125, 1.025 }},
+        },
+		
+        BuilderType = { 'SubCommander' },
+		
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 3,
+            Construction = {
+				Radius = 50,
+				NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,
+
+				Iterations = 1,
+
+                BuildStructures = { 'T4AirExperimental1' },
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'Air Experimental - Air Transport',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+
+        Priority = 750,
+
+		PriorityFunction = LessThan20MinutesRemain,
+
+		InstanceCount = 1,
+
+        BuilderConditions = {
+			{ LUTL, 'NoBaseAlert', { 'LocationType' }},
+            
+            { LUTL, 'BaseInLandMode', { 'LocationType' }},
+            
+			{ LUTL, 'AirStrengthRatioGreaterThan', { 2 } },
+			
+            { UCBC, 'ArmyNeedsTransports', { true } },
+			
+			{ LUTL, 'GreaterThanEnergyIncome', { 16800 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+            
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2, 75, 1.0125, 1.025 }},
+        },
+		
+        BuilderType = { 'SubCommander' },
+		
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 1,
+            Construction = {
+				Radius = 50,
+				NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,
+
+				Iterations = 1,
+
+                BuildStructures = { 'T4AirExperimentalTransport' },
+            }
+        }
+    },
+    
+    LoudBuilder {BuilderName = 'Air Experimental 2 - Land Map',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+
+        Priority = 750,
+
+		PriorityFunction = LessThan20MinutesRemain,
+
+		InstanceCount = 1,
+
+        BuilderConditions = {
+			{ LUTL, 'NoBaseAlert', { 'LocationType' }},
+            
+            { LUTL, 'BaseInLandMode', { 'LocationType' }},
+            
+			{ LUTL, 'AirStrengthRatioGreaterThan', { 1.8 } },
+			
+			{ LUTL, 'GreaterThanEnergyIncome', { 18900 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+            
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2, 75, 1.0125, 1.025 }},
+        },
+		
+        BuilderType = { 'SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 4,
+            Construction = {
+				Radius = 50,
+				NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,
+
+				Iterations = 1,
+
+                BuildStructures = { 'T4AirExperimental2' },
+            }
+        }
+    },
+}	
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer T4 Construction Air - Water Map', BuildersRestriction = 'AIREXPERIMENTALS', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'Air Experimental 1 - Water Map',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+
+        Priority = 751,
+
+		PriorityFunction = LessThan20MinutesRemain,
+
+		InstanceCount = 2,
+
+        BuilderConditions = {
+			{ LUTL, 'NoBaseAlert', { 'LocationType' }},
+
+			{ LUTL, 'AirStrengthRatioGreaterThan', { 1.8 } },
+            
+			{ LUTL, 'GreaterThanEnergyIncome', { 12600 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+            
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2, 75, 1.0125, 1.025 }},
+        },
+		
+        BuilderType = { 'SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			
+            Construction = {
+				Radius = 50,
+				NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,
+
+				Iterations = 1,
+				
+                BuildStructures = { 'T4AirExperimental1' },
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'Air Experimental 2 - Water Map',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+
+        Priority = 751,
+
+		PriorityFunction = LessThan20MinutesRemain,
+
+		InstanceCount = 2,
+
+        BuilderConditions = {
+			{ LUTL, 'NoBaseAlert', { 'LocationType' }},
+            
+			{ LUTL, 'AirStrengthRatioGreaterThan', { 1.8 } },
+            
+			{ LUTL, 'GreaterThanEnergyIncome', { 16800 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+            
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2, 75, 1.0125, 1.025 }},
+        },
+
+        BuilderType = { 'SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 2,
+            Construction = {
+				Radius = 50,
+				NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,
+
+				Iterations = 1,
+				
+                BuildStructures = { 'T4AirExperimental2' },
+            }
+        }
+    },
+}
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer T4 Construction Air - Land Map - Expansions', BuildersRestriction = 'AIREXPERIMENTALS', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'Air Experimental - Land Map - Expansion',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+
+		PriorityFunction = LessThan20MinutesRemain,
+
+		InstanceCount = 1,
+
+        BuilderConditions = {
+			{ LUTL, 'NoBaseAlert', { 'LocationType' }},
+            
+			{ LUTL, 'AirStrengthRatioGreaterThan', { 1.8 } },
+            
+			{ LUTL, 'GreaterThanEnergyIncome', { 16800 }},
+            
+			{ LUTL, 'UnitsGreaterAtLocation', { 'LocationType', 3, categories.STRUCTURE * categories.SHIELD - categories.ANTIARTILLERY }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+            
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2, 75, 1.0125, 1.025 }},
+        },
+		
+        BuilderType = { 'SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 2,
+            Construction = {
+				Radius = 45,
+				NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'ALL',
+				BasePerimeterSelection = true,
+
+				Iterations = 1,
+
+                BuildStructures = {'T4AirExperimental1' },
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'Air Experimental 2 - Land Map - Expansion',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+
+        Priority = 750,
+
+		PriorityFunction = LessThan20MinutesRemain,
+
+		InstanceCount = 1,
+
+        BuilderConditions = {
+			{ LUTL, 'NoBaseAlert', { 'LocationType' }},
+            
+			{ LUTL, 'AirStrengthRatioGreaterThan', { 1.8 } },
+            
+			{ LUTL, 'GreaterThanEnergyIncome', { 18900 }},
+            
+			{ LUTL, 'UnitsGreaterAtLocation', { 'LocationType', 3, categories.STRUCTURE * categories.SHIELD - categories.ANTIARTILLERY }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+            
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2, 75, 1.0125, 1.025 }},
+        },
+		
+        BuilderType = { 'SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 3,
+            Construction = {
+				Radius = 45,
+				NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'ALL',
+				BasePerimeterSelection = true,
+
+				Iterations = 1,
+
+                BuildStructures = {'T4AirExperimental2'},
+            }
+        }
+    },
+}
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer T4 Construction Air - Water Map - Expansions', BuildersRestriction = 'AIREXPERIMENTALS', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'Air Experimental - Water Map - Expansion',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+
+		PriorityFunction = LessThan20MinutesRemain,
+		
+		InstanceCount = 1,
+		
+        BuilderConditions = {
+			{ LUTL, 'NoBaseAlert', { 'LocationType' }},
+            
+			{ LUTL, 'AirStrengthRatioGreaterThan', { 1.8 } },
+            
+			{ LUTL, 'GreaterThanEnergyIncome', { 16800 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+            
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2, 75, 1.0125, 1.025 }},
+        },
+
+        BuilderType = { 'SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 2,
+            Construction = {
+				Radius = 45,
+				NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'ALL',
+				BasePerimeterSelection = true,
+
+				Iterations = 1,
+
+                BuildStructures = { 'T4AirExperimental1' },
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'Air Experimental 2 - Water Map - Expansion',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+
+		PriorityFunction = LessThan20MinutesRemain,
+		
+        BuilderConditions = {
+			{ LUTL, 'NoBaseAlert', { 'LocationType' }},
+            
+			{ LUTL, 'AirStrengthRatioGreaterThan', { 1.8 } },
+            
+			{ LUTL, 'GreaterThanEnergyIncome', { 16800 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+            
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2, 75, 1.0125, 1.025 }},
+        },
+		
+        BuilderType = { 'SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 3,
+            Construction = {
+				Radius = 45,
+				NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'ALL',
+				BasePerimeterSelection = true,
+
+				Iterations = 1,
+
+                BuildStructures = { 'T4AirExperimental2' },	
+            }
+        }
+    },
+}
+
+
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer T4 Naval Construction', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'Sea Experimental 1',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 740,
+
+		PriorityFunction = LessThan20MinutesRemain,
+		
+		InstanceCount = 1,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .95 } },		
+            
+			{ LUTL, 'NoBaseAlert', { 'LocationType' }},
+
+			{ LUTL, 'PoolLess', { 6, categories.BATTLESHIP }},			
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+			
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2, 75, 1.0125, 1.03 }},
+        },
+		
+        BuilderType = { 'SubCommander' },
+		
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 2,
+            Construction = {
+				Radius = 47,
+				NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'REAR',
+				BasePerimeterSelection = true,
+
+				Iterations = 1,
+				
+                BuildStructures = { 'T4SeaExperimental1' },
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'Sea Experimental 2',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 740,
+
+		PriorityFunction = LessThan20MinutesRemain,
+		
+		InstanceCount = 1,
+		
+        BuilderConditions = {
+			{ LUTL, 'NoBaseAlert', { 'LocationType' }},
+
+            { LUTL, 'UnitCapCheckLess', { .95 } },			
+
+			{ LUTL, 'PoolLess', { 6, categories.BATTLESHIP }},			
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2, 75, 1.0125, 1.025 }},
+        },
+		
+        BuilderType = { 'SubCommander' },
+		
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 3,
+            Construction = {
+				Radius = 47,
+				NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'REAR',
+				BasePerimeterSelection = true,
+
+				Iterations = 1,
+				
+                BuildStructures = { 'T4SeaExperimental2' },
+            }
+        }
+    },
+	
+}
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer T4 Naval Construction - Expansions', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'Sea Experimental 1 Expansion',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 740,
+
+		PriorityFunction = LessThan20MinutesRemain,
+		
+		InstanceCount = 1,
+		
+        BuilderConditions = {
+			{ LUTL, 'NoBaseAlert', { 'LocationType' }},
+            
+            { LUTL, 'UnitCapCheckLess', { .95 } },			
+
+			{ LUTL, 'PoolLess', { 6, categories.BATTLESHIP }},			
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2, 75, 1.0125, 1.025 }},
+			
+        },
+		
+        BuilderType = { 'SubCommander' },
+		
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 2,
+            Construction = {
+				Radius = 36,
+				NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'REAR',
+				BasePerimeterSelection = true,
+
+				Iterations = 1,
+				
+                BuildStructures = { 'T4SeaExperimental1' },
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'Sea Experimental 2 Expansion',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 740,
+
+		PriorityFunction = LessThan20MinutesRemain,
+		
+		InstanceCount = 1,
+		
+        BuilderConditions = {
+			{ LUTL, 'NoBaseAlert', { 'LocationType' }},
+            
+            { LUTL, 'UnitCapCheckLess', { .95 } },
+
+			{ LUTL, 'PoolLess', { 6, categories.BATTLESHIP }},			
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2, 75, 1.0125, 1.025 }},
+        },
+		
+        BuilderType = { 'SubCommander' },
+		
+        BuilderData = {
+		
+			DesiresAssist = true,
+			NumAssistees = 3,
+            Construction = {
+				Radius = 36,
+				NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'REAR',
+				BasePerimeterSelection = true,
+
+				Iterations = 1,
+				
+                BuildStructures = { 'T4SeaExperimental2' },
+            }
+        }
+    },
+	
+}
+
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer T4 Economy Construction', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'Economic Experimental',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 845,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ LUTL, 'NoBaseAlert', { 'LocationType' }},
+            
+			{ LUTL, 'GreaterThanEnergyIncome', { 18900 }},
+			
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1.5, 50, 1.0125, 1.025 }},
+            
+            { UCBC, 'UnitsLessAtLocation', { 'LocationType', 1, categories.EXPERIMENTAL * categories.ECONOMIC }},
+        },
+
+        BuilderType = { 'SubCommander' },		
+
+        BuilderData = {
+		
+			DesiresAssist = true,
+            NumAssistees = 5,
+			
+            Construction = {
+			
+				Radius = 52,
+                NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'REAR',
+				BasePerimeterSelection = 3,
+				
+				Iterations = 1,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'ResourceFacility',
+				
+                BuildStructures = {'T4EconExperimental',
+					
+					'T3ShieldDefense',
+					'T3ShieldDefense',
+					
+					'T4AADefense',
+					'T4AADefense',
+					'T3AADefense',
+					'T3AADefense',
+					
+					'T4GroundDefense',
+					'T4GroundDefense',
+
+					'T3ShieldDefense',
+					'T3ShieldDefense',
+                },
+            }
+        }
+    },
+}
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer T4 Economy Construction - Small Base', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'Economic Experimental - Small Base',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 850,
+		
+		PriorityFunction = LessThan30MinutesRemain,		
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .85 } },
+            
+			{ LUTL, 'NoBaseAlert', { 'LocationType' }},
+            
+			{ LUTL, 'GreaterThanEnergyIncome', { 18900 }},
+			
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1.5, 50, 1.0125, 1.025 }},
+            
+            { UCBC, 'UnitsLessAtLocation', { 'LocationType', 1, categories.EXPERIMENTAL * categories.ECONOMIC }},
+        },
+
+        BuilderType = { 'SubCommander' },		
+
+        BuilderData = {
+		
+			DesiresAssist = true,
+            NumAssistees = 5,
+			
+            Construction = {
+			
+				Radius = 44,
+                NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'REAR',
+				BasePerimeterSelection = 2,
+				
+				Iterations = 1,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'ResourceFacility',
+				
+                BuildStructures = {'T4EconExperimental',
+					
+					'T3ShieldDefense',
+					'T3ShieldDefense',
+					
+					'T4AADefense',
+					'T4AADefense',
+					'T3AADefense',
+					'T3AADefense',
+					
+					'T4GroundDefense',
+					'T4GroundDefense',
+
+					'T3ShieldDefense',
+					'T3ShieldDefense',
+                },
+            }
+        }
+    },
+}
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer T4 Economy Construction - Expansions', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'Economic Experimental - Expansions',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 740,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ LUTL, 'NoBaseAlert', { 'LocationType' }},
+
+			{ LUTL, 'GreaterThanEnergyIncome', { 33600 }},
+
+			{ LUTL, 'FactoryGreaterAtLocation', { 'LocationType', 1, categories.FACTORY - categories.TECH1 }},
+
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1.5, 50, 1.0125, 1.025 }},
+
+			{ UCBC, 'UnitsGreaterAtLocation', { 'LocationType', 3, (categories.STRUCTURE * categories.SHIELD - categories.ANTIARTILLERY) }},
+
+            { UCBC, 'UnitsLessAtLocation', { 'LocationType', 1, categories.EXPERIMENTAL * categories.ECONOMIC }},
+        },
+
+        BuilderType = { 'SubCommander' },		
+
+        BuilderData = {
+		
+			DesiresAssist = true,
+            NumAssistees = 5,
+			
+            Construction = {
+			
+                NearBasePerimeterPoints = true,			
+			
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+
+                BuildStructures = { 'T4EconExperimental' },
+            }
+        }
+    },
+
+}
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer T4 Economy Construction - Naval', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'Economic Experimental Naval',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 740,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ LUTL, 'NoBaseAlert', { 'LocationType' }},
+
+			{ LUTL, 'GreaterThanEnergyIncome', { 33600 }},
+
+			{ LUTL, 'FactoryGreaterAtLocation', { 'LocationType', 1, categories.FACTORY - categories.TECH1 }},			
+
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1.5, 50, 1.0125, 1.025 }},
+
+            { UCBC, 'UnitsLessAtLocation', { 'LocationType', 1, categories.EXPERIMENTAL * categories.ECONOMIC }},
+        },
+
+        BuilderType = { 'SubCommander' },		
+
+        BuilderData = {
+		
+			DesiresAssist = true,
+            NumAssistees = 5,
+			
+            Construction = {
+			
+                NearBasePerimeterPoints = true,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'NavalExpansionBase',
+				
+                BuildStructures = { 'T4EconExperimental' },
+            }
+        }
+    },
+}
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer T4 Economy Defense Construction', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'Economic Experimental Defenses',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 840,
+		
+        BuilderConditions = {
+			{ UCBC, 'BuildingGreaterAtLocation', { 'LocationType', 0, categories.EXPERIMENTAL * categories.ECONOMIC}},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+            
+			{ EBC, 'GreaterThanEconEfficiencyOverTime', { 1.02, 1.025 }},
+        },
+		
+        BuilderType = { 'SubCommander' },
+		
+        BuilderData = {
+		
+			DesiresAssist = true,
+			
+            Construction = {
+			
+				Radius = 52,
+				
+                NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'REAR',
+				BasePerimeterSelection = 3,
+				
+				Iterations = 1,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'ResourceFacility',
+				
+                BuildStructures = {'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					
+					'T2ShieldDefense',
+					'T2ShieldDefense',
+					
+					'T4AADefense',
+					'T3AADefense',
+					
+					'T2ShieldDefense',
+					'T2ShieldDefense',
+					
+					'T4EconExperimental',	-- this is here so that engies will assist the experimental build if it's not done already
+					
+					'T4GroundDefense',
+					'T4GroundDefense',
+					
+					'T4AADefense',
+					'T3AADefense',
+
+					'T3Storage',
+					'T3Storage',
+					'T3Storage',
+					'T3Storage',
+					'T3Storage',
+					'T3Storage',
+					'MassStorage',
+					'MassStorage',
+					'MassStorage',
+					'MassStorage',
+					'MassStorage',
+					'MassStorage',
+					'MassStorage',
+					'MassStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+                },
+            }
+        }
+    },
+}
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer T4 Economy Defense Construction - LOUD IS', BuildersType = 'EngineerBuilder',
+
+    LoudBuilder {BuilderName = 'Economic Experimental Defenses - IS',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 840,
+		
+        BuilderConditions = {
+			{ UCBC, 'BuildingGreaterAtLocation', { 'LocationType', 0, categories.EXPERIMENTAL * categories.ECONOMIC}},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+            
+			{ EBC, 'GreaterThanEconEfficiencyOverTime', { 1.02, 1.025 }}, 
+        },
+		
+        BuilderType = { 'SubCommander' },
+		
+        BuilderData = {
+		
+			DesiresAssist = true,
+			
+            Construction = {
+			
+				Radius = 52,
+				
+                NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'REAR',
+				BasePerimeterSelection = 3,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'ResourceFacility',
+				
+                BuildStructures = {'T3ShieldDefense',
+					'T3ShieldDefense',
+					'T4AADefense',
+					'T4AADefense',
+					'T3AADefense',
+					'T3AADefense',
+					'T3ShieldDefense',
+					'T3ShieldDefense',
+					
+					'T4EconExperimental',	-- this is here so that engies will assist the experimental build if it's not done already or the engy is destroyed while building paragon
+                },
+            }
+        }
+    },
+}
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer T4 Economy Defense Construction - Small Base', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'Economic Experimental Defenses - Small Base',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 850,
+
+        BuilderConditions = {
+			{ UCBC, 'BuildingGreaterAtLocation', { 'LocationType', 0, categories.EXPERIMENTAL * categories.ECONOMIC}},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ EBC, 'GreaterThanEconEfficiencyOverTime', { 1.02, 1.025 }},
+        },
+		
+        BuilderType = { 'SubCommander' },
+		
+        BuilderData = {
+		
+			DesiresAssist = true,
+			
+            Construction = {
+			
+				Radius = 44,
+				
+                NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'REAR',
+				BasePerimeterSelection = 2,
+				
+				Iterations = 1,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'ResourceFacility',
+				
+                BuildStructures = {'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					
+					'T2ShieldDefense',
+					'T2ShieldDefense',
+					
+					'T4AADefense',
+					'T3AADefense',
+					
+					'T2ShieldDefense',
+					'T2ShieldDefense',
+					
+					'T4EconExperimental',	-- this is here so that engies will assist the experimental build if it's not done already
+					
+					'T4GroundDefense',
+					'T4GroundDefense',
+					
+					'T4AADefense',
+					'T3AADefense',
+
+					'T3Storage',
+					'T3Storage',
+					'T3Storage',
+					'T3Storage',
+					'T3Storage',
+					'T3Storage',
+					'MassStorage',
+					'MassStorage',
+					'MassStorage',
+					'MassStorage',
+					'MassStorage',
+					'MassStorage',
+					'MassStorage',
+					'MassStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+                },
+            }
+        }
+    },
+}
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer T4 Economy Defense Construction - LOUD IS - Small Base', BuildersType = 'EngineerBuilder',
+
+    LoudBuilder {BuilderName = 'Economic Experimental Defenses - IS - Small Base',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 850,
+
+        BuilderConditions = {
+			{ UCBC, 'BuildingGreaterAtLocation', { 'LocationType', 0, categories.EXPERIMENTAL * categories.ECONOMIC}},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ EBC, 'GreaterThanEconEfficiencyOverTime', { 1.02, 1.025 }}, 
+        },
+		
+        BuilderType = { 'SubCommander' },
+		
+        BuilderData = {
+		
+			DesiresAssist = true,
+			
+            Construction = {
+			
+				Radius = 44,
+				
+                NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'REAR',
+				BasePerimeterSelection = 2,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'ResourceFacility',
+				
+                BuildStructures = {'T3ShieldDefense',
+					'T3ShieldDefense',
+					'T4AADefense',
+					'T4AADefense',
+					'T3AADefense',
+					'T3AADefense',
+					'T3ShieldDefense',
+					'T3ShieldDefense',
+					
+					'T4EconExperimental',	-- this is here so that engies will assist the experimental build if it's not done already or the engy is destroyed while building paragon
+                },
+            }
+        }
+    },
+}

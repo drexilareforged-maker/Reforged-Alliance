@@ -103,3 +103,24 @@ do
         },
     }
 end
+
+-- [loudai2] (2026-12-20) The LOUD AI's commander enhances while it fights, and may be destroyed in the middle of it: the
+-- game's OnDestroy of the task then set the destroyed unit's state ("SetUnitState" on a destroyed unit: a script error in the
+-- log). With the LOUD AI in the game (ScenarioInfo.LoudBrains) a task whose unit is gone ends as failed and touches nothing.
+-- Every other game: the class above, as before.
+do
+    local EnhanceTaskBeforeLoud = EnhanceTask
+    EnhanceTask = Class(EnhanceTaskBeforeLoud) {
+        OnDestroy = function(self)
+            if ScenarioInfo.LoudBrains then
+                local unit = self:GetUnit()
+                if not unit or unit:BeenDestroyed() then
+                    self:SetAIResult(AIRESULT.Fail)
+                    self.Success = nil
+                    return
+                end
+            end
+            return EnhanceTaskBeforeLoud.OnDestroy(self)
+        end,
+    }
+end

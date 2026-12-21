@@ -1,0 +1,6952 @@
+-- /lua/ai/Loud_AI_Engineer_Defense_Builders.lua
+
+-- Constructs All Base Defenses and Shields
+
+local UCBC  = '/moho64ui/loud/editor/unitcountbuildconditions.lua'
+local EBC   = '/moho64ui/loud/editor/economybuildconditions.lua'
+local TBC   = '/moho64ui/loud/editor/threatbuildconditions.lua'
+local LUTL  = '/moho64ui/loud/loudutilities.lua'
+
+local BaseInPlayableArea                            = import('/moho64ui/loud/editor/miscbuildconditions.lua').BaseInPlayableArea
+local GreaterThanEnergyIncome                       = import(LUTL).GreaterThanEnergyIncome
+local HaveGreaterThanUnitsWithCategoryAndAlliance   = import(UCBC).HaveGreaterThanUnitsWithCategoryAndAlliance
+local UnitsGreaterAtLocation                        = import(UCBC).UnitsGreaterAtLocation
+local UnitsGreaterAtLocationInRange                 = import(UCBC).UnitsGreaterAtLocationInRange
+local UnitsLessAtLocation                           = import(UCBC).UnitsLessAtLocation
+local UnitsLessAtLocationInRange                    = import(UCBC).UnitsLessAtLocationInRange
+
+local STRUCTURE     = categories.STRUCTURE
+
+local TECH1         = categories.TECH1
+local TECH2         = categories.TECH2
+local TECH3         = categories.TECH3
+
+local AA            = STRUCTURE * categories.ANTIAIR
+local AIRPAD        = categories.AIRSTAGINGPLATFORM
+local DEFENSE       = categories.DEFENSE
+local T4            = categories.EXPERIMENTAL
+
+local ARTY          = STRUCTURE * categories.ARTILLERY
+local TACTICAL      = ARTY * categories.TACTICAL
+local HVYARTY       = ARTY * categories.STRATEGIC
+
+local PD            = STRUCTURE * categories.DIRECTFIRE
+local SMD           = STRUCTURE * categories.ANTIMISSILE * categories.SILO * TECH3
+local TMD           = STRUCTURE * categories.ANTIMISSILE - categories.SILO
+local ENERGY        = STRUCTURE * categories.ENERGYPRODUCTION
+local FACTORY       = STRUCTURE * categories.FACTORY
+
+local NUKESILO      = (categories.NUKE * categories.SILO) + (categories.SATELLITEUPLINK * categories.FACTORY)
+local RADAR         = STRUCTURE * categories.OVERLAYRADAR * categories.INTELLIGENCE
+local SHIELD        = STRUCTURE * categories.SHIELD
+local ANTIARTY      = categories.ANTIARTILLERY
+
+local T3PD          = STRUCTURE * DEFENSE * TECH3 * categories.DIRECTFIRE
+local T4AIR         = T4 * categories.MOBILE * categories.AIR
+local T4LAND        = T4 * categories.MOBILE * categories.DIRECTFIRE
+
+local LOUDFLOOR = math.floor
+
+local GetArmyUnitCap        = GetArmyUnitCap
+local GetArmyUnitCostTotal  = GetArmyUnitCostTotal
+local GetPosition           = moho.entity_methods.GetPosition
+local GetThreatAtPosition   = moho.aibrain_methods.GetThreatAtPosition
+
+-- Just a note -- many of these builders use the 'BasePerimeterSelection = true' function
+-- This will direct the AI to build only one of these positions at a time -- selecting randomly
+-- from the available positions (which depends upon the BasePerimeterOrientation)
+-- This keeps the AI in check when building these expensive items rather than building
+-- all the positions in a single go 
+-- the only exception is the shields which, when they meet conditions, all positions will be produced
+
+-- this function will turn a builder off if the enemy is not active in the water
+-- this differs as we use 5 as the upper limit, rather than 10
+local IsEnemyNavalActive = function(self,aiBrain,manager)
+
+	if aiBrain.NavalRatio and (aiBrain.NavalRatio > .011 and aiBrain.NavalRatio <= 5) then
+	
+		return self.OldPriority or self.Priority, true	-- standard naval priority -- 
+
+	end
+
+	return 10, true
+	
+end
+
+-- this function will remove the builder if this is not a NAVAL map (water - but no naval markers)
+local IsNavalMap = function( self, aiBrain, manager)
+
+    if aiBrain.IsNavalMap then
+        return self.Priority, false
+    end
+    
+    return 0, false
+
+end
+
+-- These 3 functions need some consideration - as they force the priority up by 100 - which seems like a guess
+-- Review the Engineer Builders priorities, 850 blows pretty much all others out of the water
+-- you may wish to consider that it may override some very important tasks (like reclaim or energy)
+
+-- These 2 New Functions will enable LOUD to prioritize defenses if a ratio falls below a certain value
+-- This is mostly for the players that rush him but this should also effect how prepared his bases are.
+
+local IsEnemyCrushingAir = function( builder, aiBrain, unit )
+
+    if aiBrain.AirRatio <= 1.0 and aiBrain.CycleTime > 480 then
+	
+		return (builder.OldPriority or builder.Priority) + 100, true	
+
+    end
+    
+    return (builder.OldPriority or builder.Priority), true
+end
+
+---------------------
+--- THE MAIN BASE ---
+---------------------
+--- CORE ---
+LoudBuilderGroup {BuilderGroupName = 'Engineer Base Defense Construction - Core', BuildersType = 'EngineerBuilder',
+
+    LoudBuilder {BuilderName = 'T1 Base Defense - PD',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+		InstanceCount = 1,
+		
+        Priority = 750,
+		
+		PriorityFunction = function(builder, aiBrain, unit, manager)
+      
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+
+			if builder.Priority != 0 then
+
+				-- remove after 25 minutes
+				if aiBrain.CycleTime > 1500 then
+					return 0, false
+				end
+        
+                if not GreaterThanEnergyIncome( aiBrain, 550 ) then
+                    return 10, true
+                end
+                
+                if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 0, ENERGY - TECH1 ) then
+                    return 11, true
+                end
+
+                if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 17, PD, 30, 50 ) then
+                    return 12, true
+                end
+ 
+                if aiBrain.LandRatio < 1 and aiBrain.LandRatio > .011 and aiBrain.CycleTime > 360 then
+                    return (builder.OldPriority or builder.Priority) + 50, true
+                end
+    
+                local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+                
+                if aiBrain.EnemyBaseNear then 
+                    threat = threat + 25
+                end
+
+                if threat > 125 then
+
+                    return (builder.OldPriority or builder.Priority) + 100, true
+        
+                elseif threat < 25 then
+            
+                    return (builder.OldPriority or builder.Priority) - 50, true
+                
+                end				
+			end
+			
+			return (builder.OldPriority or builder.Priority)
+			
+		end,
+		
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+			{ EBC, 'GreaterThanEnergyTrend', { 15 }},                    
+
+			{ UCBC, 'UnitsLessAtLocationInRange', { 'LocationType', 18, PD, 30, 50}},
+        },
+		
+        BuilderType = { 'T1' },
+		
+        BuilderData = {
+            Construction = {
+				Radius = 36,
+                NearBasePerimeterPoints = true,
+				ThreatMax = 50,
+				
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,	-- pick a random point from the 9 FRONT rotations
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseTemplates',
+				
+                BuildStructures = {'T1GroundDefense','T1Artillery'},
+            }
+        }
+    },	
+
+    LoudBuilder {BuilderName = 'T1 Base Defense - AA',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+		InstanceCount = 1,
+		
+        Priority = 750,
+		
+		PriorityFunction = function(builder, aiBrain, unit, manager)
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+		
+			if builder.Priority != 0 then
+
+				-- remove after 25 minutes
+				if aiBrain.CycleTime > 1500 then
+					return 0, false
+				end
+                
+                -- ignore this for first 7 minutes
+                if aiBrain.CycleTime < 420 then
+                    return 10, true
+                end
+        
+                if aiBrain.AirRatio >= 2.5 or not GreaterThanEnergyIncome( aiBrain, 550 ) then
+                    return 11, true
+                end
+
+                if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 0, ENERGY - TECH1 ) then
+                    return 11, true
+                end
+
+                if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 8, AA, 30, 42 ) then
+                    return 12, true
+                end
+    
+                local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks + 1, true, 'Air' )
+
+                if threat > 100 then
+
+                    return (builder.OldPriority or builder.Priority) + 100, true
+        
+                elseif threat < 25 then
+            
+                    return (builder.OldPriority or builder.Priority) - 50, true
+                
+                end		 
+
+                -- if air ratio poor 
+                if aiBrain.AirRatio < 1 and aiBrain.AirRatio > 0.011 then
+                    return (builder.OldPriority or builder.Priority) + 50, true
+                end
+				
+			end
+			
+			return builder.Priority
+			
+		end,
+		
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+			{ EBC, 'GreaterThanEnergyTrend', { 15 }},
+        },
+		
+        BuilderType = { 'T1' },
+		
+        BuilderData = {
+            Construction = {
+				Radius = 36,
+                NearBasePerimeterPoints = true,
+				ThreatMax = 50,
+				
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,	-- pick a random point from the 9 FRONT rotations
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseTemplates',
+				
+                BuildStructures = {'T1AADefense'},
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T2 Base PD - Base Template',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+		InstanceCount = 1,
+		
+        Priority = 750,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if aiBrain.LandRatio >= 2 then
+            
+                return 11, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 9, PD * TECH3, 15, 42 ) then
+            
+                return 12, true
+                
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 19, PD * TECH2, 15, 42 ) then
+            
+                return 10, true
+                
+            end
+
+            if aiBrain.LandRatio <= 1.0 and aiBrain.LandRatio > 0.1 and aiBrain.CycleTime > 360 then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if aiBrain.EnemyBaseNear then 
+                threat = threat + 25
+            end
+
+            if threat > 175 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            elseif threat < 25 then
+            
+                return (builder.OldPriority or builder.Priority) - 50, true
+                
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .65 } },        
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+			{ EBC, 'GreaterThanEnergyTrend', { 15 }},
+        },
+		
+        BuilderType = {'T2','T3'},
+		
+        BuilderData = {
+            DesiresAssist = true,
+            NumAssistees = 1,
+            
+            Construction = {
+				NearBasePerimeterPoints = true,
+				ThreatMax = 50,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'BaseDefenseLayout',
+				
+                BuildStructures = {'T2GroundDefense'},
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'T2 Base AA - Base Template',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        InstanceCount = 2,
+		
+        Priority = 750,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if aiBrain.AirRatio >= 3 then
+            
+                return 11, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 7, AA, 15, 42 ) then
+            
+                return 12, true
+                
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks + 1, true, 'Air' )
+
+            if threat > 125 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            elseif threat < 30 then
+            
+                return (builder.OldPriority or builder.Priority) - 50, true
+                
+            end		 
+
+            if aiBrain.AirRatio <= 1.0 and aiBrain.AirRatio > .011 and  aiBrain.CycleTime > 360 then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .65 } },        
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+			{ EBC, 'GreaterThanEnergyTrend', { 15 }},
+        },
+		
+        BuilderType = {'T2'},
+		
+        BuilderData = {
+            Construction = {
+				NearBasePerimeterPoints = true,
+				ThreatMax = 50,				
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'BaseDefenseLayout',
+				
+                BuildStructures = {'T2AADefense'},
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T2 Base TMD - Base Template',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 740,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if aiBrain.LandRatio >= 2.0 then
+            
+                return 11, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 9, TMD, 14, 42 ) then
+            
+                return 12, true
+                
+            end
+
+            if aiBrain.LandRatio <= 1 and aiBrain.CycleTime > 480 then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if threat > 175 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            elseif threat < 25 then
+            
+                return (builder.OldPriority or builder.Priority) - 50, true
+                
+            end
+        
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ EBC, 'GreaterThanEnergyTrend', { 15 }},
+        },
+		
+        BuilderType = {'T2'},
+		
+        BuilderData = {
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+				ThreatMax = 50,				
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'BaseDefenseLayout',
+				
+                BuildStructures = {'T2MissileDefense' },
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T3 Base PD - Base Template',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 751,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if aiBrain.LandRatio >= 2.0 or not GreaterThanEnergyIncome( aiBrain, 16800 ) then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 35, PD * TECH3, 15, 42 ) then
+            
+                return 12, true
+                
+            end
+
+            if aiBrain.LandRatio <= 1.2 or HaveGreaterThanUnitsWithCategoryAndAlliance( aiBrain, 2, T4LAND,'Enemy') then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks + 1, true, 'AntiSurface' )
+
+            if aiBrain.EnemyBaseNear then 
+                threat = threat + 25
+            end
+
+            if threat > 175 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .80 } },        
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }},
+        },
+		
+        BuilderType = { 'T3','SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+            NumAssistees = 2,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+				ThreatMax = 100,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'BaseDefenseLayout',
+				
+                BuildStructures = {'T3GroundDefense'},
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T3 Base AA - Base Template',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750, 
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if aiBrain.AirRatio >= 2.5 then
+            
+                return 11, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 11, AA * TECH3, 15, 42 ) then
+            
+                return 12, true
+                
+            end
+
+            if aiBrain.AirRatio <= 1.2  then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .80 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }},
+        },
+		
+        BuilderType = {'T3','SubCommander'},
+		
+        BuilderData = {
+		
+			DesiresAssist = true,
+            NumAssistees = 2,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+				ThreatMax = 75,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'BaseDefenseLayout',
+				
+				BuildStructures = {'T3AADefense' },
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T3 Base TMD - Base Template',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if aiBrain.LandRatio >= 2.0 or not GreaterThanEnergyIncome( aiBrain, 16800 ) then
+            
+                return 11, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 9, TMD, 14, 42 ) then
+            
+                return 12, true
+                
+            end
+
+            if aiBrain.LandRatio <= 1.2  then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if threat > 175 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .80 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }},
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+        },
+		
+        BuilderType = {'T3','SubCommander'},
+		
+        BuilderData = {
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+				ThreatMax = 50,				
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'BaseDefenseLayout',
+				
+                BuildStructures = {'T3MissileDefense' },
+            }
+        }
+    },
+    
+    -- this artillery is built in the defense boxes - not the core
+    LoudBuilder {BuilderName = 'T2 Artillery - Base Template - Boxes',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 740,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if aiBrain.LandRatio >= 3.0 or not GreaterThanEnergyIncome( aiBrain, 16800 ) then
+            
+                return 11, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 3, ARTY * TECH2, 21, 42 ) then
+            
+                return 12, true
+                
+            end
+
+            if aiBrain.LandRatio <= 1.2  then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks + 1, true, 'AntiSurface' )
+
+            if aiBrain.EnemyBaseNear then 
+                threat = threat + 30
+            end
+
+            if threat > 175 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            elseif threat < 30 then
+            
+                return (builder.OldPriority or builder.Priority) - 50, true
+                
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .80 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 50, 1.012, 1.025 }},
+        },
+		
+        BuilderType = {'T2','T3'},
+		
+        BuilderData = {
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+				ThreatMax = 75,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'BaseDefenseLayout',
+				
+                BuildStructures = {'T2Artillery'},
+            }
+	    }
+    },		
+
+    -- this artillery is built in the core - not the defense boxes
+    LoudBuilder {BuilderName = 'T2 Artillery - Base Template - Core',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 740,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if aiBrain.LandRatio >= 3.0 or not GreaterThanEnergyIncome( aiBrain, 16800 ) then
+            
+                return 11, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 9, ARTY * TECH2, 10, 20 ) then
+            
+                return 12, true
+                
+            end
+
+            if aiBrain.LandRatio <= 1.0  then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks + 1, true, 'AntiSurface' )
+
+            if threat > 175 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .80 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.9, 20, 1.012, 1.02 }},
+        },
+		
+        BuilderType = {'T2','T3'},
+		
+        BuilderData = {
+            Construction = {
+				NearBasePerimeterPoints = true,
+				ThreatMax = 100,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'SupportLayout',
+				
+                BuildStructures = {'T2Artillery'},
+            }
+	    }
+    },
+	
+    LoudBuilder {BuilderName = 'T2 TML - Base Template - Core',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 740,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+         
+            if aiBrain.LandRatio >= 2.0 or not GreaterThanEnergyIncome( aiBrain, 16800 ) then
+            
+                return 11, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 5, categories.TACTICALMISSILEPLATFORM * STRUCTURE, 10, 20 ) then
+            
+                return 12, true
+                
+            end
+
+            if aiBrain.LandRatio <= 1.0  then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks + 1, true, 'AntiSurface' )
+
+            if threat > 175 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+        
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .80 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 30, 1.012, 1.02 }}, 
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+        },
+		
+        BuilderType = {'T2','T3','SubCommander' },
+		
+        BuilderData = {
+            Construction = {
+                NearBasePerimeterPoints = true,
+				
+				ThreatMax = 100,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'SupportLayout',
+				
+                BuildStructures = {'T2StrategicMissile','T2StrategicMissile'},
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T3 Teleport Jamming',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 745,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+         
+            if not GreaterThanEnergyIncome( aiBrain, 18900 ) then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 3, categories.ANTITELEPORT * STRUCTURE * TECH3 ) then
+            
+                return 12, true
+                
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .80 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 50, 1.012, 1.02 }},
+        },
+		
+        BuilderType = {'T3','SubCommander'},
+		
+        BuilderData = {
+		
+			Construction = {
+				NearBasePerimeterPoints = true,
+				ThreatMax = 35,				
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'BaseDefenseLayout',
+                
+                BuildStructures = {'T3TeleportJammer'},
+            }
+        }
+    },	
+	
+    LoudBuilder {BuilderName = 'T3 Tactical Artillery - Boxes',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 745,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+         
+            if aiBrain.LandRatio >= 2.0 or not GreaterThanEnergyIncome( aiBrain, 16800 ) then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 3, TACTICAL ) then
+            
+                return 12, true
+                
+            end
+
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks + 1, true, 'AntiSurface' )
+
+            if aiBrain.EnemyBaseNear then 
+                threat = threat + 30
+            end
+
+            if threat > 175 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .80 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 30, 1.01, 1.02 }}, 
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+
+            { UCBC, 'UnitsLessAtLocation', { 'LocationType', 4, TACTICAL }},
+        },
+		
+        BuilderType = {'T3','SubCommander'},
+		
+        BuilderData = {
+		
+			DesiresAssist = true,
+            NumAssistees = 2,
+
+			Construction = {
+				NearBasePerimeterPoints = true,
+				ThreatMax = 100,				
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'BaseDefenseLayout',
+                
+                BuildStructures = {'T3TacticalArtillery'},
+            }
+        }
+    },	
+
+	-- setup so that we always build one
+    LoudBuilder {BuilderName = 'AntiNuke',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 900,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+
+            if GreaterThanEnergyIncome( aiBrain, 12600) and UnitsLessAtLocation( aiBrain, manager.LocationType, 1, SMD) then
+                return (self.OldPriority or self.Priority), true
+            else
+                return 12, true
+            end
+        
+        end,
+
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEnergyTrendOverTime', { 260 }},            
+        },
+		
+        BuilderType = {'SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+			
+            Construction = {
+				BasePerimeterOrientation = 'FRONT',			
+				NearBasePerimeterPoints = true,
+				ThreatMax = 50,
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'BaseDefenseLayout',
+				
+                BuildStructures = {'T3StrategicMissileDefense'},
+            }
+        }
+    },
+	
+	-- and build more if enemy has more than 1
+    LoudBuilder {BuilderName = 'AntiNuke - Response',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 910,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if GreaterThanEnergyIncome( aiBrain, 16800) and UnitsGreaterAtLocation( aiBrain, manager.LocationType, 0, SMD) then
+            
+                if HaveGreaterThanUnitsWithCategoryAndAlliance( aiBrain, 1, NUKESILO,'Enemy') then
+                    return (self.OldPriority or self.Priority), true
+                end
+            else
+                return 10, true
+            end
+        
+        end,
+		
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEnergyTrendOverTime', { 260 }},            
+
+            { UCBC, 'UnitsLessAtLocationInRange', { 'LocationType', 4, SMD, 5, 45 }},
+        },
+		
+        BuilderType = {'SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+				ThreatMax = 75,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'BaseDefenseLayout',
+				
+                BuildStructures = {'T3StrategicMissileDefense'},
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'Experimental PD',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if aiBrain.LandRatio >= 2.0 or not GreaterThanEnergyIncome( aiBrain, 18900 ) then
+            
+                return 11, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 5, PD * T4, 10, 45 ) then
+                return 12, true
+            end
+
+            if aiBrain.LandRatio <= 1.2 or HaveGreaterThanUnitsWithCategoryAndAlliance( aiBrain, 2, T4LAND,'Enemy') then
+	
+                return (builder.OldPriority or builder.Priority) + 101, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks + 1, true, 'AntiSurface' )
+
+            if aiBrain.EnemyBaseNear then 
+                threat = threat + 50
+            end
+
+            if threat > 175 then
+
+                return (builder.OldPriority or builder.Priority) + 101, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .80 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1.5, 100, 1.012, 1.02 }},
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+
+        },
+		
+        BuilderType = {'SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 4,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+				ThreatMax = 100,
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'BaseDefenseLayout',
+				
+                BuildStructures = {'T4GroundDefense'},
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'Experimental AA Defense',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        Priority = 750,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if aiBrain.AirRatio >= 2.5 or not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+            
+                return 11, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 3, AA * T4, 10, 40 ) then
+            
+                return 12, true
+                
+            end
+
+            if aiBrain.AirRatio <= 1.2 or HaveGreaterThanUnitsWithCategoryAndAlliance( aiBrain, 0, T4AIR,'Enemy')  then
+	
+                return (builder.OldPriority or builder.Priority) + 101, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks + 1, true, 'Air' )
+
+            if threat > 200 then
+
+                return (builder.OldPriority or builder.Priority) + 101, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .80 } },
+
+			{ EBC, 'GreaterThanEnergyTrendOverTime', { 260 }},            
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1.5, 50, 1.012, 1.02 }},			
+        },
+		
+        BuilderType = {'SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+            NumAssistees = 3,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+				ThreatMax = 75,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'BaseDefenseLayout',
+				
+                BuildStructures = {'T4AADefense'},
+            }
+        }
+    },
+}
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer Shield Construction', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'Shields - Core',
+    
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        Priority = 820,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if not GreaterThanEnergyIncome( aiBrain, 16800 ) then
+            
+                return 10, true
+               
+            end
+            
+            if not UnitsGreaterAtLocation( aiBrain, manager.LocationType, 3, FACTORY ) then
+                
+                return 11, true
+               
+            end
+
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 3, SHIELD - ANTIARTY, 5, 16 ) then
+            
+                return 12, true
+             
+            end
+
+            if (aiBrain.LandRatio <= 1.0 and aiBrain.CycleTime > 900) or HaveGreaterThanUnitsWithCategoryAndAlliance( aiBrain, 0, HVYARTY,'Enemy') then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks + 1, true, 'AntiSurface' )
+
+            if threat > 50 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        InstanceCount = 1,
+        
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }},
+        },
+		
+        BuilderType = {'T2','T3','SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+            
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'ShieldLayoutInner',
+                
+                BuildStructures = {'T2ShieldDefense','EnergyStorage','EnergyStorage','EnergyStorage'},
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'Shields - Outer',
+    
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        Priority = 800,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if not GreaterThanEnergyIncome( aiBrain, 18900 ) then
+            
+                return 10, true
+               
+            end
+
+            if UnitsLessAtLocationInRange( aiBrain, manager.LocationType, 4, SHIELD - ANTIARTY, 5, 16 ) then
+            
+                return 11, true
+             
+            end
+
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 7, SHIELD - ANTIARTY, 16, 45 ) then
+            
+                return 12, true
+             
+            end
+
+            if (aiBrain.LandRatio <= 1.0 and aiBrain.CycleTime > 900) or HaveGreaterThanUnitsWithCategoryAndAlliance( aiBrain, 0, HVYARTY,'Enemy') then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if threat > 75 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+		InstanceCount = 1,
+        
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 50, 1.012, 1.02 }},
+
+			{ TBC, 'ThreatCloserThanOrArtillery', { 'LocationType', 350, 75, 'AntiSurface' }},
+        },
+		
+        BuilderType = {'T3','SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+            
+            Construction = {
+				NearBasePerimeterPoints = true,
+				MaxThreat = 75,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'ShieldLayout',
+                
+                BuildStructures = {'T3ShieldDefense','EnergyStorage','EnergyStorage','EnergyStorage'},
+            }
+        }
+    },
+
+	LoudBuilder {BuilderName = 'Shield Augmentations',
+    
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        Priority = 745,
+		
+		PriorityFunction = function(builder, aiBrain, unit, manager)
+      
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+			
+			return (builder.OldPriority or builder.Priority)
+		end,
+	
+		InstanceCount = 2,
+        
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconEfficiencyOverTime', { 1.05, 1.1 }},
+
+			{ UCBC, 'UnitsGreaterAtLocationInRange', { 'LocationType', 10, SHIELD - ANTIARTY, 0,45 }},
+        },
+		
+        BuilderType = {'T3','SubCommander'},
+		
+        BuilderData = {
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'ShieldLayout',
+                
+                BuildStructures = {'EnergyStorage'},
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T3 Artillery Defense Shield - UEF',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        FactionIndex = 1,
+        
+        Priority = 800,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+            
+                return 10, true
+               
+            end
+
+            if UnitsLessAtLocation( aiBrain, manager.LocationType, 9, SHIELD - ANTIARTY ) then
+            
+                return 11, true
+             
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 2, SHIELD * ANTIARTY ) then
+            
+                return 12, true
+             
+            end
+    
+            return (self.OldPriority or self.Priority), true        
+        end,
+
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 50, 1.012, 1.02 }},
+
+			{ TBC, 'ThreatCloserThanOrArtillery', { 'LocationType', 350, 75, 'AntiSurface' }},
+        },
+		
+        BuilderType = {'T3','SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+            NumAssistees = 1,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+				MaxThreat = 75,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'ShieldLayout',
+				
+                BuildStructures = {'T3ArtilleryDefenseShield'},
+            }
+        }
+    },
+    
+    LoudBuilder {BuilderName = 'T3 Artillery Defense Shield - Aeon',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        FactionIndex = 2,
+        
+        Priority = 800,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+                return 10, true
+            end
+
+            if UnitsLessAtLocation( aiBrain, manager.LocationType, 9, SHIELD - ANTIARTY ) then
+            
+                return 11, true
+             
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 2, SHIELD * ANTIARTY ) then
+            
+                return 12, true
+             
+            end
+     
+            return (self.OldPriority or self.Priority), true        
+        end,
+		
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 50, 1.012, 1.02 }},
+
+			{ TBC, 'ThreatCloserThanOrArtillery', { 'LocationType', 350, 75, 'AntiSurface' }},
+        },
+		
+        BuilderType = {'SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+            NumAssistees = 1,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+				MaxThreat = 75,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'ShieldLayout',
+				
+                BuildStructures = {'T3ArtilleryDefenseShield'},
+            }
+        }
+    },
+    
+    LoudBuilder {BuilderName = 'T3 Artillery Defense Shield - Cybran',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        FactionIndex = 3,
+        
+        Priority = 800,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+                return 10, true
+            end
+
+            if UnitsLessAtLocation( aiBrain, manager.LocationType, 9, SHIELD - ANTIARTY ) then
+            
+                return 11, true
+             
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 2, SHIELD * ANTIARTY ) then
+            
+                return 12, true
+             
+            end
+    
+            return (self.OldPriority or self.Priority), true
+        end,
+
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 50, 1.012, 1.02 }},
+
+			{ TBC, 'ThreatCloserThanOrArtillery', { 'LocationType', 350, 75, 'AntiSurface' }},
+        },
+		
+        BuilderType = {'T3','SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+            NumAssistees = 1,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+				MaxThreat = 75,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'ShieldLayout',
+				
+                BuildStructures = {'T3ArtilleryDefenseShield'},
+            }
+        }
+    },
+}
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer Shield Construction - LOUD_IS', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'Shields - Core - IS ',
+    
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        Priority = 800,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if not GreaterThanEnergyIncome( aiBrain, 16800 ) then
+            
+                return 10, true
+               
+            end
+            
+            if not UnitsGreaterAtLocation( aiBrain, manager.LocationType, 3, FACTORY ) then
+                
+                return 11, true
+               
+            end
+
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 3, SHIELD - ANTIARTY, 5, 16 ) then
+            
+                return 12, true
+             
+            end
+
+            if (aiBrain.LandRatio <= 1.0 and aiBrain.CycleTime > 900) or HaveGreaterThanUnitsWithCategoryAndAlliance( aiBrain, 0, HVYARTY,'Enemy') then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if threat > 75 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+		InstanceCount = 1,
+		
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }},
+        },
+		
+        BuilderType = {'T2','T3','SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+            
+            Construction = {
+				NearBasePerimeterPoints = true,
+				MaxThreat = 90,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'ShieldLayoutInner',
+                
+                BuildStructures = {'T2ShieldDefense'},
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'Shields - Outer - IS',
+    
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        Priority = 800,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if not GreaterThanEnergyIncome( aiBrain, 18900 ) then
+            
+                return 10, true
+               
+            end
+
+            if UnitsLessAtLocationInRange( aiBrain, manager.LocationType, 4, SHIELD - ANTIARTY, 5, 16 ) then
+            
+                return 11, true
+             
+            end
+
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 7, SHIELD - ANTIARTY, 16, 45 ) then
+            
+                return 12, true
+             
+            end
+
+            if (aiBrain.LandRatio <= 1.0 and aiBrain.CycleTime > 900) or HaveGreaterThanUnitsWithCategoryAndAlliance( aiBrain, 0, HVYARTY,'Enemy') then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if threat > 75 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+		
+		InstanceCount = 1,
+		
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 50, 1.012, 1.02 }},
+
+			{ TBC, 'ThreatCloserThanOrArtillery', { 'LocationType', 350, 75, 'AntiSurface' }},
+        },
+		
+        BuilderType = {'T3','SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+            
+            Construction = {
+				NearBasePerimeterPoints = true,
+				MaxThreat = 75,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'ShieldLayout',
+                
+                BuildStructures = {'T3ShieldDefense'},
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T3 Artillery Defense Shield - UEF - IS',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        FactionIndex = 1,
+        
+        Priority = 800,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+            
+                return 10, true
+               
+            end
+
+            if UnitsLessAtLocation( aiBrain, manager.LocationType, 9, SHIELD - ANTIARTY ) then
+            
+                return 11, true
+             
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 2, SHIELD * ANTIARTY ) then
+            
+                return 12, true
+             
+            end
+    
+            return (self.OldPriority or self.Priority), true        
+        end,
+		
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 50, 1.012, 1.02 }},
+
+			{ TBC, 'ThreatCloserThanOrArtillery', { 'LocationType', 350, 75, 'AntiSurface' }},
+        },
+		
+        BuilderType = {'T3','SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+            NumAssistees = 1,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+				MaxThreat = 75,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'ShieldLayout',
+				
+                BuildStructures = {'T3ArtilleryDefenseShield'},
+            }
+        }
+    },
+    
+    LoudBuilder {BuilderName = 'T3 Artillery Defense Shield - Aeon - IS',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        FactionIndex = 2,
+        
+        Priority = 800,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+                return 10, true
+            end
+
+            if UnitsLessAtLocation( aiBrain, manager.LocationType, 9, SHIELD - ANTIARTY ) then
+            
+                return 11, true
+             
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 2, SHIELD * ANTIARTY ) then
+            
+                return 12, true
+             
+            end
+     
+            return (self.OldPriority or self.Priority), true        
+        end,
+
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 50, 1.012, 1.02 }},
+
+			{ TBC, 'ThreatCloserThanOrArtillery', { 'LocationType', 350, 75, 'AntiSurface' }},
+        },
+		
+        BuilderType = {'SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+            NumAssistees = 1,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+				MaxThreat = 75,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'ShieldLayout',
+				
+                BuildStructures = {'T3ArtilleryDefenseShield'},
+            }
+        }
+    },
+    
+    LoudBuilder {BuilderName = 'T3 Artillery Defense Shield - Cybran - IS',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        FactionIndex = 3,
+        
+        Priority = 800,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+                return 10, true
+            end
+
+            if UnitsLessAtLocation( aiBrain, manager.LocationType, 9, SHIELD - ANTIARTY ) then
+            
+                return 11, true
+             
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 2, SHIELD * ANTIARTY ) then
+            
+                return 12, true
+             
+            end
+    
+            return (self.OldPriority or self.Priority), true
+        end,
+		
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 50, 1.012, 1.02 }},
+
+			{ TBC, 'ThreatCloserThanOrArtillery', { 'LocationType', 350, 75, 'AntiSurface' }},
+        },
+		
+        BuilderType = {'T3','SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+            NumAssistees = 1,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+				MaxThreat = 75,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'ShieldLayout',
+				
+                BuildStructures = {'T3ArtilleryDefenseShield'},
+            }
+        }
+    },
+}
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer T4 Shield Construction', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'Experimental Shield',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+
+		-- this should turn this off if there is less than 30 minutes left in the game
+		PriorityFunction = function( self, aiBrain, unit, manager)
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+       
+            if not GreaterThanEnergyIncome( aiBrain, 50000 ) then
+                return 10, true
+            end
+
+            if UnitsLessAtLocation( aiBrain, manager.LocationType, 9, SHIELD - ANTIARTY ) then
+            
+                return 11, true
+             
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 0, T4 * SHIELD ) then
+            
+                return 12, true
+             
+            end
+
+            return (self.OldPriority or self.Priority), true
+		end,
+		
+        Priority = 745,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .80 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1.5, 75, 1.012, 1.02 }},
+
+			{ UCBC, 'UnitsGreaterAtLocation', { 'LocationType', 6, ENERGY * TECH3 }},
+        },
+
+        BuilderType = {'SubCommander'},
+
+        BuilderData = {
+			DesiresAssist = true,
+            NumAssistees = 3,
+
+            Construction = {
+				NearBasePerimeterPoints = true,
+				MaxThreat = 100,
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'ShieldLayoutInner',
+
+                BuildStructures = {'T4ShieldDefense'},
+            }
+        }
+    },
+
+}
+
+--- AIRSTAGING, etc. --
+LoudBuilderGroup {BuilderGroupName = 'Engineer Misc Construction', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'Air Staging T1',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 846,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+        
+            if aiBrain.CycleTime < 240 then
+                return 11, true
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 0, AIRPAD ) then
+                return 12, true
+            end
+    
+            return (self.OldPriority or self.Priority), true
+        end,
+
+        BuilderConditions = {
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+			{ EBC, 'GreaterThanEnergyTrend', { 15 }},
+        },
+		
+        BuilderType = {'T1' },
+		
+        BuilderData = {
+			DesiresAssist = false,
+			
+			Construction = {
+				Radius = 50,			
+                NearBasePerimeterPoints = true,
+				
+				ThreatMax = 50,
+				
+				BasePerimeterOrientation = 'REAR',
+				BasePerimeterSelection = 2,
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'T3AirStagingComplex',
+				
+                BuildStructures = {'T1AirStagingPlatform'},
+            }
+        }
+    },		
+
+    LoudBuilder {BuilderName = 'Air Staging T2',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 850,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 0, AIRPAD * TECH2 ) then
+            
+                return 12, true
+             
+            end
+	
+            if aiBrain.BuilderManagers[manager.LocationType].PrimaryLandAttackBase then
+                return (self.OldPriority or self.Priority) + 50, true
+            end
+    
+            return (self.OldPriority or self.Priority), true
+        end,
+
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+			{ EBC, 'GreaterThanEnergyTrend', { 30 }},                    
+        },
+		
+        BuilderType = {'T2','T3','SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = false,
+			
+			Construction = {
+				Radius = 50,			
+                NearBasePerimeterPoints = true,
+				
+				ThreatMax = 50,
+				
+				BasePerimeterOrientation = 'REAR',
+				BasePerimeterSelection = 2,
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'T3AirStagingComplex',
+				
+                BuildStructures = {'T2AirStagingPlatform'},
+            }
+        }
+    },	
+}
+
+--- this tucks the Airpad in tighter at the back centre of the base - next to the Gate
+LoudBuilderGroup {BuilderGroupName = 'Engineer Misc Construction - Small', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'Air Staging T1 - Small Base',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 846,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+        
+            if aiBrain.CycleTime < 240 then
+                return 10, true
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 0, AIRPAD ) then
+                return 10, false
+            end
+    
+            return (self.OldPriority or self.Priority), true
+        end,
+
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+			{ EBC, 'GreaterThanEnergyTrend', { 15 }},
+        },
+		
+        BuilderType = {'T1'},
+		
+        BuilderData = {
+			DesiresAssist = false,
+			
+			Construction = {
+				Radius = 26,			
+                NearBasePerimeterPoints = true,
+                
+                ThreatMax = 50,
+				
+				BasePerimeterOrientation = 'REAR',
+				BasePerimeterSelection = 2,
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'T3AirStagingComplex',
+				
+                BuildStructures = {'T1AirStagingPlatform'},
+            }
+        }
+    },	
+	
+    LoudBuilder {BuilderName = 'Air Staging T2 - Small Base',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 850,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 0, AIRPAD * TECH2 ) then
+            
+                return 12, true
+             
+            end
+	
+            if aiBrain.BuilderManagers[manager.LocationType].PrimaryLandAttackBase then
+                return (self.OldPriority or self.Priority) + 25, true
+            end
+    
+            return (self.OldPriority or self.Priority), true
+        end,
+
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+			{ EBC, 'GreaterThanEnergyTrend', { 30 }},                    
+            
+        },
+		
+        BuilderType = {'T2','T3'},
+		
+        BuilderData = {
+			DesiresAssist = false,
+			
+			Construction = {
+				Radius = 26,			
+                NearBasePerimeterPoints = true,
+                
+                ThreatMax = 50,
+				
+				BasePerimeterOrientation = 'REAR',
+				BasePerimeterSelection = 2,
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'T3AirStagingComplex',
+				
+                BuildStructures = {'T2AirStagingPlatform'},
+            }
+        }
+    },	
+	
+}
+
+--- PERIMETER -- 
+LoudBuilderGroup {BuilderGroupName = 'Engineer Base Defense Construction - Perimeter', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'T1 Perimeter PD - Small Map',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+		InstanceCount = 1,
+		
+        Priority = 745,
+	
+		PriorityFunction = function(self, aiBrain, unit, manager)
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+			
+			if self.Priority != 0 then
+			
+				if (ScenarioInfo.size[1] >= 1028 or ScenarioInfo.size[2] >= 1028) then
+					return 0, false
+				end
+        
+                if not GreaterThanEnergyIncome( aiBrain, 550 ) then
+                    return 10, true
+                end
+   				
+				-- remove after 25 minutes
+				if aiBrain.CycleTime > 1500 then
+					return 0, false
+				end
+                
+                if aiBrain.LandRatio < 1 and aiBrain.CycleTime > 300 then
+                    return (self.OldPriority or self.Priority) + 100, true
+                end
+				
+			end
+			
+			return self.Priority
+			
+		end,
+		
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+            
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }},
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+
+			-- dont have any advanced power built -- makes this gun obsolete
+			{ UCBC, 'UnitsLessAtLocation', { 'LocationType', 1, ENERGY - TECH1 }},
+            
+			-- the 12 accounts for the 12 T1 Base PD that may get built in this ring
+			{ UCBC, 'UnitsLessAtLocationInRange', { 'LocationType', 18, PD, 50, 75}},
+        },
+		
+        BuilderType = { 'T1' },
+		
+        BuilderData = {
+            Construction = {
+			
+				Radius = 51,
+                NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'ALL',
+				BasePerimeterSelection = true,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseTemplates',
+				
+                BuildStructures = {'T1GroundDefense','T1Artillery'},
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T1 Perimeter PD - Large Map',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+		InstanceCount = 1,
+		
+        Priority = 700,
+		
+		PriorityFunction = function(self, aiBrain, unit, manager)
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+
+			if self.Priority != 0 then
+			
+				if (ScenarioInfo.size[1] <= 1028 or ScenarioInfo.size[2] <= 1028) then
+					return 0, false
+				end
+				
+				-- remove after 25 minutes
+				if aiBrain.CycleTime > 1500 then
+					return 0, false
+				end
+        
+                if not GreaterThanEnergyIncome( aiBrain, 550 ) then
+                    return 10, true
+                end
+                
+                if aiBrain.LandRatio < 1.5 and aiBrain.CycleTime > 480 then
+                    return (self.OldPriority or self.Priority) + 100, true
+                end
+				
+			end
+			
+			return self.Priority		
+			
+		end,
+		
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }},
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+
+			-- dont have any advanced units
+			{ UCBC, 'UnitsLessAtLocation', { 'LocationType', 1, STRUCTURE - TECH1 }},
+
+			{ UCBC, 'UnitsLessAtLocation', { 'LocationType', 18, PD}},
+        },
+		
+        BuilderType = { 'T1' },
+		
+        BuilderData = {
+		
+            Construction = {
+				Radius = 51,
+                NearBasePerimeterPoints = true,
+				
+				BasePerimeterSelection = true,
+				BasePerimeterOrientation = 'FRONT',
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseTemplates',
+				
+                BuildStructures = {'T1GroundDefense'},
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'T1 Perimeter - AA',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+		InstanceCount = 1,
+		
+        Priority = 10,
+
+		PriorityFunction = function(self, aiBrain, unit, manager)
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+		
+			-- remove after 25 minutes
+			if aiBrain.CycleTime > 1500 then
+				return 0, false
+			end
+			
+			-- turn on after 6 minutes
+			if aiBrain.CycleTime > 360 then
+				return 800, false
+			end
+
+			return self.Priority
+			
+		end,
+		
+        BuilderConditions = {
+            { LUTL, 'AirStrengthRatioLessThan', { 1.5 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 250, 2500 }},
+
+			-- dont have any advanced units
+			{ UCBC, 'UnitsLessAtLocation', { 'LocationType', 1, STRUCTURE - TECH1 }},
+
+			{ UCBC, 'UnitsLessAtLocationInRange', { 'LocationType', 18, AA, 45, 75}},
+        },
+		
+        BuilderType = { 'T1' },
+		
+        BuilderData = {
+			DesiresAssist = true,
+            NumAssistees = 2,
+			
+            Construction = {
+				Radius = 51,
+                NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseTemplates',
+				
+                BuildStructures = {'T1AADefense'},
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T2 Perimeter TMD',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+		InstanceCount = 1,
+		
+        Priority = 740,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if aiBrain.LandRatio >= 2.0 or not GreaterThanEnergyIncome( aiBrain, 16800 ) then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 9, TMD, 56, 80 ) then
+            
+                return 12, true
+                
+            end
+
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if threat > 175 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+        },
+		
+		BuilderType = { 'T2' },
+
+        BuilderData = {
+            Construction = {
+				Radius = 68,
+                NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseTemplates',
+				
+                BuildStructures = {'T2MissileDefense'},
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'T2 Perimeter Artillery',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+		InstanceCount = 1,
+        
+        Priority = 740,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if aiBrain.LandRatio >= 2.0 or not GreaterThanEnergyIncome( aiBrain, 18900 ) then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 26, ARTY * TECH2, 55, 83 ) then
+            
+                return 12, true
+                
+            end
+
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if threat > 175 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 30, 1.01, 1.02 }},
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+        },
+		
+		BuilderType = { 'T3','SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+            NumAssistees = 2,
+            
+            Construction = {
+				Radius = 68,
+                NearBasePerimeterPoints = true,
+                
+                ThreatMax = 75,
+				
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseTemplates',
+				
+                BuildStructures = {'T2Artillery'},
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T3 Perimeter PD',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+		InstanceCount = 2,
+		
+        Priority = 750,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if aiBrain.LandRatio >= 1.2 or not GreaterThanEnergyIncome( aiBrain, 18900 ) then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 17, PD * TECH3, 56, 80 ) then
+            
+                return 12, true
+                
+            end
+
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks + 1, true, 'AntiSurface' )
+
+            if threat > 175 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .80 } },
+        
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 30, 1.012, 1.02 }}, 
+        },
+		
+		BuilderType = { 'SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+            NumAssistees = 2,
+			
+            Construction = {
+				Radius = 68,
+                NearBasePerimeterPoints = true,
+                
+				ThreatMax = 100,	
+
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseTemplates',
+				
+                BuildStructures = {'T3GroundDefense'},
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'T3 Perimeter AA',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+		InstanceCount = 2,
+		
+        Priority = 750,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if aiBrain.AirRatio >= 1.5 or not GreaterThanEnergyIncome( aiBrain, 16800 ) then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 35, AA * TECH3, 56, 80 ) then
+            
+                return 12, true
+                
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .80 } },
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2, 30, 1.02, 1.04 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+        },
+		
+		BuilderType = { 'T3','SubCommander' },
+
+        BuilderData = {
+            Construction = {
+				Radius = 68,
+                NearBasePerimeterPoints = true,
+                
+				ThreatMax = 60,	
+				
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseTemplates',
+				
+                BuildStructures = {'T3AADefense'},
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T3 Perimeter TMD',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+		InstanceCount = 1,
+		
+        Priority = 740,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if aiBrain.LandRatio >= 2.0 or not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 15, TMD, 56, 80 ) then
+            
+                return 12, true
+                
+            end
+
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks + 1, true, 'AntiSurface' )
+
+            if threat > 175 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .80 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+        },
+		
+		BuilderType = { 'T3','SubCommander' },
+
+        BuilderData = {
+            Construction = {
+				Radius = 68,
+                NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseTemplates',
+				
+                BuildStructures = {'T3MissileDefense'},
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T3 Perimeter Shields',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+		InstanceCount = 1,
+		
+        Priority = 750,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if aiBrain.LandRatio >= 2.0 or not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+            
+                return 10, true
+               
+            end
+
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 17, SHIELD - ANTIARTY, 60, 88 ) then
+            
+                return 12, true
+             
+            end
+
+            if aiBrain.LandRatio <= 1.0 and aiBrain.CycleTime > 900 then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if threat > 125 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .85 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 30, 1.02, 1.02 }},
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+        },
+		
+		BuilderType = { 'SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			
+            Construction = {
+				Radius = 68,
+                NearBasePerimeterPoints = true,
+                
+                ThreatMax = 75,
+				
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseTemplates',
+				
+                BuildStructures = {'T3ShieldDefense'},
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T4 Perimeter AA',
+	
+        PlatoonTemplate = 'EngineerBuilder',		
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+		InstanceCount = 1,
+		
+        Priority = 730,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if aiBrain.AirRatio >= 2.0 or not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+            
+                return 10, true
+               
+            end
+
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 8, AA * T4, 50, 88 ) then
+            
+                return 12, true
+             
+            end
+
+            if aiBrain.AirRatio <= 1.0 and aiBrain.CycleTime > 900 then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .85 } },
+
+			{ EBC, 'GreaterThanEnergyTrendOverTime', { 260 }},            
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2, 75, 1.015, 1.025 }},
+        },
+		
+		BuilderType = { 'SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+            NumAssistees = 4,
+			
+            Construction = {
+				Radius = 68,
+                NearBasePerimeterPoints = true,
+                
+                ThreatMax = 75,
+
+				BasePerimeterOrientation = 'FRONT',				
+				BasePerimeterSelection = true,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseTemplates',
+				
+                BuildStructures = {'T4AADefense'},
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'T4 Perimeter PD',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+		InstanceCount = 1,
+		
+        Priority = 730,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if aiBrain.LandRatio >= 1.2 or not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+            
+                return 10, true
+               
+            end
+
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 8, PD * T4, 50, 88 ) then
+            
+                return 12, true
+             
+            end
+
+            if aiBrain.LandRatio <= 1.0 and aiBrain.CycleTime > 900 then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks + 1, true, 'AntiSurface' )
+
+            if threat > 175 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .85 } },
+
+			{ EBC, 'GreaterThanEnergyTrendOverTime', { 260 }},            
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+            
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2, 75, 1.015, 1.025 }},
+        },
+		
+		BuilderType = { 'SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+            NumAssistees = 5,
+			
+            Construction = {
+				Radius = 68,
+                NearBasePerimeterPoints = true,
+                
+                ThreatMax = 100,
+
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseTemplates',
+				
+                BuildStructures = {'T4GroundDefense'},
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'AntiNuke Perimeter',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+		InstanceCount = 1,
+		
+        Priority = 730,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if GreaterThanEnergyIncome( aiBrain, 21000) and UnitsGreaterAtLocation( aiBrain, manager.LocationType, 4, SMD) then
+            
+                if HaveGreaterThanUnitsWithCategoryAndAlliance( aiBrain, 3, NUKESILO,'Enemy') then
+                    return (self.OldPriority or self.Priority), true
+                end
+            else
+                return 11, true
+            end
+        
+        end,
+
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEnergyTrendOverTime', { 260 }},            
+            
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1.5, 50, 1.0125, 1.02 }},
+            
+            { UCBC, 'UnitsLessAtLocationInRange', { 'LocationType', 9, SMD, 50, 88 }},
+        },
+		
+		BuilderType = { 'SubCommander' },
+		
+        BuilderData = {
+			DesiresAssist = true,
+            NumAssistees = 4,
+			
+            Construction = {
+				Radius = 68,
+                NearBasePerimeterPoints = true,
+                
+                ThreatMax = 60,
+
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseTemplates',
+				
+                BuildStructures = {'T3StrategicMissileDefense'},
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'Sera Perimeter Restoration Field',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+		FactionIndex = 4,
+
+        Priority = 730,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if aiBrain.LandRatio >= 1.2 or not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+            
+                return 10, true
+               
+            end
+
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 8, categories.bsb4205, 50, 88 ) then
+            
+                return 10, true
+             
+            end
+
+            if aiBrain.LandRatio <= 1.0 and aiBrain.CycleTime > 900 then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if threat > 125 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .80 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 30, 1.02, 1.02 }},
+        },
+		
+		BuilderType = { 'T3','SubCommander' },
+		
+        BuilderData = {
+			DesiresAssist = true,
+            NumAssistees = 1,
+			
+            Construction = {
+				Radius = 68,
+                NearBasePerimeterPoints = true,
+
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseTemplates',
+				
+                BuildStructures = {'RestorationField'},
+            }
+        }
+    },
+}
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer Shield Augmentation - Perimeter', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'T3 Perimeter Shield Augmentation',
+    
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+		InstanceCount = 1,
+        
+        Priority = 745,
+		
+		PriorityFunction = function(builder, aiBrain, unit, manager)
+      
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+			
+			return (builder.OldPriority or builder.Priority)
+		end,
+		
+        BuilderConditions = {
+			{ LUTL, 'LandStrengthRatioLessThan', { 1.1 } },
+
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2, 30, 1.02, 1.04 }}, 
+
+			-- check the outer perimeter for shields
+			{ UCBC, 'UnitsGreaterAtLocationInRange', { 'LocationType', 6, SHIELD - ANTIARTY, 60, 80 }},
+
+			-- check outer perimeter for storage
+			{ UCBC, 'UnitsLessAtLocationInRange', { 'LocationType', 54, categories.ENERGYSTORAGE * TECH3, 60, 80 }}, 
+        },
+		
+		BuilderType = { 'T3','SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+            Construction = {
+			
+				Radius = 68,
+                NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseTemplates',
+				
+                BuildStructures = {'T3Storage',
+					'T3Storage',
+					'T3Storage',
+					'T3Storage',
+					'T3Storage',
+					'T3Storage',
+					'T3Storage',
+					'T3Storage',
+					'T3Storage',
+					'T3Storage',
+					'T3Storage',
+					'T3Storage',
+                },
+            }
+        }
+    },
+}
+
+--- PICKET LINE -- the most exterior belt of defense - usually AA
+LoudBuilderGroup {BuilderGroupName = 'Engineer Base Defense Construction - Picket Line', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'T3 Picket AA',
+    
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+		InstanceCount = 1,
+        
+        Priority = 745,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if aiBrain.AirRatio >= 2 or not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+            
+                return 10, true
+               
+            end
+
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 36, AA * TECH3, 90, 120 ) then
+            
+                return 12, true
+             
+            end
+
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .85 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 2, 30, 1.02, 1.04 }}, 
+        },
+		
+		BuilderType = { 'T3' },
+
+        BuilderData = {
+            Construction = {
+			
+				Radius = 100,
+                NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'ALL',
+				BasePerimeterSelection = true,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseTemplates',
+				
+                BuildStructures = {'T3AADefense','T3AADefense','T3AADefense'},
+            }
+        }
+    },			
+}
+
+--- DEFEND LOCAL MASS POINTS
+LoudBuilderGroup {BuilderGroupName = 'Engineer Mass Point Defense Construction', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'T1 Extractor Defense',
+	
+        PlatoonTemplate = 'EngineerGeneral',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        PlatoonAIPlan = 'EngineerBuildMassDefenseAdjacencyAI',
+		
+        Priority = 760,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if aiBrain.LandRatio >= 2 or GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .65 or not GreaterThanEnergyIncome( aiBrain, 550 ) then
+            
+                return 10, true
+               
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+		
+        BuilderConditions = {
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.9, 20, 1.012, 1.02 }},
+
+			{ UCBC, 'MassExtractorHasStorageAndLessDefense', { 'LocationType', 100, 600, 2, 2, STRUCTURE * DEFENSE }},
+        },
+		
+        BuilderType = {'T1'},
+		
+        BuilderData = {
+		
+            Construction = {
+			
+				LoopBuild = true,
+				
+				MinRadius = 100,
+				Radius = 600,
+				
+				MinStructureUnits = 2,
+				MaxDefenseStructures = 2,
+				MaxDefenseCategories = STRUCTURE * DEFENSE,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'MassAdjacencyDefense',
+				
+                BuildStructures = {'T1GroundDefense',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'T1GroundDefense',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',
+                    'Wall',                    
+                }
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'T2 Extractor Defense',
+	
+        PlatoonTemplate = 'EngineerGeneral',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        PlatoonAIPlan = 'EngineerBuildMassDefenseAdjacencyAI',
+		
+        Priority = 750,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if aiBrain.LandRatio >= 2 or GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .75 or not GreaterThanEnergyIncome( aiBrain, 3000 ) then
+            
+                return 10, true
+               
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+		
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.9, 20, 1.012, 1.02 }},
+
+			{ UCBC, 'MassExtractorHasStorageAndLessDefense', { 'LocationType', 150, 750, 2, 4, STRUCTURE * DEFENSE * TECH2 }},
+        },
+		
+        BuilderType = {'T2'},
+		
+        BuilderData = {
+		
+            Construction = {
+			
+				LoopBuild = true,
+				
+				MinRadius = 150,
+				Radius = 750,
+				
+				MinStructureUnits = 2,
+				MaxDefenseStructures = 4,
+				MaxDefenseCategories = STRUCTURE * DEFENSE * TECH2,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'MassAdjacencyDefense',
+				
+                BuildStructures = {'T2AADefense',
+					'T2GroundDefense',
+                    'T2MissileDefense',
+					'T2GroundDefense',
+                }
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'T3 Extractor Defense',
+	
+        PlatoonTemplate = 'EngineerGeneral',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        PlatoonAIPlan = 'EngineerBuildMassDefenseAdjacencyAI',
+		
+        Priority = 750,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+        
+            if aiBrain.LandRatio >= 2 or GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .75 or not GreaterThanEnergyIncome( aiBrain, 16800 ) then
+            
+                return 10, true
+               
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.9, 25, 1.012, 1.025 }},
+
+			{ UCBC, 'MassExtractorHasStorageAndLessDefense', { 'LocationType', 150, 750, 3, 3, STRUCTURE * DEFENSE * TECH3 }},
+        },
+		
+        BuilderType = {'T3'},
+		
+        BuilderData = {
+		
+            Construction = {
+			
+				MinRadius = 150,
+				Radius = 750,
+				
+				MinStructureUnits = 3,
+				MaxDefenseStructures = 3,
+				MaxDefenseCategories = STRUCTURE * DEFENSE * TECH3,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_main_base_templates.lua',
+				BaseTemplate = 'MassAdjacencyDefense',
+				
+                BuildStructures = {'T3AADefense',
+					'T3GroundDefense',
+					'T3AADefense',
+                    'T3MissileDefense',
+					'T2MassCreation',
+					'T3ShieldDefense',
+                }
+            }
+        }
+    },
+	
+}
+
+
+-----------------------
+--- LAND EXPANSIONS ---
+
+--- CORE ---
+LoudBuilderGroup {BuilderGroupName = 'Engineer Base Defense Construction - Core - Expansions', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'T2 Base PD - Expansion',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 760,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if aiBrain.LandRatio >= 2.0 or GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .75 then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 9, PD * TECH3, 14, 48 ) then
+            
+                return 10, true
+                
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 15, PD * TECH2, 14, 48 ) then
+            
+                return 10, true
+                
+            end
+
+            if aiBrain.LandRatio <= 1.0 and aiBrain.CycleTime > 360 then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if threat > 75 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }}, 
+        },
+		
+        BuilderType = {'T2','T3','SubCommander'},
+		
+        BuilderData = {
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+				ThreatMax = 75,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+				
+                BuildStructures = {'T2GroundDefense'},
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T2 Base AA - Expansion',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 760,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if aiBrain.AirRatio >= 2.5 or GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .75 then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 7, AA * TECH2, 15, 42 ) then
+            
+                return 10, true
+                
+            end
+
+            if aiBrain.AirRatio <= 1.2 and aiBrain.CycleTime > 360 then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 250, 2500 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }}, 
+        },
+		
+        BuilderType = {'T2'},
+		
+        BuilderData = {
+            Construction = {
+				NearBasePerimeterPoints = true,
+				
+				ThreatMax = 60,				
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+				
+                BuildStructures = {'T2AADefense'},
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'T2 Base TMD - Expansion',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 760,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if aiBrain.LandRatio >= 2.0 or GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .75 then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 3, TMD, 15, 48 ) then
+            
+                return 10, true
+                
+            end
+
+            if aiBrain.LandRatio <= 1.1 and aiBrain.CycleTime > 480 then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }}, 
+        },
+		
+        BuilderType = {'T2'},
+		
+        BuilderData = {
+            Construction = {
+				NearBasePerimeterPoints = true,
+				
+				ThreatMax = 75,				
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+				
+                BuildStructures = {'T2MissileDefense'},
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T3 Base PD - Expansions',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 755,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if aiBrain.LandRatio >= 2.0 or GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .85 or not GreaterThanEnergyIncome( aiBrain, 18900 ) then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 11, PD * TECH3, 15, 58 ) then
+            
+                return 10, true
+                
+            end
+
+            if aiBrain.LandRatio <= 1.0  then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if threat > 125 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.85, 20, 1.012, 1.02 }},
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+        },
+		
+        BuilderType = { 'T3','SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 4,
+			
+            Construction = {
+				Radius = 1,			
+				NearBasePerimeterPoints = true,
+				
+				ThreatMax = 100,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+				
+                BuildStructures = {'T3GroundDefense'},
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T3 Base AA - Expansions',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 755, 
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if aiBrain.AirRatio >= 3.0 or GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .85 then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 7, AA * TECH3, 15, 48 ) then
+            
+                return 10, true
+                
+            end
+
+            if aiBrain.AirRatio <= 1.2  then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 250, 2500 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.85, 20, 1.012, 1.02 }},
+        },
+		
+        BuilderType = {'T3','SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+            NumAssistees = 3,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+				
+				ThreatMax = 75,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+				
+				BuildStructures = {'T3AADefense'},
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T3 Base TMD - Expansion',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 760,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if aiBrain.LandRatio >= 2.0 or GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .80 or not GreaterThanEnergyIncome( aiBrain, 16800 ) then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 6, TMD, 15, 48 ) then
+            
+                return 10, true
+                
+            end
+
+            if aiBrain.LandRatio <= 1.0  then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if threat > 125 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }}, 
+        },
+		
+        BuilderType = {'T3'},
+		
+        BuilderData = {
+            Construction = {
+				NearBasePerimeterPoints = true,
+				
+				ThreatMax = 75,				
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+				
+                BuildStructures = {'T3MissileDefense'},
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T2 TML - Expansions',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 710,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+         
+            if aiBrain.LandRatio >= 2.0 or GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .80 or not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 3, categories.TACTICALMISSILEPLATFORM * STRUCTURE, 15, 48 ) then
+            
+                return 10, true
+                
+            end
+
+            if aiBrain.LandRatio <= 1.0  then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if threat > 125 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1.5, 30, 1.012, 1.025 }}, 
+        },
+		
+        BuilderType = {'T2','T3'},
+		
+        BuilderData = {
+            Construction = {
+                NearBasePerimeterPoints = true,
+				
+				ThreatMax = 60,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+				
+                BuildStructures = {'T2StrategicMissile'},
+            }
+        }
+    },
+ 
+    LoudBuilder {BuilderName = 'T3 Tactical Artillery - Expansions',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if aiBrain.LandRatio >= 3.0 or GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .80 or not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 3, TACTICAL ) then
+            
+                return 10, true
+                
+            end
+
+            if aiBrain.LandRatio <= 1.0  then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if threat > 125 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 25, 1.012, 1.02 }},
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+        },
+		
+        BuilderType = { 'T3','SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 4,
+			
+            Construction = {
+				Radius = 1,			
+				NearBasePerimeterPoints = true,
+				
+				ThreatMax = 90,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+				
+                BuildStructures = {'T3TacticalArtillery'},
+            }
+        }
+    },    
+
+    LoudBuilder {BuilderName = 'AntiNuke - Expansion',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 900,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+            
+            if GreaterThanEnergyIncome( aiBrain, 18900) and UnitsLessAtLocation( aiBrain, manager.LocationType, 1, SMD) and HaveGreaterThanUnitsWithCategoryAndAlliance( aiBrain, 0, NUKESILO,'Enemy') then
+ 
+                return (self.OldPriority or self.Priority), true
+            else
+               
+                return 10, true
+            end
+        
+        end,
+		
+        BuilderConditions = {
+			{ LUTL, 'FactoryGreaterAtLocation', { 'LocationType', 1, FACTORY - TECH1 }},
+
+			{ EBC, 'GreaterThanEnergyTrendOverTime', { 260 }},
+
+        },
+		
+        BuilderType = {'SubCommander'},
+		
+        BuilderData = {
+		
+			DesiresAssist = true,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+				BasePerimeterOrientation = 'FRONT',
+                
+                ThreatMax = 60,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+				
+                BuildStructures = {'T3StrategicMissileDefense'},
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'Experimental PD - Expansions',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .90 or not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 3, PD * T4, 10, 42 ) then
+            
+                return 10, true
+                
+            end
+
+            if aiBrain.LandRatio <= 1.0  then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if threat > 125 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1.5, 50, 1.012, 1.02 }},
+        },
+		
+        BuilderType = {'SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 4,
+            Construction = {
+				NearBasePerimeterPoints = true,
+				
+				ThreatMax = 100,
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+				
+                BuildStructures = {'T4GroundDefense'},
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'Experimental AA Defense - Expansions',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if aiBrain.AirRatio >= 2.5 or GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .90 or not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 3, AA * T4 ) then
+            
+                return 10, true
+                
+            end
+
+            if aiBrain.AirRatio <= 1.1 or HaveGreaterThanUnitsWithCategoryAndAlliance( aiBrain, 0, T4AIR,'Enemy')  then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'Air' )
+
+            if threat > 150 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+            
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1.5, 50, 1.012, 1.02 }},
+        },
+		
+        BuilderType = {'SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+            NumAssistees = 3,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+				
+				ThreatMax = 90,
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+				
+                BuildStructures = {'T4AADefense'},
+            }
+        }
+    },
+	
+}
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer Shield Construction - Expansions', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'Shields - Inner - Expansion',
+    
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        Priority = 800,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .85 or not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+            
+                return 10, true
+               
+            end
+
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 3, SHIELD - ANTIARTY, 5, 16 ) then
+            
+                return 10, true
+             
+            end
+
+            if aiBrain.LandRatio <= 1.0 and aiBrain.CycleTime > 900 then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if threat > 50 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+		InstanceCount = 1,
+        
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+			
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1.5, 50, 1.012, 1.02 }},
+
+			{ UCBC, 'UnitsGreaterAtLocation', { 'LocationType', 1, FACTORY}},
+        },
+		
+        BuilderType = {'T2','T3','SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+				MaxThreat = 75,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+                
+                BuildStructures = {'T2ShieldDefense',
+					'EnergyStorage',
+					'EnergyStorage',
+					'EnergyStorage',
+                },
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'Shields - Outer - Outer',
+    
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        Priority = 800,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .85 or not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+            
+                return 10, true
+               
+            end
+
+            if UnitsLessAtLocationInRange( aiBrain, manager.LocationType, 4, SHIELD - ANTIARTY, 5, 16 ) then
+            
+                return 10, true
+             
+            end
+
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 7, SHIELD - ANTIARTY, 16, 45 ) then
+            
+                return 10, true
+             
+            end
+
+            if aiBrain.LandRatio <= 1.0 and aiBrain.CycleTime > 900 then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if threat > 50 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+		InstanceCount = 1,
+        
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+			
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1.5, 50, 1.012, 1.02 }},
+
+			{ TBC, 'ThreatCloserThanOrArtillery', { 'LocationType', 350, 75, 'AntiSurface' }},
+        },
+		
+        BuilderType = {'T3','SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+				MaxThreat = 45,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+                
+                BuildStructures = {'T3ShieldDefense','EnergyStorage','EnergyStorage','EnergyStorage'},
+            }
+        }
+    },
+}
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer Shield Construction - Expansions - LOUD_IS', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'Shields - Inner - Expansion - IS ',
+    
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        Priority = 800,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .85 or not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+            
+                return 10, true
+               
+            end
+
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 3, SHIELD - ANTIARTY, 5, 16 ) then
+            
+                return 10, true
+             
+            end
+
+            if aiBrain.LandRatio <= 1.0 and aiBrain.CycleTime > 900 then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if threat > 50 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+		InstanceCount = 1,
+
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1.5, 50, 1.012, 1.02 }},
+
+			{ UCBC, 'UnitsGreaterAtLocation', { 'LocationType', 1, FACTORY}},
+        },
+		
+        BuilderType = {'T2','T3','SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+				MaxThreat = 75,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+				
+                BuildStructures = {'T2ShieldDefense'},
+            }
+        }
+    },	
+	
+    LoudBuilder {BuilderName = 'Shields - Outer - Expansion - IS',
+    
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        Priority = 800,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .85 or not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+            
+                return 10, true
+               
+            end
+
+            if UnitsLessAtLocationInRange( aiBrain, manager.LocationType, 4, SHIELD - ANTIARTY, 5, 16 ) then
+            
+                return 10, true
+             
+            end
+
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 7, SHIELD - ANTIARTY, 16, 45 ) then
+            
+                return 10, true
+             
+            end
+
+            if aiBrain.LandRatio <= 1.0 and aiBrain.CycleTime > 900 then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if threat > 50 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+		InstanceCount = 1,
+        
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+			
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1.5, 50, 1.012, 1.02 }},
+
+			{ TBC, 'ThreatCloserThanOrArtillery', { 'LocationType', 350, 75, 'AntiSurface' }},
+        },
+		
+        BuilderType = {'T3','SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+				MaxThreat = 60,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+                
+                BuildStructures = {'T3ShieldDefense'},
+            }
+        }
+    },	
+}
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer T4 Shield Construction - Expansions', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'Experimental Shield - Expansion',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+
+		-- this should turn this off if there is less than 30 minutes left in the game
+		PriorityFunction = function( self, aiBrain, unit, manager)
+			
+			if aiBrain.VictoryTime then
+			
+				if aiBrain.VictoryTime < ( aiBrain.CycleTime + ( 60 * 45 ) ) then	-- less than 45 minutes left
+					return 0, false
+				end
+			end
+        
+            if GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .90 or not GreaterThanEnergyIncome( aiBrain, 50000 ) then
+                return 10, true
+            end
+
+            if UnitsLessAtLocation( aiBrain, manager.LocationType, 9, SHIELD - ANTIARTY ) then
+            
+                return 10, true
+             
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 0, T4 * SHIELD ) then
+            
+                return 10, true
+             
+            end
+
+            return (self.OldPriority or self.Priority), true
+		end,
+
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+            
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1.5, 100, 1.012, 1.02 }},
+        },
+		
+        BuilderType = {'SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+            NumAssistees = 3,
+            
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+				MaxThreat = 60,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+                
+                BuildStructures = {'T4ShieldDefense'},
+            }
+        }
+    },
+}
+
+--- PERIMETER ---
+LoudBuilderGroup {BuilderGroupName = 'Engineer Base Defense Construction - Perimeter - Expansions', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'T2 Perimeter PD - Expansion',
+    
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+		InstanceCount = 1,
+        
+        Priority = 710,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if aiBrain.LandRatio >= 1.2 or GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .75 or not GreaterThanEnergyIncome( aiBrain, 16800 ) then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 17, PD * TECH2, 46, 75 ) then
+            
+                return 10, true
+                
+            end
+
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if threat > 125 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 25, 1.012, 1.025 }}, 
+        },
+		
+		BuilderType = { 'T2','T3','SubCommander' },		
+
+        BuilderData = {
+            Construction = {
+			
+				AddRotations = 1,			
+				Radius = 55,
+                
+                NearBasePerimeterPoints = true,
+				BasePerimeterOrientation = 'FRONT',
+                
+				MaxThreat = 60,
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseExpansionTemplates',
+				
+                BuildStructures = {'T2GroundDefense','T2GroundDefense'},
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'T2 Perimeter AA - Expansion',
+    
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+		InstanceCount = 1,
+        
+        Priority = 710,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if aiBrain.AirRatio >= 3 or GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .75 or not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 17, AA * TECH2, 46, 75 ) then
+            
+                return 10, true
+                
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+	
+        PriorityFunction = IsEnemyCrushingAir,
+        
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 25, 1.012, 1.025 }}, 
+        },
+		
+		BuilderType = { 'T2','T3','SubCommander' },
+
+        BuilderData = {
+            Construction = {
+			
+				AddRotations = 1,
+				Radius = 55,
+
+                NearBasePerimeterPoints = true,
+				BasePerimeterOrientation = 'FRONT',
+                
+				MaxThreat = 45,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseExpansionTemplates',
+				
+                BuildStructures = {'T2AADefense','T2AADefense','T2MissileDefense'},
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'T2 Perimeter TMD - Expansion',
+    
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+		InstanceCount = 1,
+        
+        Priority = 710,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if aiBrain.LandRatio >= 2.0 or GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .75 or not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 9, TMD, 46, 75 ) then
+            
+                return 10, true
+                
+            end
+
+            if aiBrain.LandRatio <= 1.0  then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if threat > 125 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 25, 1.012, 1.025 }}, 
+        },
+		
+		BuilderType = { 'T2' },
+
+        BuilderData = {
+            Construction = {
+			
+				AddRotations = 1,
+				Radius = 55,
+
+                NearBasePerimeterPoints = true,
+				BasePerimeterOrientation = 'FRONT',
+                
+				MaxThreat = 50,
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseExpansionTemplates',
+				
+                BuildStructures = {'T2MissileDefense'},
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'T3 Perimeter PD - Expansion',
+    
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        Priority = 710,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if aiBrain.LandRatio >= 1.2 or GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .85 or not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 17, PD * TECH3, 46, 75 ) then
+            
+                return 10, true
+                
+            end
+
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks + 1, true, 'AntiSurface' )
+
+            if threat > 125 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+			{ LUTL, 'FactoryGreaterAtLocation', { 'LocationType', 3, FACTORY - TECH1 }},
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 25, 1.012, 1.025 }}, 
+        },
+		
+		BuilderType = { 'T3','SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 2,
+            Construction = {
+			
+				AddRotations = 1,
+				Radius = 55,
+
+                NearBasePerimeterPoints = true,
+				BasePerimeterOrientation = 'FRONT',
+                
+                MaxThreat = 100,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseExpansionTemplates',
+				
+                BuildStructures = {'T3GroundDefense','T3GroundDefense'},
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'T3 Perimeter AA - Expansion',
+    
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        Priority = 710,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if aiBrain.AirRatio >= 3.0 or GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .85 or not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 17, AA * TECH3, 46, 75 ) then
+            
+                return 10, true
+                
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+			{ LUTL, 'FactoryGreaterAtLocation', { 'LocationType', 3, FACTORY - TECH1 }},
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 500, 35, 'Air' }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 25, 1.012, 1.025 }},
+        },
+		
+		BuilderType = { 'T3','SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+            NumAssistees = 2,
+            Construction = {
+			
+				AddRotations = 1,
+				Radius = 55,
+				
+                NearBasePerimeterPoints = true,
+				BasePerimeterOrientation = 'FRONT',
+                
+                MaxThreat = 75,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseExpansionTemplates',
+				
+                BuildStructures = {'T3AADefense','T3AADefense'},
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'T3 Perimeter TMD - Expansion',
+    
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+		InstanceCount = 1,
+        
+        Priority = 710,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if aiBrain.LandRatio >= 2.0 or GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .85 or not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+            
+                return 10, true
+               
+            end
+            
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 8, TMD, 46, 75 ) then
+            
+                return 10, true
+                
+            end
+
+            if aiBrain.LandRatio <= 1.0  then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if threat > 125 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 25, 1.012, 1.025 }}, 
+
+			-- check perimeter for less than 9 TMD
+            { UCBC, 'UnitsLessAtLocationInRange', { 'LocationType', 9, TMD, 46, 75 }},
+        },
+		
+		BuilderType = { 'T3','SubCommander' },
+
+        BuilderData = {
+            Construction = {
+			
+				AddRotations = 1,
+				Radius = 55,
+
+                NearBasePerimeterPoints = true,
+				BasePerimeterOrientation = 'FRONT',
+                
+				MaxThreat = 50,
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseExpansionTemplates',
+				
+                BuildStructures = {'T3MissileDefense'},
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T3 Perimeter Shields - Expansion',
+    
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        Priority = 710,
+
+        PriorityFunction = function( builder, aiBrain, unit, manager )
+        
+            if GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .85 or not GreaterThanEnergyIncome( aiBrain, 21000 ) then
+            
+                return 10, true
+               
+            end
+
+            if UnitsGreaterAtLocationInRange( aiBrain, manager.LocationType, 8, SHIELD - ANTIARTY, 46, 75 ) then
+            
+                return 10, true
+             
+            end
+
+            if aiBrain.LandRatio <= 1.0 and aiBrain.CycleTime > 900 then
+	
+                return (builder.OldPriority or builder.Priority) + 100, true	
+
+            end
+    
+            local threat = GetThreatAtPosition( aiBrain, GetPosition(unit), ScenarioInfo.IMAPBlocks, true, 'AntiSurface' )
+
+            if threat > 125 then
+
+                return (builder.OldPriority or builder.Priority) + 100, true
+        
+            end
+    
+            return (builder.OldPriority or builder.Priority), true
+        end,
+
+        BuilderConditions = {
+			{ LUTL, 'FactoryGreaterAtLocation', { 'LocationType', 3, FACTORY - TECH1 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+            
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1.5, 50, 1.012, 1.02 }},
+
+			{ TBC, 'ThreatCloserThanOrArtillery', { 'LocationType', 350, 75, 'AntiSurface' }},
+        },
+		
+		BuilderType = { 'T3','SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 2,
+            Construction = {
+			
+				AddRotations = 1,
+				Radius = 55,
+
+                NearBasePerimeterPoints = true,
+				BasePerimeterOrientation = 'FRONT',
+                
+                MaxThreat = 75,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'PerimeterDefenseExpansionTemplates',
+				
+                BuildStructures = {'T3ShieldDefense'},
+            }
+        }
+    },
+
+}
+
+--- AIRSTAGING, etc.
+LoudBuilderGroup {BuilderGroupName = 'Engineer Misc Construction - Expansions', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'Air Staging - Expansion',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 775,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+        
+            if GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .85 then
+                return 10, true
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 0, AIRPAD * TECH2 ) then
+            
+                return 10, true
+             
+            end
+	
+            if aiBrain.BuilderManagers[manager.LocationType].PrimaryLandAttackBase then
+                return (self.OldPriority or self.Priority) + 50, true
+            end
+    
+            return (self.OldPriority or self.Priority), true
+        end,
+
+        BuilderConditions = {
+			{ EBC, 'GreaterThanEconStorageCurrent', { 250, 2500 }},
+
+			{ EBC, 'GreaterThanEnergyTrend', { 30 }},                    
+        },
+		
+        BuilderType = {'T2','T3','SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+			Construction = {
+                NearBasePerimeterPoints = true,
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+                
+                MaxThreat = 75,
+				
+                BuildStructures = {'T2AirStagingPlatform'},
+            }
+        }
+    },	
+	
+    LoudBuilder {BuilderName = 'T2 Radar Jamming - Expansion',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 745,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ LUTL, 'GreaterThanEnergyIncome', { 16800 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+            
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 25, 1.012, 1.02 }}, 
+
+			{ UCBC, 'UnitsGreaterAtLocation', { 'LocationType', 1, ENERGY * TECH3 }},
+
+            { UCBC, 'UnitsLessAtLocation', { 'LocationType', 3, categories.COUNTERINTELLIGENCE * STRUCTURE }},
+        },
+		
+        BuilderType = {'T2','T3'},
+		
+        BuilderData = {
+			Construction = {
+			
+				Radius = 1,			
+				NearBasePerimeterPoints = true,
+				
+				MaxThreat = 30,
+				
+				BasePerimeterOrientation = 'FRONT',
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+				
+                BuildStructures = {'T2RadarJammer'},
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'T3 Teleport Jamming - Expansion',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 0,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ LUTL, 'GreaterThanEnergyIncome', { 21000 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1.5, 50, 1.012, 1.02 }}, 
+
+            { UCBC, 'UnitsLessAtLocation', { 'LocationType', 4, categories.ANTITELEPORT * STRUCTURE * TECH3 }},
+        },
+		
+        BuilderType = {'T3','SubCommander'},
+		
+        BuilderData = {
+		
+			Construction = {
+			
+				Radius = 1,
+				NearBasePerimeterPoints = true,
+				
+				BasePerimeterOrientation = 'FRONT',
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+				
+                BuildStructures = {'T3TeleportJammer'},
+            }
+        }
+    },	
+	
+}
+
+
+------------------------
+--- NAVAL EXPANSIONS ---
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer Base Defense Construction - Naval', BuildersType = 'EngineerBuilder',
+
+    LoudBuilder {BuilderName = 'T2 Defenses Naval',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+		
+		PriorityFunction = IsEnemyNavalActive,		
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ LUTL, 'FactoryGreaterAtLocation', { 'LocationType', 1, FACTORY }},
+
+			{ LUTL, 'NavalStrengthRatioLessThan', { 1.5 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }},
+
+            { UCBC, 'UnitsLessAtLocationInRange', { 'LocationType', 18, STRUCTURE * categories.ANTINAVY * TECH2, 50, 85 }},
+        },
+		
+		BuilderType = { 'T2','T3','SubCommander'},
+
+        BuilderData = {
+		
+			DesiresAssist = true,
+        
+            Construction = {
+			
+				Radius = 63,
+				AddRotations = 1,
+                NearBasePerimeterPoints = true,
+                
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,
+                
+				ThreatMax = 90,
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'NavalPerimeterDefenseTemplate',
+				
+                BuildStructures = {'T2NavalDefense',
+                    'T2GroundDefenseAmphibious',                
+					'T2MissileDefense',
+                    'T2NavalDefense',
+                },
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T2 AA Defenses - Naval',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+        
+        PriorityFunction = IsEnemyCrushingAir,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+            
+            { LUTL, 'AirStrengthRatioLessThan', { 1.5 }},
+            
+			{ LUTL, 'FactoryGreaterAtLocation', { 'LocationType', 1, FACTORY }},
+            
+			{ EBC, 'GreaterThanEconStorageCurrent', { 250, 2500 }},
+            
+            { UCBC, 'UnitsLessAtLocationInRange', { 'LocationType', 9, AA * TECH2, 50, 85 }},
+        },
+		
+		BuilderType = { 'T2','T3' },
+
+        BuilderData = {
+            
+            Construction = {
+			
+				Radius = 63,
+				AddRotations = 1,
+                NearBasePerimeterPoints = true,
+                
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,
+                
+				ThreatMax = 60,
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'NavalPerimeterDefenseTemplate',
+				
+                BuildStructures = {'T2AADefenseAmphibious'},
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'T3 Defenses Naval',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+		
+		PriorityFunction = IsEnemyNavalActive,		
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .85 } },
+            
+            { LUTL, 'NavalStrengthRatioLessThan', { 2 } },
+            
+			{ LUTL, 'FactoryGreaterAtLocation', { 'LocationType', 2, FACTORY - TECH1 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }},
+
+            { UCBC, 'UnitsLessAtLocationInRange', { 'LocationType', 9, STRUCTURE * categories.ANTINAVY * TECH3, 50, 85 }},
+        },
+		
+		BuilderType = { 'T3','SubCommander'},
+
+        BuilderData = {
+		
+			DesiresAssist = true,
+			
+            Construction = {
+			
+				Radius = 63,
+				AddRotations = 1,
+                NearBasePerimeterPoints = true,
+				
+				ThreatMax = 100,
+				
+				BasePerimeterOrientation = 'FRONT',
+				BasePerimeterSelection = true,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_perimeter_defense_templates.lua',
+				BaseTemplate = 'NavalPerimeterDefenseTemplate',
+				
+                BuildStructures = {'T3NavalDefense'},
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'T3 Base AA - Naval',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+        
+        PriorityFunction = IsEnemyCrushingAir,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .85 } },
+            
+            { LUTL, 'AirStrengthRatioLessThan', { 1.5 }},
+            
+			{ LUTL, 'FactoryGreaterAtLocation', { 'LocationType', 1, FACTORY - TECH1 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }},
+
+            { UCBC, 'UnitsLessAtLocationInRange', { 'LocationType', 8, AA * TECH3, 1, 40 }},
+        },
+		
+		BuilderType = { 'T3','SubCommander'},
+
+        BuilderData = {
+
+            Construction = {
+                NearBasePerimeterPoints = true,
+				
+				ThreatMax = 75,
+
+				BasePerimeterSelection = true,
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'NavalExpansionBase',
+				
+                BuildStructures = {'T3AADefense'},
+            }
+        }
+    },	
+
+    LoudBuilder {BuilderName = 'Naval AntiNuke',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 850,
+
+        BuilderConditions = {
+			{ LUTL, 'GreaterThanEnergyIncome', { 21000 }},
+            
+			{ LUTL, 'FactoryGreaterAtLocation', { 'LocationType', 1, categories.NAVAL * TECH3 }},
+            
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 30, 1.02, 1.02 }},
+            
+			{ UCBC, 'UnitsLessAtLocation', { 'LocationType', 1, SMD }},
+        },
+		
+        BuilderType = {'SubCommander'},
+		
+        BuilderData = {
+        
+			DesiresAssist = true,
+			
+            Construction = {
+                NearBasePerimeterPoints = true,
+                
+				ThreatMax = 60,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'NavalExpansionBase',
+				
+                BuildStructures = {'T3StrategicMissileDefense'},
+            }
+        }
+    },
+
+	
+}
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer Misc Construction - Naval', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'Naval AirStaging',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 751,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 250, 2500 }},
+
+			{ EBC, 'GreaterThanEnergyTrend', { 15 }},
+
+			{ UCBC, 'UnitsLessAtLocation', { 'LocationType', 1, AIRPAD }},
+        },
+		
+		BuilderType = { 'T2','T3' },
+
+        BuilderData = {
+            Construction = {
+                NearBasePerimeterPoints = true,
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'NavalExpansionBase',
+                
+                MaxThreat = 75,
+				
+                BuildStructures = {'T2AirStagingPlatform' },
+            }
+        }
+    },	
+	
+}
+
+
+------------------------
+--- DEFENSIVE POINTS ---
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer Defenses DP Standard', BuildersType = 'EngineerBuilder',
+	
+    LoudBuilder {BuilderName = 'T2 DP STD Power',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 0, ENERGY ) then
+                return 10, true
+            end
+	
+            if aiBrain.BuilderManagers[manager.LocationType].PrimaryLandAttackBase then
+                return (self.OldPriority or self.Priority) + 50, true
+            end
+    
+            return (self.OldPriority or self.Priority), true
+        end,
+
+        BuilderConditions = {
+            { LUTL, 'UnitsGreaterAtLocation', { 'LocationType', 0, AA }},
+
+            { LUTL, 'UnitsLessAtLocation', { 'LocationType', 1, ENERGY }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+        },
+		
+		BuilderType = { 'T2','T3','SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+                ThreatMax = 40,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+                
+                BuildStructures = {'T2EnergyProduction'}
+            }
+        }
+    },	
+
+    LoudBuilder {BuilderName = 'T2 DP STD Artillery',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+		InstanceCount = 1,
+        
+        Priority = 751,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+
+            if UnitsLessAtLocation( aiBrain, manager.LocationType, 1, ENERGY ) then
+                return 10, true
+            end
+	
+            if aiBrain.BuilderManagers[manager.LocationType].PrimaryLandAttackBase then
+                return (self.OldPriority or self.Priority) + 50, true
+            end
+    
+            return (self.OldPriority or self.Priority), true
+        end,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .85 } },
+
+			{ LUTL, 'GreaterThanEnergyIncome', { 12600 }},
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 30, 1.01, 1.02 }},
+
+            { UCBC, 'UnitsLessAtLocation', { 'LocationType', 6, ARTY * TECH2 }},
+        },
+		
+		BuilderType = { 'T2','T3','SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+            NumAssistees = 2,
+            
+            Construction = {
+	            NearBasePerimeterPoints = true,
+                
+                ThreatMax = 100,
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+				
+                BuildStructures = {'T2Artillery'},
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T2 DP STD PD',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        Priority = 751,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.9, 20, 1.012, 1.02 }},
+
+            { UCBC, 'UnitsLessAtLocation', { 'LocationType', 4, PD * TECH2 }},
+        },
+		
+		BuilderType = { 'T2','T3','SubCommander' },
+
+        BuilderData = {
+		
+			DesiresAssist = true,
+			
+            Construction = {
+			
+				NearBasePerimeterPoints = true,
+
+                ThreatMax = 125,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+				
+                BuildStructures = {'T2GroundDefense',
+					'Wall',
+					'T2Wall',
+					'Wall',
+					'T2Wall',                
+                    'T2GroundDefense',
+					'Wall',
+					'T2Wall',
+					'Wall',
+					'T2Wall',
+                }
+            }
+        }
+		
+    },
+	
+    LoudBuilder {BuilderName = 'T2 DP STD AA',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+        
+        Priority = 751,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+        
+            if aiBrain.AirRatio > 1.5 then
+                return 10, true
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 3, AA ) then
+                return 10, true
+            end
+
+            if aiBrain.BuilderManagers[manager.LocationType].PrimaryLandAttackBase then
+                return (self.OldPriority or self.Priority) + 50, true
+            end
+    
+            return (self.OldPriority or self.Priority), true
+        end,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 250, 2500 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }},
+        },
+		
+		BuilderType = { 'T2','T3','SubCommander' },
+
+        BuilderData = {
+		
+			DesiresAssist = true,
+			
+            Construction = {
+			
+				NearBasePerimeterPoints = true,
+
+                ThreatMax = 90,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+				
+                BuildStructures = {'T2AADefense',
+					'Wall',
+					'T2Wall',
+					'Wall',
+					'T2Wall',
+					'Wall',
+					'T2AADefense',
+					'T2Wall',
+					'Wall',
+					'T2Wall',
+					'Wall',
+					'T2Wall',
+                }
+            }
+        }
+		
+    },
+
+    LoudBuilder {BuilderName = 'DP STD Radar',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 751,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+
+            if UnitsLessAtLocation( aiBrain, manager.LocationType, 1, ENERGY ) then
+                return 10, true
+            end
+            
+            if UnitsLessAtLocation( aiBrain, manager.LocationType, 1, AA ) then
+                return 10, true
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 0, RADAR ) then
+                return 10, true
+            end
+
+            if aiBrain.BuilderManagers[manager.LocationType].PrimaryLandAttackBase then
+                return (self.OldPriority or self.Priority) + 50, true
+            end
+    
+            return (self.OldPriority or self.Priority), true
+        end,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .95 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.9, 25, 1.012, 1.025 }},
+        },
+		
+		BuilderType = { 'T2','T3','SubCommander' },
+
+        BuilderData = {
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+                ThreatMax = 75,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+                
+                BuildStructures = {'T2Radar'}
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'T2 DP STD AirStaging',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 751,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 0, AIRPAD * TECH2 ) then
+                return 10, true
+            end
+	
+            if aiBrain.BuilderManagers[manager.LocationType].PrimaryLandAttackBase then
+                return (self.OldPriority or self.Priority) + 50, true
+            end
+    
+            return (self.OldPriority or self.Priority), true
+        end,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .85 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 250, 2500 }},
+
+			{ EBC, 'GreaterThanEnergyTrend', { 30 }},                    
+        },
+		
+		BuilderType = { 'T2','T3','SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+                ThreatMax = 90,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+                
+                BuildStructures = {'T2AirStagingPlatform'}
+            }
+        }
+    },	
+
+    LoudBuilder {BuilderName = 'T2 DP STD Shields',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 751,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+
+            if UnitsLessAtLocation( aiBrain, manager.LocationType, 1, ENERGY ) then
+                return 10, true
+            end
+            
+            if UnitsLessAtLocation( aiBrain, manager.LocationType, 1, AA ) then
+                return 10, true
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 3, SHIELD ) then
+                return 10, true
+            end
+
+            if aiBrain.BuilderManagers[manager.LocationType].PrimaryLandAttackBase then
+                return (self.OldPriority or self.Priority) + 50, true
+            end
+    
+            return (self.OldPriority or self.Priority), true
+        end,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }},
+
+			--{ TBC, 'ThreatCloserThanOrArtillery', { 'LocationType', 350, 75, 'AntiSurface' }},            
+        },
+		
+		BuilderType = { 'T2','T3' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+                ThreatMax = 100,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+                
+                BuildStructures = {'T2ShieldDefense'}
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T3 DP STD Shields',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 751,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+
+            if UnitsLessAtLocation( aiBrain, manager.LocationType, 1, ENERGY ) then
+                return 10, true
+            end
+            
+            if UnitsLessAtLocation( aiBrain, manager.LocationType, 1, AA ) then
+                return 10, true
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 3, SHIELD ) then
+                return 10, true
+            end
+
+            if aiBrain.BuilderManagers[manager.LocationType].PrimaryLandAttackBase then
+                return (self.OldPriority or self.Priority) + 50, true
+            end
+    
+            return (self.OldPriority or self.Priority), true
+        end,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }},
+
+			--{ TBC, 'ThreatCloserThanOrArtillery', { 'LocationType', 350, 75, 'AntiSurface' }},
+        },
+		
+		BuilderType = { 'T3','SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+                ThreatMax = 100,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+                
+                BuildStructures = {'T3ShieldDefense'}
+            }
+        }
+    },
+
+
+    LoudBuilder {BuilderName = 'T3 DP STD AA',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+        
+        PriorityFunction = IsEnemyCrushingAir,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .85 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.9, 20, 1.01, 1.02 }},
+
+            { UCBC, 'UnitsLessAtLocation', { 'LocationType', 4, AA * TECH3 }},
+        },
+		
+		BuilderType = { 'T3','SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+                ThreatMax = 90,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+                
+                BuildStructures = {'T3AADefense','T3AADefense'}
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T3 DP STD PD',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+            
+            if aiBrain.LandRatio > 3 then
+                return 10, true
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 3, T3PD ) then
+                return 10, true
+            end
+
+            if aiBrain.BuilderManagers[manager.LocationType].PrimaryLandAttackBase then
+                return (self.OldPriority or self.Priority) + 50, true
+            end
+    
+            return (self.OldPriority or self.Priority), true
+        end,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .85 } },
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 30, 1.01, 1.02 }}, 
+        },
+		
+		BuilderType = { 'T3','SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+                ThreatMax = 120,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+                
+                BuildStructures = {'T3GroundDefense','T3GroundDefense'}
+            }
+        }
+    },
+
+	
+    LoudBuilder {BuilderName = 'T2 DP STD Walls',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+		
+		PriorityFunction = function(builder, aiBrain, unit, manager)
+      
+            if not BaseInPlayableArea( aiBrain, manager.LocationType ) then
+                return 0, false
+            end
+			
+			return (builder.OldPriority or builder.Priority)
+		end,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }},
+
+            { UCBC, 'UnitsLessAtLocation', { 'LocationType', 47, categories.WALL }},
+        },
+		
+		BuilderType = { 'T2','T3','SubCommander' },
+
+        BuilderData = {
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+                ThreatMax = 120,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+                
+                BuildStructures = {'T2Wall','Wall','T2Wall','Wall','T2Wall'}
+            }
+        }
+    },	
+
+    LoudBuilder {BuilderName = 'T2 DP STD TMD',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 751,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .85 } },
+        
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }},
+        
+            { LUTL, 'UnitsLessAtLocation', { 'LocationType', 4, TMD }},
+        },
+		
+		BuilderType = { 'T2', 'SubCommander' },
+
+        BuilderData = {
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+                ThreatMax = 150,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+                
+                BuildStructures = {'T2MissileDefense',
+					'Wall',
+					'T2Wall',
+					'Wall',
+					'T2Wall',
+                }
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'T2 DP STD Jammer',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 751,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+
+            if UnitsLessAtLocation( aiBrain, manager.LocationType, 1, ENERGY ) then
+                return 10, true
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 0, categories.COUNTERINTELLIGENCE * STRUCTURE ) then
+                return 10, true
+            end
+
+            if aiBrain.BuilderManagers[manager.LocationType].PrimaryLandAttackBase then
+                return (self.OldPriority or self.Priority) + 50, true
+            end
+    
+            return (self.OldPriority or self.Priority), true
+        end,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.9, 30, 1.01, 1.02 }},
+        },
+		
+		BuilderType = { 'T2','T3','SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+                ThreatMax = 75,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+                
+                BuildStructures = {'T2RadarJammer'}
+            }
+        }
+    },	
+	
+    LoudBuilder {BuilderName = 'T2 DP STD TML',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+
+            if UnitsLessAtLocation( aiBrain, manager.LocationType, 1, ENERGY ) then
+                return 10, true
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 3, categories.TACTICALMISSILEPLATFORM * STRUCTURE ) then
+                return 10, true
+            end
+    
+            return (self.OldPriority or self.Priority), true
+        end,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 30, 1.012, 1.02 }}, 
+        },
+		
+        BuilderType = {'T2','T3','SubCommander' },
+		
+        BuilderData = {
+            Construction = {
+                NearBasePerimeterPoints = true,
+				
+				ThreatMax = 60,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+				
+                BuildStructures = {'T2StrategicMissile'},
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'T2 DP STD TML Extra',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+
+            if UnitsLessAtLocation( aiBrain, manager.LocationType, 1, ENERGY ) then
+                return 10, true
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 7, categories.TACTICALMISSILEPLATFORM * STRUCTURE ) then
+                return 10, true
+            end
+    
+            return (self.OldPriority or self.Priority), true
+        end,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'Economy' }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 30, 1.012, 1.02 }}, 
+        },
+		
+        BuilderType = {'T2','T3','SubCommander' },
+		
+        BuilderData = {
+            Construction = {
+                NearBasePerimeterPoints = true,
+				
+				ThreatMax = 60,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+				
+                BuildStructures = {'T2StrategicMissile'},
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'T3 DP STD TMD',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .85 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }},
+        
+            { LUTL, 'UnitsLessAtLocation', { 'LocationType', 4, TMD }},
+        },
+		
+		BuilderType = { 'T3','SubCommander' },
+
+        BuilderData = {
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+                ThreatMax = 75,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+                
+                BuildStructures = {'T3MissileDefense'}
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'T3 DP STD Storage',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+            { UCBC, 'UnitsGreaterAtLocation', { 'LocationType', 0, ENERGY }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 30, 1.012, 1.02 }},
+
+            { UCBC, 'UnitsLessAtLocation', { 'LocationType', 4, categories.ENERGYSTORAGE * TECH3 }},
+        },
+		
+		BuilderType = { 'T3','SubCommander' },
+
+        BuilderData = {
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+                ThreatMax = 100,
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+                
+                BuildStructures = {'T3Storage'}
+            }
+        }
+    },	
+        
+    LoudBuilder {BuilderName = 'T3 DP STD Tac Arty',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 751,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+            
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1.5, 50, 1.012, 1.025 }},
+            
+            { UCBC, 'UnitsLessAtLocation', { 'LocationType', 1, TACTICAL }},
+        },
+		
+        BuilderType = { 'T3','SubCommander'},
+		
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 2,
+			
+            Construction = {
+				Radius = 1,
+				NearBasePerimeterPoints = true,
+
+				ThreatMax = 100,
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+
+                BuildStructures = {'T3TacticalArtillery'},
+            }
+        }
+    },    
+
+    LoudBuilder {BuilderName = 'T3 DP STD Teleport Jamming',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+
+            if UnitsLessAtLocation( aiBrain, manager.LocationType, 1, ENERGY ) then
+                return 10, true
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 0, categories.ANTITELEPORT * STRUCTURE ) then
+                return 10, true
+            end
+    
+            return (self.OldPriority or self.Priority), true
+        end,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+            
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 50, 1.012, 1.02 }},
+        },
+		
+        BuilderType = {'T3','SubCommander'},
+		
+        BuilderData = {
+		
+			Construction = {
+				NearBasePerimeterPoints = true,
+
+				ThreatMax = 75,				
+                
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+
+                BuildStructures = {'T3TeleportJammer'},
+            }
+        }
+    },	
+
+    LoudBuilder {BuilderName = 'T4 DP STD AA',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+        
+            if aiBrain.AirRatio > 1.5 then
+                return 10, true
+            end
+
+            if UnitsLessAtLocation( aiBrain, manager.LocationType, 1, SHIELD ) then
+                return 10, true
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 0, AA * T4 ) then
+                return 10, true
+            end
+
+            if aiBrain.BuilderManagers[manager.LocationType].PrimaryLandAttackBase then
+                return (self.OldPriority or self.Priority) + 50, true
+            end
+      
+            return (self.OldPriority or self.Priority), true
+        end,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .85 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1.5, 50, 1.012, 1.025 }},
+        },
+		
+		BuilderType = { 'SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 2,
+
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+                ThreatMax = 100,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+				
+                BuildStructures = {'T4AADefense'}
+            }
+        }
+    },
+    
+    LoudBuilder {BuilderName = 'T4 DP STD PD',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 751,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+        
+            if aiBrain.LandRatio > 3 then
+                return 10, true
+            end
+
+            if UnitsLessAtLocation( aiBrain, manager.LocationType, 1, SHIELD ) then
+                return 10, true
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 0, STRUCTURE * DEFENSE * T4 - categories.ANTIAIR ) then
+                return 10, true
+            end
+
+            if aiBrain.BuilderManagers[manager.LocationType].PrimaryLandAttackBase then
+                return (self.OldPriority or self.Priority) + 50, true
+            end
+      
+            return (self.OldPriority or self.Priority), true
+        end,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .85 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1.5, 50, 1.012, 1.025 }},
+        },
+		
+		BuilderType = { 'SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			NumAssistees = 2,
+
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+                ThreatMax = 100,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+				
+                BuildStructures = {'T4GroundDefense'}
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'T4 DP STD Antinuke',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 752,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ LUTL, 'GreaterThanEnergyIncome', { 21000 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 30, 1.02, 1.02 }},
+
+            -- must not already have an antinuke
+            { UCBC, 'UnitsLessAtLocation', { 'LocationType', 1, SMD }},
+
+            -- enemy must have a visible nuke            
+			{ UCBC, 'HaveGreaterThanUnitsWithCategoryAndAlliance', { 0, NUKESILO, 'Enemy' }},
+        },
+		
+		BuilderType = { 'SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+                ThreatMax = 60,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+				
+                BuildStructures = {'T3StrategicMissileDefense'}
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'T2 DP Engineering Support',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+        
+            if aiBrain.FactionIndex == 2 or aiBrain.FactionIndex == 4 then
+                return 0, false
+            end
+ 
+            if UnitsLessAtLocation( aiBrain, manager.LocationType, 1, ENERGY ) then
+                return 10, true
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 2, categories.ENGINEERSTATION ) then
+                return 10, true
+            end
+
+            if aiBrain.BuilderManagers[manager.LocationType].PrimaryLandAttackBase then
+                return (self.OldPriority or self.Priority) + 50, true
+            end
+      
+            return (self.OldPriority or self.Priority), true
+        end,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 50, 1.012, 1.025 }},
+        },
+		
+		BuilderType = { 'T2','T3','SubCommander' },
+		
+        BuilderData = {
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+				ThreatMax = 60,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+				
+                BuildStructures = { 'T2EngineerSupport' },
+            }
+        }
+    },
+
+	LoudBuilder {BuilderName = 'T3 DP Engineering Support',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+        
+        PriorityFunction = function( self, aiBrain, unit, manager)
+        
+            if aiBrain.FactionIndex == 1 or aiBrain.FactionIndex == 3 then
+                return 0, false
+            end
+ 
+            if UnitsLessAtLocation( aiBrain, manager.LocationType, 1, ENERGY ) then
+                return 10, true
+            end
+
+            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 2, categories.ENGINEERSTATION ) then
+                return 10, true
+            end
+
+            if aiBrain.BuilderManagers[manager.LocationType].PrimaryLandAttackBase then
+                return (self.OldPriority or self.Priority) + 50, true
+            end
+      
+            return (self.OldPriority or self.Priority), true
+        end,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 50, 1.012, 1.025 }},
+        },
+		
+		BuilderType = { 'T3','SubCommander' },
+		
+        BuilderData = {
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+				ThreatMax = 100,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+
+                BuildStructures = { 'T3EngineerSupport' },
+            }
+        }
+    },
+	
+	
+}
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer Defenses DP Naval', BuildersType = 'EngineerBuilder',
+
+    LoudBuilder {BuilderName = 'Naval DP Sonar',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 760,
+
+		PriorityFunction = IsNavalMap,
+        
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .95 } },
+
+			{ LUTL, 'UnitsLessAtLocation', { 'LocationType', 1, RADAR }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 30, 1.012, 1.025 }}, 			
+        },
+		
+		BuilderType = { 'T2','T3','SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+                ThreatMax = 60,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'NavalDefensivePoint',
+				
+                BuildStructures = {'T2Sonar'}
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'Naval DP Airstaging',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 760,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 250, 2500 }},
+
+			{ EBC, 'GreaterThanEnergyTrend', { 15 }},
+
+            { UCBC, 'UnitsLessAtLocationInRange', { 'LocationType', 1, AIRPAD - categories.MOBILE, 0, 28 }},
+        },
+		
+		BuilderType = { 'T2','T3','SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+            
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+                ThreatMax = 60,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'NavalDefensivePoint',
+				
+                BuildStructures = {'T2AirStagingPlatform'}
+            }
+        }
+    },	
+
+    LoudBuilder {BuilderName = 'Naval DP TMD',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 760,
+
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .85 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+
+            { UCBC, 'UnitsLessAtLocationInRange', { 'LocationType', 1, TMD, 0, 28 }},
+        },
+		
+		BuilderType = { 'T2','T3','SubCommander' },
+
+        BuilderData = {
+            
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+                ThreatMax = 75,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'NavalDefensivePoint',
+				
+                BuildStructures = {'T2MissileDefense'}
+            }
+        }
+    },	
+
+    LoudBuilder {BuilderName = 'Naval DP T2 AA Defenses',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 700,
+
+        BuilderConditions = {
+            { LUTL, 'AirStrengthRatioLessThan', { 2 }},
+
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }},
+
+            { UCBC, 'UnitsLessAtLocationInRange', { 'LocationType', 2, AA * TECH2, 0, 24 }},
+        },
+		
+		BuilderType = { 'T2','T3','SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'NavalDefensivePoint',
+				
+                BuildStructures = {'T2AADefenseAmphibious'}
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'Naval DP T2 Surface Defenses',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 700,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .75 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }},
+
+            { UCBC, 'UnitsLessAtLocationInRange', { 'LocationType', 3, STRUCTURE * DEFENSE * categories.DIRECTFIRE, 0, 24 }},
+        },
+		
+		BuilderType = { 'T2','T3','SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+                ThreatMax = 50,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'NavalDefensivePoint',
+				
+                BuildStructures = {'T2GroundDefenseAmphibious'}
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'Naval DP T2 Naval Defenses',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 700,
+        
+		PriorityFunction = IsNavalMap,		        
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .85 } },
+            
+            { LUTL, 'NavalStrengthRatioLessThan', { 1.5 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }},
+
+            { UCBC, 'UnitsLessAtLocationInRange', { 'LocationType', 2, STRUCTURE * categories.ANTINAVY * TECH2, 0, 24 }},
+        },
+		
+		BuilderType = { 'T2','T3','SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+                ThreatMax = 60,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'NavalDefensivePoint',
+				
+                BuildStructures = {'T2NavalDefense'}
+            }
+        }
+    },
+
+    LoudBuilder {BuilderName = 'Naval DP T3 AA Defenses',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .85 } },
+
+            { LUTL, 'AirStrengthRatioLessThan', { 2 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }},
+
+            { UCBC, 'UnitsLessAtLocationInRange', { 'LocationType', 2, AA * TECH3, 0, 24 }},
+        },
+		
+		BuilderType = { 'T3','SubCommander' },
+
+        BuilderData = {
+			DesiresAssist = true,
+			
+            Construction = {
+				NearBasePerimeterPoints = true,
+                
+                ThreatMax = 75,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'NavalDefensivePoint',
+				
+                BuildStructures = {'T3AADefense'}
+            }
+        }
+    },
+    
+    LoudBuilder {BuilderName = 'Naval DP T3 Naval Defenses',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+		
+		PriorityFunction = IsEnemyNavalActive,		
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .85 } },
+            
+            { LUTL, 'NavalStrengthRatioLessThan', { 1.5 } },
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+			{ TBC, 'ThreatCloserThan', { 'LocationType', 350, 75, 'AntiSurface' }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.01, 1.02 }},
+
+            { UCBC, 'UnitsLessAtLocationInRange', { 'LocationType', 1, STRUCTURE * categories.ANTINAVY * TECH3, 0, 24 }},
+            
+        },
+		
+		BuilderType = { 'T3','SubCommander'},
+
+        BuilderData = {
+		
+			DesiresAssist = true,
+			
+            Construction = {
+
+                NearBasePerimeterPoints = true,
+				
+				ThreatMax = 100,
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'NavalDefensivePoint',
+
+                BuildStructures = {'T3NavalDefense'},
+            }
+        }
+    },
+	
+    LoudBuilder {BuilderName = 'Naval DP Antinuke',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+		InstanceCount = 1,
+		
+        Priority = 740,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .85 } },
+
+			{ LUTL, 'GreaterThanEnergyIncome', { 18900 }},
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
+
+            { EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 1, 30, 1.02, 1.02 }},
+
+            { UCBC, 'UnitsLessAtLocationInRange', { 'LocationType', 1, SMD, 0, 15 }},
+
+            -- enemy must have a visible nuke            
+			{ UCBC, 'HaveGreaterThanUnitsWithCategoryAndAlliance', { 0, NUKESILO, 'Enemy' }},
+        },
+		
+		BuilderType = { 'SubCommander' },
+		
+        BuilderData = {
+			DesiresAssist = true,
+            NumAssistees = 2,
+			
+            Construction = {
+                NearBasePerimeterPoints = true,
+                
+                ThreatMax = 50,
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'NavalDefensivePoint',
+				
+                BuildStructures = {'T3StrategicMissileDefense'},
+            }
+        }
+    },	
+}
+

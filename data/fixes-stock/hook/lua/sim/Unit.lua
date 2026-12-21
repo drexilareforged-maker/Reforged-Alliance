@@ -272,3 +272,103 @@ do
         end,
     }
 end
+
+-- [loudai2] (2026-12-20) The LOUD AI's needs of the units (ours, adapted from the LOUD project's unit scripts with its
+-- developer's permission; /moho64ui/loud/unithooks.lua). Only while an army plays the LOUD AI (ScenarioInfo.LoudBrains,
+-- set when its brain is made) and only for units of such an army (their SC64Loud flag, set when the unit is made): the
+-- platoon a unit belongs to, the cheat buffs, the airpads' work, a structure's own upgrades. Every other unit, and every
+-- game without the LOUD AI, runs the game's scripts as before. A class of its own made from the game's Unit, as above.
+-- (the methods the AI calls on units, LaunchUpgradeThread, OnUpgradeComplete and SetupEngineerCallbacks, are on the
+-- class for every game: nothing but the LOUD AI calls them)
+do
+    local UnitBeforeLoud = Unit
+    local function Hooks() return import('/moho64ui/loud/unithooks.lua') end
+
+    Unit = Class(UnitBeforeLoud) {
+        OnCreate = function(self)
+            UnitBeforeLoud.OnCreate(self)
+            if ScenarioInfo.LoudBrains then
+                -- (every unit, the enemy's too: the AI keeps its notes of units by these)
+                local brain = self:GetAIBrain()
+                self.EntityID = self:GetEntityId()
+                self.BlueprintID = self:GetBlueprint().BlueprintId
+                if self.Army == nil then self.Army = self:GetArmy() end
+                self.ArmyIndex = brain and brain.ArmyIndex or self:GetArmy()
+                self.CacheLayer = self:GetCurrentLayer()
+                if EntityCategoryContains(categories.STRUCTURE, self) then
+                    local x, y, z = self:GetPositionXYZ()
+                    self.CachePosition = { x, y, z } -- (a structure's place does not change)
+                end
+                if brain and brain.SC64Loud then Hooks().OnCreate(self, brain) end
+            end
+        end,
+
+        OnLayerChange = function(self, new, old)
+            UnitBeforeLoud.OnLayerChange(self, new, old)
+            if ScenarioInfo.LoudBrains then self.CacheLayer = new end
+        end,
+
+        OnDestroy = function(self)
+            if self.SC64Loud then Hooks().OnDestroy(self) end
+            return UnitBeforeLoud.OnDestroy(self)
+        end,
+
+        OnDamage = function(self, instigator, amount, vector, damageType)
+            if self.SC64Loud then Hooks().OnDamage(self) end
+            return UnitBeforeLoud.OnDamage(self, instigator, amount, vector, damageType)
+        end,
+
+        OnStopBeingBuilt = function(self, builder, layer)
+            UnitBeforeLoud.OnStopBeingBuilt(self, builder, layer)
+            if self.SC64Loud then Hooks().OnStopBeingBuilt(self) end
+        end,
+
+        OnHealthChanged = function(self, new, old)
+            UnitBeforeLoud.OnHealthChanged(self, new, old)
+            if self.SC64LoudAir then Hooks().OnHealthChanged(self, new, old) end
+        end,
+
+        OnRunOutOfFuel = function(self)
+            UnitBeforeLoud.OnRunOutOfFuel(self)
+            if self.SC64LoudAir then Hooks().OnRunOutOfFuel(self) end
+        end,
+
+        -- (the AI's callbacks come in types the game's units have no list for: the list is made when the first is added)
+        AddUnitCallback = function(self, fn, cbtype)
+            if ScenarioInfo.LoudBrains and fn and self.EventCallbacks and not self.EventCallbacks[cbtype] then
+                self.EventCallbacks[cbtype] = {}
+            end
+            return UnitBeforeLoud.AddUnitCallback(self, fn, cbtype)
+        end,
+
+        AddOnUnitBuiltCallback = function(self, fn, category)
+            if ScenarioInfo.LoudBrains and fn and self.EventCallbacks and not self.EventCallbacks.OnUnitBuilt then
+                self.EventCallbacks.OnUnitBuilt = {}
+            end
+            return UnitBeforeLoud.AddOnUnitBuiltCallback(self, fn, category)
+        end,
+
+        AddOnStartBuildCallback = function(self, fn, category)
+            if ScenarioInfo.LoudBrains and fn and self.EventCallbacks and not self.EventCallbacks.OnStartBuild then
+                self.EventCallbacks.OnStartBuild = {}
+            end
+            return UnitBeforeLoud.AddOnStartBuildCallback(self, fn, category)
+        end,
+
+        GetCachePosition = function(self)
+            return self.CachePosition or self:GetPosition()
+        end,
+
+        LaunchUpgradeThread = function(self, brain)
+            return Hooks().Methods.LaunchUpgradeThread(self, brain)
+        end,
+
+        OnUpgradeComplete = function(self)
+            return Hooks().Methods.OnUpgradeComplete(self)
+        end,
+
+        SetupEngineerCallbacks = function(self, EM)
+            return Hooks().Methods.SetupEngineerCallbacks(self, EM)
+        end,
+    }
+end

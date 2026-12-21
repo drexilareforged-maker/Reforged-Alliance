@@ -7,7 +7,7 @@ repositories of their own. Download Reforged from [reforgedalliance.com](https:/
 Releases. You need your own copy of Forged Alliance
 (Steam; GOG should work too): no game files are included, and the game's are read from your install.
 
-This source matches game build **ui-78**, the one the Reforged launcher installs.
+This source matches game build **ui-79**, the one the Reforged launcher installs.
 
 ## Built on FA Remastered
 
@@ -57,7 +57,9 @@ Many comments record why a change was made, with the date.
 The code is under the MIT licence (see [LICENSE](LICENSE)): FA Remastered's, and Reforged's additions under the same
 terms. The libraries in `third_party` and `ui/third_party` keep their own licences, in their folders. The Fatboy
 model in `data/art` is mochegonni's work, used and published with their permission and not covered by the MIT
-licence (see [data/art/CREDITS.txt](data/art/CREDITS.txt)). The shader compiler in the game builds
+licence (see [data/art/CREDITS.txt](data/art/CREDITS.txt)). The folder `ui/data/loud` (from game build ui-79) is
+the LOUD AI by Sprouto and the LOUD team, used and changed with its developer's permission and not covered by the
+MIT licence, except the files of ours that its NOTICE.md lists (see [ui/data/loud/NOTICE.md](ui/data/loud/NOTICE.md)). The shader compiler in the game builds
 (`build-ui/dxcompiler.dll`) is under the University of Illinois/NCSA Open Source License, with SPIRV-Tools (Apache
 2.0), SPIRV-Headers, DirectX-Headers (MIT) and the HLSL headers (Apache 2.0 with LLVM Exceptions) compiled in; their
 notices are in each game build's `licenses` folder. Supreme Commander and Forged Alliance are trademarks of

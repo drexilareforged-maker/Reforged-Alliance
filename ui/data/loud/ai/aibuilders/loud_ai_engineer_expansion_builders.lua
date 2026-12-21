@@ -1,0 +1,1027 @@
+--   /lua/AI/AIBuilders/Loud_AI_Engineer_Expansion_Builders.lua
+---  Summary: All tasks for building additional bases
+
+local EBC   = '/moho64ui/loud/editor/economybuildconditions.lua'
+local TBC   = '/moho64ui/loud/editor/threatbuildconditions.lua'
+local UCBC  = '/moho64ui/loud/editor/unitcountbuildconditions.lua'
+local LUTL  = '/moho64ui/loud/loudutilities.lua'
+
+local AIGetMarkerLocations          = import('/moho64ui/loud/ai/aiutilities.lua').AIGetMarkerLocations
+local AIGetMarkersAroundLocation    = import('/moho64ui/loud/ai/aiutilities.lua').AIGetMarkersAroundLocation
+
+local GetArmyUnitCap        = GetArmyUnitCap
+local GetArmyUnitCostTotal  = GetArmyUnitCostTotal
+
+local FACTORY       = categories.FACTORY
+local STRUCTURE     = categories.STRUCTURE
+
+local TECH1         = categories.TECH1
+local TECH3         = categories.TECH3
+
+local LOUDGETN      = table.getn
+
+local AboveUnitCap65 = function( self,aiBrain )
+	
+	if GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .65 then
+		return 10, true
+	end
+	
+	return (self.OldPriority or self.Priority), true
+end
+
+local AboveUnitCap80 = function( self,aiBrain )
+	
+	if GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .80 then
+		return 10, true
+	end
+	
+	return (self.OldPriority or self.Priority), true
+end
+
+local OutNumbered_First15Minutes_Land = function( self,aiBrain )
+	
+	if aiBrain.OutnumberedRatio <= 1 or aiBrain.CycleTime > 900 then
+    
+        -- permanent removal of builder
+		return 0, false
+	end
+	
+	return self.Priority, true
+end
+
+local OutNumbered_First15Minutes_Naval = function( self,aiBrain )
+	
+	if aiBrain.OutnumberedRatio <= 1 or aiBrain.CycleTime > 900 or aiBrain.EnemyBaseNear then
+
+        -- permanent removal of builder    
+		return 0, false
+	end
+    
+    -- ignore for first 10 seconds of game
+    if aiBrain.CycleTime < 100 or aiBrain.NumBasesNaval > 0 then
+        return 10, true
+    end
+    
+    -- 20km maps or less - reduce priority according to
+    -- the amount of water on the map between 0 and 1 (where .5 = 50% is the ideal value)
+    if ScenarioInfo.IMAPSize <= 64 then
+    
+        if ScenarioInfo.MapWaterRatio < .70 then
+        
+            -- as we approach 50% water, the reduction decreases - but the impact is increased by how outnumbered we are
+            -- so even if the water ratio is excellent - the desire to respond decreases with the growth in how outnumbered
+            local adjust = (100 - (( ScenarioInfo.MapWaterRatio * 2 ) * 100) * math.sqrt(aiBrain.OutnumberedRatio))
+            
+            --LoudDebug("*AI DEBUG "..aiBrain.Nickname.." map water ratio is "..repr(ScenarioInfo.MapWaterRatio).." reducing priority to "..self.Priority-adjust )
+            
+            return self.Priority-adjust, true
+            
+        end
+        
+    end
+	
+	return self.Priority, true
+end
+
+local MapHasNavalAreas = function( self, aiBrain )
+
+    if aiBrain.NumBasesNaval < 1 then
+        return 10, true
+    end
+    
+    if ScenarioInfo['Naval Area'][1] then
+        return self.Priority, false
+    end
+    
+	return 0, false
+
+end
+
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer Construction - Land Base', BuildersType = 'EngineerBuilder',
+    
+    -- expansion bases at Start and Expansion points
+    LoudBuilder {BuilderName = 'Land Expansion Base',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+        
+        PriorityFunction = AboveUnitCap65,
+		
+        BuilderConditions = {
+			-- is there an expansion already underway (we use the Instant Version here for accuracy)
+			{ UCBC, 'IsBaseExpansionUnderway', {false} },
+            
+			-- this base must have 3+ T2/T3 factories
+            { UCBC, 'UnitsGreaterAtLocation', { 'LocationType', 3, FACTORY * STRUCTURE - TECH1}},
+            
+			-- all other 'counted' land bases must have at least 3 T3 factories
+			{ UCBC, 'ExistingBasesHaveGreaterThanFactory', { 3, 'Land', FACTORY * STRUCTURE * TECH3 }},
+            
+			-- must have enough mass input to sustain existing factories and surplus
+			{ EBC, 'MassToFactoryRatioBaseCheck', { 'LocationType', 1.05, 1.05 } },
+
+			-- there must be a vacant start/expansion area with no allied structures within ExpansionRadius range (115)
+            { UCBC, 'BaseAreaForExpansion', { 'LocationType', 2000, 115, -9999, 65, 0, 'AntiSurface' } },
+        },
+		
+        BuilderType = { 'T2','T3' },
+		
+        BuilderData = {
+            Construction = {
+				-- a counted base is included when using ExistingBases functions - otherwise ignored
+				-- this is what allows a base to count or not count against maximum allowed bases
+                -- Counted Bases are typically production centres
+				CountedBase = true,
+                
+				-- this tells the code to start an active base at this location
+                ExpansionBase = true,
+                
+				-- this controls the radius at which this base will draw 'pool' units
+				-- and it forms the basis for the Base Alert radius as well
+                -- and controls the initial check for 'allied' positions
+                ExpansionRadius = 115,
+                
+				-- this controls the radius for creation of auto-rally points 
+				RallyPointRadius = 40,
+                
+				-- and of course -- the type of markers we're looking for
+                NearMarkerType = 'Large Expansion Area',
+                
+				-- the limit of how far away to include markers when looking for a position
+                LocationRadius = 2000,
+                
+				-- this controls which base layout file to use
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+                
+				-- these parameters control point selection
+                ThreatMax = 65,
+                ThreatRings = 0,
+                ThreatType = 'AntiSurface',
+				
+				-- what we'll build
+                BuildStructures = {'T2AirStagingPlatform','T1LandFactory','T2Radar',
+					'T1GroundDefense',
+					'T1GroundDefense',
+					'T1GroundDefense',
+					'T1GroundDefense',
+					'T2GroundDefense',
+					'T2GroundDefense',
+                }               
+            },
+        }
+    }, 
+
+    LoudBuilder {BuilderName = 'Land Expansion Base - SACU',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+        
+        PriorityFunction = AboveUnitCap65,
+		
+        BuilderConditions = {
+			{ UCBC, 'IsBaseExpansionUnderway', {false} },
+            
+            { UCBC, 'UnitsGreaterAtLocation', { 'LocationType', 3, FACTORY * STRUCTURE - TECH1}},
+
+			{ UCBC, 'ExistingBasesHaveGreaterThanFactory', { 3, 'Land', FACTORY * STRUCTURE * TECH3 }},
+
+			{ EBC, 'MassToFactoryRatioBaseCheck', { 'LocationType', 1.05, 1.05 } },
+
+            { UCBC, 'BaseAreaForExpansion', { 'LocationType', 2000, 115, -9999, 75, 0, 'AntiSurface' } },
+        },
+		
+        BuilderType = { 'SubCommander' },
+		
+        BuilderData = {
+            Construction = {
+				-- a counted base is included when using ExistingBases functions - otherwise ignored
+				-- this is what allows a base to count or not count against maximum allowed bases
+                -- Counted Bases are typically production centres
+				CountedBase = true,
+                
+				-- this tells the code to start an active base at this location
+                ExpansionBase = true,
+                
+				-- this controls the radius at which this base will draw 'pool' units
+				-- and it forms the basis for the Base Alert radius as well
+                -- and controls the initial check for 'allied' positions
+                ExpansionRadius = 115,
+                
+				-- this controls the radius for creation of auto-rally points 
+				RallyPointRadius = 40,
+                
+				-- and of course -- the type of markers we're looking for
+                NearMarkerType = 'Large Expansion Area',
+                
+				-- the limit of how far away to include markers when looking for a position
+                LocationRadius = 2000,
+                
+				-- this controls which base layout file to use
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+                
+				-- these parameters control point selection
+                ThreatMax = 75,
+                ThreatRings = 0,
+                ThreatType = 'AntiSurface',
+				
+				-- what we'll build
+                BuildStructures = {'T2AirStagingPlatform','T1LandFactory','T1AirFactory','T2Radar',
+                    'T2GroundDefense',
+                    'T2GroundDefense',
+                    'T3MissileDefense',
+                    'T3MissileDefense',
+                    'T2AADefense',
+                    'T2AADefense',
+                }               
+            },
+        }
+    }, 
+
+    LoudBuilder {BuilderName = 'Land Expansion Base - Outnumbered',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+        
+        PriorityFunction = OutNumbered_First15Minutes_Land,
+		
+        BuilderConditions = {
+
+            { EBC, 'GreaterThanEconEnergyStorageCurrent', { 2500 }},
+            
+            { EBC, 'GreaterThanEnergyTrendOverTime', { 16 }},
+            
+			{ UCBC, 'IsBaseExpansionUnderway', {false} },
+      
+            { UCBC, 'UnitsGreaterAtLocation', { 'LocationType', 2, FACTORY * STRUCTURE}},
+			
+			{ TBC, 'ThreatFurtherThan', { 'LocationType', 725, 'Economy', 500 }},
+            
+			-- there must be an open start/expansion area within 14km
+            { UCBC, 'BaseAreaForExpansion', { 'LocationType', 700, 115, -9999, 115, 0, 'AntiSurface' } },
+        },
+		
+        BuilderType = { 'T1' },
+		
+        BuilderData = {
+            Construction = {
+				-- a counted base is included when using ExistingBases functions - otherwise ignored
+				-- this is what allows a base to count or not count against maximum allowed bases
+                -- Counted Bases are typically production centres
+				CountedBase = true,
+                
+				-- this tells the code to start an active base at this location
+                ExpansionBase = true,
+                
+				-- this controls the radius at which this base will draw 'pool' units
+				-- and it forms the basis for the Base Alert radius as well
+                -- and controls the initial check for 'allied' positions
+                ExpansionRadius = 115,
+                
+				-- this controls the radius for creation of auto-rally points 
+				RallyPointRadius = 40,
+                
+				-- and of course -- the type of markers we're looking for
+                NearMarkerType = 'Large Expansion Area',
+                
+				-- the limit of how far away to include markers when looking for a position
+                LocationRadius = 700,
+                
+				-- this controls which base layout file to use
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+                
+				-- these parameters control point selection
+                ThreatMax = 115,
+                ThreatRings = 0,
+                ThreatType = 'AntiSurface',
+				
+                BuildStructures = {'T1LandFactory','T1GroundDefense','T1GroundDefense','T1GroundDefense','T1GroundDefense'}               
+            },
+        }
+    }, 
+
+}
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer Construction - Land DP', BuildersType = 'EngineerBuilder',
+
+	-- start a DP with a T2/T3 engineer
+	LoudBuilder {BuilderName = 'DP Expansion',
+	
+		PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+		PlatoonAddPlans = { 'PlatoonCallForHelpAI' },
+		
+		Priority = 750,
+
+        PriorityFunction = function( self, aiBrain, unit, manager )
+	
+            if GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .80 then
+                return 10, true
+            end
+            
+            if not aiBrain.AttackPlan.Goal then
+                return 11, true
+            end
+            
+            if not import('/moho64ui/loud/ai/aiattackutilities.lua').GetClosestPathNodeInRadiusByLayer( aiBrain.AttackPlan.Goal, 'Land', 600 ) then
+                return 12, true
+            end
+            
+            --- if the Plan is land based, increase land DP priority
+            if aiBrain.AttackPlan.Method == "Land" then
+                return (self.OldPriority or self.Priority) + 10, true
+            end
+	
+            return (self.OldPriority or self.Priority), true            
+
+        end,
+		
+        BuilderConditions = {
+
+			{ LUTL, 'GreaterThanEnergyIncome', { 480 }},
+
+			{ UCBC, 'IsBaseExpansionUnderway', {false} },
+            
+			{ EBC, 'GreaterThanEconEfficiencyOverTime', { 0.8, 1.01 }},
+            
+			{ UCBC, 'FactoryGreaterAtLocation', { 'LocationType', 1, FACTORY - TECH1 }},
+			
+            { UCBC, 'DefensivePointForExpansion', { 'LocationType', 1600, -999999, 65, 0, 'AntiSurface' }},
+        },
+		
+		BuilderType = { 'T2','T3' },
+		
+		BuilderData = {
+			Construction = {
+				CountedBase = false,
+				
+				ExpansionBase = true,
+				ExpansionRadius = 100,
+				RallyPointRadius = 23,
+                
+				NearMarkerType = 'Defensive Point',
+				
+				LocationRadius = 1600,
+				
+                ThreatMax = 65,
+                ThreatRings = 0,
+                ThreatType = 'AntiSurface',
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+				
+                BuildStructures = {'T2GroundDefense','T2AADefense'}
+			}
+		}
+	},
+        
+    -- start a DP with a SACU
+	LoudBuilder {BuilderName = 'DP Expansion SACU',
+	
+		PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+		Priority = 750,
+
+        PriorityFunction = function( self, aiBrain, unit, manager )
+	
+            if GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .80 then
+                return 10, true
+            end
+            
+            if not aiBrain.AttackPlan.Goal then
+                return 11, true
+            end
+            
+            if not import('/moho64ui/loud/ai/aiattackutilities.lua').GetClosestPathNodeInRadiusByLayer( aiBrain.AttackPlan.Goal, 'Land', 600 ) then
+                return 12, true
+            end
+            
+            --- if the Plan is water based, increase naval DP priority
+            if aiBrain.AttackPlan.Method == "Land" then
+                return (self.OldPriority or self.Priority) + 10, true
+            end
+	
+            return (self.OldPriority or self.Priority), true            
+
+        end,
+
+        BuilderConditions = {
+			{ LUTL, 'LandStrengthRatioGreaterThan', { 1.2 } },
+
+			{ UCBC, 'IsBaseExpansionUnderway', {false} },
+
+			{ EBC, 'GreaterThanEconEfficiencyOverTime', { 0.8, 1.02 }},
+            
+			{ UCBC, 'FactoryGreaterAtLocation', { 'LocationType', 2, FACTORY - TECH1 }},
+			
+            { UCBC, 'DefensivePointForExpansion', { 'LocationType', 1600, -999999, 75, 0, 'AntiSurface' }},
+        },
+		
+		BuilderType = { 'SubCommander' },
+		
+		BuilderData = {
+			Construction = {
+				CountedBase = false,
+				
+				ExpansionBase = true,
+				ExpansionRadius = 100,
+				RallyPointRadius = 23,
+                
+				NearMarkerType = 'Defensive Point',
+				
+				LocationRadius = 1600,
+				
+                ThreatMax = 75,
+                ThreatRings = 0,
+                ThreatType = 'AntiSurface',
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+				
+                BuildStructures = {'T2GroundDefense','T2AADefense',
+                    'T3MissileDefense',
+                    'T2GroundDefense',
+                    'T2AADefense',
+                    'T2RadarJammer',
+                    'T2EnergyProduction',
+					'T2Radar',
+				}
+			}
+		}
+	},
+
+	-- start a DP with a T1 
+	LoudBuilder {BuilderName = 'DP Expansion - Outnumbered',
+	
+		PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+		Priority = 750,
+        
+        PriorityFunction = OutNumbered_First15Minutes_Land,
+
+        BuilderConditions = {
+
+            { EBC, 'GreaterThanEconEnergyStorageCurrent', { 2500 }},
+    
+			{ UCBC, 'IsBaseExpansionUnderway', {false} },
+      
+            { UCBC, 'UnitsGreaterAtLocation', { 'LocationType', 1, FACTORY * STRUCTURE}},
+			
+			{ TBC, 'ThreatFurtherThan', { 'LocationType', 725, 'Economy', 500 }},
+
+            { UCBC, 'DefensivePointForExpansion', { 'LocationType', 1600, -999999, 60, 1, 'AntiSurface' }},
+        },
+		
+		BuilderType = { 'T1' },
+		
+		BuilderData = {
+			Construction = {
+				CountedBase = false,
+				
+				ExpansionBase = true,
+				ExpansionRadius = 100,
+				RallyPointRadius = 23,
+                
+				NearMarkerType = 'Defensive Point',
+				
+				LocationRadius = 1600,
+                
+                LoopBuild = true,
+                LoopMass = 100,
+                LoopEnergy = 2500,
+				
+                ThreatMax = 60,
+                ThreatRings = 1,
+                ThreatType = 'AntiSurface',
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'DefensivePointSmall',
+				
+                BuildStructures = {'T1GroundDefense','T1AADefense','T1AirStagingPlatform'}
+			}
+		}
+	},
+    
+	-- start a DP on Start/Expansion areas for later conversion to production base
+    LoudBuilder {BuilderName = 'DP Expansion - Start & Expansion Areas',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 745,
+
+        PriorityFunction = AboveUnitCap80,
+        
+        BuilderConditions = {
+			{ LUTL, 'GreaterThanEnergyIncome', { 480 }},
+			
+			{ UCBC, 'IsBaseExpansionUnderway', {false} },
+            
+            { EBC, 'GreaterThanEconEfficiencyOverTime', { 0.8, 1.01 }},
+            
+			{ UCBC, 'FactoryGreaterAtLocation', { 'LocationType', 1, FACTORY - TECH1 }},
+		
+			{ UCBC, 'BaseAreaForDP', { 'LocationType', 2000, -999999, 65, 1, 'AntiSurface' } },
+        },
+		
+        BuilderType = { 'T2','T3' },
+		
+        BuilderData = {
+            Construction = {
+				CountedBase = false,
+				
+				ExpansionBase = true,
+				ExpansionRadius = 100,
+				RallyPointRadius = 44,
+
+                LocationRadius = 2000,
+                NearMarkerType = 'Large Expansion Area',
+
+                ThreatMax = 65,
+                ThreatRings = 1,
+                ThreatType = 'AntiSurface',
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+				
+                BuildStructures = { 'T2GroundDefense', 'T2AADefense',
+                    'T2AirStagingPlatform',
+                    'T2Radar',
+                    'T2GroundDefense',
+                    'T2AADefense',
+					'T2GroundDefense',
+					'T2AADefense',
+                    'T2GroundDefense',
+                    'T2AADefense',
+                }
+            }
+        }
+    },
+
+    -- SACU version
+    LoudBuilder {BuilderName = 'DP Expansion - Start & Expansion Areas SACU',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 750,
+
+        PriorityFunction = AboveUnitCap80,
+
+        BuilderConditions = {
+			{ LUTL, 'LandStrengthRatioGreaterThan', { 1.2 } },
+			
+			{ UCBC, 'IsBaseExpansionUnderway', {false} },
+            
+            { EBC, 'GreaterThanEconEfficiencyOverTime', { 0.8, 1.02 }},
+            
+			{ UCBC, 'FactoryGreaterAtLocation', { 'LocationType', 2, FACTORY - TECH1 }},
+		
+			{ UCBC, 'BaseAreaForDP', { 'LocationType', 1000, -999999, 75, 0, 'AntiSurface' } },
+        },
+		
+        BuilderType = { 'SubCommander' },
+		
+        BuilderData = {
+            Construction = {
+				CountedBase = false,
+				
+				ExpansionBase = true,
+				ExpansionRadius = 100,
+				RallyPointRadius = 44,
+
+                LocationRadius = 1000,
+                NearMarkerType = 'Expansion Area',
+
+                ThreatMax = 75,
+                ThreatRings = 0,
+                ThreatType = 'AntiSurface',
+
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'ExpansionLayout_II',
+				
+                BuildStructures = {'T2GroundDefense','T2AirStagingPlatform','T2AADefense','T2Radar',
+                    'T3GroundDefense',
+                    'T3AADefense',
+					'T2GroundDefense',
+					'T2AADefense',
+                    'T3GroundDefense',
+                    'T3AADefense',
+                }
+            }
+        }
+    },
+}
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer Construction - Naval Base', BuildersType = 'EngineerBuilder',
+
+	-- start the primary naval base when you 3 or more factories at this base
+	-- only the MAIN base will do this -- Additional naval bases are only initiated by other expansion bases 
+	-- NOTE the threat restrictions on this builder - it's designed so that an AI will
+	-- not go into the water if an enemy is close or if there are no safe areas
+	-- I made use of the 'rings' variable here -- on a 20km map 2 rings is about 2.5km
+    LoudBuilder {BuilderName = 'Naval Base Initial Large',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 999,
+
+        PriorityFunction = function( self, aiBrain, unit, manager )
+
+            if (ScenarioInfo.size[1] < 2048 or ScenarioInfo.size[2] < 2048)	then
+                return 0, false
+            end
+            
+            if LOUDGETN( AIGetMarkersAroundLocation( aiBrain, 'Naval Area', manager.Location, 800 )) < 1 then
+                return 0, false
+            end
+            
+            if aiBrain.BaseExpansionUnderway then
+                return 12, true
+            end
+ 
+            if aiBrain.NumBasesNaval > 0 then
+                return 11, true
+            end
+
+            if GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .65 then
+                return 10, true
+            end
+
+            return self.OldPriority or self.Priority, true
+        
+        end,
+        
+        BuilderConditions = {
+			{ EBC, 'MassToFactoryRatioBaseCheck', { 'LocationType', 1.015, 1.015 } },
+			
+			{ TBC, 'ThreatFurtherThan', { 'LocationType', 725, 'Economy', 500 }},
+			
+            { UCBC, 'NavalAreaForExpansion', { 'LocationType', 800, -250, 60, 2, 'AntiSurface' } },
+        },
+		
+        BuilderType = { 'T2','T3' },
+		
+        BuilderData = {
+            Construction = {
+				CountedBase = true,
+                
+                ExpansionBase = true,
+                ExpansionRadius = 125,
+                
+				RallyPointRadius = 46,
+				
+                NearMarkerType = 'Naval Area',
+                LocationRadius = 800,
+				
+                ThreatMax = 60,
+                ThreatRings = 2,
+                ThreatType = 'AntiSurface',
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'NavalExpansionBase',
+
+                BuildStructures = {'T1SeaFactory','T2AirStagingPlatform','T1SeaFactory','T1Sonar'}
+            }
+        }
+    },
+    
+    LoudBuilder {BuilderName = 'Naval Base Initial Small',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 999,
+
+        PriorityFunction = function( self, aiBrain, unit, manager )
+
+            if (ScenarioInfo.size[1] > 1024 or ScenarioInfo.size[2] > 1024)	then
+                return 0, false
+            end
+
+            if LOUDGETN( AIGetMarkersAroundLocation( aiBrain, 'Naval Area', manager.Location, 600 )) < 1 then
+                return 0, false
+            end
+            
+            if aiBrain.BaseExpansionUnderway then
+                return 12, true
+            end
+  
+            if aiBrain.NumBasesNaval > 0 then
+                return 11, true
+            end
+
+            if GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .65 then
+                return 10, true
+            end
+
+            return self.OldPriority or self.Priority, true
+        end,
+
+        BuilderConditions = {
+
+			{ EBC, 'GreaterThanEconStorageCurrent', { 250, 2500 }},
+
+			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.85, 20, 1.012, 1.02 }},
+
+            { UCBC, 'UnitsGreaterAtLocation', { 'LocationType', 1, FACTORY * STRUCTURE}},
+
+			{ TBC, 'ThreatFurtherThan', { 'LocationType', 450, 'Economy', 500 }},
+
+            { UCBC, 'NavalAreaForExpansion', { 'LocationType', 600, -250, 60, 1, 'AntiSurface' } },
+        },
+		
+        BuilderType = { 'T1','T2' },
+		
+        BuilderData = {
+            Construction = {
+				CountedBase = true,
+                
+                ExpansionBase = true,
+                ExpansionRadius = 125,
+                
+				RallyPointRadius = 46,
+				
+                NearMarkerType = 'Naval Area',
+                LocationRadius = 600,
+				
+                ThreatMax = 60,
+                ThreatRings = 1,
+                ThreatType = 'AntiSurface',
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'NavalExpansionBase',
+
+                BuildStructures = {'T1SeaFactory'}
+            }
+        }
+    },    
+   
+    LoudBuilder {BuilderName = 'Naval Base Initial OutNumbered',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 751,
+		
+		PriorityFunction = OutNumbered_First15Minutes_Naval, 
+		
+        BuilderConditions = {
+
+            { EBC, 'GreaterThanEconEnergyStorageCurrent', { 2500 }},
+			
+			{ TBC, 'ThreatFurtherThan', { 'LocationType', 725, 'Economy', 500 }},
+
+            { UCBC, 'NavalAreaForExpansion', { 'LocationType', 800, -250, 60, 2, 'AntiSurface' } },
+        },
+		
+        BuilderType = { 'T1','T2' },
+		
+        BuilderData = {
+            Construction = {
+				CountedBase = true,
+                
+                ExpansionBase = true,
+                ExpansionRadius = 125,
+                
+				RallyPointRadius = 46,
+				
+                NearMarkerType = 'Naval Area',
+                LocationRadius = 800,
+				
+                ThreatMax = 60,
+                ThreatRings = 2,
+                ThreatType = 'AntiSurface',
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'NavalExpansionBase',
+
+                BuildStructures = {'T1SeaFactory'}
+            }
+        }
+    },        
+
+    -- if we detect naval activity, early, and we're not in the water
+    LoudBuilder {BuilderName = 'Naval Base Initial Rush Detected',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 999,
+
+        PriorityFunction = function( self, aiBrain, unit, manager )
+            
+            if LOUDGETN( import('/moho64ui/loud/ai/aiutilities.lua').AIGetMarkersAroundLocation( aiBrain, 'Naval Area', manager.Location, 800 )) < 1 then
+                return 0, false
+            end
+ 	
+            if aiBrain.CycleTime > 900 or aiBrain.EnemyBaseNear then
+                return 0, false
+            end
+    
+            if aiBrain.CycleTime < 100 or aiBrain.NumBasesNaval > 0 then
+                return 10, true
+            end
+    
+            -- if no detected naval activity
+            if aiBrain.NavalRatio < .02 then
+                return 10, true
+            end
+	
+            return self.OldPriority or self.Priority, true
+        end,
+
+        BuilderConditions = {
+			
+			{ TBC, 'ThreatFurtherThan', { 'LocationType', 725, 'Economy', 500 }},
+
+            { UCBC, 'NavalAreaForExpansion', { 'LocationType', 800, -250, 60, 1, 'AntiSurface' } },
+        },
+		
+        BuilderType = { 'T1','T2' },
+		
+        BuilderData = {
+            Construction = {
+				CountedBase = true,
+                
+                ExpansionBase = true,
+                ExpansionRadius = 125,
+                
+				RallyPointRadius = 46,
+				
+                NearMarkerType = 'Naval Area',
+                LocationRadius = 800,
+				
+                ThreatMax = 60,
+                ThreatRings = 1,
+                ThreatType = 'AntiSurface',
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'NavalExpansionBase',
+
+                BuildStructures = {'T1SeaFactory','T1SeaFactory','T1Sonar'}
+            }
+        }
+    },      
+
+    LoudBuilder {BuilderName = 'Naval Base Secondary',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+        
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+        Priority = 710,
+		
+		PriorityFunction = MapHasNavalAreas,
+		
+        BuilderConditions = {
+            { LUTL, 'UnitCapCheckLess', { .6 } },
+			
+			{ LUTL, 'NavalStrengthRatioLessThan', { 1 } },
+			{ LUTL, 'NavalStrengthRatioGreaterThan', { .25 } },
+
+			{ UCBC, 'IsBaseExpansionUnderway', {false} },
+			
+			{ EBC, 'MassToFactoryRatioBaseCheck', { 'LocationType', 1.025, 1.02 } },
+			
+            -- must be 5 T3 yards before we expand
+            { UCBC, 'UnitsGreaterAtLocation', { 'LocationType', 4, FACTORY * STRUCTURE * TECH3 }},
+            
+            { UCBC, 'NavalAreaForExpansion', { 'LocationType', 1100, -250, 50, 2, 'AntiSurface' } },
+			
+			-- all other 'counted' Sea bases must have at least 5 T3 factories
+			{ UCBC, 'ExistingBasesHaveGreaterThanFactory', { 4, 'Sea', FACTORY * STRUCTURE * TECH3 }},
+        },
+		
+        BuilderType = { 'T2','T3' },
+		
+        BuilderData = {
+            Construction = {
+				CountedBase = true,
+                ExpansionBase = true,
+                ExpansionRadius = 125,
+				RallyPointRadius = 46,
+				
+                NearMarkerType = 'Naval Area',
+                LocationRadius = 1100,
+
+                ThreatMax = 50,
+                ThreatRings = 2,
+                ThreatType = 'AntiSurface',
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_expansion_base_templates.lua',
+				BaseTemplate = 'NavalExpansionBase',
+
+                BuildStructures = {'T1SeaFactory','T2AirStagingPlatform'}
+            }
+        }
+    },
+	
+}
+
+LoudBuilderGroup {BuilderGroupName = 'Engineer Construction - Naval DP', BuildersType = 'EngineerBuilder',
+
+	-- build a naval position that is closer to the goal than the current primary position
+    LoudBuilder {BuilderName = 'Naval DP Expansion',
+	
+        PlatoonTemplate = 'EngineerBuilder',
+		
+		PlatoonAddFunctions = { { LUTL, 'NameEngineerUnits'}, },
+		
+		PlatoonAddPlans = { 'PlatoonCallForHelpAI' },
+		
+        Priority = 750,
+
+        PriorityFunction = function( self, aiBrain, unit, manager )
+  
+            if table.getn( AIGetMarkerLocations('Naval Defensive Point') ) < 1 then
+                return 0, false
+            end
+            
+            if not aiBrain.AttackPlan.Goal then
+                return 11, true
+            end
+	
+            if GetArmyUnitCostTotal(aiBrain.ArmyIndex) / GetArmyUnitCap(aiBrain.ArmyIndex) > .80 then
+                return 12, true
+            end
+            
+            --- if the Plan is NOT land based, increase naval DP priority
+            if aiBrain.AttackPlan.Method != "Land" then
+                return (self.OldPriority or self.Priority) + 10, true
+            end
+	
+            return (self.OldPriority or self.Priority), true            
+
+        end,
+        
+        BuilderConditions = {
+
+			{ LUTL, 'GreaterThanEnergyIncome', { 480 }},
+
+			{ UCBC, 'IsBaseExpansionUnderway', {false} },
+            
+			{ EBC, 'GreaterThanEconEfficiencyOverTime', { 0.8, 1.01 }},
+            
+			{ UCBC, 'FactoryGreaterAtLocation', { 'LocationType', 1, FACTORY - TECH1 }},
+            
+			{ UCBC, 'NavalDPforExpansion', { 'LocationType', 1200, -999999, 65, 0, 'AntiSurface' }},
+        },
+		
+        BuilderType = { 'T1','T2','T3' },
+		
+        BuilderData = {
+            Construction = {
+				CountedBase = false,
+
+				ExpansionBase = true,
+                ExpansionRadius = 115,
+				RallyPointRadius = 25,
+
+                NearMarkerType = 'Naval Defensive Point',
+				
+                LocationRadius = 1200,
+				
+                MarkerUnitCategory = 'OVERLAYSONAR SONAR INTELLIGENCE -AIR',
+                MarkerRadius = 60,
+                MarkerUnitCount = 0,
+
+                ThreatMin = -999999,
+                ThreatMax = 65,
+                ThreatRings = 0,
+                ThreatType = 'AntiSurface',
+				
+				BaseTemplateFile = '/moho64ui/loud/ai/aibuilders/loud_dp_templates.lua',
+				BaseTemplate = 'NavalDefensivePoint',
+				
+                BuildStructures = {'T1NavalDefense','T1Sonar'}
+            }
+        }
+    },
+
+}

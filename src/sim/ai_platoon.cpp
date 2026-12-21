@@ -411,6 +411,24 @@ Platoon* Sim::CreatePlatoon(lua_State* L, Army* army, const std::string& name, c
   if (!PushImport(L, "/lua/platoon.lua")) return nullptr;
   lua_pushstring(L, "Platoon");
   GetTableProtected(L, -2);
+  // [loudai2] A brain may carry a platoon class of its own (a table in its PlatoonClass field, set by its script):
+  // the LOUD AI's platoons are made from it, with its own plans. Without the field (every brain of the original
+  // game's AIs, the Reforged AI and the human armies) the class above is used as before: no change in behaviour.
+  if (army && army->brain && L) {
+    PushObject(L, army->brain);
+    if (lua_istable(L, -1)) {
+      lua_pushstring(L, "PlatoonClass");
+      lua_rawget(L, -2);
+      if (lua_istable(L, -1)) {
+        lua_remove(L, -3);  // the import's Platoon class
+        lua_remove(L, -2);  // the brain; the brain's class stays on top
+      } else {
+        lua_pop(L, 2);
+      }
+    } else {
+      lua_pop(L, 1);
+    }
+  }
   auto owned = std::make_unique<Platoon>();
   Platoon* p = owned.get();
   p->army = army;

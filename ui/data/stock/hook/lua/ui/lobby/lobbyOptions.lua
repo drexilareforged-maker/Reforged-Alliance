@@ -383,3 +383,52 @@ do
         })
     end
 end
+
+-- The LOUD AI's settings (2026-12-20; the AI: /moho64ui/loud/, the lobby's "AI: LOUD"): how much faster than a player it
+-- builds and gathers (1.0 plays on equal terms) and how its bonus changes as the game goes on. They apply to every LOUD AI
+-- in the game and are read only by it. English, and Russian when the game's language is Russian. Credit: LOUD AI by Sprouto
+-- and the LOUD team.
+do
+    local function Tr(en, ru)
+        local l = ''
+        pcall(function() l = string.lower(tostring(rawget(_G, '__language') or '')) end)
+        if l == 'ru' or string.sub(l, 1, 3) == 'ru-' or string.sub(l, 1, 3) == 'ru_' then return ru end
+        return en
+    end
+    local function V(key, en, ru, helpEn, helpRu)
+        return { text = Tr(en, ru), help = Tr(helpEn or en, helpRu or ru), key = key }
+    end
+    local credit = Tr(" LOUD AI by Sprouto and the LOUD team.", " LOUD AI by Sprouto and the LOUD team.")
+    table.insert(globalOpts, {
+        default = 3,
+        label = Tr("LOUD AI Strength", "Сила ИИ LOUD"),
+        help = Tr("How much faster the LOUD AI builds and gathers than a player. 1.0 is equal terms; above that the AI cheats." .. credit,
+            "Во сколько раз ИИ LOUD быстрее игрока строит и добывает. 1.0 — на равных; выше — ИИ читерит." .. credit),
+        key = 'LOUDMult',
+        pref = 'Lobby_Loud_Mult',
+        values = {
+            V('0.8', "0.8", "0.8", "A little slower than a player", "Чуть медленнее игрока"),
+            V('0.9', "0.9", "0.9", "A little slower than a player", "Чуть медленнее игрока"),
+            V('1.0', "1.0 (equal)", "1.0 (на равных)", "The same speed as a player", "Та же скорость, что у игрока"),
+            V('1.1', "1.1", "1.1", "A little faster than a player", "Чуть быстрее игрока"),
+            V('1.2', "1.2", "1.2", "Faster than a player", "Быстрее игрока"),
+            V('1.4', "1.4", "1.4", "Much faster than a player", "Заметно быстрее игрока"),
+            V('1.6', "1.6", "1.6", "Much faster than a player", "Заметно быстрее игрока"),
+            V('2.0', "2.0", "2.0", "Twice as fast as a player", "Вдвое быстрее игрока"),
+        },
+    })
+    table.insert(globalOpts, {
+        default = 1,
+        label = Tr("LOUD AI Adaptive", "Подстройка ИИ LOUD"),
+        help = Tr("How the LOUD AI's bonus changes as the game goes on." .. credit,
+            "Как бонус ИИ LOUD меняется по ходу игры." .. credit),
+        key = 'LOUDAdaptive',
+        pref = 'Lobby_Loud_Adaptive',
+        values = {
+            V('off', "Fixed", "Постоянный", "The bonus stays what the strength says", "Бонус не меняется"),
+            V('feedback', "By Ratio", "По силам", "The bonus follows how the AI's army compares to its enemies'", "Бонус зависит от соотношения сил"),
+            V('time', "By Time", "По времени", "The bonus grows slowly with the game's time", "Бонус медленно растёт со временем игры"),
+            V('both', "Both", "Оба", "By ratio and by time", "По силам и по времени"),
+        },
+    })
+end

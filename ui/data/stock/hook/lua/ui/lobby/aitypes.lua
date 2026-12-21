@@ -17,6 +17,10 @@ do
     if DiskGetFileInfo('/moho64ui/reforged/out.lua') then ours = {} end
     local list = {}
     for i = 1, table.getn(ours) do table.insert(list, ours[i]) end
+    -- (2026-12-20) The LOUD AI, next to ours: the LOUD project's AI, adapted for Reforged with its developer's permission
+    -- (/moho64ui/loud/, started by data/fixes-stock/hook/lua/aibrain.lua for the key 'loud'). Its strength and adaptive
+    -- settings are game options (lobbyOptions.lua); its tooltip (help/tooltips.lua) carries the credit.
+    table.insert(list, { key = 'loud', name = "AI: LOUD" })
     local game = aitypes or {}
     for i = 1, table.getn(game) do
         local a = game[i]

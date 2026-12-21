@@ -44,6 +44,33 @@ do
             setup.AIPersonality = VanillaAI[key] or 'medium'
             return GameOnCreateAI(self, planName)
         end
+        -- (2026-12-20, the LOUD AI: the lobby's "AI: LOUD", key 'loud'. Reforged games only; a Vanilla game plays the game's
+        -- own Adaptive AI for it, as it does for a Reforged key. A map without the path nodes the LOUD AI goes by plays the
+        -- Reforged AI Advanced, with a line in the log; /moho64ui/loud/audit.lua. Everything of it is in /moho64ui/loud/)
+        if key == 'loud' then
+            if (ScenarioInfo.Options or {}).ReforgedMode == 'vanilla' then
+                LOG("SupCom 64: the LOUD AI plays in Reforged games only: army " .. self:GetArmyIndex() .. " is the game's Adaptive AI in this Vanilla game")
+                setup.AIPersonality = 'adaptive'
+                return GameOnCreateAI(self, planName)
+            end
+            local supported = false
+            local ok, why = pcall(function()
+                local audit = import('/moho64ui/loud/audit.lua')
+                supported = audit.MapSupported() and audit.StartSupported(self)
+            end)
+            if not ok then WARN("SupCom 64: the LOUD AI could not check the map's markers: " .. tostring(why)) end
+            if supported then
+                local started, err = pcall(function() import('/moho64ui/loud/brain.lua').Start(self, planName) end)
+                if started then return end
+                WARN("SupCom 64: the LOUD AI could not start for army " .. self:GetArmyIndex() .. ": " .. tostring(err) .. "; the Reforged AI Advanced plays it")
+                -- (a brain half made by Start is made again from the start below: Start made nothing a second CreateBrainShared cannot redo)
+            else
+                WARN("SupCom 64: the LOUD AI cannot play here: the Reforged AI Advanced plays army " .. self:GetArmyIndex() .. " instead (no path nodes, or its start is too near the map's edge: see the lines above)")
+            end
+            setup.AIPersonality = 'reforged_advanced'
+            key = 'reforged_advanced'
+            if AIOut then setup.AIPersonality = 'adaptive' return GameOnCreateAI(self, planName) end
+        end
         if type(key) ~= 'string' or string.sub(key, 1, 8) ~= 'reforged' then
             return GameOnCreateAI(self, planName)
         end
