@@ -22,6 +22,9 @@ local Text = {
     round = { "Round %d", "Раунд %d" },
     roundBoss = { "Round %d  -  BOSS", "Раунд %d  -  БОСС" },
     build = { "Build time: %s", "Время на постройку: %s" },
+    buildAt = { "Build time: %s (the wave comes at %s)", "Время на постройку: %s (волна придёт в %s)" },
+    bigBuild = { "Wave %d in %s", "Волна %d через %s" },
+    auto = { "This map is made for Reforged Survival, so the mode is on (Practice, easy). The Reforged Survival tab in the launcher starts it with the choices.", "Эта карта сделана для Reforged Survival, поэтому режим включён (тренировка, лёгкая). Во вкладке Reforged Survival в лаунчере можно выбрать режим." },
     wave = { "The wave is here: %d enemies left", "Волна пришла: врагов осталось %d" },
     waveLit = { "The last enemies are lit and charge: %d left", "Последние враги подсвечены и идут на штурм: осталось %d" },
     closing = { "THE DOME CLOSES IN %d", "КУПОЛ ЗАКРОЕТСЯ ЧЕРЕЗ %d" },
@@ -121,6 +124,15 @@ local function CreatePanel()
     LayoutHelpers.FillParent(back, group)
     back:DisableHitTest()
     controls.group = group
+    -- [rsdark1] the big countdown of the build phase, under the panel at the top centre
+    local big = UIUtil.CreateText(frame, '', 38, UIUtil.titleFont)
+    big:SetDropShadow(true)
+    big:DisableHitTest()
+    big.Depth:Set(1005)
+    LayoutHelpers.AtHorizontalCenterIn(big, frame)
+    LayoutHelpers.AtTopIn(big, frame, 188)
+    big:Hide()
+    controls.big = big
     local sizes = { 18, 15, 13, 13, 13, 13 }
     local tops = { 4, 26, 46, 63, 80, 97 }
     controls.lines = {}
@@ -188,7 +200,7 @@ function PanelText(t)
     if t.mode then one = one .. "   [" .. Say(t.mode == 'easy' and 'modeEasy' or (t.mode == 'hard' and 'modeHard' or 'modeRanked')) .. "]" end
     local lines = { one }
     if t.ph == 'build' then
-        table.insert(lines, Say('build', Clock(t.t)))
+        if t.at then table.insert(lines, Say('buildAt', Clock(t.t), Clock(t.at))) else table.insert(lines, Say('build', Clock(t.t))) end
     elseif t.ph == 'wave' then
         table.insert(lines, Say(t.straggle and 'waveLit' or 'wave', t.alive or 0))
     elseif t.ph == 'closing' then
@@ -211,9 +223,17 @@ function PanelText(t)
     return lines, color
 end
 
+-- [rsdark1] the big countdown of the build phase ("Wave 1 in 3:50"), also the tests'; red for the last 15 seconds
+function BigText(t)
+    if not t or t.ph ~= 'build' then return '', 'ffffffff' end
+    local color = (t.t or 0) <= 15 and 'fff06060' or 'fff4e8b0'
+    return Say('bigBuild', t.r or 1, Clock(t.t)), color
+end
+
 local function Update(t)
     if t.ph == 'over' then
         if controls.group then controls.group:Hide() end
+        if controls.big then controls.big:Hide() end
         if controls.button then controls.button:Hide() end
         return
     end
@@ -233,10 +253,29 @@ local function Update(t)
     end
     local height = ({ 28, 46, 64, 82, 98, 115, 132 })[math.max(1, shown + 1)] or 132
     controls.group.Height:Set(height)
-    -- (the notices start below the panel)
-    if State.noticeTop ~= 52 + height then
-        State.noticeTop = 52 + height
+    -- [rsdark1] the big countdown (build phase only)
+    local bigText, bigColor = BigText(t)
+    State.big = bigText
+    if controls.big then
+        if bigText ~= '' then
+            controls.big:SetText(bigText)
+            controls.big:SetColor(bigColor)
+            controls.big:Show()
+        else
+            controls.big:Hide()
+        end
+    end
+    -- (the notices start below the panel, and below the big countdown while it shows)
+    local top = 52 + height
+    if bigText ~= '' and top < 236 then top = 236 end
+    if State.noticeTop ~= top then
+        State.noticeTop = top
         pcall(function() import('/moho64ui/reforged/hud.lua').SetNoticeTop(State.noticeTop) end)
+    end
+    -- [rsdark1] (the mode came on by itself because the map is made for it: said once)
+    if t.auto and not State.autoSaid then
+        State.autoSaid = true
+        Notice(Say('auto'), 'fff4e8b0')
     end
     if controls.button then
         if t.ph == 'closing' then

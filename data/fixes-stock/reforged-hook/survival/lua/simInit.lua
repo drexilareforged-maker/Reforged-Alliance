@@ -9,6 +9,7 @@ do
 
     local OnCreateArmyBrainBeforeSurvival = OnCreateArmyBrain
     function OnCreateArmyBrain(index, brain, name, nickname)
+        pcall(function() import(Survival).AutoOn() end)   -- [rsdark1] a map made for Reforged Survival plays the mode (before anything reads the options)
         local ok, mine = pcall(function() return import(Survival).IsSurvivalArmy(name) end)
         if ok and mine then brain.OnCreateAI = import(Survival).CreateBrain end
         return OnCreateArmyBrainBeforeSurvival(index, brain, name, nickname)

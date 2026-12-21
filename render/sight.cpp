@@ -117,8 +117,14 @@ float4 DomeRingPS(float4 position : SV_Position) : SV_Target {
       float t = inside ? -b + sq : -b - sq;
       float sceneT = depth > 0 ? length(ray * (cameraBack.w / depth)) : 1e9;
       if (t > 0 && t < sceneT) {
-        float3 n = (cameraPosition + rd * t - centre) / playable.z;
-        float f = pow(1 - saturate(abs(dot(n, rd))), 3.0);
+        // [rsdark1] The rim keeps the width on the screen it has at the first dome (radius 40) at every radius: seen from the ray's
+        // closest approach to the centre (dmin), the glass is glowing within `rr` of the sphere's edge as seen, where it was within
+        // the radius itself (a bigger dome had a rim of 2 times the width at radius 75, the brightness of a wide white band).
+        // At a radius up to 40 this is the same number as before: 1 - |n.rd| = 1 - sqrt(1 - (dmin / radius)^2).
+        float dmin = sqrt(max(playable.z * playable.z - disc, 0));
+        float rr = min(playable.z, 40.0);
+        float xr = saturate(1 - (playable.z - dmin) / rr);
+        float f = pow(1 - sqrt(max(1 - xr * xr, 0)), 3.0);
         float pulse = closing > 0 ? 0.7 + 0.3 * sin(time * 8.0) : 1.0;
         add += shellColour * (1.1 * f) * (inside ? 0.45 : 1.0) * pulse;
       }

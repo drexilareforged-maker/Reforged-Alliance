@@ -32,8 +32,8 @@ Tuning = {
     Build = 75,         -- seconds of build after
     BossBuild = 120,    -- seconds of build before a boss round
     Closing = 15,       -- seconds from the last kill to the dome closing
-    Straggle = 300,     -- seconds after the wave came: the last units are lit and charge
-    Remove = 900,       -- seconds after the wave came: the last units are removed (the round must end)
+    Straggle = 120,     -- seconds after the wave came: the last units are lit and charge (was 300; rsbal1: rounds must not drag on a few far shooters)
+    Remove = 600,       -- seconds after the wave came: the last units are removed (the round must end; was 900)
     Unarmed = 30,       -- seconds after the last armed enemy of the wave is dead: the wave's unarmed units (scouts) are removed and do not hold the round
     Arrow = 5,          -- seconds the arrows show
     Start = 40,         -- the first dome's radius (at most; just short of the next mass point)
@@ -41,6 +41,56 @@ Tuning = {
     Fit = 3,            -- a mass point is inside when its distance plus this is within the radius (the extractor's own size)
     Margin = 40,        -- the dome never grows wider than the nearest spawn place's distance less this
     Budget = 480,       -- mass of round 1 at normal difficulty
+}
+
+-- ======================================================================================================================================
+-- THE BALANCE TABLE (rsbal1, 2026-12-20; players found the mode far too easy). Everything that sets how hard a round is
+-- lives here, so it can be retuned fast after the next player feedback. Time is the mode's own clock in minutes since the game started
+-- (the NOMINAL minute a round's wave is planned to come: the build phases of the mode and Balance.Wave seconds a round for the wave and
+-- the closing; so the waves are the same for everyone, and a Ranked week's seed means the same waves). Ranked is a fixed curve (nothing
+-- here reads the player); Practice (Easy, Hard) also reads the player's economy (Mode.econ).
+-- ======================================================================================================================================
+Balance = {
+    -- the share of the squads of tier 1, 2, 3 at a minute (between two rows linear); a Mode's `time` stretches the minutes (Easy 1.5: the
+    -- same ramp a half slower)
+    Tiers = {
+        { 0,    1.00, 0.00, 0.00 },
+        { 4,    1.00, 0.00, 0.00 },
+        { 6.5,  0.55, 0.45, 0.00 },     -- tier 2 comes into the waves at about 5-6 minutes
+        { 8,    0.25, 0.65, 0.10 },
+        { 10,   0.05, 0.70, 0.25 },     -- mostly tier 2, some tier 3 at about 10
+        { 12,   0.00, 0.55, 0.45 },
+        { 15,   0.00, 0.25, 0.75 },     -- tier 3 the main body at about 15
+        { 20,   0.00, 0.10, 0.90 },
+        { 100,  0.00, 0.05, 0.95 },
+    },
+    -- the share of a wave's LAND budget kept for experimentals (by minute): the first ones at about 15, several by 20-25
+    Ex = { { 0, 0 }, { 13, 0 }, { 15, 0.08 }, { 18, 0.25 }, { 22, 0.45 }, { 28, 0.60 }, { 100, 0.60 } },
+    -- the mass of a wave: Budget * mode.budget * exp(Rate * (minute / mode.time - 4)) from minute 4 on (round 1's is Budget * mode.budget)
+    Budget = 1800,
+    Rate = 0.16,
+    -- air: the share of the budget that flies, from round `from` (a step more each round, up to `max`); gunships and escorts come with
+    -- the higher tiers
+    Air = { from = 2, first = 0.14, step = 0.035, max = 0.40 },
+    -- seconds a round's wave and closing are reckoned to take when the minutes of later rounds are planned
+    Wave = 100,
+    FirstBuild = 240,
+    -- the modifiers (Armoured, Fast, Double swarm, Air only, Night) from this round on
+    ModFrom = 8,
+    -- the size of a boss's escort squads against the old mode's (1): the boss itself is an experimental of the faction's pool
+    BossEscort = 0.35,
+    -- the share of a boss round's budget that the ordinary squads get (the boss and its escorts come on top)
+    BossBase = 0.3,
+    Spawn = { GapSec = 24, GapMin = 50, GapMax = 150, AirSec = 22, AirMin = 100, AirMax = 330 },   -- where a wave appears: units beyond the dome's edge = the squad's fastest unit's speed x seconds (ground), clamped; aircraft further out
+    -- one squad is at most this part of the share kept for a kind (bigger budgets make bigger squads, not endless squads)
+    Squads = 9,
+    -- what the player's mass income per second is taken to be at a minute: 6 + 0.25 m^2 (Practice's budget follows how far the player is above or below)
+    Income = { 6, 0.25 },
+    Modes = {
+        hard   = { bossHp = 0.9, time = 1.00, budget = 1.00, build = 60, bossExtra = 30, boss = 5, places = 2, econ = { k = 1.20, lo = 0.90, hi = 2.50 }, adaptMin = 1.0 },
+        ranked = { bossHp = 0.8, time = 1.06, budget = 0.90, build = 75, bossExtra = 30, boss = 5, places = 1 },
+        easy   = { bossHp = 0.6, time = 1.40, budget = 0.80, build = 90, bossExtra = 30, boss = 8, places = 0, econ = { k = 1.00, lo = 0.70, hi = 1.40 } },
+    },
 }
 
 State = nil     -- the game's state (nil when the mode is not in play)
@@ -66,17 +116,20 @@ end
 
 -- ---- the wave table --------------------------------------------------------------------------------------------------------
 
--- boss rounds: 10 (one), 15 (two, one of them air), then every fifth (three, four, five)
+-- boss rounds: the first at Mode.boss (5 in Hard and Ranked, 8 in Easy), then every fifth; one more boss each time (up to 5)
+local State0
+function ModeCfg(S) return Balance.Modes[S.rsMode] or Balance.Modes.ranked end
+
 local function Bosses(w)
-    if w == 10 then return 1 end
-    if w >= 15 and math.mod(w, 5) == 0 then return math.min(5, 2 + math.floor((w - 15) / 5)) end
-    return 0
+    local S = State0
+    local cfg = ModeCfg(S or { rsMode = 'ranked' })
+    if w < cfg.boss or math.mod(w - cfg.boss, 5) ~= 0 then return 0 end
+    return math.min(5, 1 + math.floor((w - cfg.boss) / 5))
 end
 
 local function BossKind(w, i)
-    if w == 10 then return 'land' end
-    if w == 15 and i == 2 then return 'air' end
-    if w == 15 and i == 1 then return 'land' end
+    if i == 1 then return 'land' end
+    if i == 2 then return 'air' end
     return nil
 end
 
@@ -84,7 +137,7 @@ local Mods = { 'armoured', 'fast', 'double', 'air', 'night' }
 
 -- the modifier of round w ('' none): from round 20, one of five, in an order fixed by the seed (the same for everyone without one)
 local function ModOf(S, w)
-    if w < 20 then return '' end
+    if w < Balance.ModFrom then return '' end
     local pick = math.mod(math.floor((S.seedBase or 0) / 3) + w * 7 + math.floor(w / 5) * 3, 5) + 1
     return Mods[pick]
 end
@@ -108,10 +161,72 @@ local function Extra(S, w)
     return list
 end
 
+-- seconds of build before round w's wave
+function BuildOf(S, w)
+    local cfg = ModeCfg(S)
+    if w == 1 then return Tuning.FirstBuild end
+    if S.rsTimesGiven then return Bosses(w) > 0 and Tuning.BossBuild or Tuning.Build end
+    return cfg.build + (Bosses(w) > 0 and cfg.bossExtra or 0)
+end
+
+-- the minute round w's wave is planned to come (the mode's own clock)
+function MinuteOf(S, w)
+    S.rsT = S.rsT or { [1] = Tuning.FirstBuild }
+    local k = table.getn(S.rsT)
+    while k < w do
+        k = k + 1
+        S.rsT[k] = S.rsT[k - 1] + Balance.Wave + BuildOf(S, k)
+    end
+    return S.rsT[w] / 60
+end
+
+function Interp(rows, x, col)
+    local n = table.getn(rows)
+    if x <= rows[1][1] then return rows[1][col] end
+    for i = 2, n do
+        if x <= rows[i][1] then
+            local a, b = rows[i - 1], rows[i]
+            return a[col] + (b[col] - a[col]) * (x - a[1]) / (b[1] - a[1])
+        end
+    end
+    return rows[n][col]
+end
+
+function TierWeightsOf(S, w)
+    local m = MinuteOf(S, w) / ModeCfg(S).time
+    return { Interp(Balance.Tiers, m, 2), Interp(Balance.Tiers, m, 3), Interp(Balance.Tiers, m, 4) }
+end
+
+-- the player's mass income per second against what this minute expects (Practice): from the stat of mass produced, between two plans
+function EconFactor(S, w)
+    local cfg = ModeCfg(S)
+    if not cfg.econ then return 1 end
+    local produced = 0
+    for _, b in S.players do
+        local ok, st = pcall(function() return b:GetArmyStat('Economy_TotalProduced_Mass', 0) end)
+        if ok and st and st.Value then produced = produced + st.Value end
+    end
+    local now = GetGameTick()
+    local f = 1
+    if S.rsEconAt and now > S.rsEconAt then
+        local perSec = (produced - S.rsEconMass) / ((now - S.rsEconAt) / 10)
+        local m = MinuteOf(S, w) / cfg.time
+        local expected = Balance.Income[1] + Balance.Income[2] * m * m
+        S.rsIncome = perSec
+        f = math.max(cfg.econ.lo, math.min(cfg.econ.hi, perSec / expected)) * cfg.econ.k
+    end
+    S.rsEconAt, S.rsEconMass = now, produced
+    S.rsEcon = f
+    return f
+end
+
 local function BudgetOf(S, w)
-    local g = 1 + 0.2 * (w - 1) + 0.012 * (w - 1) * (w - 1)
-    local m = S.rsBudgetMul or 1
-    return Tuning.Budget * g * S.diff.budget * m
+    local cfg = ModeCfg(S)
+    local m = MinuteOf(S, w) / cfg.time
+    local g = math.exp(Balance.Rate * math.max(0, m - 4))
+    local mul = S.rsBudgetMul or 1
+    local econ = S.rsEconW and S.rsEconW[w] or 1
+    return Balance.Budget * cfg.budget * g * mul * econ
 end
 
 -- ---- the map: mass points, rings, the dome's sizes ---------------------------------------------------------------------------
@@ -217,11 +332,122 @@ local function StartExtractors(S)
     local made = 0
     for i = 1, math.min(4, table.getn(S.points)) do
         local p = S.points[i]
-        local ok, u = pcall(CreateUnitHPR, id, brain.Name, p.x, GetTerrainHeight(p.x, p.z), p.z, 0, 0, 0)
+        local px, pz = math.floor(p.x) + 0.5, math.floor(p.z) + 0.5   -- [rsbal1] (the cell's centre: a float marker would put the extractor off the grid)
+        local ok, u = pcall(CreateUnitHPR, id, brain.Name, px, GetTerrainHeight(px, pz), pz, 0, 0, 0)
         if ok and u then made = made + 1 else Note("could not make an extractor at " .. tostring(p.name) .. ": " .. tostring(u)) end
     end
     S.faction = f
     return made
+end
+
+-- ---- where the wave comes from (rsbal1, 2026-12-20) --------------------------------------------------------------------------------------
+-- The wave appears a short way beyond the dome's CURRENT edge (so it moves out as the dome grows), in the directions of the map's own
+-- spawn places (RS_SPAWN_1..8 as seen from the dome's middle). The gap depends on how fast the fastest unit of the squad is (about
+-- Tuning.GapSec seconds of walking, 50 to 110 units); aircraft come from further out (they are quick). A ground squad's place is snapped
+-- to open ground a walking unit can reach the players from: along the same angle (nearer, further), then a few degrees to either side;
+-- the map's own place is the last resort. The place is clamped to the playable area.
+
+Tuning.GapSec = Balance.Spawn.GapSec   -- seconds a ground squad's fastest unit needs for the gap (the numbers are in the Balance table)
+Tuning.GapMin = Balance.Spawn.GapMin
+Tuning.GapMax = Balance.Spawn.GapMax
+Tuning.AirSec = Balance.Spawn.AirSec
+Tuning.AirMin = Balance.Spawn.AirMin
+Tuning.AirMax = Balance.Spawn.AirMax
+
+function SpecSpeed(spec)
+    local lo
+    local function One(id)
+        local bp = __blueprints[id]
+        local v = bp and bp.Physics and bp.Physics.MaxSpeed
+        if bp and bp.Air and bp.Air.MaxAirspeed and bp.Air.MaxAirspeed > 0 then v = bp.Air.MaxAirspeed end   -- (aircraft: their own number)
+        if v and v > 0 and (not lo or v > lo) then lo = v end
+    end
+    if spec.ex then One(spec.ex) end
+    for _, m in spec.members do One(m.id) end
+    return lo or 3
+end
+
+function InRect(S, x, z)
+    local r = S.rect
+    return x > r[1] + 8 and x < r[3] - 8 and z > r[2] + 8 and z < r[4] - 8
+end
+
+function PlaceFor(S, g, air, gap)
+    local cx, cz, R = Rs.Dome.x, Rs.Dome.z, Rs.Dome.radius
+    local vx, vz = g.x - cx, g.z - cz
+    local len = math.sqrt(vx * vx + vz * vz)
+    if len < 1 then vx, vz, len = 0, -1, 1 end
+    local ux, uz = vx / len, vz / len
+    local function At(a, r)
+        local c, sn = math.cos(a), math.sin(a)
+        return cx + (ux * c - uz * sn) * r, cz + (ux * sn + uz * c) * r
+    end
+    if air then
+        local r = R + gap
+        while r >= R + 30 do
+            local x, z = At(0, r)
+            if InRect(S, x, z) then return x, z, r - R, 0 end
+            r = r - 10
+        end
+        return g.x, g.z, len - R, 0
+    end
+    local want = R + gap
+    local probes = 0
+    for _, a in { 0, 0.1, -0.1, 0.2, -0.2, 0.35, -0.35 } do
+        for _, o in { 0, 5, -5, 10, -10, 15, -15, 22, -22, 30, -30, 40, 55, 70 } do
+            local r = want + o
+            if r >= R + 25 and probes < 14 then
+                local x, z = At(a, r)
+                if InRect(S, x, z) and S.goodGround(x, z) then
+                    probes = probes + 1
+                    if S.canReach(x, z) ~= false then return x, z, r - R, a end
+                end
+            end
+        end
+    end
+    return g.x, g.z, len - R, 0, true
+end
+
+-- S.rsGate(g, spec): the place of squad `spec` (g: the map's own place the squad was given); one place per direction, kind and gap each wave
+function GateFor(S, g, spec)
+    if spec.kind == 'navy' or g.layer == 'water' and spec.kind ~= 'air' then return g end
+    local air = spec.kind == 'air'
+    local v = SpecSpeed(spec)
+    local gap
+    if air then gap = math.max(Tuning.AirMin, math.min(Tuning.AirMax, math.floor(v * Tuning.AirSec / 10 + 0.5) * 10))
+    else gap = math.max(Tuning.GapMin, math.min(Tuning.GapMax, math.floor(v * Tuning.GapSec / 10 + 0.5) * 10)) end
+    local key = tostring(g.marker) .. (air and 'a' or 'l') .. gap
+    S.rsGates = S.rsGates or {}
+    local d = S.rsGates[key]
+    if d then return d end
+    local x, z, off, ang, fell = PlaceFor(S, g, air, gap)
+    local cx, cz = Rs.Dome.x, Rs.Dome.z
+    local ix, iz = cx - x, cz - z
+    local l = math.sqrt(ix * ix + iz * iz)
+    if l < 1 then ix, iz, l = 0, 1, 1 end
+    d = { x = x, z = z, ix = ix / l, iz = iz / l, dir = g.dir, away = g.away, used = 0, layer = g.layer, marker = g.marker, src = g.src, out = true }
+    S.rsGates[key] = d
+    Note(string.format("spawn place %s (%s, %s): %.0f beyond the dome edge (asked %d, speed %.1f), angle shift %.2f%s, at (%.0f, %.0f)", tostring(g.marker), tostring(g.dir), air and "air" or "land", off or 0, gap, v, ang or 0, fell and ", the map's own place (no open ground found near)" or "", x, z))
+    return d
+end
+
+-- the wave army sees the whole map (it always knows where the player's units and buildings are); only the wave armies: the player sees nothing more
+function WaveVision(S)
+    S.rsVision = {}
+    local r = S.rect
+    local w, h = r[3] - r[1], r[4] - r[2]
+    local rad = math.ceil(math.sqrt(w * w + h * h) / 2) + 20
+    for _, a in S.armies do
+        local ok, why = pcall(function()
+            local e = Entity({ Owner = nil })
+            e:SetPosition({ S.center[1], GetTerrainHeight(S.center[1], S.center[2]), S.center[2] }, true)
+            e:InitIntel(a:GetArmyIndex(), 'Vision', rad)
+            e:EnableIntel('Vision')
+            table.insert(S.rsVision, e)
+        end)
+        if not ok then Note("could not give the wave army its view of the map: " .. tostring(why)) end
+    end
+    Note(string.format("the wave army (%d armies) sees the whole map (vision radius %d)", table.getn(S.armies), rad))
 end
 
 -- ---- publishing --------------------------------------------------------------------------------------------------------------
@@ -296,6 +522,8 @@ local function Publish(S)
         rad = Rs.Dome.radius, nxt = S.nextRadius or 0, grow = S.nextRadius and true or false, mod = S.rsModKey or '', boss = S.rsBossNow and true or false,
         card = S.card, straggle = S.straggling and true or false, e = events, mode = S.rsMode, seed = S.rsSeed,
         mx = CountInside(S, Rs.Dome.radius), mt = table.getn(S.points), night = S.night and true or false,
+        at = S.phaseEnd and math.floor(S.phaseEnd / 10) or nil,   -- [rsdark1] (the game clock's second the phase ends: the first wave's arrival)
+        auto = ScenarioInfo.Options.ReforgedRSurvivalAuto == 'on' and true or false,   -- [rsdark1] (the mode came on by itself: the map is made for it)
         sec = math.floor((GetGameTick() - (S.startTick or GetGameTick())) / 10),   -- (the run's seconds so far: the interface's line when a game ends some other way)
     }
     S.rsEvents = {}
@@ -443,13 +671,14 @@ end
 function Main(S, Api)
     WaitTicks(6)
     State = S
+    State0 = S
     S.rsMode = (ScenarioInfo.Options.ReforgedRSurvivalMode == 'easy' or ScenarioInfo.Options.ReforgedRSurvivalMode == 'hard') and ScenarioInfo.Options.ReforgedRSurvivalMode or 'ranked'
     S.adaptive = S.rsMode ~= 'ranked'
     -- (a test's: the times in seconds, 'first,build,boss,closing')
     local tt = ScenarioInfo.Options.ReforgedRSurvivalTimes
     if type(tt) == 'string' then
         local i, j, a1, a2, a3, a4 = string.find(tt, '^(%d+),(%d+),(%d+),(%d+)$')
-        if i then Tuning.FirstBuild, Tuning.Build, Tuning.BossBuild, Tuning.Closing = tonumber(a1), tonumber(a2), tonumber(a3), tonumber(a4) end
+        if i then Tuning.FirstBuild, Tuning.Build, Tuning.BossBuild, Tuning.Closing = tonumber(a1), tonumber(a2), tonumber(a3), tonumber(a4); S.rsTimesGiven = true end
     end
     -- (a test's: seconds after the wave when the stragglers are lit and when the rest is removed, 'straggle,remove')
     local st = ScenarioInfo.Options.ReforgedRSurvivalStraggle
@@ -467,9 +696,31 @@ function Main(S, Api)
         seedState = math.mod(math.floor(seed) * 48271 + 12345, 2147483647)
         if seedState <= 0 then seedState = 12345 end
     end
-    -- the wave table on the survival machinery
-    S.unl = { t1 = 1, t2 = 5, t3 = 11, ex = 999, dropT1 = 15, dropT2 = 999, artyFrom = 8 }
-    S.airFrom = 4
+    -- the wave table on the survival machinery (the unlocks are the rounds the Balance table's minutes fall in)
+    local cfg = ModeCfg(S)
+    local function RoundAt(minute)
+        for k = 1, 80 do
+            if MinuteOf(S, k) / cfg.time >= minute then return k end
+        end
+        return 80
+    end
+    S.unl = { t1 = 1, t2 = RoundAt(6.5), t3 = RoundAt(8), ex = RoundAt(13), dropT1 = RoundAt(12), dropT2 = RoundAt(20), artyFrom = RoundAt(5) }
+    S.airFrom = Balance.Air.from
+    S.adaptMin = cfg.adaptMin
+    S.rsTierWeights = function(w) return TierWeightsOf(S, w) end
+    S.rsAirShare = function(w)
+        local a = Balance.Air
+        if w < a.from then return 0 end
+        return math.min(a.max, a.first + a.step * (w - a.from))
+    end
+    S.rsExShare = function(w) return Interp(Balance.Ex, MinuteOf(S, w) / cfg.time, 2) end
+    S.rsSquadScale = function(mass, ref) return mass / (Balance.Squads * ref) end
+    S.rsEconW = {}
+    S.rsBossEscort = Balance.BossEscort
+    S.rsBossBase = Balance.BossBase
+    S.diff = { budget = S.diff.budget, tiers = S.diff.tiers, nests = S.diff.nests, boss = cfg.bossHp or S.diff.boss }   -- [rsbal1] (a boss's health factor, per mode)
+    Note(string.format("balance (%s): minutes of the rounds %s; unlocks tier 2 round %d, tier 3 round %d, experimentals round %d, first boss round %d",
+        S.rsMode, string.format("1:%.1f 2:%.1f 3:%.1f 5:%.1f 8:%.1f 10:%.1f", MinuteOf(S, 1), MinuteOf(S, 2), MinuteOf(S, 3), MinuteOf(S, 5), MinuteOf(S, 8), MinuteOf(S, 10)), S.unl.t2, S.unl.t3, S.unl.ex, cfg.boss))
     S.rsBudget = function(w) return BudgetOf(S, w) end
     S.rsBoss = Bosses
     S.rsBossKind = BossKind
@@ -489,6 +740,8 @@ function Main(S, Api)
     for _, b in S.players do table.insert(armies, b:GetArmyIndex()) end
     local made = StartExtractors(S)
     Rs.Create(cx, cz, R0, armies, S.faction or 1)
+    S.rsGate = function(g, spec) return GateFor(S, g, spec) end   -- [rsbal1]
+    WaveVision(S)
     Restrict(S)
     ForkThread(function()
         while not S.ended and not IsGameOver() do
@@ -534,6 +787,7 @@ function Main(S, Api)
         local was = Random
         if seedState then SetRandom(SeededRandom) end
         S.airOnly = S.rsModKey == 'air'
+        S.rsEconW[w] = EconFactor(S, w)
         local ok, plan = pcall(Api.PlanWave, S, w)
         S.airOnly = false
         if seedState then SetRandom(was) end
@@ -541,16 +795,16 @@ function Main(S, Api)
             Note("round " .. w .. ": the plan failed: " .. tostring(plan))
             plan = { squads = {}, bossSquads = {}, nest = {}, budget = 0, boss = false, bosses = 0, w = w }
         end
-        SplitSquads(plan, math.min(8, 3 + math.floor(w / 2)))
+        SplitSquads(plan, math.min(8, 3 + math.floor(w / 2) + ModeCfg(S).places))
         S.card = CardOf(S, plan, w, add)
         -- BUILD
         Rs.Up()
         Rs.SetNext(0)
-        local build = w == 1 and Tuning.FirstBuild or (Bosses(w) > 0 and Tuning.BossBuild or Tuning.Build)
+        local build = BuildOf(S, w)
         Event(S, { k = 'round', r = w, boss = S.rsBossNow, mod = S.rsModKey })
         Phase(S, 'build', build)
-        Note(string.format("round %d: build %ds; wave of %d units (land %d, air %d), tier %d%s%s; dome %.1f -> %s (+%d mass points)",
-            w, build, S.card.units, S.card.land, S.card.air, S.card.tier, S.rsBossNow and (", " .. Bosses(w) .. " boss") or "", S.rsModKey ~= '' and (", modifier " .. S.rsModKey) or "",
+        Note(string.format("round %d: minute %.1f, build %ds; budget %d (economy factor %.2f, income %.1f/s); wave of %d units (land %d, air %d), tier %d%s%s; dome %.1f -> %s (+%d mass points)",
+            w, MinuteOf(S, w), build, plan.budget or 0, S.rsEconW[w] or 1, S.rsIncome or 0, S.card.units, S.card.land, S.card.air, S.card.tier, S.rsBossNow and (", " .. Bosses(w) .. " boss") or "", S.rsModKey ~= '' and (", modifier " .. S.rsModKey) or "",
             Rs.Dome.radius, S.nextRadius and string.format("%.1f", S.nextRadius) or "no growth", add))
         Wait(S, build * 10)
         if S.ended or IsGameOver() then break end
@@ -561,6 +815,7 @@ function Main(S, Api)
         local rec = { w = w, tick = GetGameTick(), lost0 = Api.PlayerStat(S, 'Units_MassValue_Lost'), budget = 0, units = 0 }
         S.events = {}
         if seedState then SetRandom(SeededRandom) end
+        S.rsGates = {}
         local ok2, units, budget = pcall(Api.SpawnWave, S, w, plan)
         if seedState then SetRandom(was) end
         if not ok2 then Note("round " .. w .. ": the wave could not be made: " .. tostring(units)); units = 0; budget = 0 end

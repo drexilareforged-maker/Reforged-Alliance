@@ -347,7 +347,7 @@ do
         key = 'ReforgedRSurvival',
         pref = 'Lobby_Reforged_RSurvival',
         values = {
-            V('off', "Off", "Выкл.", "A normal game", "Обычная игра"),
+            V('off', "Off", "Выкл.", "A normal game. A map made for Reforged Survival (Reforged Survival: Crater) plays the mode whatever this says", "Обычная игра. Карта, сделанная для Reforged Survival (Reforged Survival: Crater), играется в этом режиме при любом значении"),
             V('on', "On", "Вкл.", "Reforged Survival: needs a map made for it and an enemy AI slot", "Reforged Survival: нужна подходящая карта и вражеский слот ИИ"),
         },
     })

@@ -98,8 +98,41 @@ local function Number(v, default, lo, hi)
     return n
 end
 
+-- [rsdark1] (ours, 2026-12-20) A map made for Reforged Survival (its folder is reforged_survival_...) plays the mode whichever way the
+-- game was started: the Reforged Survival tab sets the lobby's options itself, but the Skirmish page of the launcher, the game's own
+-- lobby (its option defaults to Off) or a lobby online do not, and the map has no dome-less way to play (it is made for the mode: an
+-- ordinary game on it is dark for a player who does not know why, and the waves never come). So the option is switched on here, once,
+-- before anything reads it, for a Reforged game only (a Vanilla game plays the map as a plain map). A game that came without a Practice
+-- level is Practice, easy (Ranked is only ever asked for on purpose, by the tab). ReforgedRSurvivalAuto 'on' marks it: the interface says so.
+local autoChecked = false
+function AutoOn()
+    if autoChecked then return end
+    local o = ScenarioInfo and ScenarioInfo.Options
+    if type(o) ~= 'table' then return end
+    autoChecked = true
+    if o.ReforgedMode == 'vanilla' or o.ReforgedRSurvival == 'on' then return end
+    if ScenarioInfo.campaignInfo or ScenarioInfo.type == 'campaign' then return end
+    local file = string.lower(tostring(o.ScenarioFile or ScenarioInfo.map or ScenarioInfo.file or ''))
+    if not string.find(file, '/maps/reforged_survival_', 1, true) then return end
+    -- (a single-player mode: a game with two or more human players is left a plain game, as it was)
+    local humans = 0
+    for _, a in (ScenarioInfo.ArmySetup or {}) do
+        if a.Human and not a.Civilian then humans = humans + 1 end
+    end
+    if humans > 1 then
+        LOG("Reforged Survival: the map " .. file .. " is made for the mode, but " .. humans .. " humans play: left as a plain game")
+        return
+    end
+    local was = tostring(o.ReforgedRSurvival)
+    o.ReforgedRSurvival = 'on'
+    o.ReforgedRSurvivalAuto = 'on'
+    if o.ReforgedRSurvivalMode ~= 'hard' then o.ReforgedRSurvivalMode = 'easy' end
+    LOG("Reforged Survival: the map " .. file .. " is made for the mode: switched on (the option was " .. was .. "), Practice " .. o.ReforgedRSurvivalMode)
+end
+
 -- whether this game asked for Survival at all (a Reforged skirmish)
 function Asked()
+    AutoOn()
     local o = ScenarioInfo and ScenarioInfo.Options
     if type(o) ~= 'table' or (o.ReforgedSurvival ~= 'on' and o.ReforgedRSurvival ~= 'on') or o.ReforgedMode == 'vanilla' then return false end
     if ScenarioInfo.campaignInfo or ScenarioInfo.type == 'campaign' then return false end
@@ -616,8 +649,9 @@ local function PlanKind(S, kind, w, mass)
     local specs = {}
     if mass <= 0 then return specs, 0 end
     local U = S.unl
-    local weights = Units.TierWeights(U, w)
+    local weights = S.rsTierWeights and S.rsTierWeights(w) or Units.TierWeights(U, w)   -- [rsbal1] (Reforged Survival: the mode's own ramp by minute)
     local scale = 1 + 0.03 * (w - 1)
+    if S.rsSquadScale then scale = math.max(scale, S.rsSquadScale(mass, SquadMass[kind][2])) end   -- [rsbal1] (a big budget makes bigger squads, not more than a few)
     local remain = mass
     local guard = 0
     while remain >= 250 and table.getn(specs) < 14 and guard < 40 do
@@ -689,7 +723,7 @@ local function PlanBoss(S, w, i)
             for _, k in kinds do if k == want then kind = want end end
         end
     end
-    local scale = 1 + 0.03 * (w - 1)
+    local scale = (1 + 0.03 * (w - 1)) * (S.rsBossEscort or 1)   -- [rsbal1] (the mode may make a boss's escorts smaller or bigger)
     local specs = {}
     if kind == 'land' then
         local fs = {}
@@ -699,7 +733,7 @@ local function PlanBoss(S, w, i)
         end
         local f = Pick(fs)
         local exId = Pick(Units.Pools.land[f].ex)
-        local escort = math.max(4000, Cost(exId) * 0.3) * (0.7 + 0.3 * math.min(2, S.diff.boss))
+        local escort = math.max(4000, Cost(exId) * 0.3) * (0.7 + 0.3 * math.min(2, S.diff.boss)) * (S.rsBossEscort or 1)
         local sq = Units.ExSquad(S, f, w, escort)
         if sq then sq.ex = exId; table.insert(specs, sq) end
         -- two more escort squads: heavy ones, with AA and shields
@@ -741,7 +775,7 @@ local function PlanWave(S, w)
     S.held = 0
     S.refund = 0
     plan.budget = budget
-    local escort = plan.boss and 0.6 or 1
+    local escort = plan.boss and (S.rsBossBase or 0.6) or 1   -- [rsbal1] (the mode says how much of a boss round's budget the ordinary squads get)
     local share = budget * escort
     local bonus = 0
     if S.nestsOn then
@@ -755,14 +789,16 @@ local function PlanWave(S, w)
         if S.navalOK and w >= 3 then navyShare = math.min(0.6, 0.15 * (w - 2)); airShare = 1 - navyShare end
     else
         local airFrom = S.airFrom or 3   -- [rsurv1]
-        if w >= airFrom then airShare = math.min(0.3, 0.04 * (w - airFrom + 1)) end
+        if S.rsAirShare then airShare = S.rsAirShare(w)   -- [rsbal1]
+        elseif w >= airFrom then airShare = math.min(0.3, 0.04 * (w - airFrom + 1)) end
         if S.navalOK and w >= 3 then navyShare = math.min(0.3, 0.05 * (w - 1)) end
     end
     local landShare = 1 - airShare - navyShare
     -- experimentals: some of the land share is kept for them, from their unlock on
     local exMass = 0
     if S.unl.ex <= w and landShare > 0 and not S.airOnly then
-        exMass = share * landShare * math.min(0.3, 0.04 * (w - S.unl.ex + 1))
+        if S.rsExShare then exMass = share * landShare * S.rsExShare(w)   -- [rsbal1]
+        else exMass = share * landShare * math.min(0.3, 0.04 * (w - S.unl.ex + 1)) end
     end
     local landMass = share * landShare - exMass + (S.carry.land or 0)
     if landShare > 0 then
@@ -775,10 +811,14 @@ local function PlanWave(S, w)
         local f = Units.RandomFaction('land', 'core', 3)
         if f and Units.Pools.land[f].ex[1] then
             local exId = Pick(Units.Pools.land[f].ex)
-            if S.carry.ex >= Cost(exId) * 0.8 then
+            -- ([rsbal1] the mode may buy several experimentals in one wave, up to 5, when its budget lets it)
+            local times = S.rsExShare and 5 or 1
+            while times > 0 and S.carry.ex >= Cost(exId) * 0.8 do
+                times = times - 1
                 S.carry.ex = S.carry.ex - Cost(exId)
                 local sq = Units.ExSquad(S, f, w, math.max(3500, Cost(exId) * 0.25))
                 if sq then sq.ex = exId; table.insert(plan.squads, sq) end
+                if times > 0 then exId = Pick(Units.Pools.land[f].ex) end
             end
         end
     end
@@ -845,6 +885,7 @@ local function Slot(S, g, mode, size)
     local col = math.mod(k, cols) - (cols - 1) / 2
     local row = math.floor(k / cols)
     local depth = row * spacing + 4
+    if g.out then depth = -row * spacing end   -- [rsbal1] (a place beside the dome: the rows stack away from it, never into it)
     local x = g.x + g.ix * depth - g.iz * col * spacing
     local z = g.z + g.iz * depth + g.ix * col * spacing
     x, z = Clamp(S, x, z)
@@ -913,6 +954,7 @@ local function MakePending(S)
             table.insert(S.units, unit)
             table.insert(sq.units, unit)
             S.alive = S.alive + 1
+            S.waveUnits = S.waveUnits + 1   -- [rsbal1] (counted at once: the panel and the round's end read it before the manager's next count)
             S.spawned = S.spawned + 1
             if Tuning.OnUnit then pcall(Tuning.OnUnit, unit, job.id, sq.wave, job.role) end
         else
@@ -972,11 +1014,16 @@ local function SpawnWave(S, w, planned)
         end
     end
     -- the bosses first (they take room first)
+    local function GateOf(spec)   -- [rsbal1] (Reforged Survival: the place beside the dome's CURRENT edge, in the gate's direction)
+        local g = GateFor(spec.kind)
+        if S.rsGate then g = S.rsGate(g, spec) end
+        return g
+    end
     for _, spec in plan.bossSquads do
         room = room - SpecUnits(spec)
-        table.insert(chosen, { spec = spec, g = GateFor(spec.kind), boss = true })
+        table.insert(chosen, { spec = spec, g = GateOf(spec), boss = true })
     end
-    for _, spec in plan.squads do Take(spec, GateFor(spec.kind)) end
+    for _, spec in plan.squads do Take(spec, GateOf(spec)) end
     for i, n in S.nests do
         local p = plan.nest[i]
         if p then
@@ -1134,7 +1181,7 @@ local function Adapt(S, rec, secs, leftFrac)
     s = Clamped(s, -1, 1)
     local before = S.adapt
     if S.adaptive then
-        S.adapt = Clamped(S.adapt * (1 + 0.15 * s), 0.65, 1.6)
+        S.adapt = Clamped(S.adapt * (1 + 0.15 * s), S.adaptMin or 0.65, 1.6)   -- [rsbal1] (Practice Hard: never below 1)
     end
     S.adaptLog[table.getn(S.adaptLog) + 1] = { w = rec.w, secs = secs, left = leftFrac, loss = lossRatio, power = power, s = s, mul = S.adapt }
     Note(string.format("wave %d result: %s, lost %d mass (%.2f of its budget), strength %.2f: score %.2f, adaptive %.2f -> %.2f%s",

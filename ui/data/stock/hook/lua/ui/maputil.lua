@@ -39,9 +39,26 @@ function LoadScenario(scenName)
     return scenario
 end
 
+-- [builtin-maps] (ours, 2026-12-20, game ui-77: "the map for survival needs to be built in") Maps that come inside the
+-- game build (<build>\data\maps, mounted at /maps by init_play.lua before the player's own maps folder): { base = the
+-- version the build has }. A copy of an OLDER version in the player's own folder (the vault's v0001 of Reforged Survival:
+-- Crater, say) is not listed beside the built-in one: the lists show the map once. The older folder stays where it is and
+-- still plays by its path (an old replay of it). The same version in the player's folder is the same path as the
+-- built-in one, so it is one file set, not two: the engine takes the first search path's file for a path, the build's.
+local SC64BuiltinMaps = { reforged_survival_crater = 2 }
+local function SC64OlderThanBuiltIn(file)
+    local _, _, base, ver = string.find(string.lower(tostring(file or '')), '^/maps/([^/]+)%.v(%d+)/')
+    local have = base and SC64BuiltinMaps[base]
+    if not have or tonumber(ver) >= have then return false end
+    -- (only when the build's own copy is there: a source tree with no data\maps keeps the older one in the list)
+    if not DiskGetFileInfo(string.format('/maps/%s.v%04d/%s_scenario.lua', base, have, base)) then return false end
+    return true
+end
+
 local SC64GameIsScenarioPlayable = IsScenarioPlayable
 function IsScenarioPlayable(scenario)
     if type(scenario) ~= 'table' then return false end  -- (LoadScenario's nil: not there, no ScenarioInfo, or left out)
+    if SC64OlderThanBuiltIn(scenario.file) then return false end  -- ([builtin-maps] the build's newer copy is listed)
     local ok, playable = pcall(SC64GameIsScenarioPlayable, scenario)
     if not ok then
         SC64LeaveOut(scenario.file, "it has no standard teams (Configurations.standard.teams)")

@@ -47,6 +47,19 @@ function RefreshTargets(S)
             end
         end
     end
+    if S.rs then   -- [rsbal1] (Reforged Survival: the wave attacks the players' units too, not only their buildings; aircraft are left to the fighters)
+        for _, brain in S.players do
+            if not brain:IsDefeated() then
+                for _, u in brain:GetListOfUnits(categories.MOBILE - categories.AIR - categories.WALL, false) or {} do
+                    if table.getn(list) >= 700 then break end
+                    if Alive(u) then
+                        local p = u:GetPosition()
+                        table.insert(list, { u = u, pos = p, layer = u:GetCurrentLayer() or 'Land', key = u:GetEntityId() })
+                    end
+                end
+            end
+        end
+    end
     if not list[1] then
         for _, brain in S.players do
             if not brain:IsDefeated() then
@@ -185,11 +198,97 @@ local function Formed(units, at)
     end
 end
 
+-- [rsbal1] Reforged Survival: every fighting unit of the squad gets its own attack order at one of the nearest of the players' units or
+-- buildings (spread over the six nearest, so the squad does not queue at one), no formation: the quick ones arrive first. A bare point
+-- (the players' start) is attack-moved to. The squad is re-ordered when an assigned target dies (StepSquad) or a unit sits idle.
+local function Candidates(S, sq, cx, cz, n)
+    local list = {}
+    for _, t in S.targets do
+        if (t.point or Alive(t.u)) and not Bad(S, sq, t) and Fits(sq, t) then
+            local d = Dist2(cx, cz, t.pos[1], t.pos[3])
+            if t.point then d = d + 1e9 end
+            table.insert(list, { t = t, d = d, k = tostring(t.key) })
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.d ~= b.d then return a.d < b.d end
+        return a.k < b.k
+    end)
+    local out = {}
+    for i = 1, math.min(n, table.getn(list)) do out[i] = list[i].t end
+    return out
+end
+
+local NoAttack = { aa = true, shield = true, stealth = true, disrupt = true, cover = true, fighter = true }
+
+local function AttackEach(S, sq, units, cands, fallback)
+    if not units[1] then return end
+    if not cands[1] then
+        IssueAggressiveMove(units, fallback)
+        return
+    end
+    -- (support units that cannot hit a ground target - anti-air, shields, stealth, disruptors - move with the attack, on the nearest target's place)
+    local fighters, support = {}, {}
+    for _, u in units do
+        if NoAttack[u.SvRole] then table.insert(support, u) else table.insert(fighters, u) end
+    end
+    if support[1] then IssueAggressiveMove(support, cands[1].pos) end
+    units = fighters
+    if not units[1] then return end
+    local groups = {}
+    local n = table.getn(cands)
+    for i, u in units do
+        local k = math.mod(i - 1, n) + 1
+        groups[k] = groups[k] or {}
+        table.insert(groups[k], u)
+    end
+    for k = 1, n do
+        local list = groups[k]
+        if list then
+            local t = cands[k]
+            if t.point or not Alive(t.u) then IssueAggressiveMove(list, t.pos) else IssueAttack(list, t.u) end
+            if not t.point then table.insert(sq.assigned, t) end
+        end
+    end
+end
+
 local function GiveOrders(S, sq, m)
     local t = sq.target
     if not t then return end
     local at = t.pos
     sq.lastOrder = GetGameTick()
+    if S.rs then
+        sq.assigned = {}
+        local cx, cz = sq.cx or at[1], sq.cz or at[3]
+        local cands = Candidates(S, sq, cx, cz, 6)
+        if sq.fixed then cands = { sq.fixed }   -- (the mode's stragglers rule: every squad charges the dome's middle)
+        elseif not cands[1] then cands = { t } end
+        if sq.class == 'air' then
+            if m.attack[1] then
+                IssueClearCommands(m.attack)
+                AttackEach(S, sq, m.attack, cands, at)
+            end
+            if m.escort[1] then
+                IssueClearCommands(m.escort)
+                IssueAggressiveMove(m.escort, at)
+            end
+            return
+        end
+        local go = {}
+        for _, u in m.ground do
+            if not u.SvKite and not u.SvFall and not u.SvFocus then table.insert(go, u) end
+        end
+        if go[1] then
+            IssueClearCommands(go)
+            AttackEach(S, sq, go, cands, at)
+        end
+        if m.cover[1] then
+            local lead = Middle(m.ground, cx, cz)
+            IssueClearCommands(m.cover)
+            if lead then IssueGuard(m.cover, lead) else IssueAggressiveMove(m.cover, at) end
+        end
+        return
+    end
     if sq.class == 'air' then
         if m.attack[1] then
             IssueClearCommands(m.attack)
@@ -552,10 +651,15 @@ local function StepSquad(S, sq, now)
         end
     end
     -- tactics
-    if sq.class ~= 'air' then
+    if sq.class ~= 'air' and not S.rs then   -- [rsbal1] (the mode's wave never steps back: it attacks)
         Kite(S, sq, m, now)
         Fallback(S, sq, m, now)
         Focus(S, sq, m, now, cx, cz)
+    end
+    if S.rs and sq.assigned then   -- [rsbal1] (a target of the squad's units died: new orders now)
+        for _, at in sq.assigned do
+            if at.u and not Alive(at.u) then sq.reorder = true; break end
+        end
     end
     -- a unit with nothing to do needs its order
     local idle = false
