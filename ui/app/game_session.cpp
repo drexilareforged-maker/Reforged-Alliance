@@ -1317,6 +1317,50 @@ struct GameSession::Timeline : ReplayTimelineSource {
   // every look copies what is new.
   bool watchedLive = false, live = false;
   std::thread scan;
+  // [replayseek1] A replay's scan is begun when its world is shown (Begin, from FinishLoad), not at the launch call: its
+  // own rules load and sim start (some 3 s of one core) no longer compete with the game's own load (work/handoff/
+  // replayseek1.md: the open times before and after). `begin`: what the thread runs, kept until then.
+  std::function<void()> begin;
+  void Begin() {
+    if (!begin) return;
+    std::function<void()> run = std::move(begin);
+    begin = nullptr;
+    scan = std::thread(std::move(run));
+  }
+  // [replayseek1] How long a jump takes, said to the bar: the beats a second seen on the PC's own clock (not the interface's:
+  // its frames' time is cut short while a jump runs), smoothed over the last few seconds, as the game gets heavier the
+  // further it is. Nothing is said until a jump has run about 2 s (the moments' scan runs faster than a jump early in a
+  // game, measured: 2 to 3 times, so its rate says too little). A jump back counts from its asking, the restart included.
+  mutable std::chrono::steady_clock::time_point jumpAsked{}, lastSampleAt{};
+  mutable uint32_t jumpGoal = 0, jumpFrom = 0, lastSampleTick = 0;
+  mutable bool jumpBack = false;
+  mutable double jumpRate = 0;  // (beats a second, smoothed)
+  void NoteJump(uint32_t goal, uint32_t from, bool back) const {
+    jumpAsked = lastSampleAt = std::chrono::steady_clock::now();
+    jumpGoal = goal, jumpFrom = lastSampleTick = from, jumpBack = back;
+    jumpRate = 0;
+  }
+  // About how many seconds the jump under way still takes (0: not known yet).
+  double JumpEta(uint32_t tick) const {
+    const GameSession& g = *session;
+    const uint32_t goal = g.seekTo_;
+    if (!goal) {
+      jumpGoal = 0;
+      return 0.0;
+    }
+    if (jumpGoal != goal) NoteJump(goal, tick, false);  // (a jump the host began itself: seen first now)
+    if (g.seekBack_) return 0.0;                         // (the replay is still to start over)
+    const auto now = std::chrono::steady_clock::now();
+    const double since = std::chrono::duration<double>(now - lastSampleAt).count();
+    if (since >= 1.0) {
+      const double rate = tick > lastSampleTick ? (tick - lastSampleTick) / since : 0.0;
+      jumpRate = jumpRate > 0 ? 0.6 * jumpRate + 0.4 * rate : rate;
+      lastSampleAt = now, lastSampleTick = tick;
+    }
+    const double secs = std::chrono::duration<double>(now - jumpAsked).count();
+    const double remaining = goal > tick ? static_cast<double>(goal - tick) : 0.0;
+    return secs >= 2.0 && jumpRate > 1.0 && remaining > 0 ? remaining / jumpRate : 0.0;
+  }
   std::string kept;  // (what the interface keeps across a jump back: TakeKept)
   // This thread's copy of what the scan found (Moments::CopySince, the new part at each look): the moments, every
   // list of fight buckets (fights[army], the last the hits without an army), and whether the last copy was the
@@ -1382,6 +1426,8 @@ struct GameSession::Timeline : ReplayTimelineSource {
     s.jumpsBack = jumpsBack;
     s.backLoadingScreens = backLoadingScreens;
     s.lastBackSeconds = lastBackSeconds;
+    s.seekBack = session->seekTo_ && jumpBack;
+    s.seekEta = JumpEta(s.tick);
     return s;
   }
   void MomentsFrom(size_t first, std::vector<ReplayTimelineSource::Moment>* out) const override {
@@ -1442,7 +1488,12 @@ struct GameSession::Timeline : ReplayTimelineSource {
     if (tick == now) return true;
     if (tick > now) {  // forward: the beats run ahead (Advance, CatchingUp)
       g.seekTo_ = tick;
-      if (g.back_.to) g.back_.to = tick;  // (asked while a jump back runs ahead: that jump goes on to this beat)
+      if (g.back_.to) {
+        g.back_.to = tick;  // (asked while a jump back runs ahead: that jump goes on to this beat)
+        jumpGoal = tick;
+      } else {
+        NoteJump(tick, now, false);
+      }
       Logf(LogLevel::Info, "moho64ui: the replay timeline: forward from beat %u to beat %u", now, tick);
       return true;
     }
@@ -1453,6 +1504,7 @@ struct GameSession::Timeline : ReplayTimelineSource {
     g.back_ = BackClock{};
     g.back_.asked = std::chrono::steady_clock::now();
     g.back_.from = now, g.back_.to = tick;
+    NoteJump(tick, 0, true);
     kept = keep;
     RequestSessionRestart();
     Logf(LogLevel::Info, "moho64ui: the replay timeline: back from beat %u to beat %u (the replay starts over)", now, tick);
@@ -1496,7 +1548,7 @@ void GameSession::StartMomentScan(const ReplayHeader& header, const std::string&
   const uint32_t ticks = ReplayBeats(playData_, header.streamOffset);
   Logf(LogLevel::Info, "moho64ui: the replay is %u beats long (%u:%02u); its moments are looked for", ticks, ticks / 600,
        (ticks / 10) % 60);
-  timeline_ = NewScan(file, uids, ticks, scanTicks, "the replay's moments");
+  timeline_ = NewScan(file, uids, ticks, scanTicks, "the replay's moments", true);
   // the player's bookmarks of it, from the file beside it (one of another replay's, as an earlier LastGame's, is left;
   // the scan's thread never reads these)
   Timeline& t = *timeline_;
@@ -1510,7 +1562,7 @@ void GameSession::StartMomentScan(const ReplayHeader& header, const std::string&
 }
 
 std::unique_ptr<GameSession::Timeline> GameSession::NewScan(const std::string& file, const std::vector<std::string>& uids,
-                                                            uint32_t ticks, int limit, const char* what) {
+                                                            uint32_t ticks, int limit, const char* what, bool afterLoad) {
   auto made = std::make_unique<Timeline>();
   Timeline& t = *made;
   t.session = this;
@@ -1528,7 +1580,7 @@ std::unique_ptr<GameSession::Timeline> GameSession::NewScan(const std::string& f
   t.limit = limit;
   t.scanning = true;
   const std::string name = what;
-  t.scan = std::thread([&t, args, name] {
+  auto run = [&t, args, name] {
     const auto t0 = std::chrono::steady_clock::now();
     const bool through = moho::ScanReplayMoments(args, &t.found, &t.scanned, &t.cancel);
     size_t moments = 0;
@@ -1547,7 +1599,9 @@ std::unique_ptr<GameSession::Timeline> GameSession::NewScan(const std::string& f
     else
       Logf(LogLevel::Info, "moho64ui: %s: %s at beat %d, %zu found in %.1f s (%.1f times the game's speed)", name.c_str(),
            through ? "scanned" : "the scan stopped", last, moments, secs, secs > 0 ? last / 10.0 / secs : 0.0);
-  });
+  };
+  if (afterLoad) t.begin = std::move(run);  // [replayseek1] (a replay's: Timeline::Begin, from FinishLoad)
+  else t.scan = std::thread(std::move(run));
   return made;
 }
 
@@ -3904,6 +3958,9 @@ bool GameSession::FinishLoad(std::string* why) {
     Logf(LogLevel::Info, "moho64ui: the replay is played %s",
          sim_->fixes ? "with the engine's script fixes, as it was played" : "without the engine's script fixes");
   if (back_.to) back_.loaded = BackSeconds();  // (a jump back's clock: SeekReached's line)
+  // [replayseek1] the replay's moment scan begins now that its world is up (the first session of a replay; a jump back
+  // keeps the same scan, and Begin does nothing a second time)
+  if (play_ && timeline_) timeline_->Begin();
   loadEndedAt_ = std::chrono::steady_clock::now();
   return true;
 }

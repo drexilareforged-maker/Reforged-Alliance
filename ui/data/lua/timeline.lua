@@ -41,8 +41,8 @@ local Tooltip = import("/lua/ui/game/tooltip.lua")
 local Edit = import("/lua/maui/edit.lua").Edit
 
 -- How things stand, for the tests: made, shown (the player's choice), visible (on the screen now), place ('bottom',
--- 'top' or 'free'), hover (the text of the marker under the mouse; false), status (the bar's line: "Scanning 45%",
--- "Seeking 12:40 ..."), markers and columns (how many), restored (a jump back's camera was put back), panelsTop (the
+-- 'top' or 'free'), hover (the text of the marker under the mouse; false), status (the bar's line: "Finding moments 45%
+-- (the replay plays)", "Seeking 12:40, about 2 min. A jump back replays from the start." [replayseek1]), markers and columns (how many), restored (a jump back's camera was put back), panelsTop (the
 -- top of the game's bottom panels the bar docks above), bookmarks (how many), popup (the bookmark whose rename / remove
 -- panel is open; false).
 State = { created = false, shown = true, visible = false, place = 'bottom', hover = false, status = "", markers = 0,
@@ -98,6 +98,23 @@ local kinds = {
 
 MarkerLooks = kinds  -- (for the tests)
 FlagColor = K.flag
+
+-- [replayseek1] The bar's own words, in Russian for a Russian game (locru.lua's Russian()); the other languages as written.
+local function Tr(en, ru)
+    local okl, got = pcall(function() return import('/moho64ui/reforged/locru.lua').Russian() end)
+    if okl and got then return ru end
+    return en
+end
+
+-- About how long a jump takes, for the status line: eta in seconds (0: not known yet).
+local function EtaText(eta)
+    if not eta or eta <= 0 then return "" end
+    if eta < 10 then return Tr("a few seconds", "несколько секунд") end
+    if eta < 90 then return Tr(string.format("about %d s", math.floor((eta + 2.5) / 5) * 5),
+        string.format("около %d с", math.floor((eta + 2.5) / 5) * 5)) end
+    local minutes = math.floor(eta / 60 + 0.5)
+    return Tr(string.format("about %d min", minutes), string.format("около %d мин", minutes))
+end
 
 local function TimeText(tick)
     local seconds = math.floor((tick or 0) / 10)
@@ -800,16 +817,21 @@ local function Frame()
     local status = ""
     if my.noteFrames > 0 then my.noteFrames = my.noteFrames - 1 end
     if now.seeking then
-        status = "Seeking " .. TimeText(now.seekTo) .. " ..."
+        local eta = EtaText(now.seekEta)
+        status = Tr("Seeking ", "Перемотка к ") .. TimeText(now.seekTo) .. (eta ~= "" and (", " .. eta .. ".") or " ...")
+            .. Tr(" A jump back replays from the start.", " Прыжок назад проигрывает запись с начала.")
     elseif my.noteFrames > 0 then
         status = my.note
     elseif now.scanning then
-        status = string.format("Scanning %d%%", math.floor(100 * now.scanned / math.max(1, now.ticks)))
+        status = string.format(Tr("Finding moments %d%% (the replay plays)", "Поиск событий %d%% (запись идёт)"),
+            math.floor(100 * now.scanned / math.max(1, now.ticks)))
     end
     if status ~= State.status then
         State.status = status
         c.status:SetText(status)
     end
+    -- (each frame: the bar's own Show brings its ground back)
+    if status == "" or not State.visible then c.statusGround:Hide() else c.statusGround:Show() end
     -- a jump back's camera: put back as the new interface comes, and again when the jump is over
     if my.wasSeeking and not now.seeking then
         if my.kept then
@@ -948,9 +970,24 @@ function Create()
     c.length = UIUtil.CreateText(my.bar, "/ 0:00", 12, UIUtil.bodyFont)
     c.length:SetColor('ffa0a0a0')
     LayoutHelpers.AtLeftTopIn(c.length, my.bar, 20, 21)
-    c.status = UIUtil.CreateText(my.bar, "", 12, UIUtil.bodyFont)
+    -- [replayseek1] the status line is long ("Finding moments 45% (the replay plays)"; the left column is 118 px): it stands
+    -- above the bar, in the middle (below it when the bar is docked at the top), on a dark ground of its own
+    c.status = UIUtil.CreateText(my.bar, "", 14, UIUtil.bodyFont)
     c.status:SetColor('ffe0c060')
-    LayoutHelpers.AtLeftTopIn(c.status, my.bar, 0, 38)
+    c.statusGround = Bitmap(my.bar)
+    c.statusGround:SetSolidColor('b4080c0e')
+    c.status.Left:Set(function() return math.floor(my.bar.Left() + (my.bar.Width() - c.status.Width()) / 2) end)
+    c.status.Top:Set(function()
+        if State.place == 'top' then return my.bar.Bottom() + S(K.frameOut + 6) end
+        return my.bar.Top() - S(K.frameOut + 6) - c.status.Height()
+    end)
+    c.statusGround.Left:Set(function() return c.status.Left() - S(8) end)
+    c.statusGround.Right:Set(function() return c.status.Right() + S(8) end)
+    c.statusGround.Top:Set(function() return c.status.Top() - S(3) end)
+    c.statusGround.Bottom:Set(function() return c.status.Bottom() + S(3) end)
+    c.statusGround.Depth:Set(function() return my.bar.Depth() + 1 end)
+    c.statusGround:DisableHitTest()
+    c.statusGround:Hide()
     for _, t in { c.time, c.length, c.status } do
         t.Depth:Set(function() return my.bar.Depth() + 2 end)
         t:DisableHitTest()

@@ -129,7 +129,7 @@ local function first()
         while true do
             local now = moho64ui_ReplayTimeline()
             if not now or not now.scanning then return end
-            if string.find(Timeline.State.status, "^Scanning %d+%%$") then sawScanning = true end
+            if string.find(Timeline.State.status, "^Finding moments %d+%% %(the replay plays%)$") then sawScanning = true end
             local width = Timeline.Controls.scanned and Timeline.Controls.scanned.Width() or 0
             if now.scanned > lastScanned and width > lastWidth and lastScanned >= 0 then grew = grew + 1 end
             lastScanned, lastWidth = now.scanned, width
@@ -155,7 +155,7 @@ local function first()
     local beganAt = GameTick()
     local done = WaitFor(function() return not moho64ui_ReplayTimeline().scanning end, 3000000)
     check("the scan finishes", done, true)
-    check("its progress shown while it ran (\"Scanning n%\")", sawScanning, true)
+    check("its progress shown while it ran (\"Finding moments n% (the replay plays)\")", sawScanning, true)
     check("and the scanned part of the track grew", grew > 2, true)
     check("the watched replay held meanwhile", near(GameTick(), beganAt, 1), true)
     SessionResume()
@@ -235,7 +235,12 @@ local function first()
     check("a jump forward is taken", ok, true)
     if not ok then LOG("TEST note: " .. tostring(why)) end
     WaitFrames(1)
-    check("seeking: the status says so", Timeline.State.status, "Seeking " .. string.format("%d:%02d", math.floor(target / 600), math.mod(math.floor(target / 10), 60)) .. " ...")
+    -- [replayseek1] "Seeking m:ss ..." or "Seeking m:ss, about N min", then the hint of a jump back
+    local seekText = "Seeking " .. string.format("%d:%02d", math.floor(target / 600), math.mod(math.floor(target / 10), 60))
+    local seekStatus = Timeline.State.status
+    check("seeking: the status says so", string.sub(seekStatus, 1, string.len(seekText)) == seekText
+        and string.find(seekStatus, " A jump back replays from the start.$", 1) ~= nil, true)
+    check("the host gives the jump's estimate (a number)", type(moho64ui_ReplayTimeline().seekEta), "number")
     check("the jump forward ends", waitJump(3000), true)
     LOG(string.format("TEST note: forward to beat %d: at %d", target, GameTick()))
     check("it lands at its beat", near(GameTick(), target, 3), true)

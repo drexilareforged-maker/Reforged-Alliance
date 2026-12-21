@@ -38,6 +38,8 @@ class ReplayTimelineSource {
     uint32_t jumpsBack = 0;            // jumps back made to their beat since the replay began
     uint32_t backLoadingScreens = 0;   // loading screens put up during them (none the held way: GameSession::Rewind)
     double lastBackSeconds = 0;        // the last one's time from the jump asked to its beat reached (the PC's clock)
+    double seekEta = 0;      // [replayseek1] a jump under way: about how many seconds it still takes (0: not known yet)
+    bool seekBack = false;   // [replayseek1] ... and it is a jump back (the replay starts over: it runs from the start)
   };
   struct Moment {
     int tick = 0;

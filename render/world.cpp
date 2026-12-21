@@ -6532,7 +6532,23 @@ void World::Render() {
   if (bounceNow_) {  // bounce light: the probes' rays and their blending
     Stage("bounce light");
     lights.Bind();  // (what the rays meet takes the small lights too)
+    // [maplight3] The probes' rays that meet nothing bring the computed sky's light (bounce.cpp), and with the sky from tables
+    // that is the table's view (view.h, ComputedSky reads kSkyTableSlot), which Sky::BuildTables makes only later in the frame
+    // and the scene's pass binds after it: the rays read no view at all, a black sky, so the probes carried no sky light and the
+    // ground, lit by the probes in place of the sky's fitted light, got only the map's fill (a map with fill 0 came out near
+    // black in Ultra, a map with fill some 0.3 to 0.5 a little dim). Here the probes read the view of the frame before (the
+    // sky moves slowly and the probes blend over many frames); where there is none yet, they read the fitted sky as without the
+    // tables.
+    const float tableWas = view.constants.skyTable[0];
+    if (tableWas > 0.5f) {
+      if (skyDraw.SkyView()) device_->SetTexture(kSkyTableSlot, skyDraw.SkyView());
+      else view.constants.skyTable[0] = 0;
+    }
     bounce.Update(view, rays, terrain.NormalMap(), terrain.GroundColours(), sky_);
+    if (tableWas > 0.5f) {
+      device_->SetTexture(kSkyTableSlot, gfx::Texture{});  // (as before: the scene's pass binds the view it has just made)
+      view.constants.skyTable[0] = tableWas;
+    }
   }
   if (extraView) water.ocean.PlaceGridFor(camera, view);  // [views] (the first view's sea, its grid for this view)
   if (water.ocean.On() && !extraView) {  // [ocean] ([views] worked out once a frame, by the first view) the wind sea worked out for this frame, its foam moved on (it dispatches: before the scene's pass)

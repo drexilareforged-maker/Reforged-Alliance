@@ -42,7 +42,7 @@ size_t FirstIndex(lua_State* L, int idx) {  // (the scripts count from 1)
 }
 
 // moho64ui_ReplayTimeline() -> {ticks, tick, seeking, seekTo, scanning, scanned, moments, buckets, kept, jumpsBack,
-// backLoadingScreens, lastBackSeconds} while a replay plays (ticks: its length in beats; seekTo: the beat a jump goes
+// backLoadingScreens, lastBackSeconds, seekEta, seekBack} while a replay plays (ticks: its length in beats; seekTo: the beat a jump goes
 // to; scanned: how far the moments' scan has got; moments and buckets: how many there are so far; kept: a jump back's
 // kept table waits, moho64ui_ReplayTakeKept; jumpsBack: the jumps back that reached their beat, backLoadingScreens the
 // loading screens shown during them, lastBackSeconds the last one's time on the PC's clock; bookmarksFile: the file
@@ -65,6 +65,8 @@ int l_ReplayTimeline(lua_State* L) {
   SetNumber(L, "jumpsBack", s.jumpsBack);
   SetNumber(L, "backLoadingScreens", s.backLoadingScreens);
   SetNumber(L, "lastBackSeconds", s.lastBackSeconds);
+  SetNumber(L, "seekEta", s.seekEta);
+  SetBool(L, "seekBack", s.seekBack);
   SetString(L, "bookmarksFile", source->BookmarksFile());
   return 1;
 }

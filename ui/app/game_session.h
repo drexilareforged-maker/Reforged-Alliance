@@ -765,7 +765,7 @@ class GameSession {
   void StopMomentScan();
   // (the scan of a replay file on its own thread, for the timeline and for GameMoments; `ticks`: its length so far)
   std::unique_ptr<Timeline> NewScan(const std::string& file, const std::vector<std::string>& uids, uint32_t ticks, int limit,
-                                    const char* what);
+                                    const char* what, bool afterLoad = false);  // [replayseek1] afterLoad: Timeline::Begin starts it
   std::unique_ptr<Timeline> postgame_;  // (GameMoments' for a game played; its scan read the file at this tick)
   // [supcom-fork] A game played: its moments found as it is played (moho::MomentsWatch, sim/moments.h, fed in
   // NotePictureBeat) into postgame_'s, made in FinishLoad; at the game's end (GameOver) postgame_ is complete at
