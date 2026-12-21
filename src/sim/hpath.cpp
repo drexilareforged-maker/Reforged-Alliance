@@ -573,15 +573,30 @@ bool HPathTables::PrepareSearches(int margin, bool all, WorkerPool* pool, int co
     const uint32_t d = m.dirtiedAt[L][i];
     return cool > 0 && d != 0 && prepBeat_ - (d - 1) < static_cast<uint32_t>(cool);
   };
+  // [fixlag] (2026-12-21, players' lag reports) The sweep of every stale cluster picks at most MOHO64_PATH_AHEAD_BULK
+  // clusters a beat (default 2048; 0: no limit, as before), not the whole map in the beat of a map's first search: on
+  // an 80 km map one footprint's clusters are 262,144 + 16,384, about 13 s of worker time, which froze the sim for
+  // 0.3 to 1 s (a 16-thread PC) or more (fewer cores) each time a unit of a new footprint first asked for a path. The
+  // sweep goes on in the next beats, from where the stale ones are. This changes only when cluster data is made, never
+  // what it is: a search makes any cluster it needs that is not made ahead, from the same state, and is charged as
+  // if it was (ahead / TakeAhead above), so no search, path or unit changes. The clusters near the searches (the
+  // margin picks above) are not limited.
+  static const long bulkBudget = [] {
+    const char* v = getenv("MOHO64_PATH_AHEAD_BULK");
+    const long n = v ? std::atol(v) : 2048;
+    return n <= 0 ? std::numeric_limits<long>::max() : n;
+  }();
+  const size_t bulkFrom = pick_[1].size() + pick_[2].size();
+  auto bulkFull = [&] { return static_cast<long>(pick_[1].size() + pick_[2].size() - bulkFrom) >= bulkBudget; };
   if (all)
     for (ClusterMap* m : searched) {
-      for (int cz = 0; cz < m->hc[2]; ++cz)
-        for (int cx = 0; cx < m->wc[2]; ++cx) {
+      for (int cz = 0; cz < m->hc[2] && !bulkFull(); ++cz)
+        for (int cx = 0; cx < m->wc[2] && !bulkFull(); ++cx) {
           const size_t i = static_cast<size_t>(cz) * m->wc[2] + cx;
           if (m->stale[2][i] && !cooling(*m, 2, i)) PickAhead(*m, 2, cx, cz);
         }
-      for (int cz = 0; cz < m->hc[1]; ++cz)
-        for (int cx = 0; cx < m->wc[1]; ++cx) {
+      for (int cz = 0; cz < m->hc[1] && !bulkFull(); ++cz)
+        for (int cx = 0; cx < m->wc[1] && !bulkFull(); ++cx) {
           const size_t i = static_cast<size_t>(cz) * m->wc[1] + cx;
           if (m->stale[1][i] && !cooling(*m, 1, i)) PickAhead(*m, 1, cx, cz);
         }

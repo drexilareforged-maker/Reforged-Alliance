@@ -300,9 +300,14 @@ end
 -- offset with nothing stored and at the second with the storage full (UEF energy storage: its block sinks 0.7 when empty).
 -- The engine here made no such manipulator (the call did nothing), so the buildings never changed. This makes one from a
 -- slider, set again every half second from the army's stored ratio (both game modes: it is the original's own look).
+-- [fix-air] (2026-12-21, PR-63 again: "the storages move, but how full they look does not match what is stored") The
+-- scripts' offsets are in WORLD units (0.3 to 0.8 in all eight, whatever the model's UniformScale, which runs from 0.05
+-- to 0.375): the first slider here counted them in model units, so each bone moved 3 to 20 times too little (UEF energy
+-- 0.087 instead of 0.6, Seraphim mass 0.037 instead of 0.75) and the storages hardly changed between empty and full.
 do
     function CreateStorageManip(unit, bone, resource, x0, y0, z0, x1, y1, z1)
         local slider = CreateSlider(unit, bone)
+        slider:SetWorldUnits(true)
         slider:SetSpeed(1.5)
         local brain = unit:GetAIBrain()
         unit:ForkThread(function()

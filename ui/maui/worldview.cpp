@@ -2643,6 +2643,7 @@ class WorldView : public Control {
   // nothing reclaimable is there. Nothing at all is asked with no builder selected.
   bool ReclaimPlaceUnder(lua_State* L, float sx, float sy, const float ground[3], float pixels, float place[3], float* within) {
     if (!SelectionCanReclaim(L)) return false;
+    if (!ContextReclaimNear(L)) return false;  // [fix-ui]
     float drawn[3];
     if (DrawnPropUnder(L, sx, sy, drawn) && CanReclaimAtPlace(L, drawn, kDrawnPropWithin)) {
       for (int i = 0; i < 3; ++i) place[i] = drawn[i];
@@ -2654,6 +2655,18 @@ class WorldView : public Control {
     for (int i = 0; i < 3; ++i) place[i] = ground[i];
     *within = reach;
     return true;
+  }
+
+  // [fix-ui] (ours, 2026-12-21; sheet No. 115, "the reclaim turns off at too high an altitude, so a click to move becomes a
+  // reclaim order") The right click's and the cursor's own reclaim (a builder selected, the pointer on a tree, a rock or a wreck)
+  // is offered only while the camera is no farther out than this zoom, the farthest a reclaim order is taken from (the Options'
+  // "Combine Reclaim Labels From Zoom" says 150 for it too: farther out the labels share one). Higher up a tree's drawn
+  // box and its four pixels of reach cover the ground, in a wood every fourth click, so a click to move was a reclaim order.
+  // The reclaim mode (its button or key) and the area reclaim are not limited: the player asked for reclaim there.
+  static constexpr float kContextReclaimMaxZoom = 150;
+  bool ContextReclaimNear(lua_State* L) {
+    Camera* c = GetCameraObject(L, cameraName);
+    return !c || c->zoom <= kContextReclaimMaxZoom;
   }
 
   // So many pixels of the view, in map units at the place the camera looks at.

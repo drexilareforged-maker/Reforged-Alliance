@@ -301,6 +301,26 @@ class Edit : public Control {
   // down into this character event.
   void HandleKey(lua_State* L, const UiEvent& e) {
     int key = e.keyCode;
+    // [fix-ui] (ours, 2026-12-21; sheet No. 113, "Russian cannot be typed in the chat") A character the keyboard layout made
+    // (the window's WM_CHAR, in UTF-16) is text, whatever its code. Before, every code above 300 went to OnNonTextKeyPressed
+    // as a key without a character (the original's window library made no such codes: its characters were one byte), and
+    // the game's own handlers of the chat line and the lobby's drop what they do not know, so no Cyrillic reached the text.
+    // A code in a range the key table knows (Polish Ł 321, ń 324, ś 347 ...) was taken for End, Insert, F6 ... A typed
+    // character takes the first path below with Ctrl and Alt both down too: that is AltGr (German @, Polish ą ę, ...),
+    // which Windows reports as Ctrl and Alt; a real Ctrl+letter arrives as a control code (below 32), and Ctrl alone with a
+    // printable character (Ctrl+Space) stays no text. A half of a surrogate
+    // pair (emoji) is dropped: the box holds the 16-bit characters of the original's.
+    if (e.text && key >= 32 && key != 127 && (!e.ctrl || e.alt)) {
+      if (key >= 0xd800 && key <= 0xdfff) return;
+      lua_pushnumber(L, static_cast<lua_Number>(key));
+      bool swallowed = false;
+      if (RunScript(L, "OnCharPressed", 1, 1)) {
+        swallowed = lua_toboolean(L, -1) != 0;
+        lua_pop(L, 1);
+      }
+      if (!swallowed) ReplaceSelection(L, Utf8Encode(static_cast<unsigned>(key) & 0xffffu));
+      return;
+    }
     switch (key) {
       case kBackspace:
         if (e.alt) return;

@@ -28,6 +28,10 @@ struct UiEvent {
   bool shift = false, ctrl = false, alt = false;
   bool left = false, middle = false, right = false;
   bool repeat = false;  // a key down that comes from the key being held
+  // [fix-ui] (ours, 2026-12-21; sheet No. 113) A character event made of typed text (the window's WM_CHAR, SDL's text input), as
+  // against the character a key makes of itself (the arrows, Home, F1 ...: codes from 300). The edit box takes the first as
+  // text whatever its code (Cyrillic, Greek, the Polish letters whose codes the key table knows), the second as a key.
+  bool text = false;
   // The head (screen) a mouse event happened on: x and y are in that head's pixels, its root frame's space from 0,0
   // (each head its own, FA exe 0x84ceae..0x84cf3d). 0 for the first; key events have none.
   int head = 0;

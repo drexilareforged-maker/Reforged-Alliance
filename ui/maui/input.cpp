@@ -460,6 +460,7 @@ int l_ControlAt(lua_State* L) {
 // a key code as events carry it (13 Enter, 27 Escape, 8 Backspace, 127 Delete, 314 End, 315 Home,
 // 316 Left, 318 Right, 324 Insert); modifiers is a string naming any of Shift, Ctrl, Alt.
 // moho64ui_Key(code, modifiers, "down" or "up"): only that half, for a key that is held.
+// moho64ui_Key(code, modifiers, "char"): only the character event of typed text (a window's WM_CHAR; code is its UTF-16 code).
 // moho64ui_Key(code, modifiers, half, windowsKey): with the Windows key code a real window's event carries, for a key
 // whose code KeycodeMauiToMSW does not turn back into it (the punctuation keys: "[" with 219, as FAF's "LeftBracket");
 // half "" for a whole press.
@@ -469,6 +470,17 @@ int l_Key(lua_State* L) {
   std::string mods = luaL_optstring(L, 2, "");
   std::string half = luaL_optstring(L, 3, "");
   const int windowsKey = lua_isnumber(L, 4) ? static_cast<int>(lua_tonumber(L, 4)) : -1;
+  if (half == "char") {  // [fix-ui] only the character event of typed text, as a window's WM_CHAR makes it (modifiers as given: "Ctrl Alt" is AltGr)
+    UiEvent e;
+    e.shift = mods.find("Shift") != std::string::npos, e.ctrl = mods.find("Ctrl") != std::string::npos,
+    e.alt = mods.find("Alt") != std::string::npos;
+    e.keyCode = code;
+    e.rawKeyCode = code;
+    e.type = EventType::Char;
+    e.text = true;
+    KeyEvent(L, UserState::From(L)->ui(), e);
+    return 0;
+  }
   if (half == "down" || half == "up") {
     UiEvent e;
     e.shift = mods.find("Shift") != std::string::npos, e.ctrl = mods.find("Ctrl") != std::string::npos,

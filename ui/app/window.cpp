@@ -190,8 +190,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       return 0;
     }
     case WM_CHAR:
-      if (w->keyDownHandled) w->keyDownHandled = false;
-      else key(KeyEventOf(EventType::Char, static_cast<int>(wp), wp));
+      if (w->keyDownHandled) {
+        w->keyDownHandled = false;
+      } else {
+        UiEvent typed = KeyEventOf(EventType::Char, static_cast<int>(wp), wp);
+        typed.text = true;  // [fix-ui] the characters of the keyboard layout (WM_CHAR is Unicode: a Russian layout gives 1040 and up)
+        key(typed);
+      }
       return 0;
     case WM_SIZE:
       w->NoteWindowed();

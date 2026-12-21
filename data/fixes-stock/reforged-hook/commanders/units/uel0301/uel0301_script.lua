@@ -75,20 +75,22 @@ do
     TypeClass = UEL0301
 end
 
--- [cmd] (2026-12-11, F-sim-206) The drones follow their owner's job: when it starts or stops building, repairing or
--- reclaiming, each drone whose first order is to assist or guard something else has its orders cleared and assists
--- its owner again (as a drone does by itself), so it helps at the new job instead of staying on the old one. Drones
--- given other first orders by the player (move, attack, patrol) keep them.
+-- [cmd] (2026-12-11, F-sim-206; fix-drones 2026-12-21, PR-62) The drones follow their owner's job: when it starts or
+-- stops building, repairing or reclaiming, each drone whose first order is to assist or guard something else has its
+-- orders cleared, and the engine makes the drone's own order of an empty queue, AssistCommander (the original's:
+-- it helps at the owner's job, flies back when it ends and docks on the owner). Until 2026-12-21 this issued a Guard of
+-- the owner instead (and turned the AssistCommander of an idle drone into one), and a guarding drone only stays near
+-- its owner and never docks: the drones stayed where the last job was. Drones given other first orders by the
+-- player (move, attack, patrol) keep them.
 do
     local BeforeFollow = UEL0301
-    local Assisting = { [9] = true, [15] = true, [29] = true }   -- BuildAssist, Guard, AssistCommander
+    local Assisting = { [9] = true, [15] = true }   -- BuildAssist, Guard (not 29, AssistCommander: the engine's own)
     local function DronesFollow(self)
         for _, pod in { self.Pod } do
             if pod and not pod.Dead and not pod:BeenDestroyed() then
                 local first = (pod:GetCommandQueue() or {})[1]
-                if first and Assisting[first.commandType] and pod:GetGuardedUnit() ~= self then
+                if first and Assisting[first.commandType] then
                     IssueClearCommands({ pod })
-                    IssueGuard({ pod }, self)
                 end
             end
         end

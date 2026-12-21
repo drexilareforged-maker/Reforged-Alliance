@@ -558,7 +558,11 @@ bool Window::Pump() {
           w.keyDownHandled = false;
           break;
         }
-        for (int ch : Characters(ev.text.text)) key(KeyEventOf(EventType::Char, ch, ch));
+        for (int ch : Characters(ev.text.text)) {
+          UiEvent typed = KeyEventOf(EventType::Char, ch, ch);
+          typed.text = true;  // [fix-ui] typed text, not a key's own character
+          key(typed);
+        }
         break;
       case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
         w.NoteWindowed();

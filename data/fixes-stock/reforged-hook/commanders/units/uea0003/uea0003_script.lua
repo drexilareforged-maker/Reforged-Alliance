@@ -81,6 +81,12 @@ do
     TypeClass = UEA0003
 end
 
+-- [fix-drones] (2026-12-21, PR-62) This watcher is for a drone that has no dock: the lobby's drones option gives any
+-- faction's commander drones that guard it. The UEF commander's and support commander's own drones are the engine's:
+-- an empty queue makes their own order (AssistCommander), which helps at the carrier's job, flies back and docks; the
+-- watcher leaves them alone (it had turned that order into a Guard, which stays near the carrier and never docks),
+-- but for one the player sent to guard its carrier, or one still at a job its carrier gave up: that is let go to that
+-- order when the carrier has nothing left for it.
 -- [factory2] (2026-12-14, PR-62) A drone comes back to its carrier (the commander, support commander or, with the
 -- lobby's drones option, any faction's commander) as soon as the carrier has nothing left for it: every half second,
 -- when the carrier is not at work (no focus, not building, repairing, reclaiming, upgrading or enhancing, and not
@@ -93,7 +99,7 @@ end
 do
     local BeforeHome = UEA0003
     local Work = { 'Building', 'Repairing', 'Reclaiming', 'Upgrading', 'Enhancing' }
-    local Standing = { [9] = true, [15] = true, [29] = true }   -- BuildAssist, Guard, AssistCommander
+    local Standing = { [9] = true, [15] = true }   -- BuildAssist, Guard
     local function Busy(u)
         if u:GetFocusUnit() then return true end
         for _, s in Work do
@@ -102,23 +108,55 @@ do
         return false
     end
     local function Home(self)
-        local idle = 0
+        local idle, away = 0, 0
         while true do
             WaitTicks(5)
             local p = self.Parent
             if self.Dead or not p or p.Dead or p:BeenDestroyed() then return end
             local first = (self:GetCommandQueue() or {})[1]
-            local free = not first or (Standing[first.commandType] and self:GetGuardedUnit() == p)
-            if not free or Busy(p) or p:IsUnitState('Moving') then
-                idle = 0
-            else
-                idle = idle + 1
-                local a, b = self:GetPosition(), p:GetPosition()
-                if idle >= 2 and VDist2(a[1], a[3], b[1], b[3]) > 4 then
-                    IssueClearCommands({ self })
-                    IssueMove({ self }, b)
-                    IssueGuard({ self }, p)
+            local free = not first or first.commandType == 29 or (Standing[first.commandType] and self:GetGuardedUnit() == p)
+            if p.LeftPod == self or p.RightPod == self or p.Pod == self then
+                -- the carrier's own drone: the engine's assist order (AssistCommander) flies it back and docks it. Let
+                -- go to that order, once the carrier has nothing left for it (nothing queued, no work, not walking):
+                -- a drone the player sent to guard its carrier (a Guard stays near the carrier and never docks), and
+                -- one still working at a job its carrier gave up (it would finish the abandoned structure first)
+                away = 0
+                local gone = not Busy(p) and not p:IsUnitState('Moving') and not (p:GetCommandQueue() or {})[1]
+                local guarding = first and Standing[first.commandType] and self:GetGuardedUnit() == p
+                local abandoned = first and first.commandType == 29 and self:GetFocusUnit()
+                if gone and (guarding or abandoned) then
+                    idle = idle + 1
+                    if idle >= 2 then
+                        IssueClearCommands({ self })
+                        idle = 0
+                    end
+                else
                     idle = 0
+                end
+            elseif not free or Busy(p) then
+                idle, away = 0, 0
+            else
+                local a, b = self:GetPosition(), p:GetPosition()
+                local d = VDist2(a[1], a[3], b[1], b[3])
+                if p:IsUnitState('Moving') then
+                    -- the carrier walked off from the job (a drone still at it keeps building it): after 1 s a drone
+                    -- more than 12 behind that is still working guards the carrier again
+                    idle = 0
+                    away = (d > 12 and self:GetFocusUnit()) and (away + 1) or 0
+                    if away >= 2 then
+                        IssueClearCommands({ self })
+                        IssueGuard({ self }, p)
+                        away = 0
+                    end
+                else
+                    away = 0
+                    idle = idle + 1
+                    if idle >= 2 and d > 4 then
+                        IssueClearCommands({ self })
+                        IssueMove({ self }, b)
+                        IssueGuard({ self }, p)
+                        idle = 0
+                    end
                 end
             end
         end

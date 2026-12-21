@@ -696,6 +696,46 @@ do
     end
 end
 
+-- [fix-ui] (ours, 2026-12-21; sheet No. 114, "T2 and T1 air units selected: the panel counts only the T1 ones") The selection
+-- tab (both modes). The game's own FormatData for the tab drops every button of the fuelled kinds when the number of kinds
+-- that are fuelled equals the number of kinds that are low on fuel (its test `lowFuelUnits[id] and not table.equal(...)` is
+-- never true for a kind that has no low-fuel units): one kind of interceptors low on fuel and one kind of gunships fuelled
+-- gave the interceptors' button alone, and the gunships were selected but not on the tab. Here the missing buttons of fuelled
+-- kinds are put back (before the low-fuel buttons, where the game puts them); nothing else of the tab changes.
+do
+    local FormatDataBeforeFuelFix = FormatData
+    function FormatData(unitData, type)
+        local items = FormatDataBeforeFuelFix(unitData, type)
+        if type ~= 'selection' or not items or not unitData then return items end
+        local ok, fixed = pcall(function()
+            local shown, order, found = {}, {}, {}
+            for _, e in items do
+                if e.type == 'unitstack' and not e.lowFuel then shown[e.id] = true end
+            end
+            for _, unit in unitData do
+                local id = unit:GetBlueprint().BlueprintId
+                local fuel = unit:GetFuelRatio()
+                local low = unit:IsInCategory('AIR') and fuel < .2 and fuel > -1
+                if not low and not shown[id] then
+                    if not found[id] then
+                        found[id] = {}
+                        table.insert(order, id)
+                    end
+                    table.insert(found[id], unit)
+                end
+            end
+            if not order[1] then return nil end
+            local out = {}
+            for _, id in order do table.insert(out, { type = 'unitstack', id = id, units = found[id] }) end
+            for _, e in items do table.insert(out, e) end
+            return out
+        end)
+        if ok and fixed then return fixed end
+        if not ok then WARN("selection tab (fuel): " .. tostring(fixed)) end
+        return items
+    end
+end
+
 -- [ui3] (ours, 2026-12-11; ui.md F-ui-067) The selection tab, in a Reforged game (/moho64ui/reforged/selecttab.lua): the
 -- kinds of unit in groups (none of the others, land, air, naval, structures, builders) with a gap between, each group
 -- from tech 1 up to experimental, then the aircraft low on fuel, then (the Options' "Separate Idle Builders") the
