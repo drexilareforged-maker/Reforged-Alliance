@@ -528,6 +528,24 @@ do
             return Engine()
         end
     end
+
+    -- [surv-timer] (2026-12-21) No pausing in a Ranked Reforged Survival run (/moho64ui/reforged/rsurv.lua, PauseDenied): every way to pause
+    -- (the Pause key, the pause button, the chat, the console) calls the global SessionRequestPause, so it is refused here, with a short note;
+    -- in every other game this is the program's own call, unchanged. (Marked as the resume wrapper is: a state that reads this file again does
+    -- not put a second one over it.)
+    if not rawget(G, 'ReforgedSessionRequestPause') then
+        local EnginePause = G.SessionRequestPause
+        rawset(G, 'ReforgedSessionRequestPause', EnginePause)
+        G.SessionRequestPause = function()
+            -- (only a Reforged Survival game looks any further: every other game's pause is the program's own, with nothing loaded)
+            local ok, denied = pcall(function()
+                if SessionGetScenarioInfo().Options.ReforgedRSurvival ~= 'on' then return false end
+                return import('/moho64ui/reforged/rsurv.lua').PauseDenied()
+            end)
+            if ok and denied then return end
+            return EnginePause()
+        end
+    end
 end
 
 -- [ui3] (ours, 2026-12-11; ui.md F-ui-148) Watchers see the players' cursors (/moho64ui/reforged/cursors.lua): the line that

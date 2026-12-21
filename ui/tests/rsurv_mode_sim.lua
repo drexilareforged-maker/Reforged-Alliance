@@ -47,6 +47,35 @@ do
                     if cdr and not cdr.Dead then cdr:AdjustHealth(cdr, 100000) end
                 end
             end)
+            -- [surv-timer] RSurvHunt 'on': in a round that is not a held one (RSurvHold) the defenders hunt: every 5 seconds of a wave all the
+            -- player's soldiers attack-move to the enemy unit nearest the dome's middle, so that the round can end early (like a player's would)
+            if ScenarioInfo.Options.RSurvHunt == 'on' then
+                local holdSet = {}
+                for n in string.gfind(ScenarioInfo.Options.RSurvHold or '', '%d+') do holdSet[tonumber(n)] = true end
+                ForkThread(function()
+                    while not IsGameOver() do
+                        WaitTicks(50)
+                        local S = M.State
+                        if S and S.phase == 'wave' and S.rsRound and not holdSet[S.rsRound] then
+                            local best, bd
+                            for _, e in ArmyBrains[2]:GetListOfUnits(categories.ALLUNITS, false) do
+                                if not e.Dead then
+                                    local p = e:GetPosition()
+                                    local d = (p[1] - Rs.Dome.x) * (p[1] - Rs.Dome.x) + (p[3] - Rs.Dome.z) * (p[3] - Rs.Dome.z)
+                                    if not bd or d < bd then best, bd = p, d end
+                                end
+                            end
+                            if best then
+                                local soldiers = {}
+                                for _, u in brain:GetListOfUnits(categories.MOBILE - categories.COMMAND, false) do
+                                    if not u.Dead and not u:IsUnitState('Attached') then table.insert(soldiers, u) end
+                                end
+                                if soldiers[1] then IssueAggressiveMove(soldiers, { best[1], best[2], best[3] }) end
+                            end
+                        end
+                    end
+                end)
+            end
             ForkThread(function()
                 local last, lastWall = GetGameTick(), GetSystemTimeSecondsOnlyForProfileUse()
                 while not IsGameOver() do
@@ -124,6 +153,48 @@ do
                     l.e:Destroy()
                 end
             end)
+        elseif step == 'hold' then
+            -- [surv-timer] the player feedback's exploit: some armed enemy units are left alone where nobody goes (not killed, not walking), so
+            -- that the round can only end by the wave's timer. data.Count of the farthest ones are held; the first is moved to the map's far
+            -- corner ("anywhere": the purge at the dome's closing must reach it too).
+            local ab = ArmyBrains[2]
+            local list = {}
+            for _, u in ab:GetListOfUnits(categories.ALLUNITS, false) do
+                if not u.Dead then
+                    local armed = false
+                    local bp = u:GetBlueprint()
+                    if bp and bp.Weapon then
+                        for _, w in bp.Weapon do
+                            if w.WeaponCategory ~= 'Death' and w.Label ~= 'DeathWeapon' then armed = true end
+                        end
+                    end
+                    if armed then
+                        local p = u:GetPosition()
+                        table.insert(list, { u = u, d = math.sqrt((p[1] - Rs.Dome.x) * (p[1] - Rs.Dome.x) + (p[3] - Rs.Dome.z) * (p[3] - Rs.Dome.z)) })
+                    end
+                end
+            end
+            table.sort(list, function(a, b) return a.d > b.d end)
+            local n = math.min(data.Count or 1, table.getn(list))
+            local S = M.State
+            for i = 1, n do
+                local u = list[i].u
+                pcall(function() IssueClearCommands({ u }) end)
+                pcall(function() u:SetSpeedMult(0) end)
+                if i == 1 and S and S.rect and data.Corner then
+                    local x, z = S.rect[1] + 25, S.rect[2] + 25
+                    pcall(function() Warp(u, Vector(x, GetTerrainHeight(x, z), z)) end)
+                end
+            end
+            T.held = n
+            LOG(string.format("RSURVTEST hold: %d armed enemy units held where they stand (farthest %.0f from the dome's centre, %d armed alive), round %s", n, n > 0 and list[1].d or 0, table.getn(list), tostring(S and S.rsRound)))
+        elseif step == 'smite' then
+            -- [surv-timer] a player who clears the wave: every enemy unit is killed (the round must then end at once, long before the timer)
+            local n = 0
+            for _, u in ArmyBrains[2]:GetListOfUnits(categories.ALLUNITS, false) do
+                if not u.Dead then u:Kill(); n = n + 1 end
+            end
+            LOG(string.format("RSURVTEST smite: %d enemy units killed at tick %d (round %s)", n, GetGameTick(), tostring(M.State and M.State.rsRound)))
         elseif step == 'control' then
             local cdr = brain:GetListOfUnits(categories.COMMAND, false)[1]
             local radar = Make('ueb3101', Rs.Dome.x + 12, Rs.Dome.z + 12)

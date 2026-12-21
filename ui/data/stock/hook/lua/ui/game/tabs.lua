@@ -124,3 +124,18 @@ do
         end)
     end
 end
+
+-- [surv-timer] (2026-12-21) A pause refused in a Ranked Reforged Survival run (rsurv.lua PauseDenied, called from the hook of gamemain.lua):
+-- the pause button had gone down with the click or the key before the pause was asked for; it is put back up, with its glow, a moment later
+-- (the button's own handler sets the glow after asking).
+function ReforgedPauseUndo()
+    ForkThread(function()
+        WaitSeconds(0.05)
+        pcall(function()
+            if pauseBtn then
+                pauseBtn:SetCheck(false, true)
+                pauseBtn:SetGlowState(false)
+            end
+        end)
+    end)
+end

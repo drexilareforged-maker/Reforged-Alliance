@@ -45,20 +45,45 @@ end
 -- Crater, say) is not listed beside the built-in one: the lists show the map once. The older folder stays where it is and
 -- still plays by its path (an old replay of it). The same version in the player's folder is the same path as the
 -- built-in one, so it is one file set, not two: the engine takes the first search path's file for a path, the build's.
-local SC64BuiltinMaps = { reforged_survival_crater = 2 }
+-- (game ui-82, the playground maps: the list holds every map the build carries; and the other way round, a NEWER
+-- version of one of them in the player's folder (a vault update after this build) is listed instead of the build's copy,
+-- so the lists still show each map once, the newest.)
+local SC64BuiltinMaps = {
+    reforged_survival_crater = 2,
+    survival_horde_ee = 22,
+    beach_survival_ee = 10,
+    survival_5th_dimension_center_ee = 8,
+    aeon_illuminate_survival = 11,
+    supreme_tower_defence = 8,
+    survival_versus = 30,
+    rainmakers_survival = 66,
+    survival_arena = 2,
+    survival_arena_river = 2,
+}
+local function SC64BuiltInScenario(base, ver)
+    return string.format('/maps/%s.v%04d/%s_scenario.lua', base, ver, base)
+end
 local function SC64OlderThanBuiltIn(file)
     local _, _, base, ver = string.find(string.lower(tostring(file or '')), '^/maps/([^/]+)%.v(%d+)/')
     local have = base and SC64BuiltinMaps[base]
-    if not have or tonumber(ver) >= have then return false end
-    -- (only when the build's own copy is there: a source tree with no data\maps keeps the older one in the list)
-    if not DiskGetFileInfo(string.format('/maps/%s.v%04d/%s_scenario.lua', base, have, base)) then return false end
-    return true
+    if not have then return false end
+    ver = tonumber(ver)
+    if ver < have then
+        -- (only when the build's own copy is there: a source tree with no data\maps keeps the older one in the list)
+        return DiskGetFileInfo(SC64BuiltInScenario(base, have)) and true or false
+    elseif ver == have then
+        -- (the build's copy, or the same version in the player's folder: left out when a newer version is there)
+        for newer = have + 1, have + 30 do
+            if DiskGetFileInfo(SC64BuiltInScenario(base, newer)) then return true end
+        end
+    end
+    return false
 end
 
 local SC64GameIsScenarioPlayable = IsScenarioPlayable
 function IsScenarioPlayable(scenario)
     if type(scenario) ~= 'table' then return false end  -- (LoadScenario's nil: not there, no ScenarioInfo, or left out)
-    if SC64OlderThanBuiltIn(scenario.file) then return false end  -- ([builtin-maps] the build's newer copy is listed)
+    if SC64OlderThanBuiltIn(scenario.file) then return false end  -- ([builtin-maps] the newest copy is listed once)
     local ok, playable = pcall(SC64GameIsScenarioPlayable, scenario)
     if not ok then
         SC64LeaveOut(scenario.file, "it has no standard teams (Configurations.standard.teams)")

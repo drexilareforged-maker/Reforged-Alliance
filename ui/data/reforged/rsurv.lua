@@ -3,8 +3,10 @@
 -- Reforged games only (UserSync.lua checks), and only in a game whose option ReforgedRSurvival is 'on'.
 --   - the dome is handed to the renderer (the console command remaster_dome: the dark world outside it, the bubble, the ring, the next
 --     dome's outline);
---   - a panel at the top: the round, the phase and its clock, the enemies left, the mass points under the dome; the wave card of the next
---     wave; the closing countdown (red) with the Recall button; arrows for 5 seconds with a sound when a wave comes;
+--   - a panel at the top: the round, the phase and its clock, the enemies left, the wave's timer (THE DOME CLOSES IN m:ss, from the moment
+--     the wave comes), the mass points under the dome; the wave card of the next wave (with the time it will have); the closing countdown
+--     (red) with the Recall button; arrows for 5 seconds with a sound when a wave comes;
+--   - no pausing and no slowing down in a Ranked run (surv-timer: PauseRefused, the wrappers in the hooks of gamemain.lua and tabs.lua);
 --   - at the end the result (rounds survived, time, score) is shown, logged ("Reforged Survival result: ...") and kept in the profile
 --     (ReforgedRSurvival_Last, and _Best by rounds, then time, then score) where the launcher can read it.
 -- English, and Russian when the game's language is Russian.
@@ -47,8 +49,15 @@ local Text = {
     arrow = { "WAVE: %s", "ВОЛНА: %s" },
     n = { "north", "север" }, ne = { "north-east", "северо-восток" }, e = { "east", "восток" }, se = { "south-east", "юго-восток" },
     s = { "south", "юг" }, sw = { "south-west", "юго-запад" }, w = { "west", "запад" }, nw = { "north-west", "северо-запад" },
-    straggle = { "Five minutes in: the last %d enemies are lit and charge the dome.", "Прошло пять минут: последние враги (%d) подсвечены и идут на купол." },
+    straggle = { "The dome closes soon: the last enemies (%d) are lit and charge it.", "Купол скоро закроется: последние враги (%d) подсвечены и идут на штурм." },
     closed = { "The dome is closed. %d of your units outside were destroyed.", "Купол закрыт. Уничтожено ваших юнитов снаружи: %d." },
+    -- [surv-timer] the wave's timer
+    domeIn = { "THE DOME CLOSES IN %s", "КУПОЛ ЗАКРОЕТСЯ ЧЕРЕЗ %s" },
+    cardTimer = { "Time to clear it: %s. Then the dome closes and the rest is destroyed.", "Время на волну: %s. Потом купол закроется, оставшиеся враги погибнут." },
+    timeout = { "Time is up: the dome closes. Enemies still alive: %d. They will be destroyed with it.", "Время вышло: купол закрывается. Врагов осталось: %d, они будут уничтожены вместе с куполом." },
+    purged = { "Enemies still alive when the dome closed, destroyed: %d.", "Уцелевших врагов уничтожено: %d." },
+    noPause = { "No pausing in Ranked survival", "В рейтинговом режиме пауза недоступна" },
+    noSlow = { "No slowing the game down in Ranked survival", "В рейтинговом режиме нельзя замедлять игру" },
     over = { "Reforged Survival is over", "Reforged Survival окончен" },
     result = { "Rounds survived: %d.  Time: %s.  Score: %d.", "Раундов пережито: %d.  Время: %s.  Счёт: %d." },
     best = { "A new best.", "Новый рекорд." },
@@ -133,10 +142,10 @@ local function CreatePanel()
     LayoutHelpers.AtTopIn(big, frame, 188)
     big:Hide()
     controls.big = big
-    local sizes = { 18, 15, 13, 13, 13, 13 }
-    local tops = { 4, 26, 46, 63, 80, 97 }
+    local sizes = { 18, 15, 13, 13, 13, 13, 13, 13 }   -- [surv-timer] (eight lines: a boss round with a modifier and the wave's time)
+    local tops = { 4, 26, 46, 63, 80, 97, 114, 131 }
     controls.lines = {}
-    for i = 1, 6 do
+    for i = 1, 8 do
         local line = UIUtil.CreateText(group, '', sizes[i], UIUtil.bodyFont)
         line:SetDropShadow(true)
         line:DisableHitTest()
@@ -203,6 +212,7 @@ function PanelText(t)
         if t.at then table.insert(lines, Say('buildAt', Clock(t.t), Clock(t.at))) else table.insert(lines, Say('build', Clock(t.t))) end
     elseif t.ph == 'wave' then
         table.insert(lines, Say(t.straggle and 'waveLit' or 'wave', t.alive or 0))
+        table.insert(lines, Say('domeIn', Clock(t.t)))   -- [surv-timer] (the wave's timer, from the moment the wave came)
     elseif t.ph == 'closing' then
         table.insert(lines, Say('closing', t.t or 0))
         table.insert(lines, Say('closingHelp'))
@@ -217,6 +227,7 @@ function PanelText(t)
     end
     if t.ph == 'build' and t.card then
         table.insert(lines, CardText(t.card))
+        if (t.card.timer or 0) > 0 then table.insert(lines, Say('cardTimer', Clock(t.card.timer))) end   -- [surv-timer]
         if (t.card.boss or 0) > 0 then table.insert(lines, Say('bossLine', t.card.boss)) end
         if t.card.mod and t.card.mod ~= '' then table.insert(lines, Say('mod_' .. t.card.mod)) end
     end
@@ -225,6 +236,8 @@ end
 
 -- [rsdark1] the big countdown of the build phase ("Wave 1 in 3:50"), also the tests'; red for the last 15 seconds
 function BigText(t)
+    -- [surv-timer] (the wave's last 30 seconds: the timer under the panel, so it is not missed in the fight)
+    if t and t.ph == 'wave' and (t.t or 99) <= 30 and t.tl then return Say('domeIn', Clock(t.t)), 'fff06060' end
     if not t or t.ph ~= 'build' then return '', 'ffffffff' end
     local color = (t.t or 0) <= 15 and 'fff06060' or 'fff4e8b0'
     return Say('bigBuild', t.r or 1, Clock(t.t)), color
@@ -243,17 +256,23 @@ local function Update(t)
     State.panel = lines
     controls.group:Show()
     local shown = 0
-    for i = 1, 6 do
+    for i = 1, 8 do
         local text = lines[i] or ''
         controls.lines[i]:SetText(text)
         local c = 'ffd0dce4'
-        if i == 1 then c = color elseif i <= 3 and t.ph == 'closing' then c = 'fff09080' end
+        if i == 1 then c = color elseif i <= 3 and t.ph == 'closing' then c = 'fff09080'
+        elseif i == 3 and t.ph == 'wave' then c = (t.t or 99) <= 30 and 'fff06060' or 'fff4e8b0' end   -- [surv-timer] (the timer's line)
         controls.lines[i]:SetColor(c)
         if text ~= '' then shown = i end
     end
-    local height = ({ 28, 46, 64, 82, 98, 115, 132 })[math.max(1, shown + 1)] or 132
+    local height = ({ 28, 46, 64, 82, 98, 115, 132, 149, 166 })[math.max(1, shown + 1)] or 166
     controls.group.Height:Set(height)
-    -- [rsdark1] the big countdown (build phase only)
+    -- [rsdark1] the big countdown (build phase; [surv-timer] and the wave's last 30 seconds), under the panel whatever its height
+    local bigTop = math.max(188, 48 + height + 8)
+    if State.bigTop ~= bigTop then
+        State.bigTop = bigTop
+        if controls.big then pcall(function() LayoutHelpers.AtTopIn(controls.big, GetFrame(0), bigTop) end) end
+    end
     local bigText, bigColor = BigText(t)
     State.big = bigText
     if controls.big then
@@ -267,7 +286,7 @@ local function Update(t)
     end
     -- (the notices start below the panel, and below the big countdown while it shows)
     local top = 52 + height
-    if bigText ~= '' and top < 236 then top = 236 end
+    if bigText ~= '' and top < bigTop + 48 then top = bigTop + 48 end
     if State.noticeTop ~= top then
         State.noticeTop = top
         pcall(function() import('/moho64ui/reforged/hud.lua').SetNoticeTop(State.noticeTop) end)
@@ -338,8 +357,11 @@ local function Happened(e)
         Arrows(e)
     elseif k == 'straggle' then
         Notice(Say('straggle', e.n or 0), 'fff0b070')
+    elseif k == 'timeout' then
+        Notice(Say('timeout', e.n or 0), 'fff08080')   -- [surv-timer]
     elseif k == 'closed' then
         if (e.killed or 0) > 0 then Notice(Say('closed', e.killed), 'fff08080') end
+        if (e.purged or 0) > 0 then Notice(Say('purged', e.purged), 'fff0b070') end   -- [surv-timer]
     end
 end
 
@@ -420,12 +442,76 @@ local function Checkpoint(t)
     LOG(string.format("Reforged Survival result: rounds=%d round=%d seconds=%d score=%d mode=%s seed=%s ended=quit", n, t.r or n, t.sec or 0, t.score or 0, tostring(t.mode or 'ranked'), tostring(t.seed or '')))
 end
 
+-- ---- no pausing, no slowing down in a Ranked run (surv-timer, 2026-12-21) ------------------------------------------------------------
+-- Player feedback: "the infinite number of pauses means the player can use them to keep up with tasks they wouldn't otherwise manage".
+-- In a Ranked run (the mode on, mode ranked, a game being played: not a replay, not over) the game's pause is refused wherever it is asked
+-- (the Pause key, the pause button, the chat, the console: every one of them calls the global SessionRequestPause, which the hook of
+-- /lua/ui/game/gamemain.lua wraps) and the game is not let run slower than normal (the speed keys' commands reach the engine directly, so
+-- a watcher puts a speed below 0 back; slower than normal is a pause in disguise). Faster than normal stays as the game's own option
+-- allows it (a game from the launcher is Normal speed, no change possible). A Practice run, a replay and every other game keep both.
+-- The replay proves it: a counted run's replay holds no pause request (the server looks).
+
+-- is this game a Ranked run being played now
+function RankedRun()
+    local ok, v = pcall(function()
+        if SessionIsReplay and SessionIsReplay() then return false end
+        if import('/moho64ui/reforged/mode.lua').Vanilla() then return false end
+        local t = State.round
+        if t then return t.mode == 'ranked' and t.ph ~= 'over' end
+        -- (the first beats, before the mode has spoken: the lobby's options)
+        local o = SessionGetScenarioInfo().Options
+        if o.ReforgedRSurvival ~= 'on' then return false end
+        return not (o.ReforgedRSurvivalMode == 'easy' or o.ReforgedRSurvivalMode == 'hard')
+    end)
+    return ok and v and true or false
+end
+
+-- a short note, not more often than every 3 seconds (the pause key held down)
+local function Refused(key)
+    State.refused = (State.refused or 0) + 1
+    local now = 0
+    pcall(function() now = GetSystemTimeSeconds() end)
+    if State.refusedAt and now - State.refusedAt < 3 then return end
+    State.refusedAt = now
+    Notice(Say(key), 'fff0b070')
+end
+
+-- SessionRequestPause asks (the hook of gamemain.lua): true = refused (the note is shown, the pause button put back up)
+function PauseDenied()
+    if not RankedRun() then return false end
+    State.pauseDenied = (State.pauseDenied or 0) + 1
+    Refused('noPause')
+    pcall(function() import('/lua/ui/game/tabs.lua').ReforgedPauseUndo() end)
+    return true
+end
+
+-- the speed watcher: a game slower than normal in a Ranked run is put back to normal (every quarter of a second of real time)
+local function WatchSpeed()
+    if State.speedWatch then return end
+    State.speedWatch = true
+    ForkThread(function()
+        while true do
+            WaitSeconds(0.25)
+            if RankedRun() then
+                local ok, v = pcall(GetGameSpeed)
+                if ok and type(v) == 'number' and v < 0 then
+                    pcall(SetGameSpeed, 0)
+                    State.slowSeen = v
+                    State.slowDenied = (State.slowDenied or 0) + 1
+                    Refused('noSlow')
+                end
+            end
+        end
+    end)
+end
+
 -- ---- the beat ------------------------------------------------------------------------------------------------------------------
 
 function OnSync(t)
     State.last = t
     if t.round then
         State.round = t.round
+        if t.round.mode == 'ranked' then WatchSpeed() end
         State.night = t.round.night and true or false
         for _, e in t.round.e or {} do
             local ok, why = pcall(Happened, e)

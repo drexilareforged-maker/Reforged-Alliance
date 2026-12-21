@@ -13,11 +13,13 @@
 --   BUILD    the dome is up (nothing out of it, nothing in it). 4:00 in round 1, 1:15 after, 2:00 before a boss round. The wave card
 --            says what is coming. Then the dome goes down;
 --   WAVE     the whole wave appears at once at the edge of the dark (RS_SPAWN_1..8 of the map, else eight places on a ring), arrows
---            tell from where for 5 seconds. It ends when every enemy is dead. Five minutes on, the last ones are lit and charge the
---            dome (a quarter of an hour on, they are removed: the round never stalls);
---   CLOSING  15 seconds after the last kill the dome comes back: at its NEW size (the smallest that adds at least one mass point and, where
+--            tell from where for 5 seconds. It ends when every enemy is dead, or when the wave's TIMER runs out (surv-timer, 2026-12-21:
+--            Balance.Timer, shown on the panel; the last ones are lit and charge the dome for the last minute and a half). The timer is
+--            what keeps a round from being held open by one enemy left alive;
+--   CLOSING  15 seconds after the last kill (or after the timer's end) the dome comes back: at its NEW size (the smallest that adds at least one mass point and, where
 --            the map lets it, at most four), the edge pulses red, the Recall button sends the units outside home; at 0 everything of the
---            player's still outside the new dome is destroyed (extractors built on the next ring survive). Then the next round.
+--            player's still outside the new dome is destroyed (extractors built on the next ring survive); after a timer's end every
+--            enemy unit still alive, anywhere, is destroyed as well. Then the next round.
 -- Loss: the commander dies. Result: rounds survived, then time, then score (the mass of the waves destroyed).
 -- After the last mass point no growth adds one: the dome stays at its last size (inside the spawn ring with a margin), and the wave
 -- card says so; the game goes on for ever.
@@ -32,8 +34,9 @@ Tuning = {
     Build = 75,         -- seconds of build after
     BossBuild = 120,    -- seconds of build before a boss round
     Closing = 15,       -- seconds from the last kill to the dome closing
-    Straggle = 120,     -- seconds after the wave came: the last units are lit and charge (was 300; rsbal1: rounds must not drag on a few far shooters)
-    Remove = 600,       -- seconds after the wave came: the last units are removed (the round must end; was 900)
+    Straggle = nil,     -- (a test's) seconds after the wave came when the last units are lit and charge; else Balance.Timer.lead before the timer's end
+    -- [surv-timer] the old removal (Remove, 600 s) is gone: the wave's timer (Balance.Timer) ends every round, and the lighting-up of the last
+    -- units is folded into it (Balance.Timer.lead seconds before the end)
     Unarmed = 30,       -- seconds after the last armed enemy of the wave is dead: the wave's unarmed units (scouts) are removed and do not hold the round
     Arrow = 5,          -- seconds the arrows show
     Start = 40,         -- the first dome's radius (at most; just short of the next mass point)
@@ -86,10 +89,28 @@ Balance = {
     Squads = 9,
     -- what the player's mass income per second is taken to be at a minute: 6 + 0.25 m^2 (Practice's budget follows how far the player is above or below)
     Income = { 6, 0.25 },
+    -- THE WAVE'S TIMER (surv-timer, 2026-12-21; player feedback: a wave never ended while one enemy lived, so a player could leave a
+    -- slow unit alone and build up in peace). From the moment a wave appears the panel counts down "THE DOME CLOSES IN m:ss". The wave
+    -- has  min(max, first + perRound * (round - 1))  seconds, + boss for a boss round, + modExtra[modifier] for a modifier that makes the
+    -- wave tougher to clear, times the mode's `timer` factor (Modes below), rounded to 5 s. Every enemy dead before that ends the round
+    -- at once, as before. At the end the 15-second closing step runs, then the dome closes: the player's units outside it are destroyed
+    -- AND every enemy unit still alive anywhere is destroyed. The numbers are from the clearing times of the self-playing runs (the strong
+    -- reference defender of rsbal1, Ranked and Hard games, seconds from the wave's appearing to its last kill, runs the defender could not
+    -- finish left out): round 1 median 64, p90 158, longest 196; round 2 130 / 192 / 226; rounds 3-4 152 / 209 / 251; round 5 (boss) 183 / 242 /
+    -- 310; rounds 6-9 205 / 316 / 598; rounds 11-14 174 / 218 / 269; rounds 15 on 194 / 474 / 545. The table gives every wave about the 90th
+    -- percentile of what that defender needed or more (a real player is quicker than a bot that hunts).
+    Timer = {
+        first = 200,       -- seconds the first wave has
+        perRound = 14,     -- more for every round after the first
+        max = 420,         -- the most an ordinary round has (reached in round 17)
+        boss = 120,        -- more for a boss round
+        modExtra = { armoured = 60, double = 60 },   -- more for a wave with half as much health again, or nearly twice the units
+        lead = 90,         -- the last enemies are lit and charge the dome this many seconds before the timer's end (not in a shorter round than 2 x lead)
+    },
     Modes = {
-        hard   = { bossHp = 0.9, time = 1.00, budget = 1.00, build = 60, bossExtra = 30, boss = 5, places = 2, econ = { k = 1.20, lo = 0.90, hi = 2.50 }, adaptMin = 1.0 },
-        ranked = { bossHp = 0.8, time = 1.06, budget = 0.90, build = 75, bossExtra = 30, boss = 5, places = 1 },
-        easy   = { bossHp = 0.6, time = 1.40, budget = 0.80, build = 90, bossExtra = 30, boss = 8, places = 0, econ = { k = 1.00, lo = 0.70, hi = 1.40 } },
+        hard   = { bossHp = 0.9, time = 1.00, budget = 1.00, build = 60, bossExtra = 30, boss = 5, places = 2, timer = 1.00, econ = { k = 1.20, lo = 0.90, hi = 2.50 }, adaptMin = 1.0 },
+        ranked = { bossHp = 0.8, time = 1.06, budget = 0.90, build = 75, bossExtra = 30, boss = 5, places = 1, timer = 1.00 },
+        easy   = { bossHp = 0.6, time = 1.40, budget = 0.80, build = 90, bossExtra = 30, boss = 8, places = 0, timer = 1.50, econ = { k = 1.00, lo = 0.70, hi = 1.40 } },
     },
 }
 
@@ -167,6 +188,16 @@ function BuildOf(S, w)
     if w == 1 then return Tuning.FirstBuild end
     if S.rsTimesGiven then return Bosses(w) > 0 and Tuning.BossBuild or Tuning.Build end
     return cfg.build + (Bosses(w) > 0 and cfg.bossExtra or 0)
+end
+
+-- [surv-timer] seconds a round's wave has before the dome closes on it (Balance.Timer); the same for everyone in Ranked
+function TimerOf(S, w)
+    if S.rsTimerGiven then return S.rsTimerGiven end   -- (a test's)
+    local t = Balance.Timer
+    local sec = math.min(t.max, t.first + t.perRound * (w - 1))
+    if Bosses(w) > 0 then sec = sec + t.boss end
+    sec = sec + (t.modExtra[ModOf(S, w)] or 0)
+    return math.floor(sec * (ModeCfg(S).timer or 1) / 5 + 0.5) * 5
 end
 
 -- the minute round w's wave is planned to come (the mode's own clock)
@@ -500,6 +531,7 @@ local function CardOf(S, plan, w, addPoints)
     for _, sp in plan.squads do Count(sp) end
     for _, sp in plan.bossSquads or {} do Count(sp) end
     c.grow = S.nextRadius and true or false
+    c.timer = S.rsTimerOf and S.rsTimerOf(w) or 0   -- [surv-timer] (seconds the wave has once it is down)
     return c
 end
 
@@ -525,6 +557,7 @@ local function Publish(S)
         at = S.phaseEnd and math.floor(S.phaseEnd / 10) or nil,   -- [rsdark1] (the game clock's second the phase ends: the first wave's arrival)
         auto = ScenarioInfo.Options.ReforgedRSurvivalAuto == 'on' and true or false,   -- [rsdark1] (the mode came on by itself: the map is made for it)
         sec = math.floor((GetGameTick() - (S.startTick or GetGameTick())) / 10),   -- (the run's seconds so far: the interface's line when a game ends some other way)
+        tl = S.phase == 'wave' and S.waveTimer or nil,   -- [surv-timer] (seconds of the whole wave timer, in the wave phase)
     }
     S.rsEvents = {}
     if S.rsResult then Sync.ReforgedRS.result = S.rsResult end
@@ -616,7 +649,7 @@ local function Straggle(S)
         sq.reorder = true
     end
     Event(S, { k = 'straggle', n = n })
-    Note(string.format("round %d: %d stragglers lit, the squads charge the dome (tick %d)", S.rsRound, n, GetGameTick()))
+    Note(string.format("round %d: %d stragglers lit, the squads charge the dome (tick %d, %d seconds before the timer's end)", S.rsRound, n, GetGameTick(), S.waveTimer and math.max(0, math.floor(S.waveTimer - (GetGameTick() - S.waveTick) / 10)) or 0))
 end
 
 local function FollowLit(S)
@@ -638,6 +671,32 @@ local function ClearLit(S)
         if l.e and not l.e:BeenDestroyed() then l.e:Destroy() end
     end
     S.lit = {}
+end
+
+-- [surv-timer] the timer ran out and the dome has closed: every enemy unit still alive, wherever it stands, is destroyed (Kill: it
+-- dies as a unit does; Destroy of a shooting unit logged script errors in an earlier stage). The units of the wave armies are taken
+-- by their army, not only by the mode's own list. In batches a beat apart, so that a boss round's two hundred units do not all
+-- die in one tick. Returns how many.
+function PurgeEnemies(S)
+    local doomed, seen = {}, {}
+    local function Add(u)
+        if u and not seen[u] and not u.Dead and not u:BeenDestroyed() then seen[u] = true; table.insert(doomed, u) end
+    end
+    for _, u in S.units do Add(u) end
+    for _, a in S.armies do
+        local ok, list = pcall(function() return a:GetListOfUnits(categories.ALLUNITS, false) end)
+        if ok and list then for _, u in list do Add(u) end end
+    end
+    S.pending = {}   -- (nothing is left to come either)
+    local n = 0
+    for i, u in doomed do
+        if not u.Dead and not u:BeenDestroyed() then
+            local ok = pcall(function() u:Kill() end)
+            if ok then n = n + 1 end
+        end
+        if math.mod(i, 40) == 0 then WaitTicks(1) end
+    end
+    return n
 end
 
 -- ---- modifiers ---------------------------------------------------------------------------------------------------------------
@@ -680,11 +739,11 @@ function Main(S, Api)
         local i, j, a1, a2, a3, a4 = string.find(tt, '^(%d+),(%d+),(%d+),(%d+)$')
         if i then Tuning.FirstBuild, Tuning.Build, Tuning.BossBuild, Tuning.Closing = tonumber(a1), tonumber(a2), tonumber(a3), tonumber(a4); S.rsTimesGiven = true end
     end
-    -- (a test's: seconds after the wave when the stragglers are lit and when the rest is removed, 'straggle,remove')
+    -- (a test's: seconds after the wave when the stragglers are lit, and the wave's timer in seconds for every round, 'straggle,timer')
     local st = ScenarioInfo.Options.ReforgedRSurvivalStraggle
     if type(st) == 'string' then
         local i, j, a1, a2 = string.find(st, '^(%d+),(%d+)$')
-        if i then Tuning.Straggle, Tuning.Remove = tonumber(a1), tonumber(a2) end
+        if i then Tuning.Straggle, S.rsTimerGiven = tonumber(a1), tonumber(a2) end
     end
     S.rsEvents, S.phase, S.rsRound, S.rsCleared, S.rsScore, S.roundUnits = {}, 'build', 0, 0, 0, 0
     -- the seed
@@ -722,6 +781,7 @@ function Main(S, Api)
     Note(string.format("balance (%s): minutes of the rounds %s; unlocks tier 2 round %d, tier 3 round %d, experimentals round %d, first boss round %d",
         S.rsMode, string.format("1:%.1f 2:%.1f 3:%.1f 5:%.1f 8:%.1f 10:%.1f", MinuteOf(S, 1), MinuteOf(S, 2), MinuteOf(S, 3), MinuteOf(S, 5), MinuteOf(S, 8), MinuteOf(S, 10)), S.unl.t2, S.unl.t3, S.unl.ex, cfg.boss))
     S.rsBudget = function(w) return BudgetOf(S, w) end
+    S.rsTimerOf = function(w) return TimerOf(S, w) end   -- [surv-timer]
     S.rsBoss = Bosses
     S.rsBossKind = BossKind
     S.rsExtra = function(w) return Extra(S, w) end
@@ -826,10 +886,14 @@ function Main(S, Api)
         if rec.units > 0 then table.insert(S.recs, rec) end
         S.roundUnits = rec.units
         local spawnTick = GetGameTick()
+        -- [surv-timer] the wave's timer: the dome closes on it this many seconds after it came, whatever is still alive
+        local timer = TimerOf(S, w)
+        S.waveTick, S.waveTimer = spawnTick, timer
+        local lightAt = Tuning.Straggle or (timer - math.min(Balance.Timer.lead, timer / 2))   -- (seconds after the wave: the last enemies are lit and charge)
         Event(S, { k = 'arrows', dirs = dirs, t = Tuning.Arrow, boss = S.rsBossNow, units = rec.units })
-        Phase(S, 'wave', nil)
-        Note(string.format("round %d: the wave is down at tick %d: %d units from %s", w, spawnTick, rec.units, table.concat(dirs, ",")))
-        local stragglers, removed = false, false
+        Phase(S, 'wave', timer)
+        Note(string.format("round %d: the wave is down at tick %d: %d units from %s; the dome closes on it in %d seconds", w, spawnTick, rec.units, table.concat(dirs, ","), timer))
+        local stragglers, timedOut = false, false
         local unarmedAt, beat = nil, 0
         while not S.ended and not IsGameOver() do
             WaitTicks(5)
@@ -854,23 +918,33 @@ function Main(S, Api)
                     unarmedAt = nil
                 end
             end
-            if not stragglers and since >= Tuning.Straggle then stragglers = true; Straggle(S) end
-            if not removed and since >= Tuning.Remove then
-                removed = true
-                local n = 0
-                for _, u in S.units do
-                    if not u.Dead and not u:BeenDestroyed() and u.ReforgedWave == w then u:Kill(); n = n + 1 end
-                end
-                Note(string.format("round %d: %d units still alive after %d seconds were removed", w, n, Tuning.Remove))
-            end
+            if not stragglers and since >= lightAt then stragglers = true; Straggle(S) end
+            -- [surv-timer] the timer is out: the closing step begins (what is still alive goes when the dome has closed)
+            if since >= timer then timedOut = true; break end
         end
         if S.ended or IsGameOver() then break end
-        ClearLit(S)
+        local leftAlive = 0
+        if timedOut then
+            local armed, unarmed = CountWave(S, w)
+            leftAlive = armed + unarmed
+            -- (a round the timer ended is not a slow clearing: Practice's adaptive difficulty does not read it)
+            for i = table.getn(S.recs), 1, -1 do if S.recs[i].w == w then table.remove(S.recs, i) end end
+            Event(S, { k = 'timeout', r = w, n = leftAlive })
+        else
+            ClearLit(S)
+        end
         S.straggling = false
         S.rsCleared = w
-        S.rsScore = S.rsScore + (budget or 0)
+        -- (the score is the mass of the wave destroyed: after a timer's end the share of its units that fell before it)
+        local share = 1
+        if timedOut and (rec.units or 0) > 0 then share = math.max(0, math.min(1, (rec.units - leftAlive) / rec.units)) end
+        S.rsScore = S.rsScore + (budget or 0) * share
         S.survived = w
-        Note(string.format("round %d cleared at tick %d (%d seconds after the wave), score %d", w, GetGameTick(), math.floor((GetGameTick() - spawnTick) / 10), math.floor(S.rsScore)))
+        if timedOut then
+            Note(string.format("round %d: the timer ran out at tick %d (%d seconds after the wave), %d of %d enemies still alive, score %d", w, GetGameTick(), math.floor((GetGameTick() - spawnTick) / 10), leftAlive, rec.units or 0, math.floor(S.rsScore)))
+        else
+            Note(string.format("round %d cleared at tick %d (%d seconds after the wave, of %d), score %d", w, GetGameTick(), math.floor((GetGameTick() - spawnTick) / 10), timer, math.floor(S.rsScore)))
+        end
         -- CLOSING (the dome grows now: the red edge is the new one)
         if S.nextRadius then Rs.SetRadius(S.nextRadius) end
         Rs.SetNext(0)
@@ -881,8 +955,14 @@ function Main(S, Api)
         if S.ended or IsGameOver() then break end
         Rs.SetClosing(false)
         local killed, kept = Rs.Close()
-        Note(string.format("round %d: the dome closed at radius %.1f: %d units outside destroyed, %d kept", w, Rs.Dome.radius, killed or 0, kept or 0))
-        Event(S, { k = 'closed', r = w, killed = killed or 0 })
+        -- [surv-timer] after a timer's end every enemy unit still alive, anywhere, is destroyed with the dome's closing
+        local purged = 0
+        if timedOut then
+            purged = PurgeEnemies(S)
+            ClearLit(S)
+        end
+        Note(string.format("round %d: the dome closed at radius %.1f: %d units outside destroyed, %d kept, %d enemy units destroyed", w, Rs.Dome.radius, killed or 0, kept or 0, purged))
+        Event(S, { k = 'closed', r = w, killed = killed or 0, purged = purged })
     end
     if IsGameOver() and not S.ended then Quit(S) end   -- (the player left: the order ends the game, one beat more runs)
     Publish(S)
