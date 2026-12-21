@@ -1169,7 +1169,9 @@ function DisperseUnitsToRallyPoints( aiBrain, units, position, rallypointtable, 
                 
                 else
             
-                    rp = rallypointtable[ Random( rallycount, checkcount) ]
+                    -- [loudai4] a draw past the end of a short list (fewer points than checkcount) takes the last point:
+                    -- rp was nil there and RandomLocation( rp[1], ... ) stopped the thread (nil x)
+                    rp = rallypointtable[ Random( rallycount, checkcount) ] or rallypointtable[ rallycount ]
                 
                 end
             

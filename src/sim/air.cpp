@@ -2434,7 +2434,10 @@ Vec3 PredictAhead(Sim& sim, Unit* u, float t, bool other) {
   // other layer it is the motion's own velocity vector (motion+0x38), which the flight code does not use: a
   // transport coming down on its landing spot (layer Land) is "not moving" for this
   // (a flier let go by its dock in this beat, before its own motion step: the motion's vector, NotifyDetachedMotion)
-  Vec3 v = SeenLayer(u) == "Air" && !u->motion.airLayerPending ? (other ? u->motion.velCommitted : u->motion.lastMove)
+  // (the pending flag of ANOTHER unit in phase A is the beat's start: its own turn, on another worker, clears it, so the
+  //  live flag made this answer depend on which turn came first, and on a run with more threads, on their timing)
+  const bool layerPending = other && SeesSnapshot(u) ? u->snapAirLayerPending : u->motion.airLayerPending;
+  Vec3 v = SeenLayer(u) == "Air" && !layerPending ? (other ? u->motion.velCommitted : u->motion.lastMove)
                                                               : SeenMotionVel(u);
   float ang = w.y * 0.1f;
   float s = dmath::Sin(ang * 0.5f), c = dmath::Cos(ang * 0.5f);

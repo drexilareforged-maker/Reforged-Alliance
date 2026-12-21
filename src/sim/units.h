@@ -471,6 +471,9 @@ class Unit : public Entity {
   const struct Formation* snapForm = nullptr;
   float snapBodyQ[4] = {1, 0, 0, 0};  // an aircraft's body: its orientation (w, x, y, z) and angular momentum
   Vec3 snapBodyL;
+  // (loudai4) motion.airLayerPending as the beat began: a flier let go by a transport and not yet through its own motion
+  // step; PredictAhead of ANOTHER unit reads it from here in phase A (it was read live: the other's own turn clears it)
+  bool snapAirLayerPending = false;
   // Parallel order's phase D (docs/parallel-mode.md 3.3, step 4.5): what the unit's own economy step of beat
   // econAddTick adds to its army (income, and the storage its blueprint gives or takes back), kept here and added to
   // the army after the phase, unit by unit in creation order (Sim::SumUnitEconomy)

@@ -18,7 +18,8 @@ supporter perk or paid tier is tied to it.
 and its cheat buffs, have names of their own (`Loud...`) so that they cannot collide with the game's; LOUD's
 "*AI DEBUG" messages go through one switch (the game option `LOUDDebug`); the two "adaptive bonus" functions are our own
 (`adaptive.lua`); the few helpers LOUD took from Sorian's AI are written anew (`ai/sorianutilities.lua`); LOUD's
-unit hooks are in `unithooks.lua`. The folder is made by a script from LOUD's own source plus our files.
+unit hooks are in `unithooks.lua`; a pick of a rally point past the end of a short list is kept inside the list (one
+line in `loudutilities.lua`). The folder is made by scripts from LOUD's own source plus our files.
 
 **The original game.** No file of the original game is in this folder. LOUD's scripts began from the original game's
 skirmish AI scripts and were rewritten; we measured the lines that equal the original's and shipped only files with a low

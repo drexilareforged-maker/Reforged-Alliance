@@ -139,6 +139,7 @@ void BeatStartSnapshot(Sim& sim, const std::vector<Unit*>& order) {
       u->snapStates = u->unitStates.Bits();
       u->snapVelocity = UnitVelocity(u);
       u->snapMotionVel = u->motion.vel;
+      u->snapAirLayerPending = u->motion.airLayerPending;
       u->snapForm = u->form;
       if (u->motion.air) {
         const QuatW& q = u->motion.air->body.q;

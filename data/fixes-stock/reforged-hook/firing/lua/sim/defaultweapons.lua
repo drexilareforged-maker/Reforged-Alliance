@@ -341,6 +341,9 @@ do
 
             spec.WeaponPackingState = StateFrom(Base, 'WeaponPackingState', {
                 Main = function(self)
+                    -- (loudai3, ui-80) a unit destroyed in the very beat its weapon starts to repack: the state ends here, quietly
+                    -- (SetBusy on the destroyed unit logged "Game object has been destroyed" in 2 of 7 four-AI LOUD games)
+                    if IsDestroyed(self.unit) then return end
                     self.unit:SetBusy(true)
                     local bp = self:GetBlueprint()
                     self.ReforgedPacking = false
