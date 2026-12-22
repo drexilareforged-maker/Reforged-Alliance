@@ -29,6 +29,9 @@ class ScriptState;
 class Sim;
 class Fingerprint;
 class MomentsWatch;
+namespace ui {
+class SavePoints;
+}
 class SimBlueprints;
 class Vfs;
 }  // namespace moho
@@ -800,6 +803,34 @@ class GameSession {
   void MountModRemasters(const std::vector<std::string>& uids);
   std::vector<std::string> hookDirs_;
   std::unique_ptr<Sim> sim_;
+  // replayseek2: a replay viewed keeps its simulation in a block of its own (core/sim_heap.h) and takes copies of it as it
+  // plays (save_points.h), so that a jump back starts from the nearest one.
+  bool simHeap_ = false;
+  std::unique_ptr<SavePoints> savePoints_;
+  void SavePointStep();   // (Advance: between beats, a copy when one is due; the test's steps)
+  struct SpTest;
+  std::unique_ptr<SpTest> spTest_;
+  // The jump back from a save point (replayseek2): the interface of a new session is brought up to the point's beat by
+  // the beats' syncs it would have had (kept as they are taken), the simulation is the restored one.
+  struct SyncRec {
+    uint32_t tick = 0;
+    std::string text;
+  };
+  std::vector<SyncRec> syncLog_;
+  size_t syncLogBytes_ = 0;
+  std::vector<std::string> setupSyncSaved_;
+  void KeepSync(const std::string& sync);
+  std::unique_ptr<Sim> heldSim_;  // (the ending session's simulation, kept for the restore)
+  int restoreFrom_ = -1;          // (Relaunch: the save point the next session begins from)
+  bool adopt_ = false;            // (the loading session is the restored simulation)
+  uint32_t adoptTick_ = 0;
+  uint32_t lastCaptureTick_ = 0;
+  bool savePointsOff_ = false;    // (a copy or a restore failed: no more, the replay plays as it always did)
+  void AutoCapture();
+  bool RestoreForJump(int at);
+  void NoteSpLine(const std::string& line);
+  std::FILE* spLines_ = nullptr;
+  std::mutex spLinesMutex_;
   std::vector<std::string> modUids_;
   std::vector<std::string> pendingSync_;
   std::vector<std::string> setupSync_;

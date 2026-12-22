@@ -151,6 +151,9 @@ typedef struct global_State {
   ** field, and the state's own size as `nblocks' counts it stops before it (luaE_gsize), so a classic state counts
   ** exactly the bytes it counted before the field existed. */
   struct GCInc *inc;
+  /* replayseek2: 1 = this state's memory comes from the simulation's own block (core/sim_heap.h); after `inc`, so the
+  ** bytes `nblocks' counts for the state are the same as before */
+  int simheap;
 } global_State;
 
 #define luaE_gsize	(offsetof(global_State, inc))

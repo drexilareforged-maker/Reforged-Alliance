@@ -25,6 +25,7 @@
 #include <string>
 
 #include "core/log.h"
+#include "core/sim_heap.h"
 #include "script/script_state.h"
 #include "sim/transport.h"
 #include "sim/air.h"
@@ -907,19 +908,21 @@ void RecordHealth(Sim& sim, const Entity* e, float before, float beforeMax) {
   sim.healthEvents.push_back(ev);
 }
 
+// (what the host takes is the host's: with the simulation in a save point's block (core/sim_heap.h) the lists are copied
+// into the host's memory, because the renderer keeps the strings, and a block put back would take them from under it)
 std::vector<HitEvent> Sim::TakeHits() const {
   std::vector<HitEvent> out;
-  out.swap(hitEvents);
+  simheap::HandOut(hitEvents, &out);
   return out;
 }
 std::vector<ImpactEvent> Sim::TakeImpacts() const {
   std::vector<ImpactEvent> out;
-  out.swap(impactEvents);
+  simheap::HandOut(impactEvents, &out);
   return out;
 }
 std::vector<HealthEvent> Sim::TakeHealth() const {
   std::vector<HealthEvent> out;
-  out.swap(healthEvents);
+  simheap::HandOut(healthEvents, &out);
   return out;
 }
 

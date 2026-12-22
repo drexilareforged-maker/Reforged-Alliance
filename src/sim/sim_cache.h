@@ -17,6 +17,8 @@
 #include <cstdlib>
 #include <memory>
 
+#include "core/sim_heap.h"
+
 namespace moho {
 bool InParallelTask();
 void NoteLazyFillInTask(const char* what);
@@ -48,6 +50,7 @@ class SimCache {
     std::shared_ptr<void>& p = sim.caches[slot_];
     if (!p) {
       if (InParallelTask()) NoteLazyFillInTask("SimCache slot");
+      simheap::Scope dom(simheap::Contains(&sim));  // (the sim's own, whoever asks first: in the sim's domain)
       p = std::make_shared<C>();
     }
     return *static_cast<C*>(p.get());

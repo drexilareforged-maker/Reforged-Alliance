@@ -1,4 +1,5 @@
 #include "sim/sim_view.h"
+#include "core/sim_heap.h"
 
 #include <algorithm>
 #include <chrono>
@@ -207,6 +208,7 @@ void UnitViews(const Sim& sim, std::vector<UnitView>* out, WorkerPool* pool) {
   };
   if (pool && pool->Threads() > 1 && live.size() >= kParallelViews) {
     pool->ParallelFor("views: units", live.size(), 256, [&](size_t b, size_t e, int) {
+      simheap::Scope host(false);  // (replayseek2: the views are the host's, not the sim's: their lists must not be made in the block)
       for (size_t i = b; i < e; ++i) fill(live[i], (*out)[i]);
     });
   } else {
@@ -319,7 +321,10 @@ void PropEvents(Sim& sim, std::vector<PropEvent>* out) {
     p->viewOri = p->orientation;
     for (int i = 0; i < 3; ++i) p->viewScale[i] = p->scale[i];
     p->viewScale[3] = p->drawScale;
-    p->viewMesh = p->mesh;
+    {
+      simheap::Scope dom(simheap::Contains(p));  // (the prop's own memory: the host's call must not make a part of it outside the block)
+      p->viewMesh = p->mesh;
+    }
   }
 }
 
@@ -341,6 +346,7 @@ constexpr uint32_t kMapWreckTicks = 10;
 // in the Lua state, no string, no table, and the collector is never asked (lapi.c: none of them calls luaC_checkGC
 // on these values), so the game's Lua runs on exactly as without it.
 void ReadWreckBlueprints(Sim& sim) {
+  simheap::Scope dom(simheap::Contains(&sim));  // (the sim's own state, filled by a host's call: in the sim's domain)
   Sim::PropsSeenState& s = sim.propsSeen;
   s.wreckBpsRead = true;
   lua_State* L = sim.L();
@@ -633,6 +639,7 @@ void UnitPoses(const Sim& sim, std::vector<UnitPose>* out, WorkerPool* pool) {
   };
   if (parallel) {
     pool->ParallelFor("views: poses", items.size(), 256, [&](size_t b, size_t e, int w) {
+      simheap::Scope host(false);  // (replayseek2: the poses' bone lists are the host's, not the sim's)
       for (size_t i = b; i < e; ++i) pose(i, w);
     });
   } else {
@@ -683,8 +690,7 @@ void NoteCopiedPose(Sim& sim, const Unit* from, const Entity* to, bool withUnitT
 }
 
 void CopiedPoses(Sim& sim, std::vector<CopiedPose>* out) {
-  out->clear();
-  out->swap(sim.copiedPoses);
+  simheap::HandOut(sim.copiedPoses, out);
 }
 
 void HiddenBones(const Sim& sim, std::vector<UnitHiddenBones>* out) {

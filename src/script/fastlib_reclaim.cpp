@@ -27,6 +27,7 @@
 //   SOFTWARE.
 //
 // and the fix's own re-sum in EntityId order without destroyed props (FA Remastered, MIT).
+#include "core/sim_heap.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -117,7 +118,7 @@ int FullCellTotals(lua_State* L) {
   lua_pushstring(L, "ReclaimLeft");       // 2
   lua_pushstring(L, "MaxMassReclaim");    // 3
   lua_pushstring(L, "MaxEnergyReclaim");  // 4
-  static thread_local std::vector<CellEntry> entries;
+  static thread_local simheap::Scratch<std::vector<CellEntry>> entries;
   entries.clear();
   lua_Number count = 0;
   lua_pushnil(L);
@@ -299,7 +300,7 @@ int CachedCellTotalsImpl(lua_State* L) {
   lua_settop(L, 1);
   CellMap* cells = Cells(L);
   if (!cells) return FullCellTotals(L);
-  static thread_local std::vector<lua_GpgPair> pairs;
+  static thread_local simheap::Scratch<std::vector<lua_GpgPair>> pairs;
   if (pairs.size() < 64) pairs.resize(64);
   int n = lua_gpg_tablepairs(L, 1, pairs.data(), static_cast<int>(pairs.size()));
   if (n > static_cast<int>(pairs.size())) {
@@ -319,7 +320,7 @@ int CachedCellTotalsImpl(lua_State* L) {
   const std::vector<CachedEntry>& old = cache.entries;
   // which cached entry each slot's pair may be: the same slot's first (the table's slots move only when it grows or a
   // key is added in a colliding place), else by the key's address
-  static thread_local std::vector<int32_t> match;
+  static thread_local simheap::Scratch<std::vector<int32_t>> match;
   match.resize(static_cast<size_t>(n));
   bool sameSlots = n == static_cast<int>(old.size());
   for (int i = 0; i < n; ++i) {
@@ -342,7 +343,7 @@ int CachedCellTotalsImpl(lua_State* L) {
     if (void** b = old[static_cast<size_t>(j)].box) __builtin_prefetch(b);
   };
   for (int i = 0; i < n && i < kAhead; ++i) fetch(i);
-  static thread_local std::vector<CachedEntry> cur;
+  static thread_local simheap::Scratch<std::vector<CachedEntry>> cur;
   cur.resize(static_cast<size_t>(n));
   lua_pushstring(L, "ReclaimLeft");       // 2
   lua_pushstring(L, "MaxMassReclaim");    // 3

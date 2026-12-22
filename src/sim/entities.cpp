@@ -7,6 +7,7 @@
 // A blueprint's script class: bp.ScriptModule/ScriptClass when given, else
 // "<blueprint dir>/<name>_script.lua" with class TypeClass, else the kind's default
 // (/lua/sim/unit.lua Unit, /lua/sim/prop.lua Prop, /lua/sim/projectile.lua Projectile).
+#include "core/sim_heap.h"
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -1119,13 +1120,17 @@ int UnitStateIndex(lua_State* L, const char* name) {
       break;
     }
   c.at = name;
-  c.text = name;
+  {
+    simheap::Scope off(false);  // (the cache is the thread's, not the sim's: not in the block)
+    c.text = name;
+  }
   c.index = index;
   return index;
 }
 // The names as std::strings, made once: unitStates.count(name) without a temporary string per call.
 const std::string& UnitStateString(int index) {
   static const std::vector<std::string> names = [] {
+    simheap::Scope off(false);  // (made once, at the first ask: not in the sim's block)
     std::vector<std::string> v;
     for (int i = 0; i < kEnumUnitState.count; ++i) v.emplace_back(kEnumUnitState.names[i].name);
     return v;

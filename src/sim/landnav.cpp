@@ -1,5 +1,6 @@
 // The land navigator (see landnav.h). Function names and addresses refer to the FA exe;
 // engine-ref/specs/pathfinding.md and land_motion_blocking.md give the details.
+#include "core/sim_heap.h"
 #include "sim/landnav.h"
 #include "sim/write_trap.h"
 #include "sim/collision.h"
@@ -746,7 +747,7 @@ static bool PathUnitBlockedCore(Unit* u, int x, int z, int flags) {
     // behind ForUnitsInRect, which this used to make here when it was due, is still made here, at the same moment for
     // its other askers.
     NavEnsureUnitGrid(sim);
-    static thread_local std::vector<Entity*> cand;
+    static thread_local simheap::Scratch<std::vector<Entity*>> cand;
     sim.entityGrid().GatherUnitsBox(x0, z0, x1, z1, &cand);
     for (Entity* c : cand) {
       visit(static_cast<Unit*>(c));
@@ -851,7 +852,7 @@ bool UnitInLineCore(Sim& sim, Unit* u, float ax, float az, float bx, float bz, i
     // (Counted on B1, 36000 beats: TryAdvance's lines visited 33 units each by centre, 11 are in the box's cells.) The
     // position grid behind ForUnitsInRect, which this used to make here when it was due, is still made here.
     NavEnsureUnitGrid(sim);
-    static thread_local std::vector<Entity*> cand;
+    static thread_local simheap::Scratch<std::vector<Entity*>> cand;
     sim.entityGrid().GatherUnitsBox(boxMn.x, boxMn.z, boxMx.x, boxMx.z, &cand);
     for (Entity* c : cand) {
       visit(static_cast<Unit*>(c));
@@ -2222,7 +2223,7 @@ static void LandNavAheadRun(Sim& sim, const std::vector<Unit*>& all) {
   if (!spec.active() || Dbg() || dbgOn) return;
   if (!sim.entityGrid().ready()) return;
   const uint32_t tick = sim.tick();
-  static thread_local std::vector<Unit*> mine;  // (the sim's own thread: the tasks read it through `items`)
+  static thread_local simheap::Scratch<std::vector<Unit*>> mine;  // (the sim's own thread: the tasks read it through `items`)
   std::vector<Unit*>& items = mine;
   items.clear();
   for (Unit* u : all) {
@@ -2251,7 +2252,10 @@ static void LandNavAheadRun(Sim& sim, const std::vector<Unit*>& all) {
            [&](size_t i, ReadLog& log, NavAhead& out) {
              Unit* u = items[i];
              static thread_local LandNav scratch;
-             CopyNavState(scratch, *Nav(u));
+             {
+               simheap::Scope off(false);  // (the thread's scratch copy: its path is not the block's)
+               CopyNavState(scratch, *Nav(u));
+             }
              if (scratch.startedThisTick) {  // (as the stage does before Execute)
                scratch.startedThisTick = false;
                scratch.prevPos = u->position;
@@ -2259,7 +2263,7 @@ static void LandNavAheadRun(Sim& sim, const std::vector<Unit*>& all) {
              std::vector<NavQuery>& q = ns.aheadQ[static_cast<size_t>(tl_specWorker)];
              out.w = static_cast<uint32_t>(tl_specWorker);
              out.b = static_cast<uint32_t>(q.size());
-             static thread_local std::vector<const Unit*> logged;
+             static thread_local simheap::Scratch<std::vector<const Unit*>> logged;
              logged.clear();
              logged.push_back(u);
              log.Raw(sim.entityGrid().version(0));

@@ -16,6 +16,7 @@
 //   expansion, 10 per cluster rebuilt on demand); a search may span ticks. Searches are capped at
 //   the army pathcap (by map size), or 1000 expansions when no cell around the goal fits.
 #pragma once
+#include "core/sim_heap.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -243,6 +244,7 @@ class HPathTables {
    private:
     size_t Slot(uint32_t key) const { return (key * 0x9E3779B1u) >> shift_ & mask_; }
     void Grow() {
+      simheap::Scope where(out_ ? false : simheap::tl_on);  // (a scratch table's buffers are not the block's)
       std::vector<uint32_t> oldKeys = std::move(keys_), oldGens = std::move(gens_);
       std::vector<int> oldVals = std::move(vals_);
       const size_t n = oldGens.empty() ? 1024 : oldGens.size() * 2;
@@ -264,6 +266,10 @@ class HPathTables {
     uint32_t gen_ = 1;
     size_t count_ = 0, mask_ = 0;
     int shift_ = 32;
+    bool out_ = false;
+
+   public:
+    void MakeOutside() { out_ = true; }
   };
   struct Search {
     PathTraveler* t = nullptr;

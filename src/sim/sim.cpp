@@ -3,6 +3,7 @@
 #include "sim/prop_motor.h"
 #include "sim/landnav.h"
 #include "sim/sim.h"
+#include "core/sim_heap.h"
 #include "sim/steering.h"
 #include "sim/enum_arg.h"
 #include "sim/script_bits.h"
@@ -1214,10 +1215,19 @@ void CheckEffectAliases(lua_State* L, const SimBlueprints& bps) {
 
 // ---- Sim -----------------------------------------------------------------------------------
 
+// replayseek2: the worker pool is made outside the simulation's block (core/sim_heap.h) whatever the Sim is made in.
+static std::unique_ptr<WorkerPool> MakeWorkerPool() {
+  const bool inBlock = simheap::tl_on;
+  simheap::Scope outside(false);
+  auto pool = std::make_unique<WorkerPool>(ThreadsFromEnvironment(), ParCheckFromEnvironment());
+  pool->SetSimHeap(inBlock);
+  return pool;
+}
+
 Sim::Sim(Vfs* vfs, std::vector<std::string> hookDirs, std::vector<std::string> modUids)
     : vfs_(vfs), hookDirs_(std::move(hookDirs)), modUids_(std::move(modUids)),
       skeletons_(std::make_unique<SkeletonCache>(vfs)),
-      workers_(std::make_unique<WorkerPool>(ThreadsFromEnvironment(), ParCheckFromEnvironment())),
+      workers_(MakeWorkerPool()),
       surfaceSpec_(std::make_unique<Speculation<SurfaceContacts>>("MOTION")),
       aimAhead_(std::make_unique<AimAhead>()),
       navSpec_(std::make_unique<Speculation<NavAhead>>("NAV")),
@@ -2197,6 +2207,8 @@ void Sim::GenerateArmyStart(Army* a) {
 void Sim::CreateMapProps() {
   int missing = 0;
   int mapIndex = -1;
+  mapPropViews.clear();
+  mapPropViews.resize(map_->props.size());
   for (const auto& mp : map_->props) {
     ++mapIndex;  // its place in the map file's list, counted with the ones that have no blueprint here
     const BlueprintInfo* bp = bps_.Find(mp.blueprint);
@@ -2256,9 +2268,44 @@ void Sim::CreateMapProps() {
       p->viewScale[1] = mp.scale.y;
       p->viewScale[2] = mp.scale.z;
       p->viewScale[3] = 1;
+      MapPropView& v = mapPropViews[static_cast<size_t>(mapIndex)];
+      v.made = true;
+      v.id = p->id;
+      v.position = mp.position;
+      v.orientation = q;
+      v.scale[0] = mp.scale.x, v.scale[1] = mp.scale.y, v.scale[2] = mp.scale.z;
     }
   }
   if (missing) Logf(LogLevel::Debug, "moho64: %d map props have no blueprint", missing);
+}
+
+void Sim::PrimeViewAfterRestore() {
+  propsGone.clear();
+  std::vector<char> there(mapPropViews.size(), 0);
+  for (Prop* p : props) {
+    simheap::Scope dom(simheap::Contains(p));  // (the prop's own memory)
+    const size_t at = p->mapIndex >= 0 ? static_cast<size_t>(p->mapIndex) : mapPropViews.size();
+    if (at < mapPropViews.size() && mapPropViews[at].made && mapPropViews[at].id == p->id) {
+      const MapPropView& v = mapPropViews[at];
+      there[at] = 1;
+      p->viewSent = true;
+      p->viewPos = v.position;
+      p->viewOri = v.orientation;
+      for (int i = 0; i < 3; ++i) p->viewScale[i] = v.scale[i];
+      p->viewScale[3] = 1;
+    } else {
+      p->viewSent = false;
+    }
+    p->viewMesh.clear();
+  }
+  for (size_t i = 0; i < mapPropViews.size(); ++i)
+    if (mapPropViews[i].made && !there[i]) propsGone.emplace_back(mapPropViews[i].id, static_cast<int>(i));
+  propsSeen.events.clear();
+  propsSeen.eventAt.clear();
+  for (const auto& a : propsSeen.armies) {
+    propsSeen.eventAt.emplace(a.first, propsSeen.events.size());
+    propsSeen.events.push_back(PropSeenView{a.first, a.second});
+  }
 }
 
 // The collector's work at the beat's end (lgcinc.c): the classic collector's full collection on every 70th tick,
@@ -2572,7 +2619,7 @@ void Sim::NoteOwned(ScriptObject* o) {
 // is deleted. The proof is the trap, MOHO64_DEAD_TRAP=1: a deleted task's pages are gone.
 uint32_t Sim::MarkReachedTasks() {
   const uint32_t sweep = ++taskSweep_;
-  static thread_local std::vector<BuildTask*> stack;
+  static thread_local simheap::Scratch<std::vector<BuildTask*>> stack;
   stack.clear();
   auto reach = [&](BuildTask* t) {
     if (t && t->reachedSweep != sweep) {
@@ -2927,14 +2974,17 @@ void KeepOrder(std::vector<Unit*>& order, Sim::KeptOrder& k, const std::vector<U
       order[n++] = u;
     }
     order.resize(n);
-    static thread_local std::vector<Unit*> fresh, merged;
+    static thread_local simheap::Scratch<std::vector<Unit*>> fresh, merged;
     fresh.clear();
     for (Unit* u : units)
       if (key(u) > k.high) fresh.push_back(u);
     std::sort(fresh.begin(), fresh.end(), less);
     merged.resize(order.size() + fresh.size());
     std::merge(order.begin(), order.end(), fresh.begin(), fresh.end(), merged.begin(), less);
-    order.swap(merged);
+    if (simheap::Contains(&order) && !simheap::Contains(merged.data()))  // (replayseek2: a buffer the scratch holds from a session before this
+      order.assign(merged.begin(), merged.end());                       // block's: the block's vector keeps to the block's memory)
+    else
+      order.swap(merged);
   }
   k.keys.resize(order.size());
   for (size_t i = 0; i < order.size(); ++i) k.keys[i] = key(order[i]);
@@ -3729,7 +3779,7 @@ void Sim::ApplyFocusArmy() {
 
 std::vector<std::string> Sim::TakeSync() {
   std::vector<std::string> out;
-  out.swap(pendingSync_);
+  simheap::HandOut(pendingSync_, &out);  // (the host's own copy: the host keeps it past the beat)
   return out;
 }
 
@@ -3766,7 +3816,7 @@ void Sim::KeepPrint(const std::vector<std::string>& args) {
 
 std::vector<std::string> Sim::TakePrints() {
   std::vector<std::string> out;
-  out.swap(prints_);
+  simheap::HandOut(prints_, &out);
   return out;
 }
 

@@ -1,4 +1,5 @@
 // The entity grid (engine-ref rect_queries.md); see entity_grid.h.
+#include "core/sim_heap.h"
 #include "sim/entity_grid.h"
 
 #include <algorithm>
@@ -174,8 +175,8 @@ void EntityGrid::GatherBoxNoMarks(float x0, float z0, float x1, float z1, int ma
       if (mask & 12) total += lists_[2][idx].size();
     }
   if (!total) return;
-  static thread_local std::vector<const Entity*> seen;
-  static thread_local std::vector<size_t> used;
+  static thread_local simheap::Scratch<std::vector<const Entity*>> seen;
+  static thread_local simheap::Scratch<std::vector<size_t>> used;
   const bool table = total > 24;
   size_t m = 0;
   if (table) {
@@ -436,8 +437,8 @@ void GridAdvanceCoordsParallel(Sim& sim) {
       all.emplace_back(s, false);
   // (the sim's thread's list; a worker reaches it through this reference: a thread_local named in the task would be
   // the worker's own)
-  static thread_local std::vector<GridSpan> spanList;
-  static thread_local std::vector<uint8_t> movedList;
+  static thread_local simheap::Scratch<std::vector<GridSpan>> spanList;
+  static thread_local simheap::Scratch<std::vector<uint8_t>> movedList;
   std::vector<GridSpan>& spans = spanList;
   std::vector<uint8_t>& moved = movedList;
   spans.resize(all.size());

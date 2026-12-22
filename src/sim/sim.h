@@ -435,6 +435,20 @@ class Sim {
   // (PropsSeen below: see collectPropsSeen)
   bool collectProps = false;
   std::vector<std::pair<uint32_t, int>> propsGone;
+  // replayseek2: the map file's own view of each of its props (CreateMapProps; by place in the file's list), so that a
+  // picture opened on a state restored from a save point can be given what differs from the map as the file has it
+  // (PrimeViewAfterRestore). View-side only: nothing in the simulation reads it.
+  struct MapPropView {
+    bool made = false;
+    uint32_t id = 0;
+    Vec3 position;
+    Quat orientation;
+    float scale[3] = {1, 1, 1};
+  };
+  std::vector<MapPropView> mapPropViews;
+  // A restored state meets a picture that begins on the map as opened: the props' view bookkeeping (PropEvents) and
+  // the wrecks-seen list are put as they are for a picture that has seen nothing but the map file.
+  void PrimeViewAfterRestore();
   // CopiedPoses (sim/sim_view.h): while set, every pose TryCopyPose hands to an entity (the original's list at
   // sim+0x9e8, swapped into the beat's sync data by Sim::Sync 0x747595) is kept until taken. View-side only: not
   // read by the simulation, not in the state hash.

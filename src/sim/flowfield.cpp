@@ -1,4 +1,5 @@
 // [flowfield] Flow-field paths (see flowfield.h; archive/flowfield/PLAN.md).
+#include "core/sim_heap.h"
 #include "sim/flowfield.h"
 
 #include <algorithm>
@@ -179,7 +180,7 @@ struct FlowTables::Map {
     // (0xff marks a passable cell not labelled yet; labels go 1.. in scan order. 16 x 16 cells, 4-connected: at most
     //  128 regions)
     uint8_t next = 0;
-    static thread_local std::vector<int> stack;
+    static thread_local simheap::Scratch<std::vector<int>> stack;
     for (int z = z0; z < z1; ++z)
       for (int x = x0; x < x1; ++x) {
         if (reg[static_cast<size_t>(z) * w + x] != 0xff) continue;

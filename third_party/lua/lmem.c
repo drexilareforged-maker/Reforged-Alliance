@@ -6,6 +6,7 @@
 
 
 #include <stdlib.h>
+#include <string.h>
 
 #define lmem_c
 
@@ -26,12 +27,61 @@
 */
 #ifdef MOHO64_MIMALLOC
 #include <mimalloc.h>
-#define l_realloc(b,os,s)	mi_realloc(b,s)
-#define l_free(b,os)	mi_free(b)
+/* replayseek2: the simulation's own block (src/core/sim_heap.h). Weak: a program without it takes mimalloc as before. */
+extern int moho_simheap_tl_on(void) __attribute__((weak));
+extern int moho_simheap_contains(const void *p) __attribute__((weak));
+extern void *moho_simheap_realloc(void *p, size_t n) __attribute__((weak));
+extern void moho_simheap_free(void *p) __attribute__((weak));
+int luaM_simheap_now (void) {
+  return moho_simheap_tl_on && moho_simheap_tl_on();
+}
+static void *l_realloc_sim (lua_State *L, void *b, size_t s) {
+  if (moho_simheap_contains) {
+    int sim = (b != NULL) ? moho_simheap_contains(b) : (L ? G(L)->simheap : moho_simheap_tl_on());
+    if (sim) {
+      void *r = moho_simheap_realloc(b, s);
+      if (r) return r;
+      /* the block is full: memory from elsewhere, and the copy is lost for good (the caller sees it as tainted) */
+      if (b == NULL) return mi_realloc(NULL, s);
+      return NULL;
+    }
+  }
+  return mi_realloc(b, s);
+}
+static void l_free_sim (void *b) {
+  if (moho_simheap_contains && moho_simheap_contains(b)) moho_simheap_free(b);
+  else mi_free(b);
+}
+/* the incremental collector's own buffers (lgcinc.c): in the block for a state that lives there, else the C library's */
+void *luaM_gcrealloc (int sim, void *p, size_t n) {
+  if (moho_simheap_contains && (p ? moho_simheap_contains(p) : sim)) {
+    void *r = moho_simheap_realloc(p, n);
+    if (r || p) return r;
+    return realloc(NULL, n);  /* (the block is full: memory from elsewhere) */
+  }
+  return realloc(p, n);
+}
+void *luaM_gccalloc (int sim, size_t n, size_t sz) {
+  void *p = luaM_gcrealloc(sim, NULL, n * sz);
+  if (p) memset(p, 0, n * sz);
+  return p;
+}
+void luaM_gcfree (void *p) {
+  if (p == NULL) return;
+  if (moho_simheap_contains && moho_simheap_contains(p)) moho_simheap_free(p);
+  else free(p);
+}
+#define l_realloc(L,b,os,s)	l_realloc_sim(L,b,s)
+#define l_free(L,b,os)	l_free_sim(b)
 #endif
 
 #ifndef l_realloc
-#define l_realloc(b,os,s)	realloc(b,s)
+#define l_realloc(L,b,os,s)	realloc(b,s)
+int luaM_simheap_now (void) { return 0; }
+/* (the incremental collector's own buffers, lgcinc.c: the C library's) */
+void *luaM_gcrealloc (int sim, void *p, size_t n) { (void)sim; return realloc(p, n); }
+void *luaM_gccalloc (int sim, size_t n, size_t sz) { (void)sim; return calloc(n, sz); }
+void luaM_gcfree (void *p) { free(p); }
 #endif
 
 /*
@@ -39,7 +89,7 @@
 ** allocators may use that.)
 */
 #ifndef l_free
-#define l_free(b,os)	free(b)
+#define l_free(L,b,os)	free(b)
 #endif
 
 
@@ -72,7 +122,7 @@ void *luaM_realloc (lua_State *L, void *block, lu_mem oldsize, lu_mem size) {
   lua_assert((oldsize == 0) == (block == NULL));
   if (size == 0) {
     if (block != NULL) {
-      l_free(block, oldsize);
+      l_free(L, block, oldsize);
       block = NULL;
     }
     else return NULL;  /* avoid `nblocks' computations when oldsize==size==0 */
@@ -80,7 +130,7 @@ void *luaM_realloc (lua_State *L, void *block, lu_mem oldsize, lu_mem size) {
   else if (size >= MAX_SIZET)
     luaG_runerror(L, "memory allocation error: block too big");
   else {
-    block = l_realloc(block, oldsize, size);
+    block = l_realloc(L, block, oldsize, size);
     if (block == NULL) {
       if (L)
         luaD_throw(L, LUA_ERRMEM);

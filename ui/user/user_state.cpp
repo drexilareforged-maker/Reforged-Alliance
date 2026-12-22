@@ -28,6 +28,7 @@
 #include "sim/replay.h"
 #include "sim/sim_snapshot.h"
 #include "sim/sim_view.h"
+#include "core/sim_heap.h"
 
 extern "C" {
 extern void (*lua_gpg_prof_gc)(lua_State* L, int end);  // (third_party/lua/lgc.c: around a collection's mark and sweep)
@@ -45,6 +46,7 @@ void (*g_gcHookBefore)(lua_State*, int) = nullptr;  // (the engine's profile's, 
 std::atomic<long long> g_beatThreadGcUs{0};
 double NowMs() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 void LongFrameGcHook(lua_State* L, int end) {
+  simheap::Scope notInTheBlock(false);  // (replayseek2: called from a collection of the simulation's state too, on a thread that is making its beats: what the log keeps is the host's)
   if (g_gcHookBefore) g_gcHookBefore(L, end);
   thread_local double began = 0;
   if (!end) {

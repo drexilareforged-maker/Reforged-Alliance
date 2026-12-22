@@ -18,6 +18,7 @@
 //   Projectiles launch along the muzzle bone as aimed, so the pose matters to the sim.
 // Intel (approximation, TODO(M4d): the original's recon grids): every tick each army's units
 // see enemies within their vision / radar / sonar / omni radii; allies share what they see.
+#include "core/sim_heap.h"
 #include "core/dmath.h"
 #include "core/workers.h"
 #include "core/trace.h"  // [supcom-fork] MOHO_LAYER_SCOPE
@@ -272,7 +273,7 @@ static int TerrainPyramidLevels(const TerrainMap* map) {
 static float TerrainBlockMax(const TerrainMap* map, int L, int bx, int bz) {
   struct Kept {
     uint64_t stamp = 0;
-    std::unordered_map<uint64_t, uint16_t> m;
+    std::unordered_map<uint64_t, uint16_t, std::hash<uint64_t>, std::equal_to<uint64_t>, simheap::OutAlloc<std::pair<const uint64_t, uint16_t>>> m;
   };
   static thread_local Kept kept;
   if (kept.stamp != map->heightStamp() || kept.m.size() > 65536) {
@@ -1063,6 +1064,7 @@ const std::vector<bool>* BpCategoryMaskIfMade(const Sim& sim, const char* name) 
 }
 
 const std::vector<bool>& BpCategoryMask(Sim& sim, const char* name) {
+  simheap::Scope dom(simheap::Contains(&sim));  // (a host's ask fills the sim's own cache: in the sim's domain)
   auto& cache = g_categoryMasks.For(sim);
   auto it = cache.find(name);
   if (it == cache.end()) {
@@ -1074,7 +1076,7 @@ const std::vector<bool>& BpCategoryMask(Sim& sim, const char* name) {
     // (inside a parallel task, parallel order's phases on the pool: the mask is made for this call only, so that no
     // task writes the shared map while others read it; the next serial call keeps it. The same bits either way)
     if (InParallelTask()) {
-      static thread_local std::vector<bool> made;
+      static thread_local simheap::Scratch<std::vector<bool>> made;
       made = std::move(bits);
       return made;
     }
@@ -2643,7 +2645,7 @@ static void WeaponsTickParallel(Sim& sim, const std::vector<Unit*>& units) {
       wtrap::Turn trapTurn(u);
       tl_drawTurn = u;
       // (a copy: a new target wakes the weapon's fire thread, which moves it to the list's end, WakeFireThread)
-      static thread_local std::vector<std::pair<UnitWeapon*, bool>> threads;
+      static thread_local simheap::Scratch<std::vector<std::pair<UnitWeapon*, bool>>> threads;
       threads = u->weaponThreads;
       for (const auto& [w, acquire] : threads) {
         if (!acquire || !w->bp || !w->HasLuaObject() || !AcquireOnPool(w)) continue;
@@ -3139,9 +3141,9 @@ bool MuzzlesFromLastPose(const Unit* u, const Vec3& p0, const Quat& r0, bool bon
   const auto& bones = u->skeleton->bones();
   const float s = u->meshScale * u->scale[0];
   const bool posed = u->poseQ.size() == bones.size();
-  static thread_local std::vector<Vec3> wp;
-  static thread_local std::vector<Quat> wr;
-  static thread_local std::vector<uint32_t> made;
+  static thread_local simheap::Scratch<std::vector<Vec3>> wp;
+  static thread_local simheap::Scratch<std::vector<Quat>> wr;
+  static thread_local simheap::Scratch<std::vector<uint32_t>> made;
   static thread_local uint32_t stamp = 0;
   if (++stamp == 0) {
     std::fill(made.begin(), made.end(), 0u);
@@ -3225,7 +3227,7 @@ void AimMuzzlesAhead(Sim& sim, const std::vector<Unit*>& order) {
   const uint32_t round = sim.tick();
   std::atomic<uint64_t> made{0};
   sim.workers().ParallelFor("aim muzzles ahead", order.size(), 16, [&](size_t b, size_t e, int) {
-    static thread_local std::vector<std::pair<Vec3, Quat>> m;
+    static thread_local simheap::Scratch<std::vector<std::pair<Vec3, Quat>>> m;
     uint64_t n = 0;
     for (size_t i = b; i < e; ++i) {
       Unit* u = order[i];
@@ -3307,7 +3309,7 @@ void AimReadLastPose(Sim& sim, Unit* u) {
       }
     }
     if (!ahead || st.mode == SpecMode::kVerify) {
-      static thread_local std::vector<std::pair<Vec3, Quat>> now;
+      static thread_local simheap::Scratch<std::vector<std::pair<Vec3, Quat>>> now;
       MuzzlesFromLastPose(u, p0, r0, true, &now);
       size_t k = 0;
       for (AimController* c : u->aimControllers) {
@@ -3546,7 +3548,7 @@ void UnitAimTickManipulators(Sim& sim, Unit* u, bool anims) {
   // (The list is made for every unit with manipulators every beat: it lives in a buffer kept from call to call. A
   // manipulator's step may run Lua (a builder arm's tracking callback), so a call made from inside it takes the next
   // buffer, and one nested deeper than the pool its own.)
-  static thread_local std::vector<Manip> pool[4];
+  static thread_local simheap::Scratch<std::vector<Manip>> pool[4];
   static thread_local int depth = 0;
   std::vector<Manip> own;
   std::vector<Manip>& order = depth < 4 ? pool[depth] : own;
@@ -3557,7 +3559,7 @@ void UnitAimTickManipulators(Sim& sim, Unit* u, bool anims) {
     ~Nest() { --d; }
   } nest(depth);
   if (anims) {
-    static thread_local std::vector<AnimatorRef> al;  // (filled and read here, before any step runs)
+    static thread_local simheap::Scratch<std::vector<AnimatorRef>> al;  // (filled and read here, before any step runs)
     al.clear();
     AnimatorsCollect(sim, u, &al);
     for (const AnimatorRef& r : al) order.push_back({r.precedence, r.seq, 0, r.a});

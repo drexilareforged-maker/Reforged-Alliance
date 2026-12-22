@@ -16,6 +16,8 @@
 #define MEMERRMSG	"not enough memory"
 
 
+int luaM_simheap_now (void);  /* replayseek2: 1 when this thread's allocations go to the simulation's own block */
+
 void *luaM_realloc (lua_State *L, void *oldblock, lu_mem oldsize, lu_mem size);
 
 void *luaM_growaux (lua_State *L, void *block, int *size, int size_elem,

@@ -24,6 +24,8 @@
 
 #include "core/crash.h"
 #include "core/hostfs.h"
+#include "core/sim_heap.h"
+#include "app/save_points.h"
 #include "core/log.h"
 #include "core/vfs.h"
 #include "core/workers.h"
@@ -1925,6 +1927,24 @@ void GameSession::DrawHeld(DrawTarget& target) const {
 }
 
 GameSession::GameSession(Vfs* vfs, std::vector<std::string> hookDirs) : vfs_(vfs), hookDirs_(std::move(hookDirs)) {}
+struct GameSession::SpTest {  // replayseek2: MOHO64UI_SPTEST=<tick>[,<tick>...][:<beats>] (a test of save_points.h)
+  std::vector<uint32_t> ks;
+  uint32_t n = 2000;
+  size_t k = 0;
+  int stage = 0;  // 0: wait for ks[k], copy; 1: the straight run's lines; 2: the lines after the copy is put back
+  uint32_t atTick = 0;
+  int pointIndex = -1;
+  std::mutex m;
+  std::vector<std::string> a, b;
+  std::vector<std::string>* rec = nullptr;
+  std::vector<uint64_t> h1;  // (the block's pages' hashes at the end of the straight run, for MOHO64UI_SPPAGES)
+  std::vector<uint64_t> p1, p2;  // (MOHO64UI_SPPAGEAT=<beats after the copy>: the pages' hashes at that beat, straight and after the copy is put back)
+  int ok = 0, bad = 0;
+  bool done = false;
+  double restoreMs = 0;
+  bool said = false;
+};
+
 GameSession::~GameSession() {
   StopLoadAhead();
   if (worker_) worker_->Wait();
@@ -3414,6 +3434,7 @@ void GameSession::End() {
     if (wp.shows == Kind::Game) wp.shows = Kind::Left;
   }
 #endif
+  if (restoreFrom_ >= 0 && sim_ && simHeap_) heldSim_ = std::move(sim_);  // (replayseek2: kept for the restore, after what the host held of it)
   sim_.reset();
   interfaceBlueprints_.reset();
   pendingSync_.clear();
@@ -3425,6 +3446,16 @@ void GameSession::End() {
   beatSounds_.clear(), beatSoundsDecided_ = false;
   due_ = 0;
   pace = GamePace();
+  if (!relaunching_) {  // replayseek2: the replay is closed: its copies and its block go (nothing of the sim is left)
+    spTest_.reset();
+    savePoints_.reset();
+    syncLog_.clear(), syncLog_.shrink_to_fit(), syncLogBytes_ = 0, setupSyncSaved_.clear();
+    heldSim_.reset();
+    if (simHeap_ || simheap::Active()) simheap::Destroy();
+    simHeap_ = false, adopt_ = false;  // (the restored session's flag is not left for the next session)
+    lastCaptureTick_ = 0;
+    if (spLines_) std::fclose(spLines_), spLines_ = nullptr;
+  }
 }
 
 bool GameSession::Relaunch(std::string* why) {
@@ -3437,12 +3468,32 @@ bool GameSession::Relaunch(std::string* why) {
     return false;
   }
   relaunching_ = lastWasReplay_;  // (a replay starting over keeps its timeline: its moments, a jump back under way)
+  // replayseek2: a jump back begins from the nearest save point at or before its beat when there is one
+  restoreFrom_ = -1;
+  if (lastWasReplay_ && simHeap_ && savePoints_ && !savePointsOff_ && seekBack_ && seekTo_ && sim_ && !spTest_) restoreFrom_ = savePoints_->Nearest(seekTo_);
   End();
   relaunching_ = false;
   SessionDescription again = *last_;
   if (lastWasReplay_) {  // a replay starts over from its first beat, with its own seed
+    adopt_ = false;
+    std::unique_ptr<CommandStream> restoredStream;
+    if (restoreFrom_ >= 0) {
+      const int at = restoreFrom_;
+      restoreFrom_ = -1;
+      if (RestoreForJump(at)) {
+        adopt_ = true;
+        restoredStream = std::make_unique<CommandStream>(*savePoints_->point(static_cast<size_t>(at)).stream);
+      }
+    }
+    if (!adopt_ && savePoints_) {  // (starting from the first beat: a new simulation, so the copies of the old one are of no use)
+      savePoints_.reset();
+      syncLog_.clear(), syncLogBytes_ = 0, setupSyncSaved_.clear();
+      lastCaptureTick_ = 0;
+      heldSim_.reset();
+      if (simheap::Active()) simheap::Destroy();
+    }
     PrepareSession(again, lastUids_);
-    play_ = std::make_unique<CommandStream>(playData_, again.header.streamOffset);
+    play_ = restoredStream ? std::move(restoredStream) : std::make_unique<CommandStream>(playData_, again.header.streamOffset);
     seekBack_ = false;
     if (back_.to) back_.ended = BackSeconds();  // (a jump back's clock, either way: SeekReached's line)
     if (seekTo_) Logf(LogLevel::Info, "moho64ui: the replay starts over and runs ahead to beat %u", seekTo_);
@@ -3539,11 +3590,26 @@ void GameSession::PrepareSession(SessionDescription& session, const std::vector<
   loadSession_ = std::make_unique<SessionDescription>(session);
   {
     ThreadsOverride threads(simThreads);  // (the pool is made with the Sim)
-    loadSim_ = std::make_unique<Sim>(vfs_, hookDirs_, uids);
+    // replayseek2: a replay viewed (not a game played): the Sim in a block of its own
+    // (on for a replay viewed; MOHO64UI_SAVEPOINTS=0 turns it off: the jump back then plays the replay from its first beat, as before)
+    static const bool savePointsOn = [] { const char* e = std::getenv("MOHO64UI_SAVEPOINTS"); return !(e && *e && std::strcmp(e, "0") == 0); }();
+    simHeap_ = savePointsOn && session.replay && !net_ && !savePointsOff_;
+    if (simHeap_ && !simheap::Active() && !simheap::Create(size_t(16) << 30)) simHeap_ = false;
+    if (simHeap_ && !savePoints_) savePoints_ = std::make_unique<SavePoints>();
+    if (simHeap_ && !spLines_) {
+      if (const char* f = std::getenv("MOHO64UI_SPLINES"); f && *f) spLines_ = std::fopen(f, "wb");
+    }
+    if (savePointsOn && session.replay) Logf(LogLevel::Info, "moho64ui: save points: the simulation %s", simHeap_ ? "is made in a block of its own" : "is made as always (no block)");
+    simheap::Scope heap(simHeap_);
+    if (adopt_ && heldSim_) loadSim_ = std::move(heldSim_);  // (replayseek2: the restored simulation, its worker pool and all)
+    else loadSim_ = std::make_unique<Sim>(vfs_, hookDirs_, uids);
   }
   Logf(LogLevel::Info, "moho64ui: the session's simulation made (its worker pool with it) in %.2f s",
        std::chrono::duration<double>(std::chrono::steady_clock::now() - launchAt_).count());
-  loadSim_->sessionMods = h.mods;
+  if (!adopt_) {
+    simheap::Scope heap(simHeap_);
+    loadSim_->sessionMods = h.mods;
+  }
   loadUids_ = uids;
   loadOk_ = false;
   loadPrepared_ = false;
@@ -3590,7 +3656,10 @@ void GameSession::BeginLoad() {
     } done{loadAhead_.get()};
     Sim* sim = loadSim_.get();
     const auto t0 = std::chrono::steady_clock::now();
-    if (!sim->LoadRules()) {
+    bool rulesOk;
+    if (adopt_) rulesOk = true;  // (the restored simulation has them: replayseek2)
+    else { simheap::Scope heap(simHeap_); rulesOk = sim->LoadRules(); }
+    if (!rulesOk) {
       loadWhy_ = "the game's rules (blueprints) did not load";
       return;
     }
@@ -3618,7 +3687,10 @@ void GameSession::BeginLoad() {
     sim->collectShakes = true;               // and the camera shakes they ask for (PostCameraShake)
 #endif
     sim->keepRules = true;  // (the rules state for the interface's copy: LoadInterfaceRules, ui REQUESTS 46)
-    if (!sim->Start(*loadSession_)) {
+    bool startOk;
+    if (adopt_) startOk = true;
+    else { simheap::Scope heap(simHeap_); startOk = sim->Start(*loadSession_); }
+    if (!startOk) {
       // ([flowfield] step S0c: the sim's own reason when it gave one, e.g. a flow replay of another test build)
       loadWhy_ = sim->startRefusal.empty() ? "the simulation did not start" : sim->startRefusal;
       return;
@@ -3894,9 +3966,24 @@ bool GameSession::FinishLoad(std::string* why) {
   heightsChanges_ = ~0ull;
   CopyHeights();
   CopyAllies();
-  setupSync_ = sim_->TakeSync();
-  PostPrints(*sim_);  // (what the scripts printed while the session started: the original's setup sync)
   pendingSync_.clear();
+  if (adopt_) {  // (replayseek2: begun from a save point: the interface is told what the beats up to it told it)
+    setupSync_ = setupSyncSaved_;
+    for (const SyncRec& r : syncLog_) pendingSync_.push_back(r.text);
+    for (std::string& s : sim_->TakeSync()) {
+      KeepSync(s);
+      pendingSync_.push_back(std::move(s));
+    }
+    sim_->PrimeViewAfterRestore();  // (the picture begins on the map as the file has it)
+    fpBeats_ = sim_->tick();
+    Logf(LogLevel::Info, "moho64ui: the session begins from the save point of beat %u: %zu syncs (%.1f MB) for the interface", sim_->tick(),
+         pendingSync_.size(), syncLogBytes_ / 1048576.0);
+  } else {
+    syncLog_.clear(), syncLogBytes_ = 0;
+    setupSync_ = sim_->TakeSync();
+    if (simHeap_) setupSyncSaved_ = setupSync_;
+    PostPrints(*sim_);  // (what the scripts printed while the session started: the original's setup sync)
+  }
   if (session.focusArmy >= 0 && session.focusArmy < static_cast<int>(h.armies.size())) commandSource_ = h.armies[session.focusArmy].source;
   // [supcom-fork] A local game the player watches (SupCom 64, 2026-11-29: no army of his, every army an AI's, he an
   // observer of the game's table): his source is the first, as a local game's sources are its human armies' owners and
@@ -5935,8 +6022,11 @@ bool GameSession::RunDueBeats(bool catchingUp) {
       const bool ending = replayEndAsked_ && !sim_->endGame;  // (the viewer's End Replay: one last beat, see above)
       if (ending) sim_->endGame = true;
       replayEndAsked_ = false;
-      if (ending || (!play_->AtEnd() && play_->ApplyUntilAdvance(*sim_))) {
+      bool applied = false;
+      if (!ending && !play_->AtEnd()) { simheap::Scope heap(simHeap_); applied = play_->ApplyUntilAdvance(*sim_); }
+      if (ending || applied) {
         if (sim_->Paused() && !ending) {
+          simheap::Scope heap(simHeap_);
           sim_->PausedBeat();
           FingerprintBeat();
         } else if (onThread) {
@@ -6000,7 +6090,7 @@ bool GameSession::RunDueBeats(bool catchingUp) {
     if (sim_->Paused()) {
       // (recorded as every beat: the original's replays hold their paused beats (the engine: AIR 40, LAND 72), and
       // a paused beat changes the simulation's state, so a playback must run it too)
-      sim_->PausedBeat();
+      { simheap::Scope heap(simHeap_); sim_->PausedBeat(); }
       NetDigest();
       Record(CommandWriter::AdvanceMessage(1));
       FingerprintBeat();
@@ -6653,6 +6743,7 @@ void GameSession::Advance(double seconds) {
   }
   if (beatToFinish_) FinishBeat();
   SeekReached();
+  SavePointStep();
   const bool catchingUp = CatchingUp();
   if (catchingUp && back_.to && back_.aheadFrom < 0) back_.aheadFrom = BackSeconds(), back_.aheadTick = sim_->tick();
   if (catchingUp && (rewinding_ || Resuming()) && window) {  // ([supcom-fork] a continued save catches up so too)
@@ -6691,7 +6782,10 @@ void GameSession::DeliverBeatSync() {
 // (the simulation's part: before the next beat may start; after any syncs not given yet, in order)
 void GameSession::TakeBeatSync() {
   const auto t0 = std::chrono::steady_clock::now();
-  for (std::string& sync : sim_->TakeSync()) syncsToGive_.push_back(std::move(sync));
+  for (std::string& sync : sim_->TakeSync()) {
+    KeepSync(sync);
+    syncsToGive_.push_back(std::move(sync));
+  }
   PostPrints(*sim_);
   LongFrames().Note("(beat: the simulation's sync taken)", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
 }
@@ -6738,7 +6832,7 @@ void GameSession::StartBeatOnThread() {
     using Clock = std::chrono::steady_clock;
     const auto ts = Clock::now();
     workerStartedAt_ = ts;  // [supcom-fork] (MOHO64UI_BEAT_CYCLE)
-    { const moho::ui::BeatScope watched(sim_->tick() + 1); sim_->Tick(); }  // (the freeze watch: user/events.h)
+    { simheap::Scope heap(simHeap_); const moho::ui::BeatScope watched(sim_->tick() + 1); sim_->Tick(); }  // (the freeze watch: user/events.h)
     NoteBeatTime();
     NetDigest();  // (a network game's 50th beat: its digest here, right after the beat)
     const auto tp = Clock::now();
@@ -6760,7 +6854,299 @@ void GameSession::StartBeatOnThread() {
 }
 
 // After a beat on the thread: its times, its sounds and shakes, and its sync for the interface.
+
+void GameSession::KeepSync(const std::string& sync) {
+  if (!simHeap_ || !sim_ || savePointsOff_) return;
+  syncLog_.push_back(SyncRec{sim_->tick(), sync});
+  syncLogBytes_ += sync.size();
+}
+
+void GameSession::NoteSpLine(const std::string& line) {
+  std::lock_guard<std::mutex> lock(spLinesMutex_);
+  if (!spLines_) return;
+  std::fputs(line.c_str(), spLines_);
+  std::fputc('\n', spLines_);
+  std::fflush(spLines_);
+}
+
+// A jump back from the save point `at` (Relaunch, the old session ended: its simulation held in heldSim_): the block is
+// put back as the copy had it. False: the copy cannot be used; the block and the copies are let go of (the simulation
+// held is not destroyed: its memory may be anything), and the jump goes the old way.
+bool GameSession::RestoreForJump(int at) {
+  const auto t0 = std::chrono::steady_clock::now();
+  std::string why;
+  bool ok = false;
+  if (!heldSim_) why = "no simulation was held";
+  else if (!savePoints_ || at < 0 || static_cast<size_t>(at) >= savePoints_->count()) why = "no such save point";
+  else ok = savePoints_->Restore(static_cast<size_t>(at), &why);
+  if (!ok) {
+    Logf(LogLevel::Warning, "moho64ui: save points: the jump back cannot begin from a save point (%s): the replay starts over", why.c_str());
+    (void)heldSim_.release();
+    savePoints_.reset();
+    savePointsOff_ = true;
+    simHeap_ = false;
+    syncLog_.clear(), syncLogBytes_ = 0, setupSyncSaved_.clear();
+    lastCaptureTick_ = 0;
+    if (simheap::Active()) simheap::Destroy();
+    return false;
+  }
+  const uint32_t k = savePoints_->point(static_cast<size_t>(at)).tick;
+  adoptTick_ = k;
+  size_t keep = 0;
+  while (keep < syncLog_.size() && syncLog_[keep].tick <= k) ++keep;
+  syncLog_.resize(keep);
+  syncLogBytes_ = 0;
+  for (const SyncRec& r : syncLog_) syncLogBytes_ += r.text.size();
+  lastCaptureTick_ = k;
+  if (spLines_) NoteSpLine("#restore " + std::to_string(k));
+  Logf(LogLevel::Info, "moho64ui: save points: the block put back as it was at beat %u in %.0f ms (%zu of %zu pages written)", k,
+       std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), savePoints_->last.restored, savePoints_->last.pages);
+  return true;
+}
+
+// The replay's own copies, taken between beats as it plays (not in the test: SpTest). One every `every` beats; the
+// copies together stay within the budget (a tenth of the machine's memory, 256 MB to 3 GB; MOHO64UI_SPBUDGET_MB), the
+// closest ones given up first. None when the machine has too little free memory.
+void GameSession::AutoCapture() {
+  static const uint32_t every = [] {
+    const char* e = std::getenv("MOHO64UI_SPEVERY");
+    const int v = e ? std::atoi(e) : 0;
+    return v > 0 ? static_cast<uint32_t>(v) : 3000u;
+  }();
+  static const size_t budget = [] {
+    size_t total = 0, avail = 0;
+    SavePoints::Memory(&total, &avail);
+    // a tenth of the machine's memory, from 256 MB (an 8 GB PC gets 0.8 GB, a 16 GB PC 1.6 GB) up to 3 GB; and no copy is
+    // made while less than 3 GB of the memory is free (below)
+    size_t b = total / 10;
+    if (b < (size_t(256) << 20)) b = size_t(256) << 20;
+    if (b > (size_t(3) << 30)) b = size_t(3) << 30;
+    if (const char* e = std::getenv("MOHO64UI_SPBUDGET_MB")) {
+      const long long v = std::atoll(e);
+      if (v > 0) b = static_cast<size_t>(v) << 20;
+    }
+    return b;
+  }();
+  if (!sim_ || !savePoints_ || savePointsOff_ || load_ != Load::None || seekBack_) return;
+  const uint32_t tick = sim_->tick();
+  if (tick < every || (lastCaptureTick_ && tick < lastCaptureTick_ + every)) return;
+  for (size_t i = 0; i < savePoints_->count(); ++i) {  // (a copy of about this beat is there already: the run goes over ground it has copied)
+    const uint32_t t = savePoints_->point(i).tick;
+    if (t + every / 2 > tick && tick + every / 2 > t) {
+      lastCaptureTick_ = tick;
+      return;
+    }
+  }
+  size_t total = 0, avail = 0;
+  SavePoints::Memory(&total, &avail);
+  if (total && avail < (size_t(3) << 30) + savePoints_->storedBytes() / 4) {
+    static bool said = false;
+    if (!said) said = true, Logf(LogLevel::Info, "moho64ui: save points: only %.1f GB of the machine's memory is free: no copy at beat %u", avail / 1073741824.0, tick);
+    lastCaptureTick_ = tick;  // (looked at again in `every` beats)
+    return;
+  }
+  std::string why;
+  const simheap::Stats st = simheap::GetStats();
+  if (!savePoints_->Capture(tick, play_.get(), &why)) {
+    Logf(LogLevel::Warning, "moho64ui: save points: no copy at beat %u (%s): no more of them", tick, why.c_str());
+    savePointsOff_ = true;
+    return;
+  }
+  lastCaptureTick_ = tick;
+  if (std::getenv("MOHO64UI_SPBAIT")) {  // (a test: a static that holds block memory made after the copy; a jump back must then play from the start)
+    static void* volatile bait = nullptr;
+    simheap::Scope heap(true);
+    bait = ::operator new(64);
+  }
+  const SavePoints::Point& pt = savePoints_->point(savePoints_->count() - 1);
+  const size_t dropped = savePoints_->Thin(budget);
+  Logf(LogLevel::Info,
+       "moho64ui: save points: copy at beat %u: the block %.0f MB (%zu pages), %.1f MB stored new, took %.0f ms; %zu copies hold %.1f MB + tables %.1f MB "
+       "(budget %.0f MB%s); syncs kept %.1f MB",
+       tick, st.usedBytes / 1048576.0, pt.ref.size(), pt.newBytes / 1048576.0, pt.captureMs, savePoints_->count(), savePoints_->storedBytes() / 1048576.0,
+       savePoints_->tableBytes() / 1048576.0, budget / 1048576.0, dropped ? ", some given up" : "", syncLogBytes_ / 1048576.0);
+}
+
+void GameSession::SavePointStep() {
+  static const char* spEnv = std::getenv("MOHO64UI_SPTEST");
+  if (!simHeap_ || !sim_ || !savePoints_ || !play_ || BeatRunning() || beatToFinish_) return;
+  if (!spTest_ && spEnv && *spEnv) {
+    spTest_ = std::make_unique<SpTest>();
+    std::string s = spEnv;
+    const size_t colon = s.find(':');
+    if (colon != std::string::npos) spTest_->n = static_cast<uint32_t>(std::atoi(s.c_str() + colon + 1)), s.resize(colon);
+    for (size_t p = 0; p < s.size();) {
+      const size_t q = s.find(',', p);
+      spTest_->ks.push_back(static_cast<uint32_t>(std::atoi(s.substr(p, q == std::string::npos ? q : q - p).c_str())));
+      if (q == std::string::npos) break;
+      p = q + 1;
+    }
+    std::sort(spTest_->ks.begin(), spTest_->ks.end());
+    fastForwardTo = std::max(fastForwardTo, spTest_->ks.back() + 2 * spTest_->n + 10);
+    Logf(LogLevel::Info, "moho64ui: SPTEST: %zu copy ticks, %u beats each, fast forward to %u", spTest_->ks.size(), spTest_->n, fastForwardTo);
+  }
+  if (!spTest_) return AutoCapture();
+  if (spTest_->done) return;
+  SpTest& t = *spTest_;
+  const uint32_t tick = sim_->tick();
+  auto stats = [&] {
+    const simheap::Stats st = simheap::GetStats();
+    return st;
+  };
+  if (t.stage == 0 && tick >= t.ks[t.k]) {  // (a catching-up frame runs up to 50 beats: the first rest at or after it)
+    std::string rep1, rep2;
+    int f1 = 0, f2 = 0;
+    if (std::getenv("MOHO64UI_SPVALIDATE")) {
+      f1 = SavePoints::Validate(&rep1, 400);
+      worker_->Start([&] { f2 = SavePoints::Validate(&rep2, 400); });
+      worker_->Wait();
+      Logf(LogLevel::Info, "moho64ui: SPTEST validate at tick %u: main thread %d findings, beat thread %d findings", tick, f1, f2);
+      if (const char* fn = std::getenv("MOHO64UI_SPVALIDATE"); fn && fn[1]) {
+        if (FILE* f = std::fopen(fn, "wb")) {
+          std::fprintf(f, "main thread\n%s----\nbeat thread\n%s", rep1.c_str(), rep2.c_str());
+          std::fclose(f);
+        }
+      }
+    }
+    std::string why;
+    const simheap::Stats st = stats();
+    if (!savePoints_->Capture(tick, play_.get(), &why)) {
+      Logf(LogLevel::Error, "moho64ui: SPTEST: copy at tick %u failed: %s", tick, why.c_str());
+      t.done = true;
+      return;
+    }
+    t.pointIndex = static_cast<int>(savePoints_->count()) - 1;
+    const SavePoints::Point& pt = savePoints_->point(static_cast<size_t>(t.pointIndex));
+    Logf(LogLevel::Info,
+         "moho64ui: SPTEST: copy at tick %u: block used %.1f MB (live %.1f MB, %llu allocs, %llu frees), %zu pages, %zu stored new (%.1f MB), "
+         "all copies %.1f MB + tables %.1f MB, took %.0f ms (hash %.0f)",
+         tick, st.usedBytes / 1048576.0, st.liveBytes / 1048576.0, static_cast<unsigned long long>(st.allocs), static_cast<unsigned long long>(st.frees),
+         pt.ref.size(), pt.newPages, pt.newBytes / 1048576.0, savePoints_->storedBytes() / 1048576.0, savePoints_->tableBytes() / 1048576.0,
+         pt.captureMs, savePoints_->last.hashMs);
+    if (savePoints_->last.badPacks) Logf(LogLevel::Error, "moho64ui: SPTEST: %zu pages did not unpack the same: stored whole", savePoints_->last.badPacks);
+    if (std::getenv("MOHO64UI_SPBAIT")) {  // (a test of Restore's look at the statics: one that holds block memory made after the copy; the restore must be refused)
+      static void* volatile bait = nullptr;
+      simheap::Scope heap(true);
+      bait = ::operator new(64);
+    }
+    t.a.clear();
+    t.b.clear();
+    t.rec = &t.a;
+    t.stage = 1;
+    t.atTick = tick + t.n;
+    return;
+  }
+  if (t.stage == 1 && tick >= t.atTick) {
+    t.rec = nullptr;
+    if (std::getenv("MOHO64UI_SPPAGES")) SavePoints::HashAll(&t.h1);
+    if (const char* fn = std::getenv("MOHO64UI_SPVALIDATE"); fn && fn[1]) {  // (the same look again, before the copy is put back: what the run made since)
+      std::string rep1, rep2;
+      SavePoints::Validate(&rep1, 400);
+      worker_->Start([&] { SavePoints::Validate(&rep2, 400); });
+      worker_->Wait();
+      if (FILE* f = std::fopen((std::string(fn) + ".before-restore").c_str(), "wb")) {
+        std::fprintf(f, "main thread\n%s----\nbeat thread\n%s", rep1.c_str(), rep2.c_str());
+        std::fclose(f);
+      }
+    }
+    // the host's own holdings of the block's memory go before it is put back (what the sim made, the host held)
+    syncsToGive_.clear();
+    pendingSync_.clear();
+    beatSounds_.clear(), beatSoundsDecided_ = false;
+    std::string why;
+    const auto r0 = std::chrono::steady_clock::now();
+    if (!savePoints_->Restore(static_cast<size_t>(t.pointIndex), &why, true)) {
+      Logf(LogLevel::Error, "moho64ui: SPTEST: restore failed: %s", why.c_str());
+      t.done = true;
+      return;
+    }
+    play_ = std::make_unique<CommandStream>(*savePoints_->point(static_cast<size_t>(t.pointIndex)).stream);
+    t.restoreMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - r0).count();
+    Logf(LogLevel::Info, "moho64ui: SPTEST: restored the copy of tick %u at tick %u: tick now %u, %.0f ms (hash %.0f ms, %zu of %zu pages written, %zu pages differ afterwards)",
+         savePoints_->point(static_cast<size_t>(t.pointIndex)).tick, tick, sim_->tick(), t.restoreMs, savePoints_->last.restoreHashMs,
+         savePoints_->last.restored, savePoints_->last.pages, savePoints_->last.wrongAfter);
+    t.rec = &t.b;
+    t.stage = 2;
+    return;
+  }
+  if (t.stage == 2 && tick >= t.atTick) {
+    t.rec = nullptr;
+    if (std::getenv("MOHO64UI_SPPAGES")) {
+      std::vector<uint64_t> h2;
+      SavePoints::HashAll(&h2);
+      Logf(LogLevel::Info, "moho64ui: SPTEST pages after the same beats (tick %u):\n%s", tick, SavePoints::DiffReport(t.h1, h2).c_str());
+    }
+    size_t diff = 0, first = 0;
+    const size_t n = std::min(t.a.size(), t.b.size());
+    for (size_t i = 0; i < n; ++i)
+      if (t.a[i] != t.b[i]) {
+        if (!diff) first = i;
+        ++diff;
+      }
+    const bool same = diff == 0 && n >= t.n;
+    same ? ++t.ok : ++t.bad;
+    Logf(same ? LogLevel::Info : LogLevel::Error, "moho64ui: SPTEST RESULT copy %u (tick %u): %s: %zu beats compared, %zu differ, lengths %zu / %zu",
+         t.ks[t.k], savePoints_->point(static_cast<size_t>(t.pointIndex)).tick, same ? "IDENTICAL" : "DIFFERENT", n, diff, t.a.size(), t.b.size());
+    if (!same && diff) {
+      Logf(LogLevel::Error, "moho64ui: SPTEST first difference at line %zu:\nA: %s\nB: %s", first, t.a[first].c_str(), t.b[first].c_str());
+    }
+    t.stage = 0;
+    ++t.k;
+    if (t.k >= t.ks.size()) {
+      t.done = true;
+      Logf(LogLevel::Info, "moho64ui: SPTEST DONE: %d identical, %d different", t.ok, t.bad);
+    }
+    return;
+  }
+}
+
+#ifdef _WIN32
+extern "C" __declspec(dllimport) void* __stdcall GetProcessHeap(void);
+extern "C" __declspec(dllimport) int __stdcall HeapValidate(void*, unsigned long, const void*);
+#endif
 void GameSession::FingerprintBeat() {  // (after each beat of a recorded live game: its line in <replayOut>.fp)
+#ifdef _WIN32
+  if (spTest_ && std::getenv("MOHO64UI_SPHEAP") && !HeapValidate(GetProcessHeap(), 0, nullptr)) {
+    static bool said = false;
+    if (!said) said = true, Logf(LogLevel::Error, "moho64ui: SPTEST: the process heap is damaged after beat %u", sim_->tick());
+  }
+#endif
+  if (spLines_) {  // (a test's record of every beat's state, for a jump back's proof: MOHO64UI_SPLINES=<file>)
+    std::string line = Fingerprint::StateLine(*sim_, sim_->tick());
+    const size_t lua = line.find(" lua=");
+    if (lua != std::string::npos) {
+      const size_t end = line.find(' ', lua + 1);
+      line.erase(lua, end == std::string::npos ? std::string::npos : end - lua);
+    }
+    while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
+    NoteSpLine(std::to_string(sim_->tick()) + "\t" + line);
+  }
+  if (spTest_ && spTest_->rec) {
+    std::string line = Fingerprint::StateLine(*sim_, sim_->tick());
+    const size_t lua = line.find(" lua=");
+    if (lua != std::string::npos) {
+      const size_t end = line.find(' ', lua + 1);
+      line.erase(lua, end == std::string::npos ? std::string::npos : end - lua);
+    }
+    while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
+    std::lock_guard<std::mutex> lock(spTest_->m);
+    if (spTest_->rec == &spTest_->b && !spTest_->said) {  // (the second run's lines against the first's as they come: the first beat that differs is told at once)
+      const size_t at = spTest_->b.size();
+      if (at < spTest_->a.size() && spTest_->a[at] != line) {
+        spTest_->said = true;
+        Logf(LogLevel::Error, "moho64ui: SPTEST: the first difference is at line %zu (beat %u):\nA: %s\nB: %s", at, sim_->tick(), spTest_->a[at].c_str(), line.c_str());
+      }
+    }
+    spTest_->rec->push_back(std::move(line));
+    if (const char* pa = std::getenv("MOHO64UI_SPPAGEAT"); pa && spTest_->pointIndex >= 0 &&
+        sim_->tick() == savePoints_->point(static_cast<size_t>(spTest_->pointIndex)).tick + static_cast<uint32_t>(std::atoi(pa))) {
+      if (spTest_->rec == &spTest_->a) SavePoints::HashAll(&spTest_->p1);
+      else {
+        SavePoints::HashAll(&spTest_->p2);
+        Logf(LogLevel::Info, "moho64ui: SPTEST pages at beat +%s after the copy:\n%s", pa, SavePoints::DiffReport(spTest_->p1, spTest_->p2, 60).c_str());
+      }
+    }
+  }
   if (Fingerprinting()) fp_->Beat(*sim_, ++fpBeats_);
   if (watching_) WatchBeat();
 }
@@ -6862,7 +7248,7 @@ void GameSession::ViewerControls(const std::string& orders) {
 
 void GameSession::TimedTick() {  // (a beat of the simulation, timed for the window's log)
   const auto ts = std::chrono::steady_clock::now();
-  { const moho::ui::BeatScope watched(sim_->tick() + 1); sim_->Tick(); }  // (the freeze watch: user/events.h)
+  { simheap::Scope heap(simHeap_); const moho::ui::BeatScope watched(sim_->tick() + 1); sim_->Tick(); }  // (the freeze watch: user/events.h)
   Times().simBeats += std::chrono::duration<double>(std::chrono::steady_clock::now() - ts).count();
   ++Times().beats;
 }
@@ -7089,16 +7475,17 @@ void GameSession::RunFirstBeat() {
   if (!sim_ || sim_->tick() != 0) return;
   if (net_) return;  // (a network game's beat 1 waits for every client's READY, after the game's screen: RunDueBeats)
   // (A replay's first beat is its stream's first: what came before the first Advance, then it.)
-  if (play_ && !play_->AtEnd()) play_->ApplyUntilAdvance(*sim_);
+  if (play_ && !play_->AtEnd()) { simheap::Scope heap(simHeap_); play_->ApplyUntilAdvance(*sim_); }
   ResumeFirstBeat();  // [supcom-fork] (a continued save's: the same, applied as a live game's and recorded)
   if (Fingerprinting()) fp_->Beat(*sim_, 0);  // (beat 0: the state Start left)
-  { const moho::ui::BeatScope watched(sim_->tick() + 1); sim_->Tick(); }  // (the freeze watch: user/events.h)
+  { simheap::Scope heap(simHeap_); const moho::ui::BeatScope watched(sim_->tick() + 1); sim_->Tick(); }  // (the freeze watch: user/events.h)
   NetDigest();
   Record(CommandWriter::AdvanceMessage(1));
   FingerprintBeat();
   NetAfterBeat();
   NoteBeat();
   for (std::string& sync : sim_->TakeSync()) {
+    KeepSync(sync);
     if (onSync) onSync(sync);
     else pendingSync_.push_back(std::move(sync));
   }
@@ -7109,13 +7496,13 @@ void GameSession::StartFirstBeat() {
   if (!beatsOnThread) return RunFirstBeat();
   if (worker_) worker_->Wait();
   if (!sim_ || sim_->tick() != 0 || net_) return;  // (as RunFirstBeat)
-  if (play_ && !play_->AtEnd()) play_->ApplyUntilAdvance(*sim_);  // (as RunFirstBeat)
+  if (play_ && !play_->AtEnd()) { simheap::Scope heap(simHeap_); play_->ApplyUntilAdvance(*sim_); }  // (as RunFirstBeat)
   ResumeFirstBeat();  // [supcom-fork] (as RunFirstBeat)
   if (Fingerprinting()) fp_->Beat(*sim_, 0);
   if (!worker_) worker_ = std::make_unique<BeatWorker>();
   firstBeatToFinish_ = true;
   worker_->Start([this] {
-    { const moho::ui::BeatScope watched(sim_->tick() + 1); sim_->Tick(); }  // (the freeze watch: user/events.h)
+    { simheap::Scope heap(simHeap_); const moho::ui::BeatScope watched(sim_->tick() + 1); sim_->Tick(); }  // (the freeze watch: user/events.h)
     NetDigest();
     NotePictureBeat();
     FingerprintBeat();  // (as StartBeatOnThread)
@@ -7140,6 +7527,7 @@ void GameSession::FinishFirstBeat() {
   NetAfterBeat();
   NoteBeatHere();
   for (std::string& sync : sim_->TakeSync()) {
+    KeepSync(sync);
     if (onSync) onSync(sync);
     else pendingSync_.push_back(std::move(sync));
   }

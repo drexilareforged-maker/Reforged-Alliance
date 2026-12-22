@@ -68,6 +68,7 @@
 enum { GCSpause, GCSpropagate, GCSsweepstring, GCSsweep };
 
 typedef struct GCInc {
+  int sim;                /* replayseek2: this state's memory is in the simulation's block (core/sim_heap.h), and so are the collector's own buffers (a copy of the block holds them) */
   lu_byte state;
   lu_byte currentwhite;
   int sweepstr;           /* the next string bucket to sweep */
@@ -169,10 +170,16 @@ static void reallymark (global_State *g, GCObject *o) {
   }
 }
 
+/* replayseek2: the collector's buffers that outlive a step. A state whose memory is in the simulation's block keeps
+** them there too (lmem.c), so that a save point's copy of the block holds the collector's work as well. */
+extern void *luaM_gcrealloc (int sim, void *p, size_t n);
+extern void *luaM_gccalloc (int sim, size_t n, size_t sz);
+extern void luaM_gcfree (void *p);
+
 static void weakpush (GCInc *inc, GCObject *o) {
   if (inc->nweak == inc->capweak) {
     size_t cap = inc->capweak ? inc->capweak * 2 : 1024;
-    GCObject **v = (GCObject **)realloc(inc->weakv, cap * sizeof(GCObject *));  /* (outside Lua's byte count) */
+    GCObject **v = (GCObject **)luaM_gcrealloc(inc->sim, inc->weakv, cap * sizeof(GCObject *));  /* (outside Lua's byte count) */
     if (v == NULL) { fprintf(stderr, "moho64 gc: out of memory for the weak tables\n"); abort(); }
     inc->weakv = v;
     inc->capweak = cap;
@@ -222,7 +229,7 @@ static WLog *wl_insert (GCInc *inc, Table *t) {
   if (2 * (inc->wln + 1) > inc->wlcap) {  /* grow (load at most 1/2) */
     size_t k, oldcap = inc->wlcap, cap = oldcap ? oldcap * 2 : 256;
     WLog *old = inc->wl;
-    inc->wl = (WLog *)calloc(cap, sizeof(WLog));
+    inc->wl = (WLog *)luaM_gccalloc(inc->sim, cap, sizeof(WLog));
     if (inc->wl == NULL) { fprintf(stderr, "moho64 gc: out of memory for the written slots\n"); abort(); }
     inc->wlcap = cap;
     for (k = 0; k < oldcap; k++)
@@ -230,7 +237,7 @@ static WLog *wl_insert (GCInc *inc, Table *t) {
         for (i = wl_hash(inc, old[k].t); inc->wl[i].t; i = (i + 1) & (cap - 1)) {}
         inc->wl[i] = old[k];
       }
-    free(old);
+    luaM_gcfree(old);
   }
   for (i = wl_hash(inc, t); inc->wl[i].t; i = (i + 1) & (inc->wlcap - 1)) {}
   memset(&inc->wl[i], 0, sizeof(WLog));
@@ -241,7 +248,7 @@ static WLog *wl_insert (GCInc *inc, Table *t) {
 
 static void wl_remove (GCInc *inc, WLog *e) {  /* (linear probing: the backward shift) */
   size_t i = (size_t)(e - inc->wl), j = i, m = inc->wlcap - 1;
-  free(e->idx);
+  luaM_gcfree(e->idx);
   for (;;) {
     size_t k;
     inc->wl[i].t = NULL;
@@ -267,7 +274,7 @@ static void wl_clear (GCInc *inc) {
   for (k = 0; k < inc->wlcap; k++)
     if (inc->wl[k].t) {
       inc->wl[k].t->marked &= cast(lu_byte, ~LOGGED);
-      free(inc->wl[k].idx);
+      luaM_gcfree(inc->wl[k].idx);
       inc->wl[k].t = NULL;
       inc->wlleft++;
     }
@@ -304,7 +311,7 @@ void luaC_inclogslot (lua_State *L, struct Table *t, const TObject *slot) {
     unsigned int cap = e->cap ? e->cap * 2 : 8;
     int *v;
     if (cap > 64 && cap > (unsigned int)(t->sizearray + sizenode(t)) / 4) { e->full = 1; return; }
-    v = (int *)realloc(e->idx, cap * sizeof(int));
+    v = (int *)luaM_gcrealloc(inc->sim, e->idx, cap * sizeof(int));
     if (v == NULL) { e->full = 1; return; }
     e->idx = v;
     e->cap = cap;
@@ -878,12 +885,12 @@ static void wreserve (GCInc *inc, size_t front, size_t back) {  /* room for `fro
     size_t lo;
     GCObject **v;
     while (cap < 2 * (n + front + back) + 64) cap *= 2;
-    v = (GCObject **)malloc(cap * sizeof(GCObject *));
+    v = (GCObject **)luaM_gcrealloc(inc->sim, NULL, cap * sizeof(GCObject *));
     if (v == NULL) wfail();
     lo = (cap - n) / 2;
     if (lo < front) lo = front;
     if (n) memcpy(v + lo, inc->waiting + inc->wlo, n * sizeof(GCObject *));
-    free(inc->waiting);
+    luaM_gcfree(inc->waiting);
     inc->waiting = v;
     inc->wcap = cap;
     inc->wlo = lo;
@@ -895,7 +902,7 @@ static void wreserve (GCInc *inc, size_t front, size_t back) {  /* room for `fro
 static void vpush (GCInc *inc, GCObject *o) {
   if (inc->vn == inc->vcap) {
     size_t cap = inc->vcap ? inc->vcap * 2 : 1024;
-    GCObject **v = (GCObject **)realloc(inc->vlist, cap * sizeof(GCObject *));
+    GCObject **v = (GCObject **)luaM_gcrealloc(inc->sim, inc->vlist, cap * sizeof(GCObject *));
     if (v == NULL) wfail();
     inc->vlist = v;
     inc->vcap = cap;
@@ -971,7 +978,7 @@ static void startcycle (lua_State *L, global_State *g) {
                    ** a LOGGED bit left on a table finds no log: its next traversal scans in full) */
     size_t k;
     for (k = 0; k < inc->wlcap; k++)
-      if (inc->wl[k].t) { free(inc->wl[k].idx); inc->wl[k].t = NULL; inc->wlstale++; }
+      if (inc->wl[k].t) { luaM_gcfree(inc->wl[k].idx); inc->wl[k].t = NULL; inc->wlstale++; }
     inc->wln = 0;
   }
   inc->nweak = 0;
@@ -1082,7 +1089,7 @@ static lu_mem atomic (lua_State *L, global_State *g) {
     if (inc->parfor && inc->nweak >= inc->parmin) {
       size_t n0 = inc->nweak;
       if (inc->capres < n0) {
-        lu_byte *r = (lu_byte *)realloc(inc->wres, inc->capweak);  /* (outside Lua's byte count, as weakv) */
+        lu_byte *r = (lu_byte *)luaM_gcrealloc(inc->sim, inc->wres, inc->capweak);  /* (outside Lua's byte count, as weakv) */
         if (r == NULL) { fprintf(stderr, "moho64 gc: out of memory for the weak tables\n"); abort(); }
         inc->wres = r;
         inc->capres = inc->capweak;
@@ -1298,8 +1305,9 @@ LUA_API int lua_gpg_setgcmode (lua_State *L, int mode) {
   int i;
   if (mode == 0) return g->inc == NULL;
   if (g->inc) return 1;
-  inc = (GCInc *)calloc(1, sizeof(GCInc));
+  inc = (GCInc *)luaM_gccalloc(g->simheap, 1, sizeof(GCInc));
   if (!inc) return 0;
+  inc->sim = g->simheap;
   inc->currentwhite = WHITE0;
   /* pause 300 / hard 600 (were 200 / 400): the game 2 (27817 ticks, M28 variant, fixes on), both at once on a
   ** quiet PC (2026-10-28, pure C++ phases equal to 0.01 s), state identical over 29036 beats: collector cycles by
@@ -1455,12 +1463,12 @@ void luaC_incleave (lua_State *L) {
   vreport(g->inc);
   wl_report(g->inc);
   if (g->inc->wln) wl_clear(g->inc);
-  free(g->inc->wl);
-  free(g->inc->weakv);
-  free(g->inc->wres);
-  free(g->inc->waiting);
-  free(g->inc->vlist);
-  free(g->inc);
+  luaM_gcfree(g->inc->wl);
+  luaM_gcfree(g->inc->weakv);
+  luaM_gcfree(g->inc->wres);
+  luaM_gcfree(g->inc->waiting);
+  luaM_gcfree(g->inc->vlist);
+  luaM_gcfree(g->inc);
   g->inc = NULL;
 }
 
@@ -1470,10 +1478,10 @@ void luaC_incfree (lua_State *L) {
     wl_report(G(L)->inc);
     {  /* (the tables may be freed by now: only the logs) */
       size_t k;
-      for (k = 0; k < G(L)->inc->wlcap; k++) if (G(L)->inc->wl[k].t) free(G(L)->inc->wl[k].idx);
+      for (k = 0; k < G(L)->inc->wlcap; k++) if (G(L)->inc->wl[k].t) luaM_gcfree(G(L)->inc->wl[k].idx);
     }
-    free(G(L)->inc->wl);
-    free(G(L)->inc->weakv); free(G(L)->inc->wres); free(G(L)->inc->waiting); free(G(L)->inc->vlist); free(G(L)->inc);
+    luaM_gcfree(G(L)->inc->wl);
+    luaM_gcfree(G(L)->inc->weakv); luaM_gcfree(G(L)->inc->wres); luaM_gcfree(G(L)->inc->waiting); luaM_gcfree(G(L)->inc->vlist); luaM_gcfree(G(L)->inc);
   }
   G(L)->inc = NULL;
 }

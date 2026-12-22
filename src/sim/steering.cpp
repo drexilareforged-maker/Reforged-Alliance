@@ -1,6 +1,7 @@
 // Land steering between units (engine-ref unit_collision.md): contact pushes, the right of way,
 // predicted collisions and the reactions to them; and the steering's per-tick spline handling
 // (land_motion_blocking.md 2.4).
+#include "core/sim_heap.h"
 #include "sim/steering.h"
 #include "sim/write_trap.h"
 
@@ -604,7 +605,7 @@ void ReadSameCandidates(const void* obj, void* out) {
   const EntityGrid& g = q.sim->entityGrid();
   bool same = g.version(0) == q.version;
   if (!same) {
-    static thread_local std::vector<Entity*> now;
+    static thread_local simheap::Scratch<std::vector<Entity*>> now;
     g.GatherBoxNoMarks(q.x0, q.z0, q.x1, q.z1, 1, &now);
     same = now == q.found;
   }
@@ -647,7 +648,7 @@ void SurfaceSearch(Sim& sim, Unit* u, bool withProps, SurfaceContacts* out, Read
   }
   // (the candidates live in a buffer kept from call to call, one per thread: they are all read before
   // DoCollisionsFor, the only step that can lead to another unit's ProcessSurfaceCollision)
-  static thread_local std::vector<Entity*> cand;
+  static thread_local simheap::Scratch<std::vector<Entity*>> cand;
   cand.clear();
   Vec3 amn, amx;
   // (parallel order's phases, step 4.3: the mark-free gather, the same list in the same order, so the search writes

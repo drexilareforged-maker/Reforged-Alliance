@@ -7075,17 +7075,64 @@ end
 -- Where `probe` can stand at or next to (x, z), coming from (fx, fz): the point itself, else a point 10, 18 or 28 short
 -- of it on the way from (fx, fz). nil when none is reachable. (A structure fills its footprint: its middle is never
 -- reachable on foot, the ground beside it is.) No probe (aircraft): the point itself.
-local function Reach(probe, x, z, fx, fz)
+--
+-- [fix-lag3] (2026-12-22) Unit:CanPathTo is the dearest call the AI makes: a search of up to 400,000 steps, 0.1 to 1.2 s a
+-- call, and Reach asked it up to four times for every target, again at every step of every wave from the same place
+-- (Shards, where no enemy start can be walked to: 16,000 answers in 15 minutes, nearly all for the same few goals, 6 s of
+-- the game and single beats of 0.8 s). What Reach found is now kept: the same kind of unit asking for the same goal (an 8
+-- cell) from the same place (a 24 cell) gets the same answer for 5 minutes (no) or one minute (yes); and an army asks at
+-- most four new questions a beat, all armies together eight: a Reach that finds no room left answers nil at once and keeps
+-- nothing, so the next step asks it again (the questions are spread over the steps). Off with the test global ReforgedFL3Off.
+local FL3 = { noFor = 3000, yesFor = 600, goalCell = 8, fromCell = 24, perArmy = 4, perBeat = 8, most = 4000 }
+local FL3Backs = { 10, 18, 28 }
+local FL3Beat = { tick = -1, n = 0 }
+local function Reach(probe, x, z, fx, fz, st)
     if not probe then return x, z end
-    if probe:CanPathTo(Ground(x, z)) then return x, z end
-    local d = math.max(1, Dist(x, z, fx, fz))
-    for _, back in { 10, 18, 28 } do
-        if back < d then
-            local px, pz = x + (fx - x) / d * back, z + (fz - z) / d * back
-            if probe:CanPathTo(Ground(px, pz)) then return px, pz end
+    local memo, tick, key
+    if st and not rawget(_G, 'ReforgedFL3Off') then
+        tick = GetGameTick()
+        memo = st.reachMemo
+        if not memo then memo = { n = 0 } st.reachMemo = memo end
+        key = probe:GetUnitId() .. ' ' .. math.floor(x / FL3.goalCell) .. ' ' .. math.floor(z / FL3.goalCell) .. ' ' ..
+            math.floor(fx / FL3.fromCell) .. ' ' .. math.floor(fz / FL3.fromCell)
+        local m = memo[key]
+        if m and tick - m.tick < (m.k and FL3.yesFor or FL3.noFor) then
+            if not m.k then return nil end
+            if m.k == 0 then return x, z end
+            local d = math.max(1, Dist(x, z, fx, fz))
+            local back = FL3Backs[m.k]
+            if back < d then return x + (fx - x) / d * back, z + (fz - z) / d * back end
+            -- (nearer than that now: asked again)
+        end
+        if FL3Beat.tick ~= tick then FL3Beat.tick, FL3Beat.n = tick, 0 end
+        if st.reachTick ~= tick then st.reachTick, st.reachN = tick, 0 end
+        if st.reachN >= FL3.perArmy or FL3Beat.n >= FL3.perBeat then return nil end
+        st.reachN, FL3Beat.n = st.reachN + 1, FL3Beat.n + 1
+    end
+    local found
+    if probe:CanPathTo(Ground(x, z)) then
+        found = 0
+    else
+        local d = math.max(1, Dist(x, z, fx, fz))
+        for i = 1, 3 do
+            local back = FL3Backs[i]
+            if back < d then
+                if memo then st.reachN, FL3Beat.n = st.reachN + 1, FL3Beat.n + 1 end
+                local px, pz = x + (fx - x) / d * back, z + (fz - z) / d * back
+                if probe:CanPathTo(Ground(px, pz)) then found = i break end
+            end
         end
     end
-    return nil
+    if memo then
+        if memo.n >= FL3.most then memo = { n = 0 } st.reachMemo = memo end
+        memo[key] = { tick = tick, k = found }
+        memo.n = memo.n + 1
+    end
+    if not found then return nil end
+    if found == 0 then return x, z end
+    local d = math.max(1, Dist(x, z, fx, fz))
+    local back = FL3Backs[found]
+    return x + (fx - x) / d * back, z + (fz - z) / d * back
 end
 
 -- the nearest enemy thing of a kind to (x, z) that `probe` can reach (probe: a land unit, or nil for the air)
@@ -7103,7 +7150,7 @@ local function Target(st, cat, x, z, probe)
         return a.id < b.id
     end)
     for i = 1, math.min(5, Count(list)) do
-        local rx, rz = Reach(probe, list[i].x, list[i].z, x, z)
+        local rx, rz = Reach(probe, list[i].x, list[i].z, x, z, st)
         if rx then return rx, rz end
     end
     return nil
@@ -7168,13 +7215,19 @@ local function NextTarget(st, x, z, probe)
     if tx then return tx, tz end
     tx, tz = Target(st, st.cats.enemyGround, x, z, probe)
     if tx then return tx, tz end
-    -- nothing known: an enemy's start
-    local best, bestD
-    for _, e in st.enemies do
-        local d = Dist(x, z, e.x, e.z)
-        if (not bestD or d < bestD) and Reach(probe, e.x, e.z, x, z) then best, bestD = e, d end
+    -- nothing known: the nearest enemy start that can be reached ([fix-lag3] the starts nearest first, asked until one
+    -- answers: the same start as asking them all (the first of equals), without the questions of the farther ones and the
+    -- second question of the chosen one)
+    local starts = {}
+    for k, e in st.enemies do table.insert(starts, { e = e, d = Dist(x, z, e.x, e.z), k = k }) end
+    table.sort(starts, function(a, b)
+        if a.d ~= b.d then return a.d < b.d end
+        return a.k < b.k
+    end)
+    for _, s in starts do
+        local rx, rz = Reach(probe, s.e.x, s.e.z, x, z, st)
+        if rx then return rx, rz end
     end
-    if best then return Reach(probe, best.x, best.z, x, z) end
     return nil
 end
 
@@ -7209,7 +7262,7 @@ local function BestTarget(st, cat, x, z, probe, ours, air)
     end)
     for i = 1, math.min(4, Count(scored)) do
         local c = scored[i]
-        local rx, rz = Reach(probe, c.x, c.z, x, z)
+        local rx, rz = Reach(probe, c.x, c.z, x, z, st)
         -- [r17-2a] (the unit chosen, 4th: r17Raid keeps it while it stands)
         if rx then return rx, rz, c.def, c.u end
     end
@@ -7335,7 +7388,7 @@ local function EnemyArmy(st, x, z, probe)
         if not Gone(c) and EntityCategoryContains(categories.COMMAND, c) then
             local cx, cz = PosOf(c)
             local d = Dist(x, z, cx, cz)
-            if (not bestD or d < bestD) and Reach(probe, cx, cz, x, z) then best, bestD = c, d end
+            if (not bestD or d < bestD) and Reach(probe, cx, cz, x, z, st) then best, bestD = c, d end
         end
     end
     return Strength(known), best
@@ -7431,7 +7484,7 @@ local function Waves(st, cat, poolName, groupsName, waveName, isAir)
             if killing then
                 local kx, kz = PosOf(killing)
                 if (not g.tx) or Dist(kx, kz, g.tx, g.tz) > 25 or idle * 2 >= n then
-                    tx, tz = Reach(g.units[1], kx, kz, x, z)
+                    tx, tz = Reach(g.units[1], kx, kz, x, z, st)
                 end
             elseif (not g.tx) or idle * 2 >= n then
                 -- (bombers of the smart levels raid the least defended economy)
@@ -7804,7 +7857,7 @@ local function Raiders(st)
                     end)
                     local best
                     for _, c in cand do
-                        local rx, rz = Reach(g.units[1], pts[c.i].x, pts[c.i].z, x, z)
+                        local rx, rz = Reach(g.units[1], pts[c.i].x, pts[c.i].z, x, z, st)
                         if rx then best, tx, tz = c.i, rx, rz break end
                     end
                     if best then

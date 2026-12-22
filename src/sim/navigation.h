@@ -133,8 +133,17 @@ class PathGrid {
   // side cells), so no search reaches a goal in another component than its start's and the start's four neighbours'.
   // Structures do not count (they only take cells away). Made at the first call; made again after
   // ApplyTerrainChanges turned a cell's caps to or from 0.
+  // [fl3] (2026-12-22) A change that turns a cell's caps from 0 no longer drops the numbers (on an 80 km map the next
+  // call made them again, a flood fill of 16.7 million cells, 145 ms, about 25 times in a 15-minute game with eight armies
+  // building): the cell takes its neighbours' number and the numbers of the neighbours that differ are joined (a union-
+  // find over the numbers; Component answers the root). A cell that turns to 0 loses its number (-1) when its going
+  // cannot split its component (its sides that are still in the set are joined through the ring of its eight
+  // neighbours); a change with a cell that could split one drops the numbers, as every change did before. So the
+  // numbers always are the components of the cells with caps, as a flood fill makes them (only their values differ).
+  // MOHO64_COMP_CHECK=1: every update is checked against a flood fill.
   int32_t Component(int x, int z) const;
   inline static uint64_t componentBuilds = 0, componentDrops = 0;  // [r17-perf] (all grids: made, dropped by a change)
+  inline static uint64_t componentJoins = 0, componentLoses = 0, componentChecks = 0, componentFails = 0;  // [fl3] (cells given a number, cells that left, checks made, failed)
   // [pr03] (players' report PR-03, 2026-12-12) the 4-connected regions of the cells that can be stood on now
   // (Passable: terrain AND structures), for Navigation::CanReach's answer without its search. PassStamp changes
   // whenever a cell's Passable may have changed (Block, a terrain change taken); the regions hold while it stays.
@@ -183,6 +192,14 @@ class PathGrid {
   mutable std::vector<uint8_t> cells_;
   mutable std::vector<int32_t> comp_;  // [r17-perf] Component's numbers (valid while compValid_)
   mutable bool compValid_ = false;
+  mutable std::vector<int32_t> compParent_, compSize_;  // [fl3] the numbers joined (a number's parent; the cells under a root)
+  int32_t CompFind(int32_t a) const {
+    while (compParent_[static_cast<size_t>(a)] != a) a = compParent_[static_cast<size_t>(a)];
+    return a;
+  }
+  bool CompLose(int x, int z) const;                         // [fl3] a cell that has no caps now: false if it could split
+  void CompGain(int x, int z) const;                          // [fl3] a cell that has caps now: its number
+  void CompCheck(const char* why) const;                      // [fl3] MOHO64_COMP_CHECK
   mutable uint64_t passStamp_ = 1, regionStamp_ = 0;  // [pr03] (PassStamp, RegionsValid)
   mutable std::vector<int32_t> region_;               // [pr03] Region's numbers
   mutable std::vector<int64_t> regionSize_;           // [pr03] cells per region

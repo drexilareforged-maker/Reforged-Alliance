@@ -99,6 +99,9 @@ class WorkerPool {
 
   // The worker slots a task's index runs over (1 without workers): callers size their per-worker scratch by it.
   int Threads() const { return threads_; }
+  // replayseek2: the pool's own memory is never in the simulation's block (core/sim_heap.h: its threads' wake-up words
+  // must not be put back by a restore); its tasks' allocations go there when the sim's do.
+  void SetSimHeap(bool on) { simHeap_ = on; }
   ParCheck Check() const { return check_; }
   // The parallel view's numbers (MOHO64_PROFILE); shared, so that a profiler may outlive the pool.
   const std::shared_ptr<ParallelStats>& Stats() const { return parallel_; }
@@ -135,6 +138,7 @@ class WorkerPool {
   void RunChecked(const char* stage, size_t count, Fn fn, void* ctx);
 
   int threads_ = 1;
+  bool simHeap_ = false;
   ParCheck check_;
   std::vector<std::thread> workers_;
   struct alignas(64) Seat {  // a worker's own wake-up

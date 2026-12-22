@@ -2,6 +2,7 @@
 #include "core/workers.h"
 
 #include "core/placement.h"
+#include "core/sim_heap.h"
 
 #include <algorithm>
 #include <chrono>
@@ -37,8 +38,16 @@ thread_local int t_threads = 0;  // ThreadsOverride (0: none)
 // A ParallelFor task runs on this thread (lua_gpg_in_task, lstate.h): every Lua API entry tests it inline.
 struct TaskScope {
   int was;
-  TaskScope() : was(lua_gpg_in_task) { lua_gpg_in_task = 1; }
-  ~TaskScope() { lua_gpg_in_task = was; }
+  bool wasHeap;
+  explicit TaskScope(bool simHeap) : was(lua_gpg_in_task), wasHeap(simheap::tl_on) {
+    lua_gpg_in_task = 1;
+    simheap::tl_on = simHeap;  // (replayseek2: a task's memory is the sim's, whichever thread runs it)
+    if (simHeap && !simheap::tl_simThread) simheap::NoteSimThread();
+  }
+  ~TaskScope() {
+    lua_gpg_in_task = was;
+    simheap::tl_on = wasHeap;
+  }
 };
 
 uint64_t SplitMix(uint64_t& s) {
@@ -224,7 +233,7 @@ void WorkerPool::WorkerMain(int index) {
 
 void WorkerPool::RunChunks(int worker, bool timed) {
   SimFpScope fp;  // (every task in the sim's floating-point state, core/fpenv.h)
-  TaskScope task;
+  TaskScope task(simHeap_);
   struct Place {  // the job's stage is this thread's place for a crash's lines (core/crash.h) while it runs chunks
     const char* prev = g_crashPlace.stage;
     explicit Place(const char* s) { g_crashPlace.stage = s; }
@@ -262,7 +271,7 @@ void WorkerPool::RunChecked(const char*, size_t count, Fn fn, void* ctx) {
     for (size_t i = count; i > 1; --i) std::swap(order_[i - 1], order_[static_cast<size_t>(SplitMix(s) % i)]);
   }
   SimFpScope fp;
-  TaskScope task;
+  TaskScope task(simHeap_);
   MOHO_ZONE("parallel stage (order check)");
   for (size_t k = 0; k < count; ++k) fn(ctx, order_[k], order_[k] + 1, static_cast<int>(k % static_cast<size_t>(threads_)));
 }
@@ -297,7 +306,7 @@ void WorkerPool::Run(const char* stage, size_t count, size_t grain, Fn fn, void*
   }
   if (threads_ == 1 || count <= grain) {  // (one chunk, or no workers: on the calling thread, as the serial code)
     {
-      TaskScope task;
+      TaskScope task(simHeap_);
 #if defined(TRACY_ENABLE)
       const TracyCZoneCtx zone = ___tracy_emit_zone_begin(chunkZone, traced);
       struct End {

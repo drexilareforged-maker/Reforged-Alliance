@@ -1,5 +1,7 @@
 #include "core/log.h"
 
+#include "core/sim_heap.h"
+
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
@@ -154,6 +156,7 @@ void WriteLines(LogLevel level, std::string_view message);  // (the caller holds
 }
 
 void LogWrite(LogLevel level, std::string_view message) {
+  simheap::Scope notInTheBlock(false);  // (replayseek2: the log's own memory is the host's, whichever thread writes: core/sim_heap.h)
   WriteLock lock;
   // (the count's map only under the lock; a crashing thread without it writes its line and counts nothing)
   if (lock.locked && g_tally && (level == LogLevel::Warning || level == LogLevel::Error)) TallyMessage(message);
@@ -162,6 +165,7 @@ void LogWrite(LogLevel level, std::string_view message) {
 
 void LogTripwire(std::string_view message, int times) {
   if (times <= 0) return;
+  simheap::Scope notInTheBlock(false);  // (the set of the lines seen lives for the run: not in a replay's block)
   WriteLock lock;
   if (!lock.locked) {  // (a crashing thread without the lock: the line, no count, the set untouched)
     WriteLines(LogLevel::Warning, message);

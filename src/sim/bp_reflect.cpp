@@ -6,6 +6,7 @@
 // some fields are derived (icon name, ordinals, ...). Scripts rely on it - e.g. unit.lua reads
 // bp.Defense.Shield.ShieldSize for every unit because "registration always creates a dummy
 // Shield entry". The defaults come from the oracle probe (tools/gen_bp_defaults.py).
+#include "core/sim_heap.h"
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -160,6 +161,7 @@ void ApplyPath(lua_State* L, int t, const std::vector<std::string>& seg, size_t 
 
 const std::vector<std::vector<std::string>>& SplitPaths() {
   static const std::vector<std::vector<std::string>> v = [] {  // (built once, by the first caller of any thread)
+    simheap::Scope off(false);  // (not in a replay sim's block)
     std::vector<std::vector<std::string>> r;
     for (const auto& d : kDefaults) {
       std::vector<std::string> seg;

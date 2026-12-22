@@ -1,3 +1,4 @@
+#include "core/sim_heap.h"
 #include <cstdlib>
 #include "sim/script_object.h"
 
@@ -71,6 +72,7 @@ const BindingName kBindings[] = {
 const ClassInfo* FindClass(const char* cpp) {
   // (the first of kClasses with that name, as the walk of the list found it; made once, read only after)
   static const std::unordered_map<std::string_view, const ClassInfo*> byName = [] {
+    simheap::Scope off(false);  // (made once: not in a replay sim's block)
     std::unordered_map<std::string_view, const ClassInfo*> m;
     for (const auto& c : kClasses) m.emplace(c.cpp, &c);
     return m;
@@ -91,6 +93,7 @@ std::mutex& StubMutex() {
 int l_Stub(lua_State* L) {
   const char* name = lua_tostring(L, lua_upvalueindex(1));
   std::lock_guard<std::mutex> g(StubMutex());
+  simheap::Scope off(false);  // (the process's list: not in a replay sim's block)
   int& n = StubCounts()[name];
   if (n++ == 0) Logf(LogLevel::Debug, "moho64: stub %s", name);
   return 0;

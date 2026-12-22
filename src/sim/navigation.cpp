@@ -250,6 +250,26 @@ void PathGrid::TerrainChanged(int vx0, int vz0, int vx1, int vz1) {
   if (pending_.size() > 16) ApplyTerrainChanges();  // (many separate places: take them now)
 }
 
+namespace {
+// [fl3] MOHO64_PROFILE: what became of the component numbers, at the end of the run
+struct CompReport {
+  ~CompReport() {
+    if (std::getenv("MOHO64_PROFILE"))
+      std::fprintf(stderr, "path grid components: made %llu (full flood fills), dropped by a change %llu, cells numbered by a change %llu, cells that left %llu; checks %llu, failed %llu\n",
+                   static_cast<unsigned long long>(PathGrid::componentBuilds), static_cast<unsigned long long>(PathGrid::componentDrops),
+                   static_cast<unsigned long long>(PathGrid::componentJoins), static_cast<unsigned long long>(PathGrid::componentLoses),
+                   static_cast<unsigned long long>(PathGrid::componentChecks), static_cast<unsigned long long>(PathGrid::componentFails));
+  }
+} g_compReport;
+inline bool CompCheckOn() {  // [fl3]
+  static const bool v = [] {
+    const char* e = std::getenv("MOHO64_COMP_CHECK");
+    return e && *e == '1';
+  }();
+  return v;
+}
+}  // namespace
+
 void PathGrid::ApplyTerrainChanges() const {
   if (!pendingAny_) return;
   // (a grid read first inside a parallel task would take its pending changes there, on several threads at once: the
@@ -271,10 +291,31 @@ void PathGrid::ApplyTerrainChanges() const {
     }
     MobileCheckCapsRect(*map_, fp_, blocking_, r.x0, r.z0, r.x1, r.z1, cells_.data(), s);
     if (watch) {
+      // [fl3] the numbers kept up to date cell by cell (navigation.h): first the cells that turn to 0, each only when its
+      // going cannot split its component (CompLose), then the cells that turn from 0. A cell that could split one drops
+      // the numbers, as every change did before.
+      bool changed = false;
       size_t k = 0;
-      for (int z = r.z0; z <= r.z1; ++z)
-        for (int x = r.x0; x <= r.x1; ++x)
-          if ((cells_[static_cast<size_t>(z) * w_ + x] != 0) != (had[k++] != 0) && compValid_) compValid_ = false, ++componentDrops;
+      for (int z = r.z0; z <= r.z1 && compValid_; ++z)
+        for (int x = r.x0; x <= r.x1; ++x, ++k)
+          if (had[k] && cells_[static_cast<size_t>(z) * w_ + x] == 0) {
+            changed = true;
+            if (!CompLose(x, z)) {
+              compValid_ = false;
+              ++componentDrops;
+              break;
+            }
+          }
+      if (compValid_) {
+        k = 0;
+        for (int z = r.z0; z <= r.z1; ++z)
+          for (int x = r.x0; x <= r.x1; ++x, ++k)
+            if (!had[k] && cells_[static_cast<size_t>(z) * w_ + x] != 0) {
+              changed = true;
+              CompGain(x, z);
+            }
+        if (changed && CompCheckOn()) CompCheck("terrain change");
+      }
     }
     if (GridCheck()) {
       ++g_check.rects;
@@ -372,6 +413,121 @@ uint8_t Navigation::CellCaps(const NamedFootprint& fp, int x, int z, bool caller
   return MobileCheckCaps(*map_, fp, blocking_.data(), x, z);
 }
 
+// [fl3] a cell that has no caps now (it had): false when its going could split its component, true (its number taken
+// away) when it cannot. It cannot when the cells of the four sides that are still in the set lie in one run of the ring of
+// its eight neighbours that are in the set: they stay joined through the ring. (The set is the cells with a number: the
+// cells this update has dealt with so far.)
+bool PathGrid::CompLose(int x, int z) const {
+  static const int RX[8] = {1, 1, 0, -1, -1, -1, 0, 1}, RZ[8] = {0, 1, 1, 1, 0, -1, -1, -1};  // (E NE N NW W SW S SE)
+  bool in[8];
+  for (int k = 0; k < 8; ++k) {
+    const int nx = x + RX[k], nz = z + RZ[k];
+    in[k] = nx >= 0 && nz >= 0 && nx < w_ && nz < h_ && comp_[static_cast<size_t>(nz) * w_ + nx] >= 0;
+  }
+  int run[8];  // the run (of consecutive cells of the ring, round the corner) each is in
+  int runs = 0;
+  for (int k = 0; k < 8; ++k) run[k] = -1;
+  for (int k = 0; k < 8; ++k) {
+    if (!in[k] || run[k] >= 0) continue;
+    int a = k;
+    while (in[(a + 7) & 7] && (a + 7) % 8 != k) a = (a + 7) & 7;  // (back to the run's start)
+    for (int j = a; in[j] && run[j] < 0; j = (j + 1) & 7) run[j] = runs;
+    ++runs;
+  }
+  int side = -1;
+  for (int k = 0; k < 8; k += 2) {  // the four sides
+    if (!in[k]) continue;
+    if (side >= 0 && run[k] != side) {
+      if (CompCheckOn()) {
+        char r[9];
+        for (int j = 0; j < 8; ++j) r[j] = in[j] ? '#' : '.';
+        r[8] = 0;
+        std::fprintf(stderr, "moho64: comp numbers dropped by a cell at (%d, %d), ring E NE N NW W SW S SE %s\n", x, z, r);
+      }
+      return false;
+    }
+    side = run[k];
+  }
+  comp_[static_cast<size_t>(z) * w_ + x] = -1;
+  ++componentLoses;
+  return true;
+}
+
+// [fl3] a cell that has caps now (it had none): the number of a neighbour's component, the neighbours' numbers joined,
+// or a new one (navigation.h).
+void PathGrid::CompGain(int x, int z) const {
+  int32_t root = -1;
+  const int NX[4] = {x + 1, x - 1, x, x}, NZ[4] = {z, z, z + 1, z - 1};
+  for (int k = 0; k < 4; ++k) {
+    if (NX[k] < 0 || NZ[k] < 0 || NX[k] >= w_ || NZ[k] >= h_) continue;
+    const int32_t c = comp_[static_cast<size_t>(NZ[k]) * w_ + NX[k]];
+    if (c < 0) continue;
+    int32_t r = CompFind(c);
+    if (root < 0) {
+      root = r;
+    } else if (r != root) {  // (the smaller under the larger)
+      if (compSize_[static_cast<size_t>(r)] > compSize_[static_cast<size_t>(root)]) std::swap(r, root);
+      compParent_[static_cast<size_t>(r)] = root;
+      compSize_[static_cast<size_t>(root)] += compSize_[static_cast<size_t>(r)];
+    }
+  }
+  if (root < 0) {
+    root = static_cast<int32_t>(compParent_.size());
+    compParent_.push_back(root);
+    compSize_.push_back(0);
+  }
+  ++compSize_[static_cast<size_t>(root)];
+  comp_[static_cast<size_t>(z) * w_ + x] = root;
+  ++componentJoins;
+}
+
+// [fl3] MOHO64_COMP_CHECK=1: the numbers against a flood fill of the cells with caps: every cell with caps has a number,
+// a cell without has none, the cells of one component of the flood fill all have the same root, and two components of it
+// never have the same one (the numbers are the flood fill's components).
+void PathGrid::CompCheck(const char* why) const {
+  const size_t n = static_cast<size_t>(w_) * h_;
+  ++componentChecks;
+  std::vector<int32_t> full(n, -1);
+  std::vector<int32_t> stack, rootOf;  // rootOf[full number] = the root all its cells have
+  std::vector<int32_t> fullOfRoot(compParent_.size(), -1);
+  int32_t next = 0;
+  uint64_t bad = 0;
+  for (size_t i = 0; i < n; ++i) {
+    if ((cells_[i] != 0) != (comp_[i] >= 0)) ++bad;
+    if (!cells_[i] || full[i] >= 0) continue;
+    full[i] = next;
+    rootOf.push_back(comp_[i] >= 0 ? CompFind(comp_[i]) : -2);
+    if (comp_[i] >= 0) {
+      int32_t& f = fullOfRoot[static_cast<size_t>(rootOf.back())];
+      if (f >= 0) ++bad;  // (two components with one root)
+      f = next;
+    }
+    stack.push_back(static_cast<int32_t>(i));
+    while (!stack.empty()) {
+      const int32_t c = stack.back();
+      stack.pop_back();
+      const int cx = c % w_, cz = c / w_;
+      auto visit = [&](int nx, int nz) {
+        if (nx < 0 || nz < 0 || nx >= w_ || nz >= h_) return;
+        const size_t j = static_cast<size_t>(nz) * w_ + nx;
+        if (!cells_[j] || full[j] >= 0) return;
+        full[j] = next;
+        if (comp_[j] < 0 || CompFind(comp_[j]) != rootOf[static_cast<size_t>(next)]) ++bad;
+        stack.push_back(static_cast<int32_t>(j));
+      };
+      visit(cx + 1, cz);
+      visit(cx - 1, cz);
+      visit(cx, cz + 1);
+      visit(cx, cz - 1);
+    }
+    ++next;
+  }
+  if (bad) {
+    ++componentFails;
+    std::fprintf(stderr, "moho64: COMP CHECK FAILED (%s): %llu cells\n", why, static_cast<unsigned long long>(bad));
+  }
+}
+
 // [r17-perf] Round 17 fix 1: the components of the cells with caps, 4-connected (navigation.h).
 int32_t PathGrid::Component(int x, int z) const {
   if (x < 0 || z < 0 || x >= w_ || z >= h_) return -1;
@@ -379,11 +535,14 @@ int32_t PathGrid::Component(int x, int z) const {
   if (!compValid_) {
     const size_t n = static_cast<size_t>(w_) * h_;
     comp_.assign(n, -1);
+    compParent_.clear();  // [fl3]
+    compSize_.clear();
     std::vector<int32_t> stack;
     int32_t next = 0;
     for (size_t i = 0; i < n; ++i) {
       if (!cells_[i] || comp_[i] >= 0) continue;
       comp_[i] = next;
+      int32_t cells = 1;
       stack.push_back(static_cast<int32_t>(i));
       while (!stack.empty()) {
         const int32_t c = stack.back();
@@ -394,6 +553,7 @@ int32_t PathGrid::Component(int x, int z) const {
           const size_t j = static_cast<size_t>(nz) * w_ + nx;
           if (cells_[j] && comp_[j] < 0) {
             comp_[j] = next;
+            ++cells;
             stack.push_back(static_cast<int32_t>(j));
           }
         };
@@ -402,12 +562,15 @@ int32_t PathGrid::Component(int x, int z) const {
         visit(cx, cz + 1);
         visit(cx, cz - 1);
       }
+      compParent_.push_back(next);  // [fl3]
+      compSize_.push_back(cells);
       ++next;
     }
     compValid_ = true;
     ++componentBuilds;
   }
-  return comp_[static_cast<size_t>(z) * w_ + x];
+  const int32_t c = comp_[static_cast<size_t>(z) * w_ + x];
+  return c < 0 ? -1 : CompFind(c);  // [fl3] (the root: numbers of cells joined since are one)
 }
 
 // [pr03] the 4-connected regions of the Passable cells (navigation.h).
@@ -790,6 +953,26 @@ inline int ReachCapValue() {
   }();
   return v;
 }
+// [fl2] MOHO64_CANPATH_CERT=off: ReachCert is not asked; =ab: asked and checked against the search; else (the default) asked
+inline int CertModeValue() {
+  static const int v = [] {
+    const char* e = std::getenv("MOHO64_CANPATH_CERT");
+    return !e ? 0 : std::strcmp(e, "off") == 0 ? 1 : std::strcmp(e, "ab") == 0 ? 2 : 0;
+  }();
+  return v;
+}
+// [fl3] The start's distances (one build, 0.7 s on an 80 km map, a stall in one beat) only ever answered what the search
+// would answer too; with ReachCert asking first they answered 2 of 16,000 questions in a 15-minute Shards game. They are
+// made only when the certificate is off (MOHO64_CANPATH_CERT=off), or with MOHO64_CANPATH_FIELD=1. Not made, ReachKnown
+// says -1 (not known) for the cases that would have needed them, as it does while they are not made yet: the answer is the
+// search's, as before.
+inline bool FieldWanted() {
+  static const bool v = [] {
+    const char* e = std::getenv("MOHO64_CANPATH_FIELD");
+    return CertModeValue() == 1 || (e && *e == '1');
+  }();
+  return v;
+}
 constexpr int kFieldBlock = 16;  // the start's distances summed per block of 16 x 16 cells
 // The octile distance with a diagonal factor below the search's 0.41421356f: never more than its heuristic.
 inline double OctileLow(double dx, double dz) { return dx >= dz ? dx + dz * 0.4142 : dz + dx * 0.4142; }
@@ -854,6 +1037,7 @@ int Navigation::ReachKnown(const PathGrid* g, int sx, int sz, int gx, int gz) {
     return 1;  // (it expands at most cells - 1 others than the goal)
   }
   // many cells: the start's distances
+  if (!FieldWanted()) return -1;  // [fl3]
   if (!field_) field_ = std::make_unique<ReachField>();
   ReachField& F = *field_;
   const int64_t s = static_cast<int64_t>(sz) * W + sx;
@@ -1216,10 +1400,7 @@ bool Navigation::CanReach(const NamedFootprint& fp, const Vec3& from, const Vec3
   ReachScratch& r = InParallelTask() ? local : *reach_;
   // [fl2] the answer from ReachCert where it is certain (MOHO64_CANPATH_CERT=off: never; =ab: also the search, every
   // difference logged and counted). Only where ReachKnown's conditions hold (no escape cells, not in a parallel task).
-  static const int certMode = [] {
-    const char* v = std::getenv("MOHO64_CANPATH_CERT");
-    return !v ? 0 : std::strcmp(v, "off") == 0 ? 1 : std::strcmp(v, "ab") == 0 ? 2 : 0;
-  }();
+  const int certMode = CertModeValue();  // [fl3] (the same switch, read once by CertModeValue)
   int cert = -1;
   if (fast && known < 0 && certMode != 1) {
     const double c0 = prof::NowMs();

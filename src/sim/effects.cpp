@@ -17,6 +17,7 @@
 #include <unordered_map>
 
 #include "core/log.h"
+#include "core/sim_heap.h"
 #include "core/trace.h"
 #include "sim/blueprints.h"
 #include "sim/combat.h"
@@ -737,8 +738,7 @@ std::vector<ShakeEvent>& Shakes(const Sim& sim) { return ES(sim).shakes; }
 }  // namespace
 
 void ShakeEvents(const Sim& sim, std::vector<ShakeEvent>* out) {
-  out->clear();
-  out->swap(Shakes(sim));
+  simheap::HandOut(Shakes(sim), out);
 }
 
 void SoundEvents(const Sim& sim, std::vector<SoundEvent>* out) {
@@ -756,8 +756,7 @@ void SoundEvents(const Sim& sim, std::vector<SoundEvent>* out) {
     }
   }
   s.loops.resize(keep);
-  out->clear();
-  out->swap(s.events);
+  simheap::HandOut(s.events, out);
 }
 
 // Replace the plain stubs of effect/manipulator classes by chaining stubs, and register the
@@ -983,8 +982,7 @@ void EffectEvents(const Sim& sim, std::vector<EffectEvent>* out) {
   }
   // (an effect that ends, with its entity or by its lifetime, is listed as Destroy when the sim deletes it:
   // EffectsEndOfBeat)
-  out->clear();
-  out->swap(fx.events);
+  simheap::HandOut(fx.events, out);
   fx.where.clear();
   fx.where2.clear();
 }
