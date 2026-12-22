@@ -1191,10 +1191,11 @@ function SetArmyPoolBuff(aiBrain, AIMult)
     buffAffects = buffDef.Affects
     
 	buffAffects.VisionRadius.Mult = AIMult
-    buffAffects.WaterVisionRadius.Mult = AIMult
-	buffAffects.RadarRadius.Mult = AIMult
-	buffAffects.OmniRadius.Mult = AIMult
-	buffAffects.SonarRadius.Mult = AIMult
+    -- [loudonline] the per-army buff holds only the effects buff.lua's BuffBlueprint_ keeps: the others are skipped
+    if buffAffects.WaterVisionRadius then buffAffects.WaterVisionRadius.Mult = AIMult end
+	if buffAffects.RadarRadius then buffAffects.RadarRadius.Mult = AIMult end
+	if buffAffects.OmniRadius then buffAffects.OmniRadius.Mult = AIMult end
+	if buffAffects.SonarRadius then buffAffects.SonarRadius.Mult = AIMult end
     
     -- Modify CheatALL buff
     buffDef = Buffs[nameALL]
@@ -1207,8 +1208,9 @@ function SetArmyPoolBuff(aiBrain, AIMult)
 	buffAffects.MaxHealth.Mult = modifier
     buffAffects.MaxHealth.DoNoFill = false   -- prevents health from being added upon creation
 	buffAffects.RegenPercent.Mult = modifier
-	buffAffects.ShieldRegeneration.Mult = modifier
-	buffAffects.ShieldHealth.Mult = modifier
+	-- [loudonline] (as above: an effect the buff has not got is skipped)
+	if buffAffects.ShieldRegeneration then buffAffects.ShieldRegeneration.Mult = modifier end
+	if buffAffects.ShieldHealth then buffAffects.ShieldHealth.Mult = modifier end
 
     -- loop thru all the units for this AI --
     if aiBrain.BrainType == 'AI' then

@@ -122,12 +122,12 @@ do
     if ru then
         Tooltips['aitype_loud'] = {
             title = 'ИИ: LOUD',
-            description = 'ИИ проекта LOUD для Reforged: строит несколько баз, ведёт сильную экономику и атакует волнами. Силу и приспособление ИИ задают настройки игры «Сила ИИ LOUD» и «Подстройка ИИ LOUD». Работает только в играх Reforged и на картах с маркерами путей; на других картах играет ИИ Reforged. Опция «Без раша» игры работает и для него. LOUD AI by Sprouto and the LOUD team.',
+            description = 'ИИ проекта LOUD для Reforged: строит несколько баз, ведёт сильную экономику и атакует волнами. Силу и приспособление ИИ задают настройки игры «Сила ИИ LOUD» и «Подстройка ИИ LOUD». Работает только в играх Reforged, на любой карте: если на карте нет маркеров путей, игра создаёт их при запуске (файл карты не меняется). Если старт ближе 20 единиц к краю карты, этот слот займёт ИИ Reforged. Опция «Без раша» игры работает и для него. LOUD AI by Sprouto and the LOUD team.',
         }
     else
         Tooltips['aitype_loud'] = {
             title = 'AI: LOUD',
-            description = 'The LOUD project\'s AI, for Reforged: it builds several bases, keeps a strong economy and attacks in waves. Its strength and how it adapts are the game options "LOUD AI Strength" and "LOUD AI Adaptive". Reforged games only, and only on maps with path markers; on other maps the Reforged AI plays instead. The game\'s No Rush option works for it as well. LOUD AI by Sprouto and the LOUD team.',
+            description = 'The LOUD project\'s AI, for Reforged: it builds several bases, keeps a strong economy and attacks in waves. Its strength and how it adapts are the game options "LOUD AI Strength" and "LOUD AI Adaptive". Reforged games only, on any map: where a map has no AI path markers the game makes them when it starts (the map file is not changed). A start less than 20 units from the map\'s edge gets the Reforged AI instead. The game\'s No Rush option works for it as well. LOUD AI by Sprouto and the LOUD team.',
         }
     end
     Tooltips['Lobby_Loud_Mult'] = { title = ru and 'Сила ИИ LOUD' or 'LOUD AI Strength', description = ru and 'Во сколько раз ИИ LOUD быстрее строит и добывает. Выше 1 — это уже читерство ИИ. LOUD AI by Sprouto and the LOUD team.' or 'How much faster the LOUD AI builds and gathers. Above 1 the AI cheats. LOUD AI by Sprouto and the LOUD team.' }

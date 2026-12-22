@@ -54,9 +54,10 @@ do
                 return GameOnCreateAI(self, planName)
             end
             local supported = false
+            -- (the one decision, /moho64ui/loud/canplay.lua: the map's path markers (made when it has none) and the start's distance
+            -- from the map's edge; the same answer on every PC)
             local ok, why = pcall(function()
-                local audit = import('/moho64ui/loud/audit.lua')
-                supported = audit.MapSupported() and audit.StartSupported(self)
+                supported = import('/moho64ui/loud/canplay.lua').CanPlay(self)
             end)
             if not ok then WARN("SupCom 64: the LOUD AI could not check the map's markers: " .. tostring(why)) end
             if supported then

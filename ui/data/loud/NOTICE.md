@@ -19,7 +19,10 @@ and its cheat buffs, have names of their own (`Loud...`) so that they cannot col
 "*AI DEBUG" messages go through one switch (the game option `LOUDDebug`); the two "adaptive bonus" functions are our own
 (`adaptive.lua`); the few helpers LOUD took from Sorian's AI are written anew (`ai/sorianutilities.lua`); LOUD's
 unit hooks are in `unithooks.lua`; a pick of a rally point past the end of a short list is kept inside the list (one
-line in `loudutilities.lua`). The folder is made by scripts from LOUD's own source plus our files.
+line in `loudutilities.lua`); the adaptive bonus skips the buff effects this game has not got (a few lines in
+`ai/aiutilities.lua`). `markers.lua` and `canplay.lua` are ours (MIT): they make path markers for maps that lack them
+(through the engine's generator) and decide whether this AI or the Reforged AI plays an army. The folder is made by scripts
+from LOUD's own source plus our files.
 
 **The original game.** No file of the original game is in this folder. LOUD's scripts began from the original game's
 skirmish AI scripts and were rewritten; we measured the lines that equal the original's and shipped only files with a low

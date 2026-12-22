@@ -156,7 +156,7 @@ LoudBaseBuilderTemplate {
         local startX, startZ = aiBrain:GetArmyStartPos()
 
         -- too close to the edge of the map for large footprint
-        if (startX < 45 or startX > (mapSizeX - 45)) or (startZ < 45 or startZ > (mapSizeZ - 45)) then
+        if (startX < 20 or startX > (mapSizeX - 20)) or (startZ < 20 or startZ > (mapSizeZ - 20)) then
         
             LoudDebug("*AI DEBUG "..aiBrain.Nickname.." cannot use SMALLER base layout at this position - too close to edge of map")
         
