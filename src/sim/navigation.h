@@ -152,6 +152,20 @@ class PathGrid {
   mutable uint64_t regionDebt = 0, regionDebtStamp = 0;  // search work since the stamp (CanReach: when to make them)
   inline static uint64_t regionBuilds = 0;                // (all grids)
   const NamedFootprint& footprint() const { return fp_; }  // the footprint it was made from
+  // [fl2] Passable's three arrays for a search that tests millions of cells (Navigation::ReachCert): the same test as
+  // Passable(x, z) for a cell on the map, without its checks at each cell. Valid until the next terrain change or
+  // Block; the pending terrain changes are taken here.
+  struct PassView {
+    const uint8_t* cells;
+    const uint16_t* blocked;
+    const uint16_t* blockedWater;
+    int w, h;
+    bool ignoreStructures;
+  };
+  PassView View() const {
+    if (pendingAny_) ApplyTerrainChanges();
+    return {cells_.data(), blocked_.data(), blockedWater_.data(), w_, h_, ignoreStructures};
+  }
   int sizeX = 1, sizeZ = 1;
   bool ignoreStructures = false;  // the footprint's IgnoreStructures flag (Flags & 1)
 
@@ -240,7 +254,7 @@ class Navigation {
   // every difference logged. reachExits: the start's cell, a goal off the map or not standable, another component,
   // line of sight, reached, not reached; [pr03] outside the start's cells, inside few cells, inside the bound.
   bool CanReach(const NamedFootprint& fp, const Vec3& from, const Vec3& to);
-  uint64_t reachExits[9] = {};
+  uint64_t reachExits[12] = {};  // [fl2] 9: ReachCert said reached, 10: not reached, 11: it could not say
   uint64_t reachAbCalls = 0, reachAbDiffer = 0, reachAbKnown = 0, fieldBuilds = 0;  // [pr03] (MOHO64_CANPATH_FAST=ab)
   double regionMs = 0, fieldMs = 0;  // [pr03] the regions' and distances' making (measurement only)
   // Structures: their footprints block movement (and building) until they are gone. fpCaps: the footprint's
@@ -294,6 +308,15 @@ class Navigation {
   std::unique_ptr<ReachField> field_;
   // [pr03] CanReach's answer without the search where it is certain: 1 / 0, else -1 (navigation.h CanReach).
   int ReachKnown(const PathGrid* g, int sx, int sz, int gx, int gz);
+  // [fl2] CanReach's answer without the A* where it is certain, from a search of the same graph with whole-number costs
+  // (1000 straight, 1414 diagonal, the heuristic 1000 * max + 414 * min of the cell's distances to the goal) in a
+  // bucket queue: 1 reached, 0 not reached (the cap), -1 not certain (navigation.cpp ReachCert has the proof).
+  // certWhy: 1 more cells than the cap surely expanded, 2 the search ran dry, 3 the goal and few cells, 4 too many
+  // pops, 5 a count too close to the cap, 6 a step the heuristic does not allow (test and measurement only).
+  int ReachCert(const PathGrid* g, ReachScratch& r, int sx, int sz, int gx, int gz, int cap, int64_t* work);
+  int certWhy = 0;
+  uint64_t certAbCalls = 0, certAbDiffer = 0;  // [fl2] (MOHO64_CANPATH_CERT=ab)
+  double certMs = 0;
   std::map<std::string, std::pair<uint64_t, uint64_t>> cellCounts_;  // MOHO64_DEBUG_GRIDCHECK: CellCaps (grid, none)
   std::vector<OccupiedRect> structures_;
   std::vector<uint8_t> occ_;       // land grid: the occupancy bit of each map cell

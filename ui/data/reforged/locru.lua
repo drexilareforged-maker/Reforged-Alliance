@@ -1083,3 +1083,11 @@ Ru["Projectile Marks"] = "Метки снарядов"
 Ru["The marks that show shells and missiles in flight when the camera is far out (artillery shells are hard to see otherwise): their size, and with the larger ones a soft glow round the picture marks. Normal: as the original game."] = "Метки, которые показывают летящие снаряды и ракеты, когда камера далеко (иначе снаряды артиллерии трудно заметить): их размер, а у крупных ещё и мягкое свечение вокруг меток-картинок. Обычный: как в оригинальной игре."
 Ru["Larger"] = "Крупнее"
 Ru["Largest"] = "Самые крупные"
+
+-- [fix-ui2] Mass Marker Look and Planned Building Look (sheet No. 112 / PR-40, Discord 14.12 / PR-80)
+Ru["Mass Marker Look"] = "Вид маркеров массы"
+Ru["The marks on mass and hydrocarbon deposits. Clear: a brighter mark with a dark outline, also from close up while no building stands on the deposit, and drawn over a wreck or a tree lying on it. Original look: as the original game (dim marks that blend into the ground, shown from far up only)."] = "Метки на месторождениях массы и водорода. Чёткие: более яркая метка с тёмным контуром, видна и вблизи, пока на месторождении нет здания, и рисуется поверх обломков и деревьев. Как в оригинале: тусклые метки, сливающиеся с землёй, видны только издалека."
+Ru["Planned Building Look"] = "Вид запланированных зданий"
+Ru["A building you have ordered and that is not begun yet. Clear: its ghost is brighter, its outline shows at any time (also with nothing selected and without Shift), and its symbol shows from far up. Original look: as the original game."] = "Здание, которое вы заказали и которое ещё не начато. Чёткий вид: его контур ярче и виден всегда (и без выбранных юнитов, и без Shift), а издалека показывается его значок. Как в оригинале: без изменений."
+Ru["Original look"] = "Как в оригинале"
+Ru["Clear"] = "Чёткий"

@@ -1,3 +1,15 @@
+-- [loudreal] LOUD's own formations.lua has BlockFormation, LOUDClusterFormation, ScatterFormation and DMSCircleFormation; this game's has
+-- not, and the game issues nothing for a formation order with a name it does not know. In this module those four names mean the
+-- game's AttackFormation / GrowthFormation (see NOTICE.md); any other name is passed on as it is.
+do
+    local Same = { BlockFormation = 'AttackFormation', LOUDClusterFormation = 'AttackFormation', ScatterFormation = 'GrowthFormation', DMSCircleFormation = 'GrowthFormation' }
+    local FormMove, FormAggressiveMove, FormAttack, FormPatrol = IssueFormMove, IssueFormAggressiveMove, IssueFormAttack, IssueFormPatrol
+    function IssueFormMove( units, where, form, direction ) return FormMove( units, where, Same[form] or form, direction ) end
+    function IssueFormAggressiveMove( units, where, form, direction ) return FormAggressiveMove( units, where, Same[form] or form, direction ) end
+    function IssueFormAttack( units, where, form, direction ) return FormAttack( units, where, Same[form] or form, direction ) end
+    function IssueFormPatrol( units, where, form, direction ) return FormPatrol( units, where, Same[form] or form, direction ) end
+end
+
 -- Platoon Lua Module    #
 
 local import = import
@@ -1757,7 +1769,8 @@ Platoon = Class(PlatoonMethods) {
 				-- use the base generated rally points
 				LOUDSORT( bestBase.RallyPoints, function(a,b) local VDist2Sq = VDist2Sq return VDist2Sq( a[1],a[3], platPos[1],platPos[3] ) < VDist2Sq( b[1],b[3], platPos[1],platPos[3] ) end )
 
-				transportLocation = LOUDCOPY( bestBase.RallyPoints[1] )
+				-- [loudreal] a base can have no rally point (table.copy of nil stopped the thread): then the base centre below is used
+				transportLocation = bestBase.RallyPoints[1] and LOUDCOPY( bestBase.RallyPoints[1] )
 				
 				-- if cannot find rally marker - use base centre
 				if not transportLocation then
@@ -2177,7 +2190,11 @@ Platoon = Class(PlatoonMethods) {
 			
                 -- all units are spread out to the rally points except engineers (we want them back to work ASAP)
                 if not engineer then
-                    DisperseUnitsToRallyPoints( aiBrain, GetPlatoonUnits(self), RTBLocation, bestBase.RallyPoints or false, GetPlatoonPosition(self), 4 )
+                    -- [loudreal] with no rally point there is nothing to disperse to (the call would make a new ReturnToBase platoon, which
+                    -- arrives at once and does the same, without a pause: the game froze); the units stay
+                    if bestBase.RallyPoints and bestBase.RallyPoints[1] then
+                        DisperseUnitsToRallyPoints( aiBrain, GetPlatoonUnits(self), RTBLocation, bestBase.RallyPoints or false, GetPlatoonPosition(self), 4 )
+                    end
                 else
                     -- without this, engineers will continue right to the heart of the base
                     self:Stop()

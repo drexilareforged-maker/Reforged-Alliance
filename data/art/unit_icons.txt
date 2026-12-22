@@ -4,7 +4,7 @@ ral0311 ual0205
 rel0311 uel0205
 rrl0311 url0205
 rsl0311 xsl0205
-rrl0312 xrl0002
+rrl0312 xrl0004
 # The ready-fitted support commanders (their rules: data/fixes-stock/rules/30-presets.lua) show the plain one's icon.
 ual0301_rf_combat ual0301
 ual0301_rf_eco ual0301

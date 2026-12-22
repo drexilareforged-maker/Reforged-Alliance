@@ -3314,13 +3314,33 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
         hydrocarbonIcon_[k] = icons.Picture("/env/common/splats/hydrocarbon_strategic.dds", size);
       }
     }
+    const bool clearMarks = depositMarks > 0;  // [depositmarks]
+    if (clearMarks && (massClear_[0] == -2 || clearIconScale_ != depositScale)) {
+      clearIconScale_ = depositScale;
+      for (int k = 0; k < 2; ++k) {
+        const int size = static_cast<int>((k ? 16.0f : 8.0f) * depositScale * 1.5f + 0.5f);  // (half again the original's: it must stand out)
+        massClear_[k] = icons.PictureClear("/env/common/splats/mass_strategic.dds", size);
+        hydrocarbonClear_[k] = icons.PictureClear("/env/common/splats/hydrocarbon_strategic.dds", size);
+      }
+    }
+    size_t depositNo = 0;
     const float perUnit = static_cast<float>(std::max(screenHeight_, 1)) / (2 * std::tan(camera.fovY * 0.5f));  // pixels a world unit takes at distance 1
     for (const Decals::Deposit& d : decals.Deposits()) {
+      const size_t at = depositNo++;
       if (OutsidePlayable(d.position.x, d.position.z)) continue;  // (in the dark beyond the part that can be played)
       const float away = Length(d.position - view.eye), full = std::max(d.cutoff * depositIconFrom, 1.0f);
       const int k = 2.5f * perUnit / std::max(away, 1.0f) >= 16.0f * depositScale * icons.Pixel() ? 1 : 0;
       const float measure = decals.Measure(d.position, view.eye);  // [decalfade] (as its mark's fade measures it)
-      icons.AddUnder(d.hydrocarbon ? hydrocarbonIcon_[k] : massIcon_[k], d.position, Clamp((measure - full * 0.8f) / (full * 0.2f), 0, 1));
+      float alpha = Clamp((measure - full * 0.8f) / (full * 0.2f), 0, 1);
+      if (clearMarks) {
+        // [depositmarks] (fix-ui2) the clear picture, and from near too while no building stands on the deposit (a building's own
+        // mark covers it, the icon over the model would be wrong); drawn over the wrecks and trees lying on the deposit
+        const bool covered = at < depositCovered_.size() && depositCovered_[at] != 0;
+        if (covered) icons.AddUnder(d.hydrocarbon ? hydrocarbonIcon_[k] : massIcon_[k], d.position, alpha);  // (a building stands there: the original's small mark, as it was)
+        else icons.AddUnder(d.hydrocarbon ? hydrocarbonClear_[k] : massClear_[k], d.position, 1.0f);
+      } else {
+        icons.AddUnder(d.hydrocarbon ? hydrocarbonIcon_[k] : massIcon_[k], d.position, alpha);
+      }
     }
   }
   lights.Begin(clock);
@@ -3545,6 +3565,13 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     // hair larger, so that its surfaces never lie at the building's own depth and flicker against it)
     meshes.Add(model, Mat4::FromTRS(g.position, turn, model->scale * 1.01f), {0.6f, 0.6f, 0.6f}, 1, nullptr, &g.tint);
     if (ghostLook == 1) meshes.SeeThroughGhost();  // [glitches]
+    // [plannedlook] (fix-ui2) a site ordered and not begun has its building's symbol too, dimmed as an unfinished building's, from where the
+    // ghost itself is a few pixels (the symbol shows only where symbols are drawn)
+    if (plannedLook > 0 && !g.placing && !sidePicture) {
+      const std::string path = models.UnitBlueprintPath(g.blueprint);
+      if (!path.empty())
+        if (const StrategicIcons::Kind* planned = icons.ForBlueprint(path)) icons.Add(planned, g.position, g.tint, false, false, true, 0.7f);
+    }
   }
   // what the script places that is an ordinary model (the others are drawn after the water, placed.h)
   for (const PlacedMesh& p : placed) {
@@ -5156,6 +5183,22 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
 
 void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   auto colorOf = [&](uint32_t army) { return armyColors.empty() ? Vec3{0.6f, 0.6f, 0.6f} : armyColors[army % armyColors.size()]; };
+  // [depositmarks] (fix-ui2) which deposits a building stands on (or is going up on), by this frame's units: the next frame's clear marks leave
+  // those out when near (World::Begin). A structure the army sees, or has seen, within 1.5 map units of the deposit.
+  if (depositMarks > 0 && !decals.Deposits().empty()) {
+    const std::vector<Decals::Deposit>& deposits = decals.Deposits();
+    depositCovered_.assign(deposits.size(), 0);
+    for (const FrameUnit& u : frame.units) {
+      if (u.dead || u.blueprint >= frame.blueprints->size() || (!u.Seen() && !u.SeenBefore())) continue;
+      if (!IsStructure(u.blueprint, (*frame.blueprints)[u.blueprint])) continue;
+      for (size_t i = 0; i < deposits.size(); ++i) {
+        const float dx = deposits[i].position.x - u.position[0], dz = deposits[i].position.z - u.position[2];
+        if (dx * dx + dz * dz < 2.25f) depositCovered_[i] = 1;
+      }
+    }
+  } else if (!depositCovered_.empty()) {
+    depositCovered_.clear();
+  }
   TakeDueCombat(static_cast<double>(frame.tick) + frame.blend);  // (hits, impacts, health whose beat is shown now: combat_)
   // [fogglow] who died and whether the army saw them (its own side's always; another's seen now or at some time)
   if (sight.On() && !extraView) {

@@ -126,7 +126,7 @@ bool StrategicIcons::Init(std::string* error) {
 // The symbol of that name, put into the shared texture when it is first asked for. -1: no such file.
 int StrategicIcons::Icon(const std::string& name, const char* suffix) { return Load(name, kIconFolder + name + suffix + ".dds"); }
 
-int StrategicIcons::Load(const std::string& name, const std::string& path, int size) {
+int StrategicIcons::Load(const std::string& name, const std::string& path, int size, bool clear) {
   auto known = iconByName_.find(name);
   if (known != iconByName_.end()) return known->second;
   int index = -1;
@@ -164,6 +164,40 @@ int StrategicIcons::Load(const std::string& name, const std::string& path, int s
         }
       pixels.swap(small);
       image.width = image.height = size;
+    }
+    if (clear) {
+      // [depositmarks] (fix-ui2) a clear mark: the colours brightened (x1.35 and a lift, so that the dim green of the original's
+      // mark reads), a dark outline of `r` pixels laid round whatever the picture shows (a black, mostly opaque ring where the
+      // picture is empty and a shown pixel lies within r), the picture that much larger each way
+      const int r = std::max(image.width, image.height) <= 8 ? 1 : 2;
+      const int w = image.width + 2 * r, h = image.height + 2 * r;
+      std::vector<uint8_t> out(static_cast<size_t>(w) * static_cast<size_t>(h) * 4, 0);
+      auto shown = [&](int x, int y) {
+        if (x < 0 || y < 0 || x >= image.width || y >= image.height) return 0;
+        return static_cast<int>(pixels[(static_cast<size_t>(y) * static_cast<size_t>(image.width) + static_cast<size_t>(x)) * 4 + 3]);
+      };
+      for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+          uint8_t* q = &out[(static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4];
+          const int sx = x - r, sy = y - r;
+          const int own = shown(sx, sy);
+          if (own > 0) {
+            const uint8_t* p = &pixels[(static_cast<size_t>(sy) * static_cast<size_t>(image.width) + static_cast<size_t>(sx)) * 4];
+            for (int c = 0; c < 3; ++c) q[c] = static_cast<uint8_t>(std::min(255.0f, static_cast<float>(p[c]) * 1.35f + 28.0f));
+            q[3] = static_cast<uint8_t>(std::min(255, own * 2));
+            continue;
+          }
+          int near = 0;
+          for (int dy = -r; dy <= r; ++dy)
+            for (int dx = -r; dx <= r; ++dx)
+              if (dx * dx + dy * dy <= r * r + (r > 1 ? 1 : 0)) near = std::max(near, shown(sx + dx, sy + dy));
+          if (near > 0) {
+            q[0] = q[1] = q[2] = 0;
+            q[3] = static_cast<uint8_t>(std::min(230, near * 2));
+          }
+        }
+      pixels.swap(out);
+      image.width = w, image.height = h;
     }
     index = Place(path, pixels.data(), image.width, image.height);
   }
@@ -324,7 +358,7 @@ float StrategicIcons::ScreenScale(int height) {
   return std::max({1.0f, lines, std::floor(lines + 0.25f)});
 }
 
-void StrategicIcons::Blit(const Kind* kind, Vec3 color, bool selected, int cx, int cy, uint32_t* pixels, int width, int height, bool blip, bool known) const {
+void StrategicIcons::Blit(const Kind* kind, Vec3 color, bool selected, int cx, int cy, uint32_t* pixels, int width, int height, bool blip, bool known, float dim) const {
   const bool generic = blip && !known && kind->iconBlip >= 0;
   const int icon = generic ? kind->iconBlip : selected && kind->iconSelected >= 0 ? kind->iconSelected : kind->icon;
   if (icon < 0) return;
@@ -348,7 +382,8 @@ void StrategicIcons::Blit(const Kind* kind, Vec3 color, bool selected, int cx, i
         const bool tinted = d0 * d0 + d1 * d1 + d2 * d2 < 0.25f;
         const uint32_t c[3] = {tinted ? army[0] : s[0], tinted ? army[1] : s[1], tinted ? army[2] : s[2]};
         uint32_t& to = pixels[static_cast<size_t>(py) * static_cast<size_t>(width) + static_cast<size_t>(px)];
-        const uint32_t a = s[3], ia = 255 - a;
+        // [unfinishedmap] (fix-ui2, sheet No. 33 / PR-142: the minimap's symbol of a unit still being built, dimmed as the world view's: ui8's Unfinished Icons; 1: as the original)
+        const uint32_t a = dim >= 1.0f ? s[3] : static_cast<uint32_t>(static_cast<float>(s[3]) * dim + 0.5f), ia = 255 - a;
         const uint32_t red = (c[0] * a + ((to >> 16) & 0xff) * ia) / 255, green = (c[1] * a + ((to >> 8) & 0xff) * ia) / 255,
                        blue = (c[2] * a + (to & 0xff) * ia) / 255;
         to = 0xff000000u | red << 16 | green << 8 | blue;

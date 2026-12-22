@@ -345,8 +345,15 @@ class World {
     Vec3 position;
     float heading = 0;      // radians about the upright axis
     Vec3 tint{0.3f, 1.0f, 0.4f};
+    bool placing = false;  // [plannedlook] the one under the cursor (not an ordered site)
   };
   std::vector<Ghost> ghosts;
+  // [plannedlook] (fix-ui2, 2026-12-21; Discord 14.12 / PR-80: "a planned building is hard to see ... increase the clarity of the planned structure")
+  // 0: the original's look. 1: clear: a building ordered and not begun is drawn brighter (the see-through ghost's tint times kPlannedBright),
+  // and from far up it has its strategic symbol, dimmed as an unfinished building's (the ghost is a few pixels there). The interface
+  // outlines such a site at any time (not only with Shift or in a build mode): ui/maui/worldview.cpp.
+  int plannedLook = 0;
+  static constexpr float kPlannedBright = 1.7f;
   // [glitches] How a ghost is drawn (the big test, ui's request 41: "when queued it shouldn't show the finished structure
   // only a green outline like a ghost of it"): 1 see-through, as the original's UnitPlace (MeshRenderer::SeeThroughGhost:
   // its tint lit by its shape, the ground showing through, its outline brighter); 0 the solid model in one colour, its
@@ -486,6 +493,11 @@ class World {
   // OURS (Reforged, 2026-12-02: the QoL list's mass marker size): the deposits' icons' size times this, 1 to 3
   // (ui_DepositIconScale, the Options' Mass Marker Size).
   float depositIconScale = 1.0f;
+  // [depositmarks] (fix-ui2, 2026-12-21; sheet No. 112 / PR-40: the marks blend into the ground, worse with a wreck on top) 0: the
+  // original's marks. 1: clear: each mark in a brighter picture with a dark outline (icons.PictureClear), and drawn from near too (the
+  // ground's own splat there blends into the ground) wherever no building stands on the deposit; the picture is drawn over the
+  // world, so a wreck lying on the deposit does not hide it.
+  int depositMarks = 0;
   // [shoticons] (engine batch 5, players' report PR-06) The projectiles' marks from far out, the original's (its world
   // view's projectile icons, FA exe 0x867d90, READ 2026-12-12): drawn while the camera's zoom is at least
   // strategicProjectileLod (UI_StrategicProjectileLOD, 128: the zoom, the view's width in map units), for every projectile
@@ -1641,6 +1653,11 @@ class World {
   std::unordered_map<uint32_t, double> impactBorn_, impactBornNext_;
   float massIconScale_ = 0;  // (the scale the deposits' icons were asked for at)
   int massIcon_[2] = {-2, -2}, hydrocarbonIcon_[2] = {-2, -2};  // the deposits' icons, small and larger (-2: not asked for yet)
+  // [depositmarks] (fix-ui2) the clear marks' pictures, the style they were made for, and which deposits (the order of decals.Deposits())
+  // a building stands on, as the last frame's units say it (AddFrame; a deposit not in the list counts as free)
+  int massClear_[2] = {-2, -2}, hydrocarbonClear_[2] = {-2, -2};
+  float clearIconScale_ = 0;
+  std::vector<uint8_t> depositCovered_;
   // another army's building as the focus army last saw it: by entity id
   struct Remembered {
     uint32_t blueprint;  // FrameUnit::blueprint

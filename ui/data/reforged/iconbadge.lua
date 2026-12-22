@@ -1,7 +1,8 @@
 -- Icon badges (ours, 2026-12-19; players' reports PR-121, 123, 124, 125 "different units share one icon"). Reforged's own
 -- units are drawn with a build icon of the original game's (the engine mounts the player's own icon in memory under
 -- the unit's id): the support commander presets wear their plain support commander's, the support factories their HQ's,
--- the new tier 3 mobile anti-air units their tier 2 one's and their Megalith egg the engineer egg's. So that they can be
+-- the new tier 3 mobile anti-air units their tier 2 one's and their Megalith egg the original's Flak crab egg's (data/art/unit_icons.txt; it
+-- wore the engineer egg's, so the Megalith's panel showed two tiles with one picture: fix-ui2, 2026-12-21, PR-123). So that they can be
 -- told apart, a short word is written over the icon's bottom left corner, in code (no picture is made or copied): the
 -- HQ's "HQ", the support factory's "SUP", a preset's kind ("ECO", "CMB", ...), the new anti-air units' "T3 AA". Reforged
 -- games only: the original game has none of these units, and in a Vanilla game Label answers nil.

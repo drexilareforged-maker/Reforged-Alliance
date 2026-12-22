@@ -773,12 +773,23 @@ struct Navigation::ReachScratch {
   std::vector<uint32_t> mark;  // else the cell is not seen in this search (FindPath's 1e30)
   uint32_t gen = 0;
   std::vector<ReachNode> heap;  // the open list
+  std::vector<std::vector<int32_t>> bk;  // [fl2] ReachCert's bucket queue (4,096 circular buckets by f; made at its first use)
+  std::vector<uint32_t> hist;     // [fl2] ReachCert's cells that are surely expanded, by the f they count from
 };
 
 // [pr03] (players' report PR-03, 2026-12-12) ReachKnown (navigation.h CanReach). The search's cap, its 400,000
 // expansions; a goal is reached unless the cap stops the search first.
 namespace {
-constexpr int kReachCap = 400000;
+constexpr int kReachCapDefault = 400000;
+// [fl2] the cap is the game's rule; MOHO64_CANPATH_CAP only lowers it, for the tests of ReachCert
+inline int ReachCapValue() {
+  static const int v = [] {
+    const char* e = std::getenv("MOHO64_CANPATH_CAP");
+    const int n = e ? std::atoi(e) : 0;
+    return n > 0 ? n : kReachCapDefault;
+  }();
+  return v;
+}
 constexpr int kFieldBlock = 16;  // the start's distances summed per block of 16 x 16 cells
 // The octile distance with a diagonal factor below the search's 0.41421356f: never more than its heuristic.
 inline double OctileLow(double dx, double dz) { return dx >= dz ? dx + dz * 0.4142 : dz + dx * 0.4142; }
@@ -838,7 +849,7 @@ int Navigation::ReachKnown(const PathGrid* g, int sx, int sz, int gx, int gz) {
     ++reachExits[6];
     return 0;  // (the search closes all its cells, the goal not among them)
   }
-  if (cells - 1 <= kReachCap) {
+  if (cells - 1 <= ReachCapValue()) {
     ++reachExits[7];
     return 1;  // (it expands at most cells - 1 others than the goal)
   }
@@ -925,7 +936,7 @@ int Navigation::ReachKnown(const PathGrid* g, int sx, int sz, int gx, int gz) {
       if (F.hi[blk] / 5.0 + OctileLow(dxFar, dzFar) > bound) between.push_back(static_cast<int32_t>(blk));
     }
   }
-  for (size_t k = 0; k < between.size() && count > kReachCap; ++k) {
+  for (size_t k = 0; k < between.size() && count > ReachCapValue(); ++k) {
     const int bx = between[k] % F.bw, bz = between[k] / F.bw;
     const int x0 = bx * kFieldBlock, x1 = std::min(W, x0 + kFieldBlock) - 1;
     const int z0 = bz * kFieldBlock, z1 = std::min(H, z0 + kFieldBlock) - 1;
@@ -937,9 +948,189 @@ int Navigation::ReachKnown(const PathGrid* g, int sx, int sz, int gx, int gz) {
           --count;  // (one of the block's cells, out)
       }
   }
-  if (count > kReachCap) return -1;
+  if (count > ReachCapValue()) return -1;
   ++reachExits[8];
   return 1;  // (at most kReachCap cells expanded, the goal among them)
+}
+
+// [fl2] ReachCert (navigation.h). The A* of CanReach answers one thing: is the goal popped before the cap (the cap-th
+// expansion of a cell that is not the goal, 400,000) stops it. Where that can be known for certain it is decided here,
+// without that search, from the same graph (the cells that can be stood on, a diagonal step only past both side cells)
+// searched with whole-number costs: 1000 per straight step, 1414 per diagonal step, the heuristic
+// H = 1000 * max + 414 * min of the cell's distances to the goal (consistent: no step lowers it by more than its cost,
+// so f = d + H never falls along a step and rises by at most 2 * 1414), in a bucket queue (4,096 circular buckets by
+// f). Each cell is popped once with its exact whole-number distance d (the cheapest path in those costs).
+// The real steps cost 1 and 1.41421356 (the real A*'s float sums), and 1414 / 1000 is a little below that:
+//   (1) the real cost of any path is at least its whole-number cost / 1000, so the real cost of the best path to c is
+//       at least d / 1000;
+//   (2) the real cost of the whole-number-cheapest path to c is at most d / 1000 * 1.00016 (1.41421356 / 1.414).
+// The real A* adds floats: a path of n steps has its float cost within n * 2^-24 (times its value, plus the rounding of
+// f = g + h) of the real cost; n is at most the cost: the margins below use 7e-8 per step and 0.05 absolute.
+//   Not reached (certain): the real A* (a consistent heuristic) expands every cell whose f = g + h is below the goal's
+//   f before the goal. While the whole-number search has not popped the goal at f = cur (every cell below cur popped),
+//   the goal's real cost is at least cur / 1000 (less the float margin). A popped cell whose upper bound of g plus its
+//   h (the same float expression the real A* uses) is below that is expanded by the real A* for sure; more than `cap`
+//   of those, and the cap stops the real A* before the goal. Each such cell is counted once when cur reaches the f
+//   from which it counts (hist, by steps of 256).
+//   Reached (certain): once the goal is popped (cost dg), the real goal cost is at most dg / 1000 * 1.00016 (plus the
+//   margin), and a cell the real A* expands before the goal has f at most that, so whole-number f = d + H at most
+//   Fmax. The whole-number search goes on to Fmax and counts the cells it pops (the goal's neighbours behind it are
+//   not stepped to from it, as in the real A*). When they number at most cap + 1, goal among them, the real A* expands
+//   at most cap others before the goal: reached.
+//   A goal never popped with every cell done is not reached by the real A* either.
+//   Else (-1): a count too close to the cap to tell, too many pops, a step the heuristic does not allow; the real A*
+//   runs as before. The pass test is PathGrid::Passable on the arrays (View); call it only where ReachKnown is allowed
+//   (no escape cells: no start inside a structure; not inside a parallel task).
+int Navigation::ReachCert(const PathGrid* grid, ReachScratch& r, int sx, int sz, int gx, int gz, int cap,
+                          int64_t* work) {
+  constexpr uint32_t kStraight = 1000, kDiag = 1414;
+  constexpr int kBuckets = 4096;
+  constexpr double kUp = 1.00016, kEps = 7e-8, kAbs = 0.05;
+  constexpr uint32_t kQuant = 256;  // hist's step
+  const PathGrid::PassView pv = grid->View();
+  const int W = pv.w, H = pv.h;
+  const size_t N = static_cast<size_t>(W) * H;
+  *work = 0;
+  certWhy = 0;
+  if (r.mark.size() != N) {
+    r.g.assign(N, 0.0f);
+    r.mark.assign(N, 0);
+    r.gen = 0;
+  }
+  if (r.gen >= 0xFFFFFFF0u) {
+    std::fill(r.mark.begin(), r.mark.end(), 0u);
+    r.gen = 0;
+  }
+  r.gen += 2;
+  const uint32_t open = r.gen, shut = r.gen + 1;
+  uint32_t* const mark = r.mark.data();
+  float* const gf = r.g.data();  // (the whole-number distance d is kept in the float's four bytes)
+  auto getd = [&](size_t i) {
+    uint32_t v;
+    std::memcpy(&v, &gf[i], sizeof v);
+    return v;
+  };
+  auto setd = [&](size_t i, uint32_t v) { std::memcpy(&gf[i], &v, sizeof v); };
+  auto pass = [&](int x, int z) -> bool {
+    if (static_cast<unsigned>(x) >= static_cast<unsigned>(W) || static_cast<unsigned>(z) >= static_cast<unsigned>(H))
+      return false;
+    const size_t i = static_cast<size_t>(z) * W + x;
+    uint8_t caps = pv.cells[i];
+    if (!pv.ignoreStructures && (caps & 3) && pv.blocked[i]) caps &= 0xFC;
+    if ((caps & 8) && pv.blockedWater[i]) caps &= 0xF7;
+    return caps != 0;
+  };
+  auto hint = [&](int x, int z) -> uint32_t {
+    const uint32_t ax = static_cast<uint32_t>(std::abs(x - gx)), az = static_cast<uint32_t>(std::abs(z - gz));
+    return ax >= az ? kStraight * ax + (kDiag - kStraight) * az : kStraight * az + (kDiag - kStraight) * ax;
+  };
+  auto hflt = [&](int x, int z) -> float {  // (CanReach's heuristic, the same expression)
+    const float ax = static_cast<float>(std::abs(x - gx)), az = static_cast<float>(std::abs(z - gz));
+    return ax >= az ? ax + az * 0.41421356f : az + ax * 0.41421356f;
+  };
+  if (r.bk.size() != static_cast<size_t>(kBuckets)) r.bk.assign(static_cast<size_t>(kBuckets), {});
+  for (auto& b : r.bk) b.clear();
+  r.hist.clear();
+  const size_t goal = static_cast<size_t>(gz) * W + gx;
+  const size_t start = static_cast<size_t>(sz) * W + sx;
+  const uint32_t f0 = hint(sx, sz);
+  setd(start, 0);
+  mark[start] = open;
+  r.bk[f0 & (kBuckets - 1)].push_back(static_cast<int32_t>(start));
+  int64_t pending = 1, pops = 0, sure = 0;
+  const int64_t popLimit = static_cast<int64_t>(cap) * 3 + 1000;
+  bool goalIn = false;
+  uint32_t fmax = 0;
+  size_t histPos = 0;
+  static const int DX[8] = {1, -1, 0, 0, 1, 1, -1, -1};
+  static const int DZ[8] = {0, 0, 1, -1, 1, -1, 1, -1};
+  for (uint32_t cur = f0; pending > 0; ++cur) {
+    if (goalIn && cur > fmax) break;
+    if (!goalIn) {
+      while (histPos <= cur / kQuant) {  // (the cells that count from a step of 256 at or below cur)
+        if (histPos < r.hist.size()) sure += r.hist[histPos];
+        ++histPos;
+      }
+      if (sure > cap) {
+        *work = pops;
+        certWhy = 1;
+        return 0;  // (more cells than the cap are expanded before the goal)
+      }
+    }
+    std::vector<int32_t>& b = r.bk[cur & (kBuckets - 1)];
+    for (size_t k = 0; k < b.size(); ++k) {  // (a step may land in this bucket again: b grows)
+      const size_t i = static_cast<size_t>(b[k]);
+      --pending;
+      if (mark[i] == shut) continue;  // (done already)
+      const int x = static_cast<int>(static_cast<uint32_t>(i) % static_cast<uint32_t>(W));
+      const int z = static_cast<int>(static_cast<uint32_t>(i) / static_cast<uint32_t>(W));
+      const uint32_t di = getd(i);
+      if (di + hint(x, z) != cur) continue;  // (a longer entry of a cell found a shorter way later)
+      mark[i] = shut;
+      if (++pops > popLimit || (goalIn && pops > static_cast<int64_t>(cap) + 1)) {
+        *work = pops;
+        certWhy = pops > popLimit ? 4 : 5;
+        return -1;
+      }
+      if (i == goal) {
+        goalIn = true;
+        const double dg = di / 1000.0;
+        const double cmax = dg * kUp * (1.0 + kEps * 1.01 * dg) + kAbs;
+        const double eps = kEps * 1.01 * (cmax + 0.1);
+        fmax = static_cast<uint32_t>(1000.0 * (cmax + kAbs) * (1.0 + 2.0 * eps)) + 2;
+        continue;  // (the real A* stops at the goal: no steps from it)
+      }
+      if (!goalIn) {
+        // the f from which this cell is surely expanded: its g at most dc * kUp (float margin), plus h, plus margin,
+        // must be below the goal's cost at least cur / 1000 (less its float margin)
+        const double dc = di / 1000.0;
+        const double a = dc * kUp * (1.0 + kEps * 1.01 * dc) + static_cast<double>(hflt(x, z)) + kAbs;
+        const double need = a * (1.0 + kEps * 1.01 * a) + kAbs;
+        const double key = std::floor(need * 1000.0) + 1.0;
+        if (key <= static_cast<double>(cur)) {
+          ++sure;
+        } else if (key < static_cast<double>(cur) + 1.0e7) {  // (one further off is not counted: fewer sure cells)
+          const size_t hi = static_cast<size_t>(key) / kQuant + 1;
+          if (hi >= r.hist.size()) r.hist.resize(hi + 1, 0);
+          ++r.hist[hi];
+        }
+      }
+      // (the four straight neighbours first: a diagonal step needs the two of them at its sides)
+      bool side[4];
+      side[0] = pass(x + 1, z);
+      side[1] = pass(x - 1, z);
+      side[2] = pass(x, z + 1);
+      side[3] = pass(x, z - 1);
+      for (int k8 = 0; k8 < 8; ++k8) {
+        const int nx = x + DX[k8], nz = z + DZ[k8];
+        if (k8 < 4) {
+          if (!side[k8]) continue;
+        } else {
+          if (!(side[DX[k8] > 0 ? 0 : 1] && side[DZ[k8] > 0 ? 2 : 3] && pass(nx, nz))) continue;
+        }
+        const size_t j = static_cast<size_t>(nz) * W + nx;
+        const uint32_t mj = mark[j];
+        if (mj == shut) continue;
+        const uint32_t nd = di + (k8 >= 4 ? kDiag : kStraight);
+        if (mj == open && nd >= getd(j)) continue;
+        const uint32_t nf = nd + hint(nx, nz);
+        if (nf < cur || nf - cur >= static_cast<uint32_t>(kBuckets)) {  // (cannot be: a consistent heuristic)
+          *work = pops;
+          certWhy = 6;
+          return -1;
+        }
+        setd(j, nd);
+        mark[j] = open;
+        r.bk[nf & (kBuckets - 1)].push_back(static_cast<int32_t>(j));
+        ++pending;
+      }
+    }
+    b.clear();
+  }
+  *work = pops;
+  certWhy = goalIn ? 3 : 2;
+  if (!goalIn) return 0;  // (every cell the real A* can step to is done and the goal is not among them)
+  return pops <= static_cast<int64_t>(cap) + 1 ? 1 : -1;
 }
 
 bool Navigation::CanReach(const NamedFootprint& fp, const Vec3& from, const Vec3& to) {
@@ -1023,6 +1214,26 @@ bool Navigation::CanReach(const NamedFootprint& fp, const Vec3& from, const Vec3
   ReachScratch local;  // (a call inside a parallel task: buffers of its own)
   if (!reach_) reach_ = std::make_unique<ReachScratch>();
   ReachScratch& r = InParallelTask() ? local : *reach_;
+  // [fl2] the answer from ReachCert where it is certain (MOHO64_CANPATH_CERT=off: never; =ab: also the search, every
+  // difference logged and counted). Only where ReachKnown's conditions hold (no escape cells, not in a parallel task).
+  static const int certMode = [] {
+    const char* v = std::getenv("MOHO64_CANPATH_CERT");
+    return !v ? 0 : std::strcmp(v, "off") == 0 ? 1 : std::strcmp(v, "ab") == 0 ? 2 : 0;
+  }();
+  int cert = -1;
+  if (fast && known < 0 && certMode != 1) {
+    const double c0 = prof::NowMs();
+    int64_t cw = 0;
+    cert = ReachCert(g, r, sx, sz, gx, gz, ReachCapValue(), &cw);
+    certMs += prof::NowMs() - c0;
+    ++reachExits[cert < 0 ? 11 : cert == 1 ? 9 : 10];
+    if (cert >= 0 && certMode == 0) {
+      // (not counted towards the regions' and distances' making: their time is only worth it for searches that cost
+      // more than this)
+      lastWork += static_cast<uint64_t>(cw);
+      return cert == 1;
+    }
+  }
   const size_t N = static_cast<size_t>(W) * H;
   if (r.mark.size() != N) {
     r.g.assign(N, 0.0f);
@@ -1046,11 +1257,22 @@ bool Navigation::CanReach(const NamedFootprint& fp, const Vec3& from, const Vec3
     q.push_back(n);
     std::push_heap(q.begin(), q.end());
   };
+  const bool viewPass = escape.empty();
+  const PathGrid::PassView pv = g->View();
+  auto vpass = [&](int x, int z) -> bool {  // (Passable(x, z) without the escape cells, on the arrays)
+    if (static_cast<unsigned>(x) >= static_cast<unsigned>(pv.w) || static_cast<unsigned>(z) >= static_cast<unsigned>(pv.h))
+      return false;
+    const size_t ci = static_cast<size_t>(z) * pv.w + x;
+    uint8_t caps = pv.cells[ci];
+    if (!pv.ignoreStructures && (caps & 3) && pv.blocked[ci]) caps &= 0xFC;
+    if ((caps & 8) && pv.blockedWater[ci]) caps &= 0xF7;
+    return caps != 0;
+  };
   const size_t s = idx(sx, sz), goal = idx(gx, gz);
   r.g[s] = 0;
   r.mark[s] = open;
   push({heur(sx, sz), heur(sx, sz), static_cast<int32_t>(s)});
-  const int kMaxExpand = kReachCap;  // [pr03] (the same 400,000; ReachKnown reads it)
+  const int kMaxExpand = ReachCapValue();  // [pr03] (the same 400,000; ReachKnown reads it)
   int expandedHere = 0;
   bool reached = false;
   static const int DX[8] = {1, -1, 0, 0, 1, 1, -1, -1};
@@ -1080,10 +1302,22 @@ bool Navigation::CanReach(const NamedFootprint& fp, const Vec3& from, const Vec3
       }
     }
     const int x = static_cast<int>(i % W), z = static_cast<int>(i / W);
+    // [fl2] no escape cells: the same pass test (PathGrid::Passable) on the arrays, each side cell tested once
+    bool side[4] = {false, false, false, false};
+    if (viewPass) {
+      side[0] = vpass(x + 1, z);
+      side[1] = vpass(x - 1, z);
+      side[2] = vpass(x, z + 1);
+      side[3] = vpass(x, z - 1);
+    }
     for (int k = 0; k < 8; ++k) {
       const int nx = x + DX[k], nz = z + DZ[k];
-      if (!pass(nx, nz)) continue;
-      if (k >= 4 && (!pass(nx, z) || !pass(x, nz))) continue;
+      if (viewPass) {
+        if (k < 4 ? !side[k] : !(side[DX[k] > 0 ? 0 : 1] && side[DZ[k] > 0 ? 2 : 3] && vpass(nx, nz))) continue;
+      } else {
+        if (!pass(nx, nz)) continue;
+        if (k >= 4 && (!pass(nx, z) || !pass(x, nz))) continue;
+      }
       const size_t j = idx(nx, nz);
       if (r.mark[j] == shut) continue;
       const float c = r.g[i] + (k >= 4 ? 1.41421356f : 1.0f);
@@ -1098,6 +1332,15 @@ bool Navigation::CanReach(const NamedFootprint& fp, const Vec3& from, const Vec3
   expanded += expandedHere;
   lastWork += static_cast<uint64_t>(expandedHere);
   ++reachExits[reached ? 4 : 5];
+  if (cert >= 0) {  // [fl2] (MOHO64_CANPATH_CERT=ab)
+    ++certAbCalls;
+    if ((cert == 1) != reached && ++certAbDiffer <= 50)
+      Logf(LogLevel::Warning, "canpath cert ab DIFFER %s from cell (%d, %d) to (%d, %d): search %d cert %d expanded %d",
+           fp.name.c_str(), sx, sz, gx, gz, reached ? 1 : 0, cert, expandedHere);
+    if (certAbCalls % 100 == 0)
+      Logf(LogLevel::Info, "canpath cert ab: %llu calls, %llu differ", (unsigned long long)certAbCalls,
+           (unsigned long long)certAbDiffer);
+  }
   if (fast) {  // [pr03]
     addDebt(static_cast<uint64_t>(expandedHere) + 1 - counted);
     if (fastMode == 2) {

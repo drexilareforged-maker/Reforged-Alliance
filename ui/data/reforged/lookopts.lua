@@ -8,10 +8,13 @@
 --   reforged_unfinished_icons 100 off / 50 dimmed / 25 faint                          (50)
 --   reforged_drone_display    0 normal / 1 faded, bars only when pointed at / 2 hidden unless pointed at  (1)
 --   reforged_shot_marks       100 normal / 150 larger / 200 largest                   (150)
+--   reforged_deposit_marks    0 original / 1 clear mass and hydrocarbon marks         (1)  [fix-ui2, sheet No. 112 / PR-40; console remaster_deposit_marks]
+--   reforged_planned_look     0 original / 1 clear planned buildings                  (1)  [fix-ui2, Discord 14.12 / PR-80; console remaster_planned_look]
 
 local Prefs = import('/lua/user/prefs.lua')
 
-Defaults = { reforged_pause_icon = 75, reforged_unfinished_icons = 50, reforged_drone_display = 1, reforged_shot_marks = 150 }
+Defaults = { reforged_pause_icon = 75, reforged_unfinished_icons = 50, reforged_drone_display = 1, reforged_shot_marks = 150,
+             reforged_deposit_marks = 1, reforged_planned_look = 1 }
 
 local function Value(key)
     local ok, v = pcall(function() return Prefs.GetOption(key) end)
@@ -24,23 +27,28 @@ local function Reforged()
     return ok and not vanilla
 end
 
---- the four console values for a game (the original's in a Vanilla one): pause size 0.25..1, unfinished alpha 0.2..1, drone mode 0..2, shot size 1..3
+--- the console values for a game (the original's in a Vanilla one): pause size 0.25..1, unfinished alpha 0.2..1, drone mode 0..2, shot size 1..3,
+--- then (fix-ui2) the mass marker look 0..1 and the planned building look 0..1
 function Values(reforged)
-    if not reforged then return 1, 1, 0, 1 end
+    if not reforged then return 1, 1, 0, 1, 0, 0 end
     local pause = math.max(25, math.min(100, Value('reforged_pause_icon'))) / 100
     local dim = math.max(20, math.min(100, Value('reforged_unfinished_icons'))) / 100
     local drone = math.max(0, math.min(2, math.floor(Value('reforged_drone_display') + 0.5)))
     local shot = math.max(100, math.min(300, Value('reforged_shot_marks'))) / 100
-    return pause, dim, drone, shot
+    local deposit = math.max(0, math.min(1, Value('reforged_deposit_marks')))
+    local planned = math.max(0, math.min(1, Value('reforged_planned_look')))
+    return pause, dim, drone, shot, deposit, planned
 end
 
 function Apply()
-    local pause, dim, drone, shot = Values(Reforged())
+    local pause, dim, drone, shot, deposit, planned = Values(Reforged())
     ConExecute("remaster_pause_icon_size " .. tostring(pause))
     ConExecute("remaster_unfinished_dim " .. tostring(dim))
     ConExecute("remaster_drone_display " .. tostring(drone))
     ConExecute("remaster_shot_marks " .. tostring(shot))
-    return pause, dim, drone, shot
+    ConExecute("remaster_deposit_marks " .. tostring(deposit))
+    ConExecute("remaster_planned_look " .. tostring(planned))
+    return pause, dim, drone, shot, deposit, planned
 end
 
 function SessionStart()

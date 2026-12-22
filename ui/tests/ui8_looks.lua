@@ -19,7 +19,7 @@ ForkThread(function()
     local R = import('/moho64ui/reforged/locru.lua')
     local rows = {}
     for _, it in import('/lua/options/options.lua').options.ui.items do if it.key then rows[it.key] = it end end
-    local keys = { 'reforged_pause_icon', 'reforged_unfinished_icons', 'reforged_drone_display', 'reforged_shot_marks' }
+    local keys = { 'reforged_pause_icon', 'reforged_unfinished_icons', 'reforged_drone_display', 'reforged_shot_marks', 'reforged_deposit_marks', 'reforged_planned_look' }  -- (the last two: fix-ui2)
     -- the game's start put the console variables
     local l = moho64ui_Looks()
     if vanilla then
@@ -28,6 +28,8 @@ ForkThread(function()
         near("Vanilla: unfinished icons as the original", l.unfinishedDim, 1)
         near("Vanilla: drone display normal", l.droneMode, 0)
         near("Vanilla: projectile marks as the original", l.shotMarkSize, 1)
+        near("Vanilla: mass marks as the original (fix-ui2)", l.depositMarks, 0)
+        near("Vanilla: planned buildings as the original (fix-ui2)", l.plannedLook, 0)
         -- a profile that has the Reforged values saved still gets the original's in a Vanilla game
         Prefs.SetOption('reforged_pause_icon', 35)
         Prefs.SetOption('reforged_drone_display', 2)
@@ -36,7 +38,7 @@ ForkThread(function()
         near("Vanilla: the saved pause size is ignored", l.pauseMarkSize, 1)
         near("Vanilla: the saved drone display is ignored", l.droneMode, 0)
     else
-        local want = { reforged_pause_icon = 75, reforged_unfinished_icons = 50, reforged_drone_display = 1, reforged_shot_marks = 150 }
+        local want = { reforged_pause_icon = 75, reforged_unfinished_icons = 50, reforged_drone_display = 1, reforged_shot_marks = 150, reforged_deposit_marks = 1, reforged_planned_look = 1 }
         for _, k in keys do
             local row = rows[k]
             check("the row exists: " .. k, row ~= nil, true)
@@ -61,12 +63,18 @@ ForkThread(function()
         near("at first: unfinished symbols at half", l.unfinishedDim, 0.5)
         near("at first: drones faded", l.droneMode, 1)
         near("at first: projectile marks 1.5 times", l.shotMarkSize, 1.5)
+        near("at first: clear mass marks (fix-ui2)", l.depositMarks, 1)
+        near("at first: clear planned buildings (fix-ui2)", l.plannedLook, 1)
         Prefs.SetOption('reforged_pause_icon', 100)
         Prefs.SetOption('reforged_unfinished_icons', 100)
         Prefs.SetOption('reforged_drone_display', 0)
         Prefs.SetOption('reforged_shot_marks', 100)
+        Prefs.SetOption('reforged_deposit_marks', 0)
+        Prefs.SetOption('reforged_planned_look', 0)
         LO.Apply()
         l = moho64ui_Looks()
+        near("Original look of the mass marks: 0", l.depositMarks, 0)
+        near("Original look of the planned buildings: 0", l.plannedLook, 0)
         near("Original size: 1", l.pauseMarkSize, 1)
         near("Unfinished Off: 1", l.unfinishedDim, 1)
         near("Drones Normal: 0", l.droneMode, 0)
@@ -84,13 +92,19 @@ ForkThread(function()
         -- the console clamps nonsense
         ConExecute("remaster_pause_icon_size 7")
         ConExecute("remaster_shot_marks 0.1")
+        ConExecute("remaster_deposit_marks 9")
+        ConExecute("remaster_planned_look -3")
         l = moho64ui_Looks()
+        near("a mass mark look above 1 is 1", l.depositMarks, 1)
+        near("a planned building look below 0 is 0", l.plannedLook, 0)
         near("a pause size above 1 is 1", l.pauseMarkSize, 1)
         near("projectile marks below 1 are 1", l.shotMarkSize, 1)
         Prefs.SetOption('reforged_pause_icon', 75)
         Prefs.SetOption('reforged_unfinished_icons', 50)
         Prefs.SetOption('reforged_drone_display', 1)
         Prefs.SetOption('reforged_shot_marks', 150)
+        Prefs.SetOption('reforged_deposit_marks', 1)
+        Prefs.SetOption('reforged_planned_look', 1)
         LO.Apply()
     end
     -- HQ frame (iconbadge.lua): made on an HQ factory's icon, hidden on another, nothing in a Vanilla game

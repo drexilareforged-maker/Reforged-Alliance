@@ -96,9 +96,16 @@ local function SaveAt(tick)
     local name = 'campsave_' .. tick
     local path = GetSpecialFilePath(profile, name, 'SaveGame')
     InternalSaveGame(path, name, function(w, e) called = true worked = w text = e end)
+    -- [fix-camp2] a save asked for inside a cutscene or a transmission is refused (gamemain.lua SC64CutsceneBusy): it is asked again
+    -- until it is taken, and each refusal is a line CSREFUSED (the save is then made at the first moment the game allows it)
+    if called and worked ~= true and text and string.find(text, 'cutscene or a transmission', 1, true) then
+        LOG("CSREFUSED " .. tick .. " " .. tostring(GameTick()) .. " nis " .. tostring(import('/lua/ui/game/gamemain.lua').IsNISMode()) .. " head " .. tostring(import('/lua/ui/game/missiontext.lua').IsHeadPlaying()))
+        return false
+    end
     check("the save at tick " .. tick .. " is written", called and worked == true, true)
     if text then LOG("TEST note: " .. tostring(text)) end
     LOG("CSSAVE " .. tick .. " " .. tostring(GameTick()) .. " " .. tostring(path))
+    return true
 end
 
 ForkThread(function()
@@ -128,8 +135,7 @@ ForkThread(function()
             else SimCallback({Func = "CampForce2", Args = {}}) end
         end
         if not loaded and saves[nextSave] and GameTick() >= saves[nextSave] then
-            SaveAt(saves[nextSave])
-            nextSave = nextSave + 1
+            if SaveAt(saves[nextSave]) then nextSave = nextSave + 1 end
         end
         WaitSeconds(0.1)
     end

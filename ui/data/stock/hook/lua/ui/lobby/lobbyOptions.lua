@@ -366,17 +366,34 @@ do
     })
     do
         local seedValues = { V('off', "Off", "Выкл.", "Every game plays other waves", "Каждая игра — другие волны") }
-        local now = nil
-        pcall(function() now = GetSystemTimeSeconds() end)
-        if not now then pcall(function() now = os.time() end) end
-        if type(now) == 'number' and now > 1000000 then
-            local week = math.floor(now / 604800)
-            table.insert(seedValues, V(tostring(week), "This Week's Seed", "Семя недели", "The same waves as everyone playing this week", "Те же волны, что и у всех, кто играет на этой неделе"))
+        -- [fix-surv2] (2026-12-21) The server's seed for this week, which the launcher's Ranked plays on, comes with the game from the
+        -- launcher (/reforgedweekseed <week>:<seed>, the same way as /reforgedmuted): the entry then gives exactly that seed, so a game made
+        -- here and a game from the launcher have the same waves. Without it (a game started outside the launcher, signed out, or the server
+        -- not reached) there is only this PC's clock, which does not know the server's seed: the entry says so, and counts the week the way
+        -- the server does (from Monday 00:00 UTC; it counted from Thursday before).
+        local given
+        pcall(function()
+            local arg = rawget(_G, 'GetCommandLineArg') and GetCommandLineArg('/reforgedweekseed', 1)
+            if type(arg) == 'table' and type(arg[1]) == 'string' then
+                local _, _, w, sd = string.find(arg[1], '^(%d+):(%d+)$')
+                if w and sd and string.len(w) <= 6 and string.len(sd) >= 1 and string.len(sd) <= 9 then given = { week = w, seed = sd } end
+            end
+        end)
+        if given then
+            table.insert(seedValues, V(given.seed, "This Week's Seed", "Семя недели", "The same waves as Ranked this week (the seed of the game server, the launcher gave it)", "Те же волны, что в рейтинговой игре этой недели (семя игрового сервера, его передал лаунчер)"))
+        else
+            local now = nil
+            pcall(function() now = GetSystemTimeSeconds() end)
+            if not (type(now) == 'number' and now > 1000000) then pcall(function() now = os.time() end) end
+            if type(now) == 'number' and now > 1000000 then
+                local week = math.floor((now - 345600) / 604800)
+                table.insert(seedValues, V(tostring(week), "This Week's Seed (this PC's clock)", "Семя недели (по часам этого ПК)", "The same waves as everyone playing this week with this setting; not the Ranked seed (only the launcher knows it)", "Те же волны, что у всех, кто играет на этой неделе с этим значением; это не семя рейтинговой игры (его знает только лаунчер)"))
+            end
         end
         table.insert(globalOpts, {
             default = 1,
             label = Tr("Reforged Survival Seed", "Семя Reforged Survival"),
-            help = Tr("The waves of a game with this week's seed are the same in every game that week", "Волны игры с семенем недели одинаковы во всех играх этой недели"),
+            help = Tr("The waves of a game with this week's seed are the same in every game that week. With the launcher it is the game server's seed, the one Ranked plays on", "Волны игры с семенем недели одинаковы во всех играх этой недели. Из лаунчера это семя игрового сервера, на котором идёт рейтинговая игра"),
             key = 'ReforgedRSurvivalSeed',
             pref = 'Lobby_Reforged_RSurvival_Seed',
             values = seedValues,

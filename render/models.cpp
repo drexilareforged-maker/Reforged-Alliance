@@ -745,7 +745,9 @@ const Model* ModelCache::FromDisplay(const std::string& key, const std::string& 
   auto it = models_.find(name);
   if (it != models_.end()) return it->second.get();
   Model* m = models_.emplace(name, std::make_unique<Model>()).first->second.get();
-  m->scale = entry.scale > 0 ? entry.scale : 1;
+  // (a blueprint's UniformScale of exactly 0 is how the original's jammer-crystal blips (units xsc9010, xsc9011) are made
+  // invisible: such a model is drawn at a speck's size, not at full size; below 0 or not given it is 1 as before)
+  m->scale = entry.scale > 0 ? entry.scale : (entry.scale == 0 ? 1e-4f : 1);
   // [spikes] A prop's look as the simulation has it that names the very files its blueprint file does (a map's props once
   // the game has begun: every kind of them had its model made from its .bp file as the map opened, and was made again
   // from the simulation's looks in the game's first frames, a hundred models of the map in one frame): the model made

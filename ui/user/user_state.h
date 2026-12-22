@@ -843,6 +843,14 @@ struct LookSettings {
   // size of the projectiles' marks seen from far out). The renderer's World::icons.markScale / shotScale, unfinishedDim, droneMode.
   float pauseMarkSize = 1.0f, unfinishedDim = 1.0f, shotMarkSize = 1.0f;
   int droneMode = 0;
+  // OURS (fix-ui2, 2026-12-21, ENGINE CHANGE; sheet No. 112 / PR-40: "the mex icons are very hard to see"): the Options' Mass Marker Look (console
+  // remaster_deposit_marks, 0 as the original, which a Vanilla game keeps; 1 clear: the mass and hydrocarbon marks in a brighter picture with a dark
+  // outline, drawn over wrecks and from near too, where no building stands on the deposit). The renderer's World::depositMarks.
+  int depositMarks = 0;
+  // OURS (fix-ui2, 2026-12-21, ENGINE CHANGE; Discord 14.12 / PR-80 "a planned building is hard to see"): the Options' Planned Building Look (console
+  // remaster_planned_look, 0 as the original, which a Vanilla game keeps; 1 clear: a building ordered and not begun drawn brighter, with its outline
+  // at any time and its symbol from far up). The renderer's World::plannedLook; the outline is worldview.cpp's.
+  int plannedLook = 0;
   // OURS (2026-12-20, rsurv1, ENGINE CHANGE): Reforged Survival's dark world and dome ring, from the mode's interface script alone
   // (never an option; not kept between games: the script and the session start set it). Console remaster_dome "x z radius light ring next height":
   // the dome's centre and radius (radius 0 or the bare name: off, the original's fog), the light kept by ground seen outside it, the ring

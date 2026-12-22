@@ -80,6 +80,13 @@ class TerrainMap {
   std::vector<MapProp> props;
 
  private:
+  // [scmap0] (Load's one parse: `zeroMasks` reads the layout of a version 53 file whose texture mask and water map blobs
+  // have size 0 but keep their space; `probe`, when given, is set where that file shape shows)
+  struct LoadProbe {
+    bool zeroMask = false;  // the texture mask blob's size field is 0
+    size_t end = 0;         // where the parse stopped
+  };
+  bool LoadAs(const std::string& data, std::string* error, bool zeroMasks, LoadProbe* probe);
   int version_ = 0;
   int width_ = 0, height_ = 0;
   float heightScale_ = 1.0f / 128;

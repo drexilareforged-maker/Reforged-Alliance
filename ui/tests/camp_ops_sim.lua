@@ -157,6 +157,26 @@ Callbacks.CampTest = function(data)
             local n = 0
             for _, u in order:GetListOfUnits(categories.FACTORY, false) do u:Kill(); n = n + 1 end
             LOG('CAMP killed ' .. n .. ' Order factories')
+            -- [fix-camp2] every UEF ueb2303 artillery's aimed target, every half second, last 12 samples (PR-51 stray shell)
+            CampAim = {}
+            ForkThread(function()
+                while true do
+                    for _, u in CampBrain('UEF'):GetListOfUnits(categories.STRUCTURE * categories.ARTILLERY, false) do
+                        if u:GetUnitId() == 'ueb2303' and not u:IsDead() then
+                            pcall(function()
+                                local w = u:GetWeapon(1)
+                                local tp = w:GetCurrentTargetPos()
+                                local tg = w:GetCurrentTarget()
+                                local list = CampAim[u] or {}
+                                CampAim[u] = list
+                                table.insert(list, { GetGameTimeSeconds(), tp and tp[1], tp and tp[3], tg and tg.GetUnitId and tg:GetUnitId() })
+                                if table.getn(list) > 12 then table.remove(list, 1) end
+                            end)
+                        end
+                    end
+                    WaitTicks(5)
+                end
+            end)
             -- the town's buildings as the second mission makes them: who kills each, and when
             ForkThread(function()
                 -- PR-01: the operation's armies as its save sets them: the UEF and the town's Civilians name no relation
@@ -187,6 +207,18 @@ Callbacks.CampTest = function(data)
                                 local order = 0
                                 for _, o in GetUnitsInRect(sp[1] - 12, sp[3] - 12, sp[1] + 12, sp[3] + 12) or {} do if o.GetArmy and o:GetArmy() == CampBrain('Order'):GetArmyIndex() then order = order + 1 end end
                                 LOG(string.format('CAMP UEF damage %s on %s: %.0f %s at %.1f, from %.0f away, Order units within 12: %d, instigator is a %s', tostring(instigator:GetUnitId()), tostring(self:GetUnitId()), amount, tostring(damageType), GetGameTimeSeconds(), VDist2(ip[1], ip[3], sp[1], sp[3]), order, tostring(instigator.Weapon and 'unit' or 'proj')))
+                                if instigator:GetUnitId() == 'ueb2303' then
+                                    for _, a in CampAim[instigator] or {} do
+                                        if a[2] then LOG(string.format('CAMP ueb2303 aim at %.1f: %s at %.0f,%.0f, %.1f from the building (%.0f,%.0f)', a[1], tostring(a[4]), a[2], a[3], VDist2(a[2], a[3], sp[1], sp[3]), sp[1], sp[3])) end
+                                    end
+                                    pcall(function()
+                                        local w = instigator:GetWeapon(1)
+                                        local tg = w:GetCurrentTarget()
+                                        local tp = w:GetCurrentTargetPos()
+                                        local sp = self:GetPosition()
+                                        LOG(string.format('CAMP ueb2303 shell on %s: weapon target %s (army %s) at %s, the building at %.0f,%.0f, %s from it', tostring(self:GetUnitId()), tostring(tg and tg.GetUnitId and tg:GetUnitId()), tostring(tg and tg.GetArmy and tg:GetArmy()), tp and string.format('%.0f,%.0f', tp[1], tp[3]) or 'nil', sp[1], sp[3], tp and string.format('%.1f', VDist2(tp[1], tp[3], sp[1], sp[3])) or '?'))
+                                    end)
+                                end
                             end
                             return wasDamage(self, instigator, amount, vector, damageType)
                         end

@@ -91,12 +91,17 @@ local Navy = {
             aa = { {}, { 'xss0202' }, { 'xss0202' } }, support = { {}, {}, {} }, ex = {} },
 }
 
--- The enemy's sites ("pockets"): by faction, the structure ids.
+-- The enemy's sites ("pockets"): by faction, the structure ids. [fix-surv2] tmd (tactical missile defence), smd (strategic missile
+-- defence), sam (tech 3 anti-air), hshield (heavy shield): the guards a site gets as the waves unlock the higher tiers.
 local Sites = {
-    [1] = { arty = 'ueb2302', nuke = 'ueb2305', doom = 'ueb2401', pd = 'ueb2301', aa = 'ueb2204', shield = 'ueb4202' },
-    [2] = { arty = 'uab2302', nuke = 'uab2305', doom = 'xab2307', pd = 'uab2301', aa = 'uab2204', shield = 'uab4202' },
-    [3] = { arty = 'urb2302', nuke = 'urb2305', doom = 'ueb2401', pd = 'urb2301', aa = 'urb2204', shield = 'urb4202' },
-    [4] = { arty = 'xsb2302', nuke = 'xsb2305', doom = 'xsb2401', pd = 'xsb2301', aa = 'xsb2204', shield = 'xsb4202' },
+    [1] = { arty = 'ueb2302', nuke = 'ueb2305', doom = 'ueb2401', pd = 'ueb2301', aa = 'ueb2204', shield = 'ueb4202',
+            tmd = 'ueb4201', smd = 'ueb4302', sam = 'ueb2304', hshield = 'ueb4301' },
+    [2] = { arty = 'uab2302', nuke = 'uab2305', doom = 'xab2307', pd = 'uab2301', aa = 'uab2204', shield = 'uab4202',
+            tmd = 'uab4201', smd = 'uab4302', sam = 'uab2304', hshield = 'uab4301' },
+    [3] = { arty = 'urb2302', nuke = 'urb2305', doom = 'ueb2401', pd = 'urb2301', aa = 'urb2204', shield = 'urb4202',
+            tmd = 'urb4201', smd = 'urb4302', sam = 'urb2304', hshield = 'urb4207' },
+    [4] = { arty = 'xsb2302', nuke = 'xsb2305', doom = 'xsb2401', pd = 'xsb2301', aa = 'xsb2204', shield = 'xsb4202',
+            tmd = 'xsb4201', smd = 'xsb4302', sam = 'xsb2304', hshield = 'xsb4301' },
 }
 -- (a faction with no game-ender of its own uses the UEF Mavor)
 

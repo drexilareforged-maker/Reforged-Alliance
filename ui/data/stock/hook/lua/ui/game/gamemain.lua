@@ -598,5 +598,23 @@ _G.InternalSaveGame = function(file, name, callback)
         end
         return
     end
+    -- [fix-camp2] (2026-12-21, PR-68 left over) A save made inside a cutscene or while a transmission plays came back with
+    -- that transmission played again from its start (a movie and its voice cannot be taken up half way), and the mission
+    -- went on later than in the game that was saved. Such a save now waits: the player is told so, writes nothing, and saves
+    -- again a few seconds on. Campaign missions only, both modes; a save at any other moment is as before.
+    if info and not SessionIsMultiplayer() and not SessionIsReplay() and SC64CutsceneBusy() then
+        if callback then
+            callback(false, "This mission cannot be saved during a cutscene or a transmission. Wait until it ends, then save again.")
+        end
+        return
+    end
     return SC64InternalSaveGame(file, name, callback)
+end
+
+-- true while the operation shows a cinematic or a transmission (a campaign save made then would play it again at the load)
+function SC64CutsceneBusy()
+    local ok, busy = pcall(function()
+        return IsNISMode() or import('/lua/ui/game/missiontext.lua').IsHeadPlaying()
+    end)
+    return ok and busy and true or false
 end

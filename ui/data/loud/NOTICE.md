@@ -20,7 +20,9 @@ and its cheat buffs, have names of their own (`Loud...`) so that they cannot col
 (`adaptive.lua`); the few helpers LOUD took from Sorian's AI are written anew (`ai/sorianutilities.lua`); LOUD's
 unit hooks are in `unithooks.lua`; a pick of a rally point past the end of a short list is kept inside the list (one
 line in `loudutilities.lua`); the adaptive bonus skips the buff effects this game has not got (a few lines in
-`ai/aiutilities.lua`). `markers.lua` and `canplay.lua` are ours (MIT): they make path markers for maps that lack them
+`ai/aiutilities.lua`); a platoon returning to a base with no rally point goes to the base centre and stays there (a few
+lines in `platoon.lua`), and the four formation names that only LOUD's own game has are given the game's nearest ones for
+the orders that move units (a block of ten lines at the start of four files). `markers.lua` and `canplay.lua` are ours (MIT): they make path markers for maps that lack them
 (through the engine's generator) and decide whether this AI or the Reforged AI plays an army. The folder is made by scripts
 from LOUD's own source plus our files.
 

@@ -1207,6 +1207,9 @@ class WorldView : public Control {
     if (hasSim && !queued.empty()) {
       for (const WorldGhost& site : queued) SiteOutline(L, site, 0xff10d010u, &scene.lines);
     }
+    // [plannedlook] (fix-ui2; Discord 14.12 / PR-80) with the Options' Planned Building Look on, the site of every building ordered and not begun is outlined at
+    // any time: with nothing selected, without Shift, outside a build mode (the build mode and Shift draw them below, as before)
+    const bool plannedOutlines = hasSim && Looks().plannedLook > 0 && !ordered.empty();
     if (hasSim) scene.lines.insert(scene.lines.end(), g_paint.begin(), g_paint.end());  // (ours: map painting)
     scene.borders = user->mapBorders;
     scene.lifeBars = LifeBarsShown(L);
@@ -1260,6 +1263,9 @@ class WorldView : public Control {
       for (const WorldGhost& g : skirtSites_) SiteOutline(L, g, 0xc00080ffu, &scene.lines);
       // and round the buildings ordered and not begun, the guide's green (the original draws
       // its green over the blue for a building that is still someone's order)
+      for (const WorldGhost& g : ordered) SiteOutline(L, g, 0xff10d010u, &scene.lines);
+    }
+    else if (plannedOutlines) {  // [plannedlook]
       for (const WorldGhost& g : ordered) SiteOutline(L, g, 0xff10d010u, &scene.lines);
     }
     // ([views] the ground under the mouse in whichever of the picture's world views it is)

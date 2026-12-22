@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstring>
 
+#include "core/log.h"
+
 namespace moho {
 namespace {
 
@@ -56,8 +58,29 @@ static uint64_t NextHeightStamp() {
   return ++next;
 }
 
+// [scmap0] (2026-12-21, a player's 81 km map, version 53: its texture mask blob and its water map blob have a size field of 0
+// and a zero DDS header, yet keep their full space, 128 + width * height bytes and 4 + 128 + width/2 * height/2 bytes after
+// a water map count of 0; read by their sizes the parse lands about 21 MB early and fails "bad prop count".) The parse
+// below is tried first and is the only one a file that reads to its end by it ever gets. Only when it fails, or leaves bytes
+// over, and the texture mask's size field is 0, the zero-size layout is tried: kept only if it ends exactly at the file's
+// end. The stratum masks of such a file are empty (the picture's reader draws them black).
 bool TerrainMap::Load(const std::string& data, std::string* error) {
+  LoadProbe probe;
+  const bool ok = LoadAs(data, error, false, &probe);
+  if (!probe.zeroMask || (ok && probe.end == data.size())) return ok;
+  std::string why;
+  if (LoadAs(data, &why, true, nullptr)) {
+    Logf(LogLevel::Info, "moho64: the map's texture mask and water map have size 0 (version 53): read by the zero-size layout, to the file's end");
+    if (error) error->clear();
+    return true;
+  }
+  if (ok) LoadAs(data, error, false, &probe);  // (it read, with bytes left over: that is what it stays)
+  return ok;
+}
+
+bool TerrainMap::LoadAs(const std::string& data, std::string* error, bool zeroMasks, LoadProbe* probe) {
   Reader r{data};
+  props.clear();
   auto fail = [&](const char* what) {
     if (error) *error = std::string(what) + " at byte " + std::to_string(r.p);
     return false;
@@ -151,11 +174,23 @@ bool TerrainMap::Load(const std::string& data, std::string* error) {
   int normals = r.I();
   for (int i = 0; i < normals && r.ok; ++i) r.SkipBlob();
   if (old) r.SkipF(1);  // (53: one number more, and one texture mask only)
-  r.SkipBlob();             // texture mask low
-  if (!old) r.SkipBlob();   // texture mask high
-  int watermaps = r.I();
-  for (int i = 0; i < watermaps && r.ok; ++i) r.SkipBlob();
   size_t half = static_cast<size_t>(width_ / 2) * static_cast<size_t>(height_ / 2);
+  if (zeroMasks) {  // [scmap0] the size 0 layout (only reached for a version 53 file whose mask size field is 0)
+    if (r.I() != 0) return fail("texture mask size is not 0");
+    r.Skip(128 + static_cast<size_t>(width_) * static_cast<size_t>(height_));  // (a zero header, then the mask's bytes)
+    if (r.I() != 0) return fail("water map count is not 0");
+    r.Skip(4 + 128 + half);  // (one water map: a size field of 0, a zero header, its bytes)
+  } else {
+    if (probe && old && r.ok && r.p + 4 <= data.size()) {
+      int32_t first = 0;
+      std::memcpy(&first, data.data() + r.p, 4);
+      probe->zeroMask = first == 0;
+    }
+    r.SkipBlob();             // texture mask low
+    if (!old) r.SkipBlob();   // texture mask high
+    int watermaps = r.I();
+    for (int i = 0; i < watermaps && r.ok; ++i) r.SkipBlob();
+  }
   r.Skip(half * 3);  // foam, flatness, depth bias masks
   size_t cells = static_cast<size_t>(width_) * static_cast<size_t>(height_);
   if (!r.Need(cells)) return fail("truncated terrain types");
@@ -189,6 +224,8 @@ bool TerrainMap::Load(const std::string& data, std::string* error) {
     props.push_back(std::move(mp));
   }
   if (!r.ok) return fail("truncated props");
+  if (probe) probe->end = r.p;
+  if (zeroMasks && r.p != data.size()) return fail("the zero-size layout does not end at the file's end");
   return true;
 }
 

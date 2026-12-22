@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstring>
 
+#include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
+
 namespace render {
 namespace {
 
@@ -78,7 +80,16 @@ float MapData::Height(float x, float z) const {
   return a + (b - a) * tx;
 }
 
-bool LoadMap(std::string_view file, MapData* out, std::string* error) {
+namespace {
+
+// [scmap0] (the one parse; `zeroMasks` reads the layout of a version 53 file whose texture mask and water map blobs have a
+// size field of 0 but keep their space; `probe` says where that file shape shows and where the parse stopped)
+struct LoadProbe {
+  bool zeroMask = false;
+  size_t end = 0;
+};
+
+bool LoadMapAs(std::string_view file, MapData* out, std::string* error, bool zeroMasks, LoadProbe* probe) {
   Reader r{file};
   auto fail = [&](const char* what) {
     if (error) *error = std::string(what) + " at byte " + std::to_string(r.p);
@@ -231,14 +242,26 @@ bool LoadMap(std::string_view file, MapData* out, std::string* error) {
     if (i == 0) m.normalMap = std::move(dds);
   }
   if (old) r.Skip(4);  // (53: one number more, and one layer mask only)
-  m.maskLow = r.Blob();
-  if (!old) m.maskHigh = r.Blob();
-  int waterMaps = r.I();
-  for (int i = 0; i < waterMaps && r.ok; ++i) {
-    std::string dds = r.Blob();
-    if (i == 0) m.waterMap = std::move(dds);
-  }
   const size_t half = static_cast<size_t>(m.width / 2) * static_cast<size_t>(m.height / 2);
+  if (zeroMasks) {  // [scmap0] size 0 layout: the masks stay empty (the ground draws them black), the water map too
+    if (r.I() != 0) return fail("texture mask size is not 0");
+    r.Skip(128 + static_cast<size_t>(m.width) * static_cast<size_t>(m.height));
+    if (r.I() != 0) return fail("water map count is not 0");
+    r.Skip(4 + 128 + half);
+  } else {
+    if (probe && old && r.ok && r.p <= file.size() && file.size() - r.p >= 4) {
+      int32_t first = 0;
+      std::memcpy(&first, file.data() + r.p, 4);
+      probe->zeroMask = first == 0;
+    }
+    m.maskLow = r.Blob();
+    if (!old) m.maskHigh = r.Blob();
+    int waterMaps = r.I();
+    for (int i = 0; i < waterMaps && r.ok; ++i) {
+      std::string dds = r.Blob();
+      if (i == 0) m.waterMap = std::move(dds);
+    }
+  }
   r.Skip(half * 3);  // foam, flatness and depth-bias masks of the water
   const size_t cells = static_cast<size_t>(m.width) * static_cast<size_t>(m.height);
   if (!r.Need(cells)) return fail("truncated terrain types");
@@ -274,7 +297,30 @@ bool LoadMap(std::string_view file, MapData* out, std::string* error) {
     m.props.push_back(std::move(p));
   }
   if (!r.ok) return fail("truncated props");
+  if (probe) probe->end = r.p;
+  if (zeroMasks && r.p != file.size()) return fail("the zero-size layout does not end at the file's end");
   return true;
+}
+
+}  // namespace
+
+// [scmap0] (2026-12-21, a player's 81 km map, version 53: its texture mask and water map blobs have size 0 and a zero DDS
+// header yet keep their space; read by their sizes the parse lands about 21 MB early and fails "bad prop count".) The parse
+// above is tried first and is the only one a file that reads to its end by it ever gets; only when it fails, or leaves
+// bytes over, and the texture mask's size field is 0, the zero-size layout is tried, kept only if it ends exactly at the
+// file's end. Mirrors the simulation's reader (src/sim/terrain.cpp).
+bool LoadMap(std::string_view file, MapData* out, std::string* error) {
+  LoadProbe probe;
+  const bool ok = LoadMapAs(file, out, error, false, &probe);
+  if (!probe.zeroMask || (ok && probe.end == file.size())) return ok;
+  std::string why;
+  if (LoadMapAs(file, out, &why, true, nullptr)) {
+    printf("render: the map's texture mask and water map have size 0 (version 53): read by the zero-size layout, to the file's end\n");
+    if (error) error->clear();
+    return true;
+  }
+  if (ok) LoadMapAs(file, out, error, false, &probe);  // (it read, with bytes left over: that is what it stays)
+  return ok;
 }
 
 bool LoadDecor(std::string_view file, std::vector<MapProp>* out, std::string* error) {

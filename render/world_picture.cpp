@@ -1973,6 +1973,8 @@ void WorldPicture::SetBuildPreviews(const std::vector<BuildPreview>& previews) {
     g.heading = p.heading;
     g.tint = p.free ? Vec3{0.3f, 1.0f, 0.4f} : Vec3{1.0f, 0.25f, 0.2f};
     if (p.placing) g.tint = g.tint * 1.4f;  // [ghost] (ui request 41: the cursor's ghost brighter than the ordered sites)
+    else if (p.free && impl_->world->plannedLook > 0) g.tint = g.tint * World::kPlannedBright;  // [plannedlook] (an ordered site, clearer)
+    g.placing = p.placing;
     ghosts.push_back(std::move(g));
   }
 }
@@ -2658,7 +2660,9 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
       const Vec3 own = m.armyColors.empty() ? Vec3{0.6f, 0.6f, 0.6f} : m.armyColors[u.Army() % m.armyColors.size()];
       const bool unknownBlip = u.Blip() && !remembered && !u.SeenBefore();
       const Vec3 color = unknownBlip ? own : w.IconColor(u.Army(), own);  // (the team colour button's, where it is on)
-      w.icons.Blit(kind, color, w.selected.count(u.id) != 0, static_cast<int>(x), static_cast<int>(y), m.mapPixels.data(), width, height, u.Blip() && !remembered, u.SeenBefore());
+      // [unfinishedmap] (a unit still being built, a building going up: its symbol dimmed as the world view's, by Unfinished Icons)
+      const float dim = !(u.Blip() && !remembered) && u.fractionComplete < 1 ? w.unfinishedDim : 1.0f;
+      w.icons.Blit(kind, color, w.selected.count(u.id) != 0, static_cast<int>(x), static_cast<int>(y), m.mapPixels.data(), width, height, u.Blip() && !remembered, u.SeenBefore(), dim);
     }
   }
   // [shotglow] (PR-19) the projectiles' marks over the icons, as on the world view from far out (world.h

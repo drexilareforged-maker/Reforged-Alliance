@@ -114,6 +114,9 @@ class StrategicIcons {
   // `size`: made that many pixels across first (averaged down; 0: as it is), since symbols are
   // drawn pixel for pixel.
   int Picture(const std::string& path, int size = 0) { return Load(path + " at " + std::to_string(size), path, size); }
+  // [depositmarks] (fix-ui2) The same picture made CLEAR: its colours brighter and a dark outline round its shape (1 pixel at 8 across
+  // and smaller, 2 above), so that it reads on any ground; the picture is that much wider and higher.
+  int PictureClear(const std::string& path, int size = 0) { return Load(path + " clear at " + std::to_string(size), path, size, true); }
   float Pixel() const { return pixel_; }  // this frame's scale: screen pixels a symbol's pixel takes
   // A picture on a place in the world UNDER all the symbols, at its own size, `alpha` 0..1 of it
   // there: the icon the original shows on a mass or hydrocarbon deposit from far up (a unit's
@@ -135,7 +138,7 @@ class StrategicIcons {
   void BlitShot(int icon, float size, uint32_t color, int x, int y, uint32_t* pixels, int width, int height) const;
   // The same symbol drawn into plain pixels (0xAARRGGBB rows from the top, `width` x `height`), its
   // middle at (x, y): for pictures made without the graphics card (a minimap).
-  void Blit(const Kind* kind, Vec3 color, bool selected, int x, int y, uint32_t* pixels, int width, int height, bool blip = false, bool known = false) const;
+  void Blit(const Kind* kind, Vec3 color, bool selected, int x, int y, uint32_t* pixels, int width, int height, bool blip = false, bool known = false, float dim = 1.0f) const;
   // Draws the list into the current pass, which must be the window's.
   void Draw();
 
@@ -250,7 +253,7 @@ class StrategicIcons {
 
  private:
   int Icon(const std::string& name, const char* suffix = "_rest");
-  int Load(const std::string& key, const std::string& path, int size = 0);  // into the symbols' texture; known by `key`
+  int Load(const std::string& key, const std::string& path, int size = 0, bool clear = false);  // into the symbols' texture; known by `key`
   // ([cmdring] Load's own: rgba rows put into the shared texture; the rect's index, -1 when there is no room)
   int Place(const std::string& what, const uint8_t* pixels, int width, int height);
   int ringIcon_ = -1;  // [cmdring] the highlight ring, drawn here at Init (no file)

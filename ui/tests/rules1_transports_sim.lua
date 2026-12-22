@@ -75,6 +75,10 @@ local function Fill(T, fac, trId, where, tx, tz, smallFirst, smallsOnly)
     local nS, nM, nL = tr.ReforgedSmallSeats or 6, tr.ReforgedMediumSeats or 2, tr.ReforgedLargeSeats or 1
     local bx, bz = -60, 40
     local t = T.spawn(trId, bx, bz)
+    -- [fix-camp2] the scene's transport cannot be shot: the enemy's ships (the test game's AI army) sailed up to the lake scene
+    -- and killed the transport (xsa0104, xea0306) while it was loading, and GetCargo on the destroyed unit threw 'Game object
+    -- has been destroyed' (the test stopped; the same game in Vanilla has no such ships). Hence also the guards below.
+    if t then t:SetCanTakeDamage(false) t:SetCanBeKilled(false) end
     local riders = {}
     local function add(id, n, k)
         for i = 1, n do
@@ -88,6 +92,7 @@ local function Fill(T, fac, trId, where, tx, tz, smallFirst, smallsOnly)
     local place = where
     where = where .. (smallsOnly and ' (smalls only)' or smallFirst and ' (small first)' or '')
     WaitSeconds(2)
+    if T.gone(t) then T.check(fac .. ' ' .. trId .. ' ' .. where .. ': the transport is alive', false, true) T.clear(riders) return end
     IssueTransportLoad(riders, t)
     -- loaded when the count has not changed for 12 s (the riders walk to it one after another)
     local last, since = -1, 0

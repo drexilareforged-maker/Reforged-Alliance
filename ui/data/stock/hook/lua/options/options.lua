@@ -2604,6 +2604,14 @@ do
             Row("Projectile Marks", 'reforged_shot_marks', 150,
                 "The marks that show shells and missiles in flight when the camera is far out (artillery shells are hard to see otherwise): their size, and with the larger ones a soft glow round the picture marks. Normal: as the original game.",
                 { { text = "Normal", key = 100 }, { text = "Larger", key = 150 }, { text = "Largest", key = 200 } }),
+            -- (fix-ui2, 2026-12-21; sheet No. 112 / PR-40 "the mex icons are very hard to see, they blend into the ground, worse with a wreck on top";
+            -- Discord 14.12 / PR-80 "a planned building is hard to see when no builder is selected, without Shift nothing shows")
+            Row("Mass Marker Look", 'reforged_deposit_marks', 1,
+                "The marks on mass and hydrocarbon deposits. Clear: a brighter mark with a dark outline, also from close up while no building stands on the deposit, and drawn over a wreck or a tree lying on it. Original look: as the original game (dim marks that blend into the ground, shown from far up only).",
+                { { text = "Original look", key = 0 }, { text = "Clear", key = 1 } }),
+            Row("Planned Building Look", 'reforged_planned_look', 1,
+                "A building you have ordered and that is not begun yet. Clear: its ghost is brighter, its outline shows at any time (also with nothing selected and without Shift), and its symbol shows from far up. Original look: as the original game.",
+                { { text = "Original look", key = 0 }, { text = "Clear", key = 1 } }),
         }
         for i, row in rows do table.insert(ui, from + i - 1, row) end
     end

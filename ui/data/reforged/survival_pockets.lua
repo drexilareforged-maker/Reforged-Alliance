@@ -22,15 +22,26 @@ local function Dist2(ax, az, bx, bz)
 end
 
 -- Schedule: the wave at which each kind first appears, by difficulty (nil: never), and the waves between the next ones.
+-- [fix-surv2] (2026-12-21; players: "the artillery and the missiles come incredibly early", with the default timing 180 s + 90 s a wave
+-- the old numbers were artillery at 9 / 12 / 7.5 minutes and the first missile launch at 17 / 23 / 13.5 minutes on hard / normal /
+-- brutal.) A site now comes when the tier that can answer it has been unlocked: artillery with tech 3, missiles about when the
+-- experimentals come (the missile defence of a player is a tech 3 building), a game-ender after that. The first launch of a missile
+-- site is later still (FirstLaunch), and a launch never aims at a commander (PickTargetPos).
 local Schedule = {
-    easy   = { arty = 10, nuke = 18, again = 14 },
-    normal = { arty = 7,  nuke = 13, again = 12 },
-    hard   = { arty = 5,  nuke = 9,  again = 10, doom = 25 },
-    brutal = { arty = 4,  nuke = 7,  again = 8,  doom = 16 },
+    easy   = { arty = 14, nuke = 24, again = 16 },
+    normal = { arty = 10, nuke = 18, again = 14 },
+    hard   = { arty = 8,  nuke = 14, again = 12, doom = 28 },
+    brutal = { arty = 6,  nuke = 11, again = 10, doom = 20 },
 }
 -- seconds between launches (nuke, game-ender missile), shots re-aimed every few seconds (artillery)
 local LaunchEvery = { easy = 420, normal = 300, hard = 210, brutal = 150 }
+-- the first launch of a site comes this many times the launch interval after the site is built (it was 0.6 times)
+local FirstLaunch = 1.5
 local Warn = { 60, 30, 10 }
+-- no launch aims within this many units of a player's commander (a launch is a threat to build missile defence against, not a way to end
+-- the game by chance); see PickTargetPos
+local CommanderSafe = 50
+local CommanderBlast = 40   -- (the inner blast of a strategic missile is about 30 units wide)
 
 local function Faction(S)
     return Random(1, 4)
@@ -151,6 +162,139 @@ local function SiteId(kind, f)
     return P[kind] or Units.Pools.sites[1][kind]
 end
 
+-- [fix-surv2] The defence level of a site at wave w: it follows the tiers the waves have unlocked (S.unl), so the guards of a site
+-- grow with the game: 1 = the first guards (point defences, anti-air, a shield, a squad), 2 = tactical missile defence and more point
+-- defences, 3 = strategic missile defence, a heavy shield, tech 3 anti-air (the tier-3 wave), 4 = a second missile defence, a second
+-- heavy shield and an experimental (the experimentals' wave), 5 = a third of each and a second experimental.
+local function Level(S, w)
+    local U = S.unl
+    if w >= U.ex + 6 then return 5 end
+    if w >= U.ex then return 4 end
+    if w >= U.t3 then return 3 end
+    if w >= U.t2 + 1 then return 2 end
+    return 1
+end
+
+-- missile defence is made with its missiles loaded and on automatic, so it builds the next one by itself (the wave army's economy is full)
+local function Arm(u)
+    pcall(function() u:GiveNukeSiloAmmo(2) end)
+    pcall(function() u:GiveTacticalSiloAmmo(2) end)
+    pcall(function() u:SetAutoMode(true) end)
+end
+
+local function Ring(S, p, army, id, n, r, a0, hp, arm)
+    if not id then return end
+    for i = 1, n do
+        local a = a0 + (i - 1) * 6.2832 / n
+        local u = Put(S, army, id, p.x + r * math.cos(a), p.z + r * math.sin(a), hp)
+        if u then
+            table.insert(p.all, u)
+            if arm then Arm(u) end
+        end
+    end
+end
+
+-- the enemy's land units standing guard (a squad of its own army that holds the site): `mass` is what they may cost
+local function Garrison(S, p, mass, w)
+    local gf = p.gf
+    local t = math.min(3, math.max(1, Units.Stage(S.unl, w)))
+    local spec = Units.LandSquad(S, gf, t, mass, w)
+    if not spec then return end
+    if not p.sq then
+        local sq = Squads.NewSquad(S, spec, 0)
+        sq.fixed = { pos = { p.x, GetTerrainHeight(p.x, p.z), p.z }, layer = 'Land', key = 'pocket' .. p.index, point = true }
+        sq.garrison = true
+        p.sq = sq
+    end
+    local sq = p.sq
+    -- (the guard stays small and inside the unit cap: at most 40 (60 for the game-ender), fewer when the cap is near)
+    local maxG = math.max(8, math.min(p.kind == 'doom' and 60 or 40, (S.waveCap and S.waveCap() or 500) - S.alive - table.getn(S.pending)))
+    local total = 0
+    for _, mem in spec.members do total = total + mem.count end
+    local keep = total > maxG and (maxG / total) or 1   -- (every kind of the squad keeps its share)
+    for _, mem in spec.members do
+        for i = 1, math.max(1, math.floor(mem.count * keep + 0.5)) do
+            local a = Random(0, 628) / 100
+            local r = 34 + Random(0, 18)
+            local ux, uz = S.clamp(p.x + r * math.cos(a), p.z + r * math.sin(a))
+            local ok, unit = pcall(CreateUnitHPR, mem.id, ArmyOfFaction(S, gf).Name, ux, GetTerrainHeight(ux, uz), uz, 0, a, 0)
+            if ok and unit then
+                unit.SvRole = mem.role
+                unit.SvBorn = GetGameTick()
+                unit.SvGarrison = true
+                table.insert(sq.units, unit)
+                table.insert(S.units, unit)
+                S.alive = S.alive + 1
+                table.insert(p.all, unit)
+            end
+        end
+    end
+end
+
+-- experimentals standing guard (the faction's own: a spider, a megalith, a colossus ...)
+local function GarrisonEx(S, p, n)
+    local list = Units.Pools.land[p.gf] and Units.Pools.land[p.gf].ex
+    if not p.sq or not list or not list[1] then return end
+    for i = 1, n do
+        local id = list[Random(1, table.getn(list))]
+        local a = Random(0, 628) / 100
+        local r = 60 + Random(0, 14)
+        local ux, uz = S.clamp(p.x + r * math.cos(a), p.z + r * math.sin(a))
+        local ok, unit = pcall(CreateUnitHPR, id, ArmyOfFaction(S, p.gf).Name, ux, GetTerrainHeight(ux, uz), uz, 0, a, 0)
+        if ok and unit then
+            unit.SvRole = 'ex'
+            unit.SvBorn = GetGameTick()
+            unit.SvGarrison = true
+            table.insert(p.sq.units, unit)
+            table.insert(S.units, unit)
+            S.alive = S.alive + 1
+            table.insert(p.all, unit)
+        end
+    end
+end
+
+-- what level `lv` adds to a site (never the same ring spot twice: a radius of its own for each kind of building)
+-- (gm: how much of the usual guard squad this level brings: 0 = none; a new site brings the whole squad with its first level)
+local function Furnish(S, p, lv, w, gm)
+    local army = ArmyOfFaction(S, p.faction)
+    local P = Units.Pools.sites[p.faction]
+    local kind = p.kind
+    local arty = kind == 'arty'
+    if lv == 1 then
+        local pdN = kind == 'doom' and 8 or (kind == 'nuke' and 6 or 5)
+        Ring(S, p, army, P.pd, pdN, 26, 0, 1.5)
+        Ring(S, p, army, P.aa, 3, 15, 0.5, 1.5)
+        for i = 1, (arty and 1 or 2) do
+            local u = Put(S, army, P.shield, p.x + (i - 1.5) * 12, p.z - 12, 1)
+            if u then table.insert(p.all, u) end
+        end
+        if gm > 0 then Garrison(S, p, S.waveBudget(w) * (kind == 'doom' and 0.8 or 0.5) * gm, w) end
+    elseif lv == 2 then
+        Ring(S, p, army, P.tmd, 2, 21, 1.2, 1.5, true)
+        Ring(S, p, army, P.pd, arty and 2 or 3, 29, 0.4, 1.5)
+        if gm > 0 then Garrison(S, p, S.waveBudget(w) * 0.2 * gm, w) end
+    elseif lv == 3 then
+        Ring(S, p, army, P.smd, 1, 36, 2.0, 1.5, true)
+        Ring(S, p, army, P.hshield, 1, 44, 3.5, 1)
+        Ring(S, p, army, P.sam, 2, 32, 1.0, 1.5)
+        Ring(S, p, army, P.pd, 2, 29, 3.4, 1.5)
+        if gm > 0 then Garrison(S, p, S.waveBudget(w) * 0.25 * gm, w) end
+    elseif lv == 4 then
+        Ring(S, p, army, P.smd, arty and 0 or 1, 37, 4.4, 1.5, true)
+        Ring(S, p, army, P.hshield, 1, 46, 5.4, 1)
+        Ring(S, p, army, P.tmd, 1, 21, 4.0, 1.5, true)
+        Ring(S, p, army, P.pd, 2, 30, 5.0, 1.5)
+        if gm > 0 then Garrison(S, p, S.waveBudget(w) * 0.25 * gm, w) end
+        GarrisonEx(S, p, 1)
+    else
+        Ring(S, p, army, P.smd, 1, 38, 0.9, 1.5, true)
+        Ring(S, p, army, P.hshield, 1, 48, 1.9, 1)
+        Ring(S, p, army, P.pd, 2, 31, 2.2, 1.5)
+        if gm > 0 then Garrison(S, p, S.waveBudget(w) * 0.25 * gm, w) end
+        GarrisonEx(S, p, 1)
+    end
+end
+
 local function Build(S, kind, w)
     local f = Faction(S)
     local id = SiteId(kind, f)
@@ -164,10 +308,12 @@ local function Build(S, kind, w)
     end
     if site.marker then site.marker.used = true end
     local army = ArmyOfFaction(S, f)
-    local P = Units.Pools.sites[f]
     local x, z = site.x, site.z
     local hp = S.diff.boss >= 1.4 and 1.4 or 1
-    local pocket = { kind = kind, x = x, z = z, faction = f, wave = w, state = 'active', guns = {}, all = {}, born = GetGameTick(), nextShot = GetGameTick() + 100 }
+    local gf = f
+    if not Units.Pools.land[gf] then gf = 1 end
+    local pocket = { kind = kind, x = x, z = z, faction = f, gf = gf, wave = w, state = 'active', guns = {}, all = {}, born = GetGameTick(), nextShot = GetGameTick() + 100,
+                     level = 0, index = S.pocketCount }
     local count = 1
     if kind == 'arty' then count = 1 + math.min(2, math.floor(w / 12) + (S.diff.boss >= 1.4 and 1 or 0)) end
     if kind == 'nuke' then count = (S.diff.boss >= 1.4 and w >= 14) and 2 or 1 end
@@ -183,65 +329,30 @@ local function Build(S, kind, w)
     end
     if not pocket.guns[1] then return nil end
     pocket.missile = EntityCategoryContains(categories.NUKE, pocket.guns[1]) and true or false
-    -- guards: a ring of point defences, AA, shields
-    local pdN = kind == 'doom' and 8 or (kind == 'nuke' and 6 or 5)
-    local ring = 26
-    for i = 1, pdN do
-        local a = (i - 1) * 6.2832 / pdN
-        local u = Put(S, army, P.pd, x + ring * math.cos(a), z + ring * math.sin(a), 1.5)
-        if u then table.insert(pocket.all, u) end
-    end
-    for i = 1, 3 do
-        local a = (i - 0.5) * 6.2832 / 3 + 0.5
-        local u = Put(S, army, P.aa, x + 15 * math.cos(a), z + 15 * math.sin(a), 1.5)
-        if u then table.insert(pocket.all, u) end
-    end
-    for i = 1, (kind == 'arty' and 1 or 2) do
-        local u = Put(S, army, P.shield, x + (i - 1.5) * 12, z - 12, 1)
-        if u then table.insert(pocket.all, u) end
-    end
-    -- a squad of the enemy's army stands guard (land units)
-    local stage = Units.Stage(S.unl, w)
-    local t = math.min(3, math.max(1, stage))
-    local mass = S.waveBudget(w) * (kind == 'doom' and 0.8 or 0.5)
-    local gf = f
-    if not Units.Pools.land[gf] then gf = 1 end
-    local spec = Units.LandSquad(S, gf, t, mass, w)
-    if spec then
-        local sq = Squads.NewSquad(S, spec, 0)
-        sq.fixed = { pos = { x, GetTerrainHeight(x, z), z }, layer = 'Land', key = 'pocket' .. S.pocketCount, point = true }
-        sq.garrison = true
-        -- (the guard stays small and inside the unit cap: at most 40 (60 for the game-ender), fewer when the cap is near)
-        local maxG = math.max(8, math.min(kind == 'doom' and 60 or 40, (S.waveCap and S.waveCap() or 500) - S.alive - table.getn(S.pending)))
-        local total = 0
-        for _, mem in spec.members do total = total + mem.count end
-        local keep = total > maxG and (maxG / total) or 1   -- (every kind of the squad keeps its share)
-        for _, mem in spec.members do
-            for i = 1, math.max(1, math.floor(mem.count * keep + 0.5)) do
-                local a = Random(0, 628) / 100
-                local r = 34 + Random(0, 18)
-                local ux, uz = S.clamp(x + r * math.cos(a), z + r * math.sin(a))
-                local ok, unit = pcall(CreateUnitHPR, mem.id, ArmyOfFaction(S, gf).Name, ux, GetTerrainHeight(ux, uz), uz, 0, a, 0)
-                if ok and unit then
-                    unit.SvRole = mem.role
-                    unit.SvBorn = GetGameTick()
-                    unit.SvGarrison = true
-                    table.insert(sq.units, unit)
-                    table.insert(S.units, unit)
-                    S.alive = S.alive + 1
-                    table.insert(pocket.all, unit)
-                end
-            end
-        end
-    end
+    -- the guards of every level up to the one this wave has reached
+    local lv = Level(S, w)
+    for k = 1, lv do Furnish(S, pocket, k, w, k == 1 and (1 + 0.15 * (lv - 1)) or 0) end
+    pocket.level = lv
     S.pocketCount = S.pocketCount + 1
     return pocket
+end
+
+-- a site's guards grow as the waves unlock the higher tiers: called each wave for every site still standing
+local function Grow(S, p, w)
+    local lv = Level(S, w)
+    if lv <= p.level then return end
+    for k = p.level + 1, lv do Furnish(S, p, k, w, 1) end
+    S.note(string.format("pocket '%s' at (%d, %d) grew to defence level %d at wave %d", p.kind, p.x, p.z, lv, w))
+    p.level = lv
 end
 
 -- ---- the schedule ---------------------------------------------------------------------------------------------------------------
 
 -- Called as each wave is made: starts the pockets that are due
 function OnWave(S, w)
+    for _, p in S.pockets do
+        if p.state == 'active' then Grow(S, p, w) end
+    end
     local sch = Schedule[S.difficulty] or Schedule.normal
     local due = {}
     for _, kind in { 'arty', 'nuke', 'doom' } do
@@ -264,10 +375,10 @@ function OnWave(S, w)
                 table.insert(S.pockets, p)
                 local dx, dz = p.x - S.center[1], p.z - S.center[2]
                 local nearest, dist = Nearest(S, p.x, p.z)
-                S.note(string.format("pocket '%s' at wave %d at (%d, %d), %d units from the nearest player start, %s", kind, w, p.x, p.z, dist, S.compass(dx, dz)))
+                S.note(string.format("pocket '%s' at wave %d at (%d, %d), %d units from the nearest player start, %s, defence level %d", kind, w, p.x, p.z, dist, S.compass(dx, dz), p.level))
                 S.event({ k = 'pocket', type = kind, dir = S.compass(dx, dz), x = p.x, z = p.z, dist = math.floor(dist), w = w })
                 if p.missile then
-                    p.nextLaunch = GetGameTick() + math.floor((LaunchEvery[S.difficulty] or 300) * 10 * (kind == 'doom' and 1.2 or 1) * 0.6)
+                    p.nextLaunch = GetGameTick() + math.floor((LaunchEvery[S.difficulty] or 300) * 10 * (kind == 'doom' and 1.2 or 1) * FirstLaunch)
                 end
             end
         end
@@ -276,13 +387,61 @@ end
 
 -- ---- every beat ------------------------------------------------------------------------------------------------------------------
 
-local function PickTargetPos(S)
-    -- a player structure, by chance; the sim's Random
+-- the distance from (x, z) to the nearest player's commander (nil: none alive)
+local function CommanderDistance(S, x, z)
+    local best
+    for _, brain in S.players do
+        for _, c in brain:GetListOfUnits(categories.COMMAND, false) or {} do
+            if Alive(c) then
+                local q = c:GetPosition()
+                local d = math.sqrt(Dist2(x, z, q[1], q[3]))
+                if not best or d < best then best = d end
+            end
+        end
+    end
+    return best
+end
+
+local function TargetCandidates(S, avoidCommanders)
+    -- the player structures a shot may aim at (no Random here: it is also asked for the warning)
     local real = {}
     for _, t in S.targets do
         if t.u and Alive(t.u) then table.insert(real, t) end
     end
     if not real[1] then return nil end
+    if avoidCommanders then
+        -- [fix-surv2] (a missile is a threat to answer with missile defence or a strike, not a roll of the dice on the commander's life:
+        -- it aims at a building at least CommanderSafe from every commander; with none, at the one farthest from them, if that is outside
+        -- the blast (CommanderBlast); with none, it does not fire this time)
+        local cdrs = {}
+        for _, brain in S.players do
+            for _, c in brain:GetListOfUnits(categories.COMMAND, false) or {} do
+                if Alive(c) then table.insert(cdrs, c:GetPosition()) end
+            end
+        end
+        if cdrs[1] then
+            local safe, far, farD = {}, nil, -1
+            for _, t in real do
+                local d2 = nil
+                for _, c in cdrs do
+                    local q = Dist2(t.pos[1], t.pos[3], c[1], c[3])
+                    if not d2 or q < d2 then d2 = q end
+                end
+                if d2 >= CommanderSafe * CommanderSafe then table.insert(safe, t) end
+                if d2 > farD then far, farD = t, d2 end
+            end
+            if safe[1] then real = safe
+            elseif far and farD >= CommanderBlast * CommanderBlast then real = { far }
+            else return nil end
+        end
+    end
+    return real
+end
+
+local function PickTargetPos(S, avoidCommanders)
+    -- a player structure, by chance; the sim's Random
+    local real = TargetCandidates(S, avoidCommanders)
+    if not real then return nil end
     local t = real[Random(1, table.getn(real))]
     return t.pos
 end
@@ -322,15 +481,16 @@ function Tick(S)
                 if p.nextLaunch then
                     local left = math.ceil((p.nextLaunch - now) / 10)
                     if not nextLaunch or left < nextLaunch then nextLaunch = left end
+                    -- (a warning only when the launch has something it may aim at: see TargetCandidates)
                     for _, mark in Warn do
                         if left <= mark and (p.warned or 1000) > mark then
                             p.warned = mark
-                            S.event({ k = 'nukeWarn', t = mark, type = p.kind })
+                            if TargetCandidates(S, true) then S.event({ k = 'nukeWarn', t = mark, type = p.kind }) end
                             break
                         end
                     end
                     if now >= p.nextLaunch then
-                        local pos = PickTargetPos(S)
+                        local pos = PickTargetPos(S, true)
                         local fired = 0
                         for _, u in p.guns do
                             if Alive(u) and pos then
@@ -348,7 +508,7 @@ function Tick(S)
                             p.launches = (p.launches or 0) + 1
                             S.launches = S.launches + 1
                             local dx, dz = pos[1] - S.center[1], pos[3] - S.center[2]
-                            S.note(string.format("pocket '%s' launched at (%d, %d) at tick %d", p.kind, pos[1], pos[3], now))
+                            S.note(string.format("pocket '%s' launched at (%d, %d) at tick %d, %s from the nearest commander", p.kind, pos[1], pos[3], now, tostring(CommanderDistance(S, pos[1], pos[3]) and math.floor(CommanderDistance(S, pos[1], pos[3])) or 'no commander')))
                             S.event({ k = 'nukeFire', type = p.kind, dir = S.compass(dx, dz), x = pos[1], z = pos[3] })
                         end
                     end

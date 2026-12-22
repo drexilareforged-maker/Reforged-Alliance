@@ -184,7 +184,10 @@ function Update(told)
                 props[id] = nil
                 count = count - 1
             end
-            if type(e) == 'table' and type(e[1]) == 'number' and type(e[2]) == 'number' and type(e[4]) == 'number' then
+            -- ([loudreal] a prop with a position that is not a finite number (seen on Setons Clutch 40, 62 beats) made the table index error in Enter:
+            -- the whole beat's list was lost to the pcall; now only that prop is left out)
+            if type(e) == 'table' and type(e[1]) == 'number' and type(e[2]) == 'number' and type(e[4]) == 'number'
+               and e[1] - e[1] == 0 and e[2] - e[2] == 0 and e[4] - e[4] == 0 then
                 if type(e[3]) ~= 'number' then e[3] = 0 end
                 props[id] = e
                 count = count + 1
