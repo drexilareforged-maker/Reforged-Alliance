@@ -1841,6 +1841,7 @@ void Water::DrawWith(const View& view, const Camera* camera, gfx::Texture behind
     device_->SetVertexBuffer(vertices_);
     device_->Draw(6);
   }
+  device_->SetTexture(5, {});  // (a cube: what is drawn next may declare a plain picture there)
   if (rippling) device_->SetTexture(8, {});  // (the field is written again next frame: not left bound)
   if (surfing) device_->SetTexture(kSurfFieldSlot, {});
   if (oceanic) ocean.Unbind();  // [ocean] (its field too)

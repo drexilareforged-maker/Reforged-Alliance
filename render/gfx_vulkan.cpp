@@ -1679,6 +1679,7 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
   VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
   f13.dynamicRendering = VK_TRUE;
   f13.synchronization2 = VK_TRUE;
+  f13.shaderDemoteToHelperInvocation = VK_TRUE;  // (every 1.3 driver has it; DXC's SPIR-V for discard declares it)
   VkPhysicalDeviceDynamicRenderingFeaturesKHR dynamicRendering{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR};
   dynamicRendering.dynamicRendering = VK_TRUE;
   VkPhysicalDeviceSynchronization2FeaturesKHR sync2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES_KHR};

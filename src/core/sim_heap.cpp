@@ -305,6 +305,8 @@ unsigned long long CreatedOf(unsigned long tid) {  // (0: the thread is gone)
   CloseHandle(h);
   return t;
 }
+#else
+unsigned long long CreatedOf(unsigned long) { return 0; }  // (no save points elsewhere: Create makes no block)
 #endif
 }  // namespace
 void NoteSimThread() {

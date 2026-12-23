@@ -25,8 +25,12 @@ end
 -- program as "remaster_ray_tracing_own", which holds "remaster_ray_tracing 1" off on an AMD card without it
 -- (ui/user/keymap.cpp). An On kept in the profile by an earlier version's default (no own choice) is set back to Off
 -- at start, so the menu shows what is used. NVIDIA, Intel and the rest as before.
+-- On Linux it starts off on every card (2026-12-23, the first test version: no real card has been tried there yet).
+local function OnLinux()
+    return rawget(_G, 'moho64ui_OnLinux') ~= nil and moho64ui_OnLinux() == true
+end
 local function AmdCard()
-    return rawget(_G, 'moho64ui_GraphicsCardVendor') ~= nil and moho64ui_GraphicsCardVendor() == 4098
+    return OnLinux() or (rawget(_G, 'moho64ui_GraphicsCardVendor') ~= nil and moho64ui_GraphicsCardVendor() == 4098)
 end
 function RayTracingOwn()
     return import('/lua/user/prefs.lua').GetFromCurrentProfile('remaster_ray_tracing_own') == 1
@@ -524,7 +528,7 @@ local looks = {
                     return { { text = "Not on this graphics card", key = 0 } }
                 end
                 if RayTracingHeldForCard() then  -- [gpuamd2] (one short line: off on AMD for now, his to turn on)
-                    return { { text = "Off on AMD for now (can be turned on)", key = 0 }, { text = "<LOC _On>", key = 1 } }
+                    return { { text = OnLinux() and "Off on Linux for now (can be turned on)" or "Off on AMD for now (can be turned on)", key = 0 }, { text = "<LOC _On>", key = 1 } }
                 end
                 return { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } }
             end,

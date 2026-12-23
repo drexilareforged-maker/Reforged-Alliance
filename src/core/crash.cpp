@@ -273,6 +273,44 @@ void OnAbort(int) {
 alignas(16) char g_altStack[64 * 1024];
 int g_probe[2] = {-1, -1};  // CrashReadable's pipe: a write from memory that cannot be read fails with EFAULT
 
+// A code address as the file it is mapped from and the offset in that file ("libvulkan_radeon.so+0x1a2b3"), read from
+// /proc/self/maps with open and read only (a signal handler: nothing here asks for memory). Code no file holds (a graphics
+// driver's own shaders, on a software driver) is "no file". Our own program stays "+0x...", its offset in the image.
+void WhereText(const void* p, char* out, size_t n) {
+  const unsigned long long a = reinterpret_cast<unsigned long long>(p);
+  std::snprintf(out, n, "+0x%llx", static_cast<unsigned long long>(ImageOffset(p)));
+  const int fd = open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return;
+  static char block[4096];
+  static char line[1024];
+  size_t len = 0;
+  bool done = false;
+  const unsigned long long own = reinterpret_cast<unsigned long long>(&__executable_start);
+  char ownFile[512] = "";  // (the image's first mapping comes before the libraries')
+  for (ssize_t got; !done && (got = read(fd, block, sizeof block)) > 0;) {
+    for (ssize_t i = 0; i < got && !done; ++i) {
+      if (block[i] != '\n') {
+        if (len + 1 < sizeof line) line[len++] = block[i];
+        continue;
+      }
+      line[len] = 0;
+      len = 0;
+      unsigned long long lo = 0, hi = 0, off = 0;
+      int at = 0;
+      if (std::sscanf(line, "%llx-%llx %*s %llx %*s %*s %n", &lo, &hi, &off, &at) < 3) continue;
+      const char* file = at > 0 ? line + at : "";
+      if (own >= lo && own < hi) std::snprintf(ownFile, sizeof ownFile, "%s", file);
+      if (a < lo || a >= hi) continue;
+      done = true;
+      if (ownFile[0] && std::strcmp(file, ownFile) == 0) break;  // (ours: as it was)
+      const char* name = std::strrchr(file, '/');
+      if (file[0]) std::snprintf(out, n, "%s+0x%llx", name ? name + 1 : file, a - lo + off);
+      else std::snprintf(out, n, "no file+0x%llx (code made at run time, a graphics driver's shaders or the like)", a - lo);
+    }
+  }
+  close(fd);
+}
+
 void OnSignal(int sig, siginfo_t* si, void* uc) {
   if (__sync_lock_test_and_set(&g_inCrash, 1) != 0) return;
   LogCrashing();  // (this thread's log writes no longer wait for the log's lock: core/log.h)
@@ -282,13 +320,17 @@ void OnSignal(int sig, siginfo_t* si, void* uc) {
 #if defined(__x86_64__)
   if (uc) pc = static_cast<unsigned long long>(static_cast<ucontext_t*>(uc)->uc_mcontext.gregs[REG_RIP]);
 #endif
-  Line("crash: signal %d (%s) at +0x%llx (address %p), %s", sig, strsignal(sig),
-       pc ? static_cast<unsigned long long>(ImageOffset(reinterpret_cast<const void*>(pc))) : 0ull,
-       si ? si->si_addr : nullptr, tick);
+  static char where[400];
+  if (pc) WhereText(reinterpret_cast<const void*>(pc), where, sizeof where);
+  else std::snprintf(where, sizeof where, "+0x0");
+  Line("crash: signal %d (%s) at %s (address %p), %s", sig, strsignal(sig), where, si ? si->si_addr : nullptr, tick);
   // (from the handler: the first frames are the handler's and the signal trampoline's, then the faulting ones)
   void* fr[64];
   const int n = CaptureFrames(fr, 64);
-  for (int i = 0; i < n; ++i) Line("crash: frame %d +0x%llx", i, static_cast<unsigned long long>(ImageOffset(fr[i])));
+  for (int i = 0; i < n; ++i) {
+    WhereText(fr[i], where, sizeof where);
+    Line("crash: frame %d %s", i, where);
+  }
   Line("crash: build %s", BuildStamp());
   LogFlush();
   PlaceLines();

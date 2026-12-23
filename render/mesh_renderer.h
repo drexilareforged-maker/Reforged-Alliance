@@ -435,6 +435,7 @@ class MeshRenderer {
   // the visuals track's lattice for personal shields, a layer per faction (where it has made one)
   gfx::Texture shieldPatterns_;
   bool shieldPatternOf_[4] = {}, triedShieldPatterns_ = false;
+  gfx::Texture blackLayers_;  // (two black layers, for an array slot with no picture of its own: SetTexture leaves the last pass's there)
   gfx::Texture warpPatterns_;  // [warpin] (the factions' warp-in sheets, as the lattice's set)
   bool warpPatternOf_[4] = {}, triedWarpPatterns_ = false;
   gfx::Buffer boneBuffer_;

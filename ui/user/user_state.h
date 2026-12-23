@@ -982,7 +982,14 @@ struct LookSettings {
 };
 LookSettings& Looks();
 // [gpuamd2] Whether ray tracing is held off for this card (an AMD card, not turned on by the player himself).
-inline bool RayTracingHeldForCard(const LookSettings& looks) { return looks.cardVendor == 0x1002 && !looks.rayTracingOwn; }
+// (Linux, every card: 2026-12-23, it crashed there in the software driver's shaders and no real card has been tried yet.)
+inline bool RayTracingHeldForCard(const LookSettings& looks) {
+#if defined(__linux__)
+  return !looks.rayTracingOwn;
+#else
+  return looks.cardVendor == 0x1002 && !looks.rayTracingOwn;
+#endif
+}
 // [gpuamd] The looks Safe Graphics holds off, each set false: ray tracing, the atmosphere's volumes, soft shadows,
 // weather effects, ground detail, grass, birds, water ripples, battle effects, storm clouds, the water's and the
 // land's mirrors, the lens, FSR 3 and frame generation; at level 2 the Original look too. Their names, for the log and

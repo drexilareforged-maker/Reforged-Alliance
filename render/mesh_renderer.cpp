@@ -2657,7 +2657,16 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
       shieldPatterns_ = textures_->Layers(paths, &present);
       for (size_t f = 0; f < 4; ++f) shieldPatternOf_[f] = shieldPatterns_ && present[f];
     }
-    if (shieldPatterns_) device_->SetTexture(7, shieldPatterns_);
+    if (!blackLayers_) {  // (once: so that the shaders' array slots never hold another kind of picture, a pass before's)
+      static const uint8_t kBlack[8] = {};
+      gfx::TextureDesc none;
+      none.width = none.height = 1;
+      none.layers = 2;
+      none.data = kBlack;
+      none.dataSize = sizeof kBlack;
+      blackLayers_ = device_->CreateTexture(none);
+    }
+    device_->SetTexture(7, shieldPatterns_ ? shieldPatterns_ : blackLayers_);
     // [warpin] (once: the visuals track's sheet for each faction's warp-in, her section 119 - beside the game's own
     // /effects/entities/PhaseShield/PhaseShieldLookup.dds, a folder a faction. A set of its own: her sheets are 1024
     // across and the lattice 512, and a set is read at its smallest's size)
@@ -2669,22 +2678,14 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
       std::vector<bool> present;
       warpPatterns_ = textures_->Layers(paths, &present);
       for (size_t f = 0; f < 4; ++f) warpPatternOf_[f] = warpPatterns_ && present[f];
-      if (!warpPatterns_) {  // (none made: two black layers, so that the shaders' slot never holds another kind of picture)
-        static const uint8_t kBlack[8] = {};
-        gfx::TextureDesc none;
-        none.width = none.height = 1;
-        none.layers = 2;
-        none.data = kBlack;
-        none.dataSize = sizeof kBlack;
-        warpPatterns_ = device_->CreateTexture(none);
-      } else
+      if (warpPatterns_)
         printf("render: warp-in sheets: uef %d, aeon %d, cybran %d, seraphim %d\n", static_cast<int>(warpPatternOf_[0]), static_cast<int>(warpPatternOf_[1]),
                static_cast<int>(warpPatternOf_[2]), static_cast<int>(warpPatternOf_[3]));
     }
-    if (warpPatterns_) device_->SetTexture(16, warpPatterns_);
+    device_->SetTexture(16, warpPatterns_ ? warpPatterns_ : blackLayers_);
     // [grime] the units' shared grime layers (unit_grime.h), made the first time a unit wears grime
     if (grimeWanted_ && !grimeLayers_) grimeLayers_ = MakeGrimeLayers(device_, textures_);
-    if (grimeLayers_) device_->SetTexture(24, grimeLayers_);
+    device_->SetTexture(24, grimeLayers_ ? grimeLayers_ : blackLayers_);
     device_->SetTexture(25, glass && cloakBehind ? cloakBehind : textures_->Black());  // [stealthlook]
   }
 
