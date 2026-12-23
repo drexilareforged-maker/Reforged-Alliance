@@ -1756,6 +1756,21 @@ int main(int argc, char** argv) {
       ui::AddMenuNotice("The game could not be started over: " + why + ".");
     }
     session.End();
+    // [leavegame] (fix-ui3, TODO 31, sheet No. 119: "after exiting the game a menu of the original game appears where Exit Game must be
+    // clicked a second time") A game the program was started into at once (the launcher's --session, --replay or --load: no menu
+    // was visited first) ends the program when it is left: the launcher is the menu. A game opened from the front end's own menus
+    // goes back to them as always, and so does a program with a test's Lua file (--lua, --game-lua: the tests that leave a game
+    // go on in the front end); MOHO64UI_MENU_AFTER_GAME=1 keeps the menu for a launched game too, MOHO64UI_EXIT_AFTER_GAME=1 ends
+    // the program after any game (for the tests of this). The questions that guard a quit (the Escape key's "Are you sure", the game
+    // menu's confirmations) are the scripts' and come before this point, unchanged.
+    const bool launchedAtOnce = !sessionIn.empty() || !replayIn.empty() || !loadIn.empty();
+    const bool leaveProgram = std::getenv("MOHO64UI_EXIT_AFTER_GAME") != nullptr ||
+                              (launchedAtOnce && o.luaFile.empty() && gameLuaFile.empty() && std::getenv("MOHO64UI_MENU_AFTER_GAME") == nullptr);
+    if (leaveProgram) {
+      Logf(LogLevel::Info, "moho64ui: the game is left: the program ends (it was started into the game, there is no menu to go back to)");
+      ui::RequestExit();
+      return;
+    }
     Logf(LogLevel::Info, "moho64ui: the game is left: back to the front end");
     freshFrontEnd();
   };

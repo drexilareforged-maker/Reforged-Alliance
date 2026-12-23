@@ -33,18 +33,37 @@ local Dragger = import("/lua/maui/dragger.lua").Dragger
 -- (PR-52) a box narrower and lower than this is a click. A hand clicking small things quickly (own generators piled up) moves the mouse
 -- a few pixels between press and release: with 6 that was a box, the click gave no order and the mode ended (with Shift too).
 MinimumPixels = 12
+-- (fix-ui3, TODO 30 "click click bug", sheet No. 122: every click turned into a box that found nothing to hunt ("Area reclaim: nothing
+-- to reclaim there") and ended the mode: the mouse then showed Assist over the player's own buildings. A hand moves more than 12 pixels
+-- between press and release on a large screen, and a press on a unit is meant for that unit.) The least a box is, in pixels: the screen's
+-- height over 60 (18 at 1080, 24 at 1440, 36 at 2160) but never below MinimumPixels; three times as much when the press began on a unit
+-- (a click on a building or a wreck is a click; a box starting over a unit needs a deliberate drag).
+ScreenDivisor = 60
+OnUnitFactor = 3
 EdgeColor = 'ff9cf06a'
 FillColor = '229cf06a'
 
 -- For the tests: the drag's state, the last area sent, and whether the box is on the screen.
-State = { dragging = false, sent = nil, shown = false }
+State = { dragging = false, sent = nil, shown = false, minimum = MinimumPixels }
+
+--- The least movement that makes a box, for a press that began on a unit or not.
+function Minimum(view, onUnit)
+    local height = 0
+    pcall(function() height = view.Height() end)
+    if not height or height < 100 then pcall(function() height = GetFrame(0).Height() end) end
+    local least = math.max(MinimumPixels, math.floor((height or 0) / ScreenDivisor + 0.5))
+    if onUnit then least = least * OnUnitFactor end
+    return least
+end
 
 local function Pixels(v) return math.floor(v + 0.5) end
 
 AreaReclaimDragger = Class(Dragger) {
-    __init = function(self, view, x, y, shift, ctrl)
+    __init = function(self, view, x, y, shift, ctrl, onUnit)
         Dragger.__init(self)
         self.View = view
+        self.Min = Minimum(view, onUnit)
+        State.minimum = self.Min
         self.X0, self.Y0 = x, y
         self.X1, self.Y1 = x, y
         self.Shift = shift
@@ -55,7 +74,7 @@ AreaReclaimDragger = Class(Dragger) {
     end,
 
     Big = function(self)
-        return math.abs(self.X1 - self.X0) >= MinimumPixels or math.abs(self.Y1 - self.Y0) >= MinimumPixels
+        return math.abs(self.X1 - self.X0) >= self.Min or math.abs(self.Y1 - self.Y0) >= self.Min
     end,
 
     -- the box: a light fill and four edges, over the world view, letting the mouse through
@@ -178,6 +197,8 @@ function OnPress(view, event)
         local at = GetMouseScreenPos()
         x, y = at[1], at[2]
     end
-    AreaReclaimDragger(view, x, y, event.Modifiers.Shift and true or false, event.Modifiers.Ctrl and true or false)
+    local onUnit = false
+    pcall(function() onUnit = GetRolloverInfo() and true or false end)  -- (a unit under the cursor, or its blip)
+    AreaReclaimDragger(view, x, y, event.Modifiers.Shift and true or false, event.Modifiers.Ctrl and true or false, onUnit)
     return true
 end

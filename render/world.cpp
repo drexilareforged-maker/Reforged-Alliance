@@ -3318,7 +3318,11 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     if (clearMarks && (massClear_[0] == -2 || clearIconScale_ != depositScale)) {
       clearIconScale_ = depositScale;
       for (int k = 0; k < 2; ++k) {
-        const int size = static_cast<int>((k ? 16.0f : 8.0f) * depositScale * 1.5f + 0.5f);  // (half again the original's: it must stand out)
+        // [depositsize] (fix-ui3, TODO 29: "tiny fully zoomed out, far too large zoomed in") ONE size at every camera distance, as the
+        // strategic symbols of units are (a fixed number of screen pixels, times the screen's scale and the player's Mass Marker Size):
+        // 18 across with its outline. It was half again the original's two sizes (12 from far, 24 from near, the step where two and a
+        // half units of ground take 16 pixels): twice as large near as far.
+        const int size = static_cast<int>(18.0f * depositScale + 0.5f);
         massClear_[k] = icons.PictureClear("/env/common/splats/mass_strategic.dds", size);
         hydrocarbonClear_[k] = icons.PictureClear("/env/common/splats/hydrocarbon_strategic.dds", size);
       }
