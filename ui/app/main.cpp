@@ -1618,6 +1618,36 @@ int main(int argc, char** argv) {
     game = std::move(starting);
     const bool up = startUp;
     Logf(up ? LogLevel::Info : LogLevel::Error, "moho64ui: the in-game interface %s", up ? "is up" : "did not come up");
+    if (!up) {
+      // (TODO 82, ours: a mod's script that asks for something this game does not have stops the interface's start. The
+      // game then ran on behind a dead loading screen for ever. Now: back to the menu with the reason, as when a load fails.)
+      std::string mods;
+      if (lua_State* L = game ? game->L() : nullptr) {
+        const int top = lua_gettop(L);
+        lua_getglobal(L, "__active_mods");
+        for (int i = 1; lua_istable(L, top + 1) && i <= 40; ++i) {
+          lua_rawgeti(L, top + 1, i);
+          if (!lua_istable(L, -1)) break;
+          lua_pushstring(L, "name");
+          lua_rawget(L, -2);
+          if (lua_isstring(L, -1)) mods += (mods.empty() ? "" : ", ") + std::string(lua_tostring(L, -1));
+          lua_settop(L, top + 1);
+        }
+        lua_settop(L, top);
+      }
+      if (mods.size() > 200) mods = mods.substr(0, 200) + "...";
+      const std::string why = mods.empty() ? "its interface did not start" : "its interface did not start. A mod is the likely cause; turn it off and try again. Mods that were on: " + mods;
+      Logf(LogLevel::Error, "moho64ui: the game did not start: %s; back to the front end", why.c_str());
+      ui::AddMenuNotice("The game could not start: " + why + ".");
+      if (!sessionIn.empty() || !commandLineMap.empty()) ok = false;  // (the run's own game: its exit code says so)
+      session.WaitForWorker();
+      shown = front.get();
+      game.reset();
+      sounds.StopAll();
+      session.End();
+      freshFrontEnd();
+      return;
+    }
     shown = game.get();
     if (up) {
       // The simulation is already there when the interface's state comes up, so loading ends at

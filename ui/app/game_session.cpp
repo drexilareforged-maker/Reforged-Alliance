@@ -5028,6 +5028,7 @@ void GameSession::PresentToWindow(const SoftwareTarget& target, const IntRect& c
     }
   }
   if (menuBackdrop) menuBackdrop->EndFrame();
+  if (drawn) Times().cardMs += wp.picture.LastStats().gpuMs, Times().cardWaitMs += wp.picture.LastStats().waitMs, ++Times().cardPictures;
   if (drawn) LongFrames().cardMs = wp.picture.LastStats().gpuMs;  // (the long-frame line's card time: this frame drew)
   if (freezeAsked_ && drawn) TakeFrozen(captureRgba_, w, h);
   else if (freezeAsked_ && ++freezeWaits_ >= 3) TakeFrozen({}, w, h);  // (no frame of the world drawn: held black)
@@ -5888,6 +5889,8 @@ void GameSession::AdvanceClock(double seconds) {
   // game speed; RunDueBeats)
   const double rate = pausedBeats_ && !net_ && !play_ ? 1.0 : std::pow(10.0, pace.rate / 10.0);
   due_ = std::min(1.0, due_ + seconds * rate);  // (game time: the pace's rate, WLD_GetSimRate 0x88d0b0)
+  if (pausedBeats_ || (sim_ && !BeatRunning() && sim_->Paused())) Times().pausedSeconds += seconds;
+  else Times().runSeconds += seconds, Times().askedBeats += seconds * rate * 10.0, Times().wishedBeats += seconds * std::pow(10.0, std::max(pace.rate, pace.asked) / 10.0) * 10.0;
   if (net_) {  // [netpace] (a frame longer than the loop's limit: the rest is lost here, not on the others' PCs)
     const auto now = std::chrono::steady_clock::now();
     Net::Pace& c = net_->counts;
@@ -6091,6 +6094,7 @@ bool GameSession::RunDueBeats(bool catchingUp) {
       }
       if (!NetBeatOrders(&orders)) {
         due_ += 0.1;
+        Times().netWaitSeconds += lastFrameSeconds_;
         // [netpace] (fix-online3, 2026-12-23, TODO 59: "sometimes a match is very choppy for everyone until it is started
         // again") A beat that waits for the others is not owed: the clock stands at its moment (the picture at the end of its
         // last move) and counts on from there once it runs, as the original times each beat from the last one it had

@@ -217,9 +217,22 @@ end
 -- ---- the world view's hooks -------------------------------------------------------------------------------------------
 
 -- the game's DecalFunctions entries for the attack and the nuke order (one ring each: the nuke's outer one)
+-- (TODO 81) commanders only, none with a splash: no ring. Reforged's data marks commanders SHOWATTACKRETICLE (for the tactical
+-- missile), so the game's own function gave the UEF commander its nuke's circle (Display.AttackReticleSize, 55 across) for every
+-- attack order, with or without the upgrade, though an attack order never fires that missile. A player took it for an area attack.
+local function OnlyCommanders()
+    local list = Attackers()
+    if table.getn(list) == 0 then return false end
+    for _, u in list do
+        if not EntityCategoryContains(categories.COMMAND, u) then return false end
+    end
+    return true
+end
+
 function AttackDecal(original)
     if not Reforged() then return original() end
     local size = AttackSize(false)
+    if not size and OnlyCommanders() then return false, AttackTexture, Vector(0, 1, 0) end
     if not size then return original() end
     return false, AttackTexture, Vector(size, 1, size)
 end

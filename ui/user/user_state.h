@@ -1099,6 +1099,14 @@ struct FrameTimes {
   // the game's beats: the simulation's own, the picture's per-beat update, the sounds
   double simBeats = 0, pictureBeats = 0, soundBeats = 0;
   int beats = 0;
+  // [supcom-fork] (the window's line a minute, what held the game: run_window.cpp) the beats the game's speed asked for,
+  // the seconds the game stood paused, the seconds a due beat waited for the other players' orders; the pictures of
+  // the world drawn with the card's time for them and the wait for the card before them
+  // (wishedBeats: at the speed the player set; askedBeats: at the pace the game runs, the smaller of it and what the
+  // slowest computer's beats allow, GamePace; runSeconds: the seconds the game's clock ran, not paused)
+  double askedBeats = 0, wishedBeats = 0, runSeconds = 0, pausedSeconds = 0, netWaitSeconds = 0;
+  double cardMs = 0, cardWaitMs = 0;
+  int cardPictures = 0;
 };
 FrameTimes& Times();
 // The long-frame log: each frame of a live window longer than its threshold from the one before is logged with the

@@ -18,6 +18,7 @@ local SHIELD = categories.SHIELD * categories.STRUCTURE
 local INTEL = (categories.RADAR + categories.SONAR + categories.OMNI) * categories.STRUCTURE
 local AIRUNITS = categories.AIR * categories.MOBILE
 local TRANSPORTS = categories.TRANSPORTATION
+local AIRPADS = categories.AIRSTAGINGPLATFORM * categories.STRUCTURE
 local TECH1, TECH2 = categories.TECH1, categories.TECH2
 
 local MakePlatoon = moho.aibrain_methods.MakePlatoon
@@ -33,6 +34,11 @@ end
 function OnCreate(unit, brain)
     unit.SC64Loud = true
     unit.PlatoonHandle = false
+    if EntityCategoryContains(categories.MOBILE, unit) then
+        -- [ferry] the room the unit takes in a transport (LOUD's MobileUnit.OnPreCreate): without it the AI's transport
+        -- code refuses every airlift. (The engine fills in 1 where a blueprint names none.)
+        unit.TransportClass = unit:GetBlueprint().Transport.TransportClass or false
+    end
     if brain.CheatingAI then
         unit:ForkThread(AIUtils.ApplyCheatBuffs)
     end
@@ -93,6 +99,35 @@ function OnRunOutOfFuel(unit)
     if unit.SC64LoudAir then
         AirProblem(unit)
     end
+end
+
+-- [ferry] a unit on an airpad is marked (LOUD's AirStagingPlatformUnit): the AI does not pick a transport that stands there
+function OnTransportAttach(pad, unit)
+    if unit and EntityCategoryContains(AIRPADS, pad) then unit.Attached = true end
+end
+
+function OnTransportDetach(pad, unit)
+    if unit then unit.Attached = nil end
+end
+
+-- [ferry] an engineer that teleports: the AI waits while 'teleporting' and looks at 'teleported' right after it (LOUD's
+-- Unit). The order's own state tells when it is over: it ends with every way a teleport can end, whichever script runs the
+-- jump (Reforged's balance and teleport packages have their own).
+local function TeleportWatch(unit, x, z)
+    while not unit:IsDead() and unit:IsUnitState('Teleporting') do WaitTicks(1) end
+    if unit:IsDead() then return end
+    local p = unit:GetPosition()
+    unit.teleported = VDist2(p[1], p[3], x, z) < 10
+    unit.teleporting = nil
+    WaitTicks(10) -- (the AI looks every third tick; an old mark must not speak for a later teleport that is refused)
+    unit.teleported = false
+end
+
+function OnTeleportUnit(unit, location)
+    if unit.SC64LoudTeleport then KillThread(unit.SC64LoudTeleport) end
+    unit.teleporting = true
+    unit.teleported = false
+    unit.SC64LoudTeleport = unit:ForkThread(TeleportWatch, location[1], location[3])
 end
 
 -- a weapon's callback list (the game's weapons have none): the callback runs after each OnFire of the weapon, with the

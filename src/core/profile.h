@@ -55,6 +55,25 @@ double TakeLuaMs();      // outermost Lua time since the last call (for the phas
 double LuaMsTotal(int s);  // the whole run's Lua time of one source
 void ResetLuaTotals();    // forget what was counted so far (the start-up's Lua, and the beat breakdown's counts)
 
+// [supcom-fork] What the game's speed hangs on, for the window's line a minute (ui/app/run_window.cpp;
+// 2026-12-24: "make the log better so it can determine what is holding up the game"). Always on, unlike the rest of
+// this file: a beat's phases by the clock (sim.cpp PhaseTimer), the time of it spent in the worker pool's calls
+// (core/workers.h), the processor's time of the beats' thread. It only reads clocks. The replay timeline's scan
+// (another simulation beside the watched one) is left out.
+constexpr int kBeatPhases = 14;  // (PhaseTimer's)
+struct BeatSum {
+  int beats = 0;
+  double ms = 0, longestMs = 0;  // the beats' time, the longest
+  double phase[kBeatPhases] = {};
+  double poolMs = 0;             // of ms: while the worker pool ran a call (the rest ran on the beats' thread alone)
+  double threadCpuMs = 0;        // the processor's time of the beats' thread in them
+  size_t units = 0;              // at the last beat
+};
+void NoteBeat(double ms, const double* phase, double poolMs, double threadCpuMs, size_t units);  // the beats' thread
+BeatSum TakeBeats();     // what came in since the last call (any thread)
+double ThreadCpuMs();    // the calling thread's processor time so far, ms
+double ProcessCpuMs();   // the whole program's, all its threads together, ms
+
 double PeakWorkingSetMB();  // the process's peak working set so far (0 where unknown)
 double CommittedMB();       // the process's private memory now (Windows: its commit charge; 0 where unknown)
 

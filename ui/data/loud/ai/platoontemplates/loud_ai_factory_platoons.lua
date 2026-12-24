@@ -874,16 +874,17 @@ LoudPlatoonTemplate { Name = 'T3MobileMissile',
     }
 }
 
+-- [ferry] LOUD's T3 shield and stealth units are not in this game: its T2 ones, which a T3 factory builds too
 LoudPlatoonTemplate { Name = 'T3MobileShields',
     FactionSquads = {
         UEF = {
-            { 'uel0308', 1, 1, 'Guard', 'none' }
+            { 'uel0307', 1, 1, 'Guard', 'none' }
         },
         Aeon = {
-            { 'ual0308', 1, 1, 'Guard', 'none' }
+            { 'ual0307', 1, 1, 'Guard', 'none' }
         },
 		Cybran = {
-			{ 'url0307', 1, 1, 'Guard', 'none' }	-- T3 CounterIntel
+			{ 'url0306', 1, 1, 'Guard', 'none' }	-- T3 CounterIntel
 		},
         Seraphim = {
             { 'xsl0307', 1, 1, 'Guard', 'none' }

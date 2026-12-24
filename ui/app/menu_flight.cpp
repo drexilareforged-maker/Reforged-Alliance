@@ -244,6 +244,7 @@ void MenuFlight::Begin() {
     ThreadsOverride threads(simThreads);  // (the pool is made with the Sim: one or two for the menu)
     sim_ = std::make_unique<Sim>(vfs_, hookDirs_, std::vector<std::string>{});
   }
+  sim_->beatsCounted = false;  // [supcom-fork] (the battle behind the menu is no game: not in the log's speed line)
   sim_->sessionMods = session_->header.mods;
   loadOk_ = false;
   loadWhy_.clear();

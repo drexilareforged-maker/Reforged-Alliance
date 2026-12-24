@@ -329,7 +329,9 @@ do
         OnStartBuild = function(self, built, order)
             local r = Before.OnStartBuild(self, built, order)
             local only = (self:GetBlueprint().General or {}).ReforgedUpgradeOnly
-            if only and order ~= 'Upgrade' and built and not built:BeenDestroyed() then
+            -- (TODO 83: 'Repair' is a station that helps another one's upgrade, as an idle one beside it does by itself. It
+            -- counted as a build begun the wrong way, so the upgrade it helped was removed again and again: 0 % for ever)
+            if only and order ~= 'Upgrade' and order ~= 'Repair' and built and not built:BeenDestroyed() then
                 local id = built:GetUnitId()
                 for _, v in only do
                     if v == id then

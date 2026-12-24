@@ -322,6 +322,7 @@ void WorkerPool::Run(const char* stage, size_t count, size_t grain, Fn fn, void*
     }
     return;
   }
+  const double poolFrom = Ms();  // (TakePoolMs)
   if (timed)
     for (WorkerStats& s : stats_) s = WorkerStats{};
   job_ = Job{fn, ctx, count, grain, (count + grain - 1) / grain};
@@ -353,6 +354,7 @@ void WorkerPool::Run(const char* stage, size_t count, size_t grain, Fn fn, void*
       }
     }
   }
+  poolMs_ += Ms() - poolFrom;
   if (timed) {
     double busy = 0, longest = 0;
     for (const WorkerStats& s : stats_) busy += s.busyMs, longest = std::max(longest, s.longestMs);

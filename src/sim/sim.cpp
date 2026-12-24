@@ -3166,6 +3166,9 @@ struct PhaseTimer {
   std::vector<float> tickMs;
   std::chrono::steady_clock::time_point t, tickStart;
   bool on = getenv("MOHO64_PROFILE") != nullptr;
+  double noteMs[kN] = {};  // [supcom-fork] this beat's, always taken (core/profile.h NoteBeat: the log's line a minute)
+  double cpuAtStart = 0;
+  static_assert(kN == prof::kBeatPhases);
   std::shared_ptr<ParallelStats> parallel;  // the sim's worker pool's parallel view (core/workers.h)
   // [flowfield] MOHO64_FLOW_BEATS=<file> (step S0c; archive/flowfield/design/design-measure.md 2.3 "the beat file"): one
   // line per beat, written before EndTick clears the beat's times. The times are this timer's and need MOHO64_PROFILE
@@ -3198,15 +3201,30 @@ struct PhaseTimer {
                  static_cast<unsigned long long>(b.stood));
   }
   void Start() {
-    if (!on) return;
+    if (!on) {
+      cpuAtStart = prof::ThreadCpuMs();
+      t = tickStart = std::chrono::steady_clock::now();
+      return;
+    }
+    cpuAtStart = prof::ThreadCpuMs();
     if (tickMs.empty()) prof::ResetLuaTotals();  // (before the first tick: the start-up's Lua, not counted)
     luaBetween += prof::TakeLuaMs();
     t = tickStart = std::chrono::steady_clock::now();
   }
+  // [supcom-fork] the beat's end, for the log's line a minute
+  void Note(double poolMs, size_t units) {
+    prof::NoteBeat(std::chrono::duration<double, std::milli>(t - tickStart).count(), noteMs, poolMs, prof::ThreadCpuMs() - cpuAtStart, units);
+    for (double& m : noteMs) m = 0;
+  }
   void Lap(int i) {
-    if (!on) return;
     auto n = std::chrono::steady_clock::now();
-    const double ms = std::chrono::duration<double, std::milli>(n - t).count(), l = prof::TakeLuaMs();
+    const double ms = std::chrono::duration<double, std::milli>(n - t).count();
+    noteMs[i] += ms;
+    if (!on) {
+      t = n;
+      return;
+    }
+    const double l = prof::TakeLuaMs();
     total[i] += ms;
     runTotal[i] += ms;
     beatMs[i] += ms;
@@ -4876,6 +4894,10 @@ void Sim::Tick() {
   }
   phases.Lap(PhaseTimer::kDestroySync);
   lap.End();
+  {
+    const double poolMs = workers_->TakePoolMs();
+    if (beatsCounted && recordSuffix != ".scan") phases.Note(poolMs, units_.size());  // (not the replay timeline's scan: moments.cpp)
+  }
   if (trace::Connected()) {  // the profiler build, while a viewer is connected: the counts over time (reads only)
     size_t heap = 0, threshold = 0;
     lua_gpg_gcbytes(state_->L(), &heap, &threshold);

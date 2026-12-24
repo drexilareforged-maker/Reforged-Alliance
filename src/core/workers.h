@@ -105,6 +105,13 @@ class WorkerPool {
   ParCheck Check() const { return check_; }
   // The parallel view's numbers (MOHO64_PROFILE); shared, so that a profiler may outlive the pool.
   const std::shared_ptr<ParallelStats>& Stats() const { return parallel_; }
+  // [supcom-fork] the wall time of the calls that ran on more than one thread since the last call of this, ms (always
+  // counted: the window's line a minute, core/profile.h NoteBeat; the calling thread's alone, as Run is)
+  double TakePoolMs() {
+    const double ms = poolMs_;
+    poolMs_ = 0;
+    return ms;
+  }
 
   // fn(begin, end, worker) over [0, count) in chunks of `grain` items (at least 1); returns when all are done.
   // `stage` names it in the profiler (a string that lives as long as the program).
@@ -156,6 +163,7 @@ class WorkerPool {
   Job job_;
   std::atomic<size_t> nextChunk_{0};
   std::vector<WorkerStats> stats_;
+  double poolMs_ = 0;           // (TakePoolMs)
   uint64_t calls_ = 0;          // (the order check's per-call shuffle)
   std::vector<size_t> order_;   // (the order check's items, kept between calls)
   std::shared_ptr<ParallelStats> parallel_ = std::make_shared<ParallelStats>();

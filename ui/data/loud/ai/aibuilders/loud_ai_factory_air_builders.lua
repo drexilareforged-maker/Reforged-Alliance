@@ -765,6 +765,8 @@ LoudBuilderGroup {BuilderGroupName = 'Factory Production Air - Transports', Buil
 	
         PlatoonTemplate = 'T3AirTransport',
 
+        FactionIndex = 1,       -- [ferry] only the UEF has a T3 transport in this game: the others keep to 'Air Transport T2'
+
         PlatoonAddFunctions = { {TUTL, 'ResetBrainNeedsTransport'}, },
 
         Priority = 610,

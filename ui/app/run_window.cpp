@@ -11,6 +11,7 @@
 
 #include "core/trace.h"
 #include "core/crash.h"
+#include "core/profile.h"
 #include "app/window.h"
 #include "core/log.h"
 #include "maui/control.h"
@@ -196,6 +197,96 @@ void NoteWindowScreen(const Window& window) {
   }
   if (on != display.windowScreen) Logf(LogLevel::Info, "moho64ui: window: on screen %d", on + 1);
   display.windowScreen = on;
+}
+
+// [supcom-fork] What held the game's speed in the last minute (requested: "make the log better so it can
+// determine what is holding up the game"): one line beside the frame rate's. The numbers are measured; "held by" is
+// read off them: the game behind the speed asked for with the beats' thread at work nearly all the time is the
+// simulation's; behind with that thread idle in between is the picture's, as a beat starts only in a frame
+// (GameSession::RunDueBeats); a beat that waited for orders is the other players'. `seconds` 0: nothing said, the
+// counts begin again.
+void SpeedHeldLine(double seconds, double framesASecond) {
+  static FrameTimes before;
+  static double pictureCpu = 0, allCpu = 0, wishedBefore = 0, runBefore = 0;
+  const FrameTimes now = Times();
+  const prof::BeatSum b = prof::TakeBeats();
+  const double pictureNow = prof::ThreadCpuMs(), allNow = prof::ProcessCpuMs();
+  const double wall = seconds * 1000.0;
+  const double asked = now.askedBeats - before.askedBeats, paused = now.pausedSeconds - before.pausedSeconds;
+  const double netWait = now.netWaitSeconds - before.netWaitSeconds, update = (now.pictureBeats - before.pictureBeats) * 1000.0;
+  const double card = now.cardMs - before.cardMs, cardWait = now.cardWaitMs - before.cardWaitMs;
+  const int pictures = now.cardPictures - before.cardPictures;
+  const double mine = pictureNow - pictureCpu, all = allNow - allCpu;
+  before = now, pictureCpu = pictureNow, allCpu = allNow;
+  // (the seconds the game's clock ran: a pause, the menu and a load before the game are no part of what held it. A
+  // fast-forward has no clock: the whole time counts)
+  const bool fast = asked < 1.0;
+  const double ran = fast ? seconds : std::min(seconds, now.runSeconds - runBefore);
+  runBefore = now.runSeconds;
+  if (seconds <= 0 || b.beats == 0 || (ran < 5.0 && paused < 0.5 * seconds)) {  // (under five seconds of play say nothing)
+    wishedBefore = now.wishedBeats;
+    return;
+  }
+  // (the names in sim.cpp's PhaseTimer order, in words a player can read)
+  static const char* const names[prof::kBeatPhases] = {
+      "economy", "finding paths", "steering", "aiming", "units' orders", "scripts (AI and units)", "units moving and firing",
+      "animation", "shots", "radar and sight", "formations and effects", "removing the dead", "positions", "handing it to the screen"};
+  int order[prof::kBeatPhases];
+  for (int i = 0; i < prof::kBeatPhases; ++i) order[i] = i;
+  std::sort(order, order + prof::kBeatPhases, [&](int x, int y) { return b.phase[x] > b.phase[y]; });
+  std::string parts;
+  char buf[320];
+  for (int i = 0; i < 5; ++i) {
+    std::snprintf(buf, sizeof buf, "%s%s %.0f%%", i ? ", " : "", names[order[i]], 100.0 * b.phase[order[i]] / std::max(b.ms, 0.001));
+    parts += buf;
+  }
+  const double simShare = (b.ms + update) / wall, cardShare = card / wall, mineShare = mine / wall;
+  const double wished = now.wishedBeats - wishedBefore;
+  wishedBefore = now.wishedBeats;
+  const char* const drawer = cardShare >= 0.8 ? "the graphics card" : mineShare >= 0.8 ? "the processor's drawing thread" : nullptr;
+  std::string by;
+  if (ran < 5.0) {
+    by = "nothing, the game was paused";
+  } else if (fast) {
+    by = "nothing, a fast-forward: as fast as it goes";
+  } else if (b.beats >= 0.93 * wished) {
+    by = drawer ? std::string("nothing, the game kept its speed; the frame rate by ") + drawer : std::string("nothing, the game kept its speed");
+  } else {
+    // (where the time went: a beat at work; a due beat waiting for the other players; the rest, no beat running: the next
+    // one starts only in a frame, or the game's own pace, set by the beats' length, asked for none yet)
+    // (shares of the seconds the game ran; the picture's update is the beats' thread's work too)
+    const double sim = std::min(1.0, (b.ms + update) / (ran * 1000.0));
+    const double net = std::min(1.0, netWait / ran), rest = std::max(0.0, 1.0 - sim - net);
+    std::vector<std::pair<double, std::string>> held;
+    held.push_back({sim, std::string("the simulation %.0f%% of the time (most of all ") + names[order[0]] + ")"});
+    held.push_back({net, "waiting for the other players %.0f%%"});
+    held.push_back({rest, b.beats >= 0.93 * asked ? std::string("the pace set by the slowest computer's beats %.0f%%")
+                                                  : std::string("waiting for the next picture %.0f%%") + (drawer ? std::string(" (at its limit: ") + drawer + ")" : std::string())});
+    std::stable_sort(held.begin(), held.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
+    for (const auto& h : held) {
+      if (h.first < 0.05) continue;
+      std::snprintf(buf, sizeof buf, h.second.c_str(), 100.0 * h.first);
+      by += (by.empty() ? "" : ", then ") + std::string(buf);
+    }
+  }
+  if (ran >= 5.0 && ran < 0.95 * seconds) {
+    std::snprintf(buf, sizeof buf, " (in the %.0f s the game ran)", ran);
+    by += buf;
+  }
+  const double span = std::max(ran, 1.0);
+  char head[640];
+  std::snprintf(head, sizeof head, "moho64ui: speed: held by %s. Game speed %.1f; the player's setting %.1f, the game's own pace %.1f (1 = normal); %zu units; a beat %.1f ms (longest %.0f), ",
+                by.c_str(), b.beats / span / 10.0, wished / span / 10.0, asked / span / 10.0, b.units, b.ms / b.beats, b.longestMs);
+  std::string line = head;
+  std::snprintf(buf, sizeof buf, "%.0f%% of it on one core alone: %s; ", 100.0 * std::max(0.0, b.ms - b.poolMs) / std::max(b.ms, 0.001), parts.c_str());
+  line += buf;
+  std::snprintf(buf, sizeof buf, "of the minute: the beats' thread at work %.0f%% (%.0f%% the picture's update), the drawing thread %.0f%%, "
+                "the card %.0f%% (%.1f ms a picture, waited for %.0f%%), other players waited for %.0f%%; ",
+                100.0 * simShare, 100.0 * update / wall, 100.0 * mineShare, 100.0 * cardShare, pictures ? card / pictures : 0.0,
+                100.0 * cardWait / wall, 100.0 * netWait / seconds);
+  line += buf;
+  std::snprintf(buf, sizeof buf, "%.1f of %u processor threads busy, %.0f frames a second", all / wall, std::thread::hardware_concurrency(), framesASecond);
+  Logf(LogLevel::Info, "%s%s", line.c_str(), buf);
 }
 
 }  // namespace
@@ -782,6 +873,8 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
           Logf(LogLevel::Info, "moho64ui: speed: %.0f frames a second in the last minute (a frame: half under %.1f ms, 99 in 100 under %.1f ms, the longest %.0f ms), %s",
                static_cast<double>(n) * 1000.0 / sum, minute[n / 2], minute[n * 99 / 100], minute[n - 1],
                g_crashTick >= 0 ? ("in a game, tick " + std::to_string(static_cast<long long>(g_crashTick))).c_str() : "no game yet");
+          if (g_crashTick >= 0) SpeedHeldLine(sum / 1000.0, static_cast<double>(n) * 1000.0 / sum);
+          else SpeedHeldLine(0, 0);  // (no game: what was counted is forgotten)
           minute.clear();
           sum = 0;
         }

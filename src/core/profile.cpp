@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <mutex>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -19,6 +20,7 @@
 #include <psapi.h>
 #else
 #include <sys/resource.h>
+#include <time.h>
 #endif
 
 extern "C" {
@@ -266,6 +268,59 @@ void ResetLuaTotals() {
   g_samples.clear();
   g_sampleTotal = 0;
   g_fnTime.clear();
+}
+
+namespace {
+std::mutex g_beatMutex;
+BeatSum g_beatSum;
+#ifdef _WIN32
+double FileTimesMs(const FILETIME& a, const FILETIME& b) {  // (100 ns units)
+  auto v = [](const FILETIME& f) { return (static_cast<unsigned long long>(f.dwHighDateTime) << 32) | f.dwLowDateTime; };
+  return static_cast<double>(v(a) + v(b)) / 10000.0;
+}
+#else
+double ClockMs(clockid_t c) {
+  timespec t{};
+  return clock_gettime(c, &t) == 0 ? static_cast<double>(t.tv_sec) * 1000.0 + static_cast<double>(t.tv_nsec) / 1e6 : 0.0;
+}
+#endif
+}  // namespace
+
+void NoteBeat(double ms, const double* phase, double poolMs, double threadCpuMs, size_t units) {
+  std::lock_guard<std::mutex> g(g_beatMutex);
+  BeatSum& s = g_beatSum;
+  ++s.beats;
+  s.ms += ms;
+  s.longestMs = std::max(s.longestMs, ms);
+  for (int i = 0; i < kBeatPhases; ++i) s.phase[i] += phase[i];
+  s.poolMs += poolMs;
+  s.threadCpuMs += threadCpuMs;
+  s.units = units;
+}
+
+BeatSum TakeBeats() {
+  std::lock_guard<std::mutex> g(g_beatMutex);
+  const BeatSum s = g_beatSum;
+  g_beatSum = BeatSum{};
+  return s;
+}
+
+double ThreadCpuMs() {
+#ifdef _WIN32
+  FILETIME made, gone, kernel, user;
+  return GetThreadTimes(GetCurrentThread(), &made, &gone, &kernel, &user) ? FileTimesMs(kernel, user) : 0.0;
+#else
+  return ClockMs(CLOCK_THREAD_CPUTIME_ID);
+#endif
+}
+
+double ProcessCpuMs() {
+#ifdef _WIN32
+  FILETIME made, gone, kernel, user;
+  return GetProcessTimes(GetCurrentProcess(), &made, &gone, &kernel, &user) ? FileTimesMs(kernel, user) : 0.0;
+#else
+  return ClockMs(CLOCK_PROCESS_CPUTIME_ID);
+#endif
 }
 
 double PeakWorkingSetMB() {

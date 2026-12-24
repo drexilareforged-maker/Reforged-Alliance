@@ -333,6 +333,21 @@ do
             if self.SC64LoudAir then Hooks().OnRunOutOfFuel(self) end
         end,
 
+        OnTransportAttach = function(self, attachBone, unit)
+            UnitBeforeLoud.OnTransportAttach(self, attachBone, unit)
+            if self.SC64Loud then Hooks().OnTransportAttach(self, unit) end
+        end,
+
+        OnTransportDetach = function(self, attachBone, unit)
+            UnitBeforeLoud.OnTransportDetach(self, attachBone, unit)
+            if self.SC64Loud then Hooks().OnTransportDetach(self, unit) end
+        end,
+
+        OnTeleportUnit = function(self, teleporter, location, orientation)
+            UnitBeforeLoud.OnTeleportUnit(self, teleporter, location, orientation)
+            if self.SC64Loud then Hooks().OnTeleportUnit(self, location) end
+        end,
+
         -- (the AI's callbacks come in types the game's units have no list for: the list is made when the first is added)
         AddUnitCallback = function(self, fn, cbtype)
             if ScenarioInfo.LoudBrains and fn and self.EventCallbacks and not self.EventCallbacks[cbtype] then
