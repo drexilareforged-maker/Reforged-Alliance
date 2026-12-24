@@ -414,3 +414,11 @@ for name, kind in { reforged_weapon_ranges_all = 'weapon', reforged_intel_ranges
         reforgedOnly = true,
     }
 end
+
+-- [targetmenu] (2026-12-24) The Target Priority Menu's keys (/moho64ui/reforged/targetmenu/settings.lua), by the names the
+-- vault's mod gave them, so keys given there stay. None has a key until the player gives one. Reforged games only.
+do
+    local Settings = import('/moho64ui/reforged/targetmenu/settings.lua')
+    import('/moho64ui/reforged/targetmenu/opts.lua').AddKeyActions(keyActions, Settings.Keys, Settings.Module)
+    for _, k in Settings.Keys do keyActions[k.name].reforgedOnly = true end
+end

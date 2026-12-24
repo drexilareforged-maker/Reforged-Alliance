@@ -633,3 +633,14 @@ function SC64CutsceneBusy()
     end)
     return ok and busy and true or false
 end
+
+-- [targetmenu] (2026-12-24) The Target Priority Menu (/moho64ui/reforged/targetmenu/main.lua): a small button with the
+-- selection's present target priority, and its menu. Reforged games only.
+do
+    local OnFirstUpdateBeforeTargetMenu = OnFirstUpdate
+    function OnFirstUpdate()
+        OnFirstUpdateBeforeTargetMenu()
+        local ok, why = pcall(function() import('/moho64ui/reforged/targetmenu/main.lua').Start() end)
+        if not ok then WARN("Target Priority Menu: " .. tostring(why)) end
+    end
+end

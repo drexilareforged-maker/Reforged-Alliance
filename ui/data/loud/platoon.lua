@@ -877,7 +877,8 @@ Platoon = Class(PlatoonMethods) {
 					end
 					
 					-- everyone else goes to Army Pool -- 
-					if not v.PlatoonHandle then
+					-- [louddefeat] (ours: no pool any more once the army is defeated)
+					if not v.PlatoonHandle and aiBrain.ArmyPool then
 						AssignUnitsToPlatoon( aiBrain, ArmyPool, {v}, 'Unassigned','none' )
 					end
 				end

@@ -42,6 +42,12 @@ function ShutDown(self)
     if not self.BuilderManagers or self.BrainType == 'Human' then return end
     LoudDebug("*AI DEBUG Shutting down AI " .. tostring(self.Nickname))
     local LU = import('/moho64ui/loud/loudutilities.lua')
+    -- [louddefeat] (2026-12-24, TODO 80) its watching threads (intel, distress, paths, bases, economy) and its platoons'
+    -- end first: they went on over what is taken apart below and stopped with script errors one after the other
+    if self.Trash then self.Trash:Destroy() end
+    for _, p in self:GetPlatoonsList() or {} do
+        if p.Trash then p.Trash:Destroy() end
+    end
     self.AirRatio, self.LandRatio, self.NavalRatio = nil, nil, nil
     self.BadReclaimables = nil
     self.BaseAlertSounded = nil
@@ -75,8 +81,15 @@ function ShutDown(self)
         if self[name] then KillThread(self[name]) self[name] = nil end
     end
     self.PathCache = nil
-    self.AttackPlan, self.EcoData, self.EnemyData, self.IL, self.PathRequests = nil, nil, nil, nil, nil
-    self.PingCallbackList, self.PlatoonDistress, self.PlatoonTemplates = nil, nil, nil
+    self.AttackPlan, self.EcoData, self.EnemyData, self.PathRequests = nil, nil, nil, nil
+    self.PlatoonTemplates = nil
+    -- [louddefeat] (empty, not gone. The ping list: the game's SpawnPing asks every ally's brain, the defeated ones' too, for
+    -- it; without one it stopped there before it let the next ping through, and no player's ping worked for the rest of the
+    -- game. The other two: a unit's own thread may still look into them until the unit is gone)
+    self.PingCallbackList = {}
+    self.IL = { HiPri = {}, LowPri = {}, LastScoutHi = false, LastScoutHiCount = 0, LastAirScoutHi = false,
+        LastAirScoutHiCount = 0, LastAirScoutMust = false, MustScout = {} }
+    self.PlatoonDistress = { AlertSounded = false, Platoons = {} }
     if self.RefuelPool then self:DisbandPlatoon(self.RefuelPool) end
     if self.StructurePool then self:DisbandPlatoon(self.StructurePool) end
     if self.TransportPool then self:DisbandPlatoon(self.TransportPool) end

@@ -492,6 +492,7 @@ class ModelCache {
   };
   std::unordered_map<std::string, BuiltFrom> builtFrom_;
   static bool SameSources(const std::vector<LodSource>& a, const std::vector<LodSource>& b);
+  bool SimTree(const std::string& path) const;  // [treelean] a blueprint file of one of the game's trees (Model::simTree)
   std::vector<Ahead> ahead_;
   std::vector<std::string> aheadSeen_;  // (the kinds asked about, each once)
   bool makingAhead_ = false;

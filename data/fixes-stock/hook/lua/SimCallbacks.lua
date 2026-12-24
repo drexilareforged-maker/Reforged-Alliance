@@ -32,6 +32,14 @@ end
 -- or changes army, and when the area is empty. An order that cannot be carried out (the prop out of reach) is dropped
 -- by the engine: that prop is passed over, and after MaxFailures such in a row the engineer stops hunting.
 --
+-- [reclaimline] (2026-12-24, TODO 79, a player's video: "still cannot be collected everywhere")
+--   * A box takes what it touches, not only what has its middle in it: a tree group's trees stand up to six units from the
+--     group's own place, a large rock reaches three, and a small box over the trees one sees found "nothing to reclaim".
+--   * Areas given with Shift stand in line: each is hunted empty before the next (before, a second box ended the first
+--     one's hunt after a single prop). One order of each waiting area stays in the engineer's queue, so that its line on
+--     the map shows where it goes next; the orders are laid anew each time the hunt takes its next prop.
+--   * A box with nothing in it changes nothing: the engineer keeps its orders and its hunt.
+--
 -- SimCallbacks' callback table is a local of that file; the two names are taken in front of DoCallback, which the
 -- engine looks up in this module for every callback (sim/command_stream.cpp). Every other name goes to FAF's
 -- DoCallback unchanged. Everything here depends only on the simulation's state, so every player's simulation and
@@ -90,6 +98,44 @@ do
         return true
     end
 
+    -- [reclaimline] how far (x, z) lies outside the area (0: inside)
+    local function Outside(q, x, z)
+        if Inside(q, x, z) then return 0 end
+        local least
+        for i = 1, 4 do
+            local a, b = q[i], q[math.mod(i, 4) + 1]
+            local ex, ez = b[1] - a[1], b[2] - a[2]
+            local l = ex * ex + ez * ez
+            local t = l > 0 and math.max(0, math.min(1, ((x - a[1]) * ex + (z - a[2]) * ez) / l)) or 0
+            local dx, dz = x - a[1] - ex * t, z - a[2] - ez * t
+            local d = dx * dx + dz * dz
+            if not least or d < least then least = d end
+        end
+        return math.sqrt(least)
+    end
+
+    -- [reclaimline] whether the area touches the prop: its middle inside, or a tree of a tree group (each a bone of it), or
+    -- the prop's own size round its middle (a wreck's: its unit's)
+    local Farthest = 7       -- (how far outside the area a prop's middle is looked for: the largest tree groups reach 6)
+    local TreeReach = 1.0
+    local function Touches(q, prop, x, z)
+        local out = Outside(q, x, z)
+        if out <= 0 then return true end
+        if out > Farthest then return false end
+        local bp = prop:GetBlueprint()
+        if bp.ScriptClass == 'TreeGroup' and prop.GetBoneCount then
+            for b = 0, prop:GetBoneCount() - 1 do
+                local p = prop:GetPosition(b)
+                if Outside(q, p[1], p[3]) <= TreeReach then return true end
+            end
+            return false
+        end
+        local size = math.max(bp.SizeX or 0, bp.SizeZ or 0)
+        local of = prop.AssociatedBP and __blueprints[prop.AssociatedBP]
+        if of then size = math.max(size, of.SizeX or 0, of.SizeZ or 0) end
+        return out <= math.max(TreeReach, size * 0.5)
+    end
+
     -- The nearest prop of the area to (fx, fz) for `unit`: a square round the point that doubles until the nearest
     -- free prop found lies within it (then nothing nearer can lie outside it) or it covers the whole area.
     local examined = 0   -- (entities looked at by the last search: the debug log's measure of its cost)
@@ -110,8 +156,8 @@ do
                     if eid ~= nil and eid ~= false and not job.skip[eid] and Worth(e) then
                         worth = worth + 1
                         local ex, _, ez = e:GetPositionXYZ()
-                        if Inside(job.quad, ex, ez) then inside = inside + 1 end
-                        if Inside(job.quad, ex, ez) then
+                        if Touches(job.quad, e, ex, ez) then
+                            inside = inside + 1
                             local dx, dz = ex - fx, ez - fz
                             local d = dx * dx + dz * dz
                             local owner = job.claims[eid]
@@ -142,6 +188,20 @@ do
         return nil, table.getn(queue)
     end
 
+    -- [reclaimline] the orders after the unit's own hunt order (all of them when it is not in the queue) that are neither it
+    -- nor a waiting area's: how many
+    local function Foreign(unit, st)
+        local at = st.propId and FindOrder(unit, st.propId) or 0
+        local ours = {}
+        if st.propId then ours[tostring(st.propId)] = true end
+        for _, w in st.waiting do ours[tostring(w.propId)] = true end
+        local n = 0
+        for i, c in unit:GetCommandQueue() or {} do
+            if i > at and not (c.targetId ~= nil and ours[tostring(c.targetId)]) then n = n + 1 end
+        end
+        return n
+    end
+
     local function Release(job, unit, st)
         if st.propId and job.claims[st.propId] == unit then job.claims[st.propId] = nil end
         st.propId, st.prop = nil, nil
@@ -150,9 +210,16 @@ do
     -- (job.list keeps the engineers in the order they were given, and every pass over them goes by it: a table keyed by
     -- the units themselves goes round in the order of their addresses, which differ between PCs and between a game and
     -- its replay, and the claims would then differ too)
-    local function Leave(job, unit, why)
+    -- [reclaimline] `goesOn`: to its next area, the waiting ones stay in line
+    local function Leave(job, unit, why, goesOn)
         local st = job.units[unit]
         if not st then return end
+        if not goesOn then
+            for _, w in st.waiting do
+                if w.job.claims[w.propId] == unit then w.job.claims[w.propId] = nil end
+            end
+            st.waiting = {}
+        end
         Debug(string.format("tick %d unit %s leaves the hunt%s", GetGameTick(), tostring(IdOf(unit)), why and (": " .. why) or ""))
         Release(job, unit, st)
         job.units[unit] = nil
@@ -182,7 +249,79 @@ do
         return true
     end
 
-    local function Watch(job)
+    -- [reclaimline] an area put in line for the unit: its nearest prop to (fx, fz) claimed and ordered; false: nothing there
+    local function Mark(w, unit, fx, fz)
+        if w.propId and w.job.claims[w.propId] == unit then w.job.claims[w.propId] = nil end
+        w.prop = Nearest(w.job, unit, fx, fz)
+        if not w.prop then
+            w.propId = nil
+            return false
+        end
+        w.propId = IdOf(w.prop)
+        w.job.claims[w.propId] = unit
+        IssueReclaim({ unit }, w.prop)
+        return true
+    end
+
+    -- [reclaimline] the unit's next prop, and the waiting areas' orders behind it anew (its queue holds only those by now)
+    local function Go(job, unit, st)
+        local ux, _, uz = unit:GetPositionXYZ()
+        if not st.waiting[1] then return Next(job, unit, st, ux, uz) end
+        if not Nearest(job, unit, ux, uz) then
+            Release(job, unit, st)
+            return false
+        end
+        IssueClearCommands({ unit })
+        Next(job, unit, st, ux, uz)
+        local x, _, z = st.prop:GetPositionXYZ()
+        local still = {}
+        for _, w in st.waiting do
+            local kept = w.prop and not w.prop:BeenDestroyed() and Worth(w.prop) and not w.job.skip[w.propId]
+            if kept then IssueReclaim({ unit }, w.prop) else kept = Mark(w, unit, x, z) end
+            if kept then
+                table.insert(still, w)
+                local wx, wy, wz = w.prop:GetPositionXYZ()   -- (never `_` here: in this Lua it is the loop's own key)
+                x, z = wx, wz
+            end
+        end
+        st.waiting = still
+        return true
+    end
+
+    local Watch
+    local function Join(job, unit, st)
+        unit.RemasterReclaimJob = job
+        job.units[unit] = st
+        table.insert(job.list, unit)
+        job.count = job.count + 1
+    end
+    local function Guard(job)
+        if job.count > 0 and not job.watched then
+            job.watched = true
+            ForkThread(Watch, job)
+        end
+    end
+
+    -- [reclaimline] on to the next area in line; false: none has anything left
+    local function Advance(job, unit)
+        local waiting = job.units[unit].waiting
+        Leave(job, unit, nil, true)
+        while waiting[1] do
+            local w = table.remove(waiting, 1)
+            if w.job.claims[w.propId] == unit then w.job.claims[w.propId] = nil end
+            local st = { failures = 0, waiting = waiting }
+            Join(w.job, unit, st)
+            if Go(w.job, unit, st) then
+                Guard(w.job)
+                return true
+            end
+            waiting = st.waiting
+            Leave(w.job, unit, nil, true)
+        end
+        return false
+    end
+
+    Watch = function(job)
         while job.count > 0 do
             WaitTicks(CheckTicks)
             local pass = {}
@@ -198,9 +337,10 @@ do
                 else
                     local at, n = nil, 0
                     if st.propId then at, n = FindOrder(unit, st.propId) end
+                    local others = n > 0 and Foreign(unit, st) or 0
                     if at then
-                        if at < n then st.last = true end      -- orders queued behind it: the hunt ends after it
-                    elseif n > 0 then
+                        if others > 0 then st.last = true end  -- orders queued behind it: the hunt ends after it
+                    elseif others > 0 then
                         if DebugOn then
                             local ids = {}
                             for _, c in unit:GetCommandQueue() or {} do table.insert(ids, tostring(c.commandType) .. ":" .. tostring(c.targetId)) end
@@ -218,19 +358,19 @@ do
                             st.failures = 0
                         end
                         if st.failures >= MaxFailures then
-                            Leave(job, unit, "Area reclaim: an engineer cannot reach what is left")
-                        else
-                            local ux, _, uz = unit:GetPositionXYZ()
-                            if not Next(job, unit, st, ux, uz) then
-                                Debug("nothing left for it in the area")
-                                Leave(job, unit)
-                                if job.count == 0 then Tell(job.army, "Area reclaim: the area is clear") end
+                            if not (st.waiting[1] and Advance(job, unit)) then
+                                Leave(job, unit, "Area reclaim: an engineer cannot reach what is left")
                             end
+                        elseif not Go(job, unit, st) then
+                            Debug("nothing left for it in the area")
+                            if not (st.waiting[1] and Advance(job, unit)) then Leave(job, unit) end
+                            if job.count == 0 then Tell(job.army, "Area reclaim: the area is clear") end
                         end
                     end
                 end
             end
         end
+        job.watched = false
     end
 
     ---@param data { Corners: number[][], Clear: boolean }
@@ -247,10 +387,11 @@ do
         end
         local job = {
             quad = quad, claims = {}, skip = {}, units = {}, list = {}, count = 0,
-            x0 = math.min(quad[1][1], quad[2][1], quad[3][1], quad[4][1]),
-            z0 = math.min(quad[1][2], quad[2][2], quad[3][2], quad[4][2]),
-            x1 = math.max(quad[1][1], quad[2][1], quad[3][1], quad[4][1]),
-            z1 = math.max(quad[1][2], quad[2][2], quad[3][2], quad[4][2]),
+            -- ([reclaimline] and round it, for what reaches into it)
+            x0 = math.min(quad[1][1], quad[2][1], quad[3][1], quad[4][1]) - Farthest,
+            z0 = math.min(quad[1][2], quad[2][2], quad[3][2], quad[4][2]) - Farthest,
+            x1 = math.max(quad[1][1], quad[2][1], quad[3][1], quad[4][1]) + Farthest,
+            z1 = math.max(quad[1][2], quad[2][2], quad[3][2], quad[4][2]) + Farthest,
         }
         local reclaimers = {}
         for _, u in SC64Secure(units) do
@@ -260,18 +401,19 @@ do
             job.x0, job.z0, job.x1, job.z1, table.getn(units or {}), table.getn(reclaimers), tostring(data.Clear)))
         if not reclaimers[1] then return end
         job.army = SC64Army(reclaimers[1])
+        do  -- [reclaimline] (nothing there: no order is touched)
+            local x, _, z = reclaimers[1]:GetPositionXYZ()
+            if not Nearest(job, reclaimers[1], x, z) then
+                Tell(job.army, "Area reclaim: nothing to reclaim there")
+                return
+            end
+        end
         if data.Clear then IssueClearCommands(reclaimers) end
 
-        local given = 0
+        local given, inLine = 0, 0
         for _, u in reclaimers do
             if SC64Army(u) == job.army then
                 local old = u.RemasterReclaimJob
-                if old and old.units[u] then Leave(old, u) end
-                u.RemasterReclaimJob = job
-                local st = { failures = 0 }
-                job.units[u] = st
-                table.insert(job.list, u)
-                job.count = job.count + 1
                 -- from where it stands, or with Shift from its queue's last order
                 local fx, _, fz = u:GetPositionXYZ()
                 if not data.Clear then
@@ -279,19 +421,34 @@ do
                     local last = queue[table.getn(queue)]
                     if last and type(last.x) == 'number' and (last.x ~= 0 or last.z ~= 0) then fx, fz = last.x, last.z end
                 end
-                if Next(job, u, st, fx, fz) then
-                    given = given + 1
+                local was = old and old.units[u]
+                if was and not data.Clear and not was.last and not was.stopped and Foreign(u, was) == 0 then
+                    -- [reclaimline] it hunts already, and nothing else is queued behind that: this area next in line
+                    local w = { job = job }
+                    if Mark(w, u, fx, fz) then
+                        table.insert(was.waiting, w)
+                        inLine = inLine + 1
+                    end
                 else
-                    Leave(job, u)
+                    if was then Leave(old, u) end
+                    local st = { failures = 0, waiting = {} }
+                    Join(job, u, st)
+                    if Next(job, u, st, fx, fz) then
+                        given = given + 1
+                    else
+                        Leave(job, u)
+                    end
                 end
             end
         end
-        if job.count == 0 then
+        if given > 0 then
+            Tell(job.army, string.format("Area reclaim: %d engineer%s hunting", given, given == 1 and "" or "s"))
+        elseif inLine > 0 then
+            Tell(job.army, "Area reclaim: this area is next in line")
+        else
             Tell(job.army, "Area reclaim: nothing to reclaim there")
-            return
         end
-        Tell(job.army, string.format("Area reclaim: %d engineer%s hunting", job.count, job.count == 1 and "" or "s"))
-        ForkThread(Watch, job)
+        Guard(job)
     end
 
     ---@param units Unit[]

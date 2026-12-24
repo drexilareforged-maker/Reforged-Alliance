@@ -740,6 +740,11 @@ void EnergyShields::Begin() {
 // and the water's mirror share it).
 void EnergyShields::Neighbours() {
   constexpr int kMostOthers = 16;
+  // [domeshield] (2026-12-24, TODO 41, a player: "shields work but cannot be seen") A bubble as large as this is no shield of
+  // a unit's (the game's largest reach about 23) but the dome of Reforged Survival, or a mod's giant: it neither hides the
+  // shields standing under it nor is hidden by them. Before, every shield under the dome lay "inside another" and was not
+  // drawn at all.
+  constexpr float kMergeLargest = 32;
   if (neighboursLaid_) return;
   neighboursLaid_ = true;
   for (Bubble& b : bubbles_) b.others = 0;
@@ -768,6 +773,7 @@ void EnergyShields::Neighbours() {
     for (size_t j = i + 1; j < byX.size(); ++j) {
       Bubble& c = bubbles_[byX[j]];
       if (c.centre.x - a.centre.x >= a.radius + widest) break;
+      if (a.radius > kMergeLargest || c.radius > kMergeLargest) continue;  // [domeshield]
       const float by = a.radius + c.radius - Length(a.centre - c.centre);
       if (by <= 0) continue;
       offer(a, c, by);

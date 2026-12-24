@@ -752,14 +752,13 @@ const Model* ModelCache::FromDisplay(const std::string& key, const std::string& 
   // the game has begun: every kind of them had its model made from its .bp file as the map opened, and was made again
   // from the simulation's looks in the game's first frames, a hundred models of the map in one frame): the model made
   // from the file taken as it is (what Build makes of the same files: the same buffers and textures), its levels numbered
-  // anew as Build would number them, the rest as this way makes it (no simTree, as before).
+  // anew as Build would number them, the rest as this way makes it.
   if (!effect && faction.empty() && !key.empty() && key[0] == '/') {
     auto from = builtFrom_.find(key);
     auto made = models_.find(key);
     if (from != builtFrom_.end() && made != models_.end() && made->second && made->second->ok && from->second.scale == m->scale &&
         made->second->lods.size() == entry.lods.size() && SameSources(from->second.sources, entry.lods)) {
-      *m = *made->second;
-      m->simTree = false;
+      *m = *made->second;  // ([treelean] Model::simTree with it)
       // (its levels numbered anew, as Build numbers them: the model renderer draws a level's instances together by the
       // level itself, sorted by these numbers, so two copies under one number would be drawn one instance at a time)
       for (size_t i = 0; i < m->lods.size(); ++i) {
@@ -772,7 +771,21 @@ const Model* ModelCache::FromDisplay(const std::string& key, const std::string& 
     }
   }
   Build(m, key, base, entry.lods, false, true, faction, effect);
+  m->simTree = SimTree(key);
   return m;
+}
+
+// [treelean] Whether a blueprint file is one of the game's trees or tree groups (Model::simTree). The look the simulation gives a
+// prop it has changed keeps it too: without it a tree lifted onto the ground as the game starts (/lua/sim/Prop.lua: nearly
+// every tree of a map) counted as low undergrowth from then on, and lay pressed flat wherever a wreck or a unit stood
+// at its foot (2026-12-24, players' pictures of Seton's Clutch).
+bool ModelCache::SimTree(const std::string& path) const {
+  if (path.empty() || path[0] != '/') return false;  // (a unit's id: no prop)
+  const auto text = vfs_->ReadFile(path);
+  BpValue bp;
+  if (!text || !ReadBlueprintFile(*text, &bp)) return false;
+  const std::string kind = bp["ScriptClass"].StringOr(std::string());
+  return kind == "Tree" || kind == "TreeGroup";
 }
 
 // [spikes] (FromDisplay) the levels name the same files, shaders and treads (paths as the file system takes them; their
@@ -1138,13 +1151,7 @@ const Model* ModelCache::Blueprint(const std::string& blueprintPath, bool origin
   if (!original && faction.empty() && !effect && m->ok && !vfs_->Exists("/mods/labvisuals/textures/" + base + "/" + base + "_lab_albedo.dds"))
     builtFrom_[path] = {sources, m->scale};
   // [plants] (the game's trees: Model::simTree)
-  if (auto text = vfs_->ReadFile(path)) {
-    BpValue bp;
-    if (ReadBlueprintFile(*text, &bp)) {
-      const std::string kind = bp["ScriptClass"].StringOr(std::string());
-      m->simTree = kind == "Tree" || kind == "TreeGroup";
-    }
-  }
+  m->simTree = SimTree(path);
   return m;
 }
 

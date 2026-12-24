@@ -607,6 +607,8 @@ FactoryBuilderManager = Class(BuilderManager) {
     FactoryFinishBuilding = function( self, factory, finishedUnit )
 
 		local aiBrain = GetAIBrain(factory)
+		-- [louddefeat] (ours: a factory's last unit, ready between the army's defeat and the factory's end: no manager any more)
+		if not aiBrain.ArmyPool then return end
 		
 		local LOUDENTITY = LOUDENTITY
 

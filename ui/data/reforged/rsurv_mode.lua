@@ -342,8 +342,15 @@ local function Restrict(S)
     local cat = nil
     local function Add(c) if c then if cat then cat = cat + c else cat = c end end end
     Add(categories.RADAR); Add(categories.SONAR); Add(categories.OMNI); Add(categories.NAVAL)
-    for _, id in Banned do Add(categories[string.upper(id)]) end
-    if S.rsMode == 'ranked' then for _, id in BannedRanked do Add(categories[string.upper(id)]) end end
+    -- [survban] (2026-12-24, TODO 39) a blueprint's own category is its id in small letters: asked for in capitals none was
+    -- found, and nothing of the two lists was ever refused (a player built the Novax centre, whose satellite the sonar's
+    -- category does refuse)
+    local function One(id)
+        local c = categories[id]
+        if c then Add(c) else Note("no such building to refuse: " .. id) end
+    end
+    for _, id in Banned do One(id) end
+    if S.rsMode == 'ranked' then for _, id in BannedRanked do One(id) end end
     if not cat then return end
     for _, b in S.players do
         local ok, why = pcall(function() AddBuildRestriction(b:GetArmyIndex(), cat) end)

@@ -2620,3 +2620,21 @@ do
         for i, row in rows do table.insert(ui, from + i - 1, row) end
     end
 end
+
+-- [targetmenu] (2026-12-24) Target Priority Menu's row (/moho64ui/reforged/targetmenu/settings.lua), in the Interface tab.
+do
+    local ok, why = pcall(function()
+        local Settings = import('/moho64ui/reforged/targetmenu/settings.lua')
+        -- (the vault's mod of it brings the same row)
+        local rows = Settings.Rows
+        for _, m in rawget(_G, '__active_mods') or {} do if m.uid == 'target-priority-menu-reforged-1' then rows = {} end end
+        for _, r in rows do
+            table.insert(options.ui.items, {
+                title = r.title, key = r.key, tip = r.tip, type = 'toggle', default = r.default,
+                set = function(key, value, startup) end,
+                custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
+            })
+        end
+    end)
+    if not ok then WARN('Target Priority Menu: options: ' .. tostring(why)) end
+end

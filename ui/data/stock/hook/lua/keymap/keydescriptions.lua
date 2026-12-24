@@ -166,3 +166,8 @@ keyDescriptions['reforged_camera_move_up'] = 'Move the camera up (while the key 
 keyDescriptions['reforged_camera_move_down'] = 'Move the camera down (while the key is held)'
 keyDescriptions['reforged_camera_move_left'] = 'Move the camera left (while the key is held)'
 keyDescriptions['reforged_camera_move_right'] = 'Move the camera right (while the key is held)'
+
+-- [targetmenu] (2026-12-24) The Target Priority Menu's keys
+do
+    import('/moho64ui/reforged/targetmenu/opts.lua').AddKeyTexts(keyDescriptions, import('/moho64ui/reforged/targetmenu/settings.lua').Keys)
+end

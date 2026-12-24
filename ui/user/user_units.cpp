@@ -155,6 +155,7 @@ struct OrderGraph {
     float from[3] = {0, 0, 0};
     bool hasHome = false;   // where its node stood then (a cancelled drag puts it back there at once)
     float home[3] = {0, 0, 0};
+    bool keepClear = false; // [plandrag] (ours, a Reforged game) not over another planned building either
   } drag;
   // Orders a drag has given a new target that the simulation's queues do not show yet: the original sets its own
   // copy of the order at once (0x8b4a40), so the node stands there from the release on. By command: the place,
@@ -5705,6 +5706,54 @@ bool FindCommandView(lua_State* L, uint32_t id, CommandView* out, std::vector<ui
   return found;
 }
 
+// [plandrag] (OURS, 2026-12-24, TODO 71; a player: "unfinished buildings can be overlaid") Whether a building of that kind
+// at that site would lie over another building the player's units have orders for (the ground of the two meets, edges may
+// touch: SiteMeetsOrdered's test, which a new order gets already). The original's drag tests the ground and what stands
+// there only (0x8c1880), so planned buildings could be dragged into one another; a Vanilla game keeps that. `command`:
+// the order being dragged. An order a drag has just moved counts where it was sent (OrderGraph::retargets).
+bool DraggedSiteMeetsPlanned(lua_State* L, uint32_t command, const std::string& blueprint, const float site[3]) {
+  UnitStore& store = Store(L);
+  const int focus = FocusArmyNow(L) + 1;
+  const uint64_t sync = UserState::From(L)->syncCount;
+  float w = 1, h = 1;
+  BuildSpacingOf(L, blueprint, &w, &h);
+  std::map<std::string, std::pair<float, float>> sizes;
+  std::set<uint32_t> seen;
+  for (const auto& entry : store.units) {
+    const UserUnit* u = entry.second.get();
+    if (u->gone || u->view.dead || (focus >= 1 && u->view.army != focus) || (u->view.queueLength == 0 && !EchoChangesFor(L, u->view.id))) continue;
+    UnitStateView s;
+    if (!StateOf(L, u, &s)) continue;
+    for (const CommandView& c : s.queue) {
+      if (c.id == command || c.type != static_cast<int>(CommandType::BuildMobile) || c.blueprint.empty() || !c.hasPosition) continue;
+      if (!seen.insert(c.id).second) continue;
+      float x = c.position[0], z = c.position[2];
+      auto r = store.graph.retargets.find(c.id);
+      if (r != store.graph.retargets.end() && sync <= r->second.sync + 10) x = r->second.at[0], z = r->second.at[2];
+      auto [size, fresh] = sizes.try_emplace(c.blueprint, 1.0f, 1.0f);
+      if (fresh) BuildSpacingOf(L, c.blueprint, &size->second.first, &size->second.second);
+      if (std::fabs(x - site[0]) < (w + size->second.first) * 0.5f - 0.01f && std::fabs(z - site[2]) < (h + size->second.second) * 0.5f - 0.01f) return true;
+    }
+  }
+  return false;
+}
+
+// [plandrag] Whether the game being played is a Vanilla one (/moho64ui/reforged/mode.lua Vanilla(); no answer: yes, the
+// original's ways are kept).
+bool VanillaGame(lua_State* L) {
+  const int top = lua_gettop(L);
+  bool vanilla = true;
+  lua_getglobal(L, "import");
+  lua_pushstring(L, "/moho64ui/reforged/mode.lua");
+  if (lua_pcall(L, 1, 1, 0) == 0 && lua_istable(L, -1)) {
+    lua_pushstring(L, "Vanilla");
+    lua_gettable(L, -2);
+    if (lua_isfunction(L, -1) && lua_pcall(L, 0, 1, 0) == 0) vanilla = lua_toboolean(L, -1) != 0;
+  }
+  lua_settop(L, top);
+  return vanilla;
+}
+
 // 0x829b40 for a move (`last` false) or the release: the node to the ground under the mouse; a building's site
 // tested there when the node was already being dragged (its byte +0x1c from the move before).
 void MoveDraggedNode(lua_State* L, const float at[3], bool last) {
@@ -5720,7 +5769,8 @@ void MoveDraggedNode(lua_State* L, const float at[3], bool last) {
     // copy made at the sync point, UserState::BuildSite: at every move, also while a beat runs on its own thread.)
     bool free = true;
     float site[3];
-    if (UserState::From(L)->BuildSite(d.blueprint, at, site, &free)) d.fit = free;
+    if (UserState::From(L)->BuildSite(d.blueprint, at, site, &free))
+      d.fit = free && !(d.keepClear && DraggedSiteMeetsPlanned(L, d.command, d.blueprint, site));  // ([plandrag])
   }
   d.moved = !last;
   // The node itself, now (0x829c05): the legs to and from it follow the mouse.
@@ -6018,6 +6068,7 @@ bool BeginWaypointDrag(lua_State* L, uint32_t command) {
   CommandView c;
   if (FindCommandView(L, command, &c, nullptr)) {
     g.drag.type = c.type, g.drag.blueprint = c.blueprint;
+    g.drag.keepClear = c.type == static_cast<int>(CommandType::BuildMobile) && !VanillaGame(L);  // [plandrag]
     if (c.hasPosition) {
       g.drag.hasFrom = true;
       for (int i = 0; i < 3; ++i) g.drag.from[i] = c.position[i];
