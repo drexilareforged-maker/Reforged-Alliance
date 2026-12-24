@@ -1857,20 +1857,17 @@ const std::vector<Unit*>& BlipsInRange(Sim& sim, Unit* u, int period) {
   // Unit.lua 2905): never in the original's lists (probe mp3_9469b: army 0's interceptor 0x1a, 9455-9475), ours
   // listed it after the others.
   if (!u->blipCache.empty() && sim.entityGrid().ready()) {
-    std::vector<Entity*> grid;
-    // (parallel order's acquire on the pool: the mark-free gather, the same list in the same order, step 5.4)
-    if (tl_drawTurn) sim.entityGrid().GatherBoxNoMarks(p.x - R, p.z - R, p.x + R, p.z + R, 1, &grid);
-    else sim.entityGrid().GatherBox(p.x - R, p.z - R, p.x + R, p.z + R, 1, &grid);
-    std::vector<Unit*> ordered;
-    ordered.reserve(u->blipCache.size());
-    for (Entity* e : grid) {
-      if (e->kind != Entity::Kind::Unit) continue;
-      Unit* t = static_cast<Unit*>(e);
-      if (std::binary_search(u->blipCache.begin(), u->blipCache.end(), t,
-                             [](const Unit* x, const Unit* y) { return x->id < y->id; }))
-        ordered.push_back(t);
+    std::vector<Unit*> check;
+    if (Sim::kVerifyUnitGrid) {  // the list the old way (every cell of the box walked), compared
+      std::vector<Entity*> grid;
+      sim.entityGrid().GatherBoxNoMarks(p.x - R, p.z - R, p.x + R, p.z + R, 1, &grid);
+      for (Entity* e : grid)
+        if (std::binary_search(u->blipCache.begin(), u->blipCache.end(), static_cast<Unit*>(e),
+                               [](const Unit* x, const Unit* y) { return x->id < y->id; }))
+          check.push_back(static_cast<Unit*>(e));
     }
-    u->blipCache.swap(ordered);
+    sim.entityGrid().KeepInGatherOrder(p.x - R, p.z - R, p.x + R, p.z + R, &u->blipCache);
+    if (Sim::kVerifyUnitGrid) Sim::VerifyUnitGridList(check == u->blipCache);
   }
   // 0x6acf27: behind a unit whose jammer is on come the blips the army holds of it that it does not know to be
   // fakes (ReconGetJamingBlips 0x5c20c0: every blip of the unit in the army's database, the real one too). The

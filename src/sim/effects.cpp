@@ -19,6 +19,7 @@
 #include "core/log.h"
 #include "core/sim_heap.h"
 #include "core/trace.h"
+#include "core/workers.h"
 #include "sim/blueprints.h"
 #include "sim/combat.h"
 #include "sim/sim.h"
@@ -827,49 +828,60 @@ void ReleaseEffectObjects(Sim& sim) {
 // EmitIfVisible / CreateIfVisible / LODCutoff): a player's view, different on each machine. This simulation takes
 // every effect as seen: no missed ticks, and CreateIfVisible never ends one. (Nothing the game's scripts do may
 // depend on it, since it differs between the players of one game.)
+// One effect's OnTick: true when it ends. It reads the entity it hangs on and writes its own counters only.
+static bool EffectTick(const Sim& sim, EngineThing* t) {
+  switch (t->fx) {
+    case FxKind::Emitter:
+    case FxKind::Trail:
+      if (t->lifetime >= 0.0f && t->tickCount >= t->lifetime) return true;
+      if (t->attached && EntityGone(sim, t->entity)) return true;
+      t->tickCount += t->fx == FxKind::Emitter ? t->tickIncrement : 1.0f;
+      return false;
+    case FxKind::Beam:
+      if (!t->attached && t->lifetime > 0.0f) {
+        t->lifetime -= 1.0f;
+        if (!(t->lifetime > 0.0f)) return true;
+      }
+      if (t->beamUpdate) {
+        if (!t->attached) {
+          t->beamUpdate = false;
+        } else {
+          const Entity* e = sim.FindEntity(t->entity);
+          if (!e || e->destroyQueued) return true;
+          if (e->kind != Entity::Kind::Unit && e->kind != Entity::Kind::Projectile && e->kind != Entity::Kind::Beam)
+            t->beamUpdate = false;
+        }
+      }
+      return false;
+    case FxKind::None: break;
+  }
+  return false;
+}
+
 void EffectsTick(Sim& sim) {
   MOHO_ZONE("effects");
   if (!sim.effectsState) return;
   ThingLists& tl = Lists(sim);
-  for (size_t i = 0; i < tl.effects.size(); ++i) {
-    EngineThing* t = tl.effects[i];
-    if (t->ending || t->freed) continue;  // (on the destroyed list, which Tick does not walk)
-    switch (t->fx) {
-      case FxKind::Emitter:
-        if (t->lifetime >= 0.0f && t->tickCount >= t->lifetime) EndEffect(tl, t);
-        else if (t->attached && EntityGone(sim, t->entity)) EndEffect(tl, t);
-        else t->tickCount += t->tickIncrement;
-        break;
-      case FxKind::Trail:
-        if (t->lifetime >= 0.0f && t->tickCount >= t->lifetime) EndEffect(tl, t);
-        else if (t->attached && EntityGone(sim, t->entity)) EndEffect(tl, t);
-        else t->tickCount += 1.0f;
-        break;
-      case FxKind::Beam:
-        if (!t->attached && t->lifetime > 0.0f) {
-          t->lifetime -= 1.0f;
-          if (!(t->lifetime > 0.0f)) {
-            EndEffect(tl, t);
-            break;
-          }
-        }
-        if (t->beamUpdate) {
-          if (!t->attached) {
-            t->beamUpdate = false;
-          } else {
-            const Entity* e = sim.FindEntity(t->entity);
-            if (!e || e->destroyQueued) {
-              EndEffect(tl, t);
-              break;
-            }
-            if (e->kind != Entity::Kind::Unit && e->kind != Entity::Kind::Projectile && e->kind != Entity::Kind::Beam)
-              t->beamUpdate = false;
-          }
-        }
-        break;
-      case FxKind::None: break;
+  // (2026-12-24: on the worker pool when they are many: no effect's turn reads another effect. The ones that end are
+  // marked, and put on the destroyed list here, in the active list's order)
+  constexpr size_t kParEffectsMin = 1024;
+  const size_t n = tl.effects.size();
+  static thread_local simheap::Scratch<std::vector<uint8_t>> endsList;
+  std::vector<uint8_t>& ends = endsList;
+  ends.assign(n, 0);
+  auto turn = [&](size_t b, size_t e, int) {
+    for (size_t i = b; i < e; ++i) {
+      EngineThing* t = tl.effects[i];
+      if (t->ending || t->freed) continue;  // (on the destroyed list, which Tick does not walk)
+      if (EffectTick(sim, t)) ends[i] = 1;
     }
-  }
+  };
+  if (n >= kParEffectsMin || sim.workers().Check().mode != ParCheck::kOff)
+    sim.workers().ParallelFor("effects", n, 512, turn);
+  else
+    turn(0, n, 0);
+  for (size_t i = 0; i < n; ++i)
+    if (ends[i]) EndEffect(tl, tl.effects[i]);
 }
 
 // The end of the beat, after the destroy queue (step 15):

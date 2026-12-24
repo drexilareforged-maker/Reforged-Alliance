@@ -222,6 +222,43 @@ void EntityGrid::GatherBoxNoMarks(float x0, float z0, float x1, float z1, int ma
     for (size_t i : used) seen[i] = nullptr;
 }
 
+void EntityGrid::KeepInGatherOrder(float x0, float z0, float x1, float z1, std::vector<Unit*>* units) const {
+  auto span = [](float lo, float hi, int* c0, int* n) {  // (as GatherBox: func_AABoxToRect 0x4fcbe0)
+    int f = static_cast<int>(std::floor(lo)), c = static_cast<int>(std::ceil(hi));
+    *c0 = std::clamp(f >> 2, 0, 0xffff);
+    *n = std::clamp(((c + 3) >> 2) - *c0, 0, 0xffff - *c0);
+  };
+  int cx0, cz0, w, h;
+  span(x0, x1, &cx0, &w);
+  span(z0, z1, &cz0, &h);
+  const int cols = std::min(w, w_ - cx0), rows = std::min(h, h_ - cz0);
+  // Where GatherBox first meets a unit: the first cell, in its walk, of the cells the unit is listed in (Place: every cell
+  // of its span through Cell(), which may be another one than the span says), and there the place from the list's head.
+  struct Met {
+    size_t cell, fromHead;
+    Unit* u;
+  };
+  std::vector<Met> met;
+  met.reserve(units->size());
+  for (Unit* u : *units) {
+    size_t first = ~static_cast<size_t>(0);
+    for (int z = u->gridZ0; z < u->gridZ0 + u->gridH; ++z)
+      for (int x = u->gridX0; x < u->gridX0 + u->gridW; ++x) {
+        const size_t idx = Cell(x, z);
+        const int r = static_cast<int>(idx / static_cast<size_t>(w_)) - cz0, c = static_cast<int>(idx % static_cast<size_t>(w_)) - cx0;
+        if (r >= 0 && r < rows && c >= 0 && c < cols) first = std::min(first, idx);  // (row-major, as the walk)
+      }
+    if (first == ~static_cast<size_t>(0)) continue;
+    const auto& l = lists_[0][first];
+    const auto it = std::find(l.rbegin(), l.rend(), static_cast<Entity*>(u));
+    if (it != l.rend()) met.push_back({first, static_cast<size_t>(it - l.rbegin()), u});
+  }
+  std::sort(met.begin(), met.end(),
+            [](const Met& a, const Met& b) { return a.cell != b.cell ? a.cell < b.cell : a.fromHead < b.fromHead; });
+  units->clear();
+  for (const Met& m : met) units->push_back(m.u);
+}
+
 void EntityGrid::GatherUnitsBox(float x0, float z0, float x1, float z1, std::vector<Entity*>* out) const {
   out->clear();
   if (!w_) return;

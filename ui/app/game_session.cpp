@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <deque>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -1953,9 +1954,67 @@ GameSession::~GameSession() {
 
 WorldSource* GameSession::world() const { return picture_.get(); }
 
+// [supcom-fork] Beats one after another on their thread (step 9, 2026-12-24). A beat was only begun once a frame, by the
+// interface's thread, which then also read the simulation for the last one's sync: in a game too big for its speed the
+// beats' thread stood idle a quarter to a third of the time, waiting for a frame of 25-40 ms. In a local game or a replay
+// that thread now takes all the interface needs of a beat with it (FinishedBeat: the views, the sync, the sounds, the shakes)
+// and begins the next one itself, when that has been GRANTED: in its frame's step the interface's thread grants the beats
+// that are due and will begin before its next step (GrantBeats), each with its orders, taken and recorded as they are
+// granted. So every beat's orders are known before it begins, SyncsOwed counts it, and nothing runs that is not due. The
+// news of the finished beats is given in the frame's step, in order (FinishBeats).
+// BeatRunning() stays true from the first to the last of a run, so whoever tests it, or waits (WaitForWorker, which lets no
+// further beat begin), finds the simulation idle, as before. Not in a network game (the lockstep takes each beat's orders at
+// its start), nor while a jump, a save point, a pause or a load wants the simulation between beats (MayGrantBeats).
+// MOHO64UI_NO_BEAT_RUN=1: each beat begun by a frame, as before.
+struct GameSession::FinishedBeat {
+  bool over = false;  // (no beat: the replay's stream had ended)
+  bool paused = false;
+  uint32_t tick = 0;
+  double beatMs = -1, simSeconds = 0, pictureSeconds = 0, copySeconds = 0, seconds = 0;
+  std::vector<SoundAction> sounds;
+  bool soundsDecided = false;
+  int goneLoops = -1;  // (CheckLoopEntities; -1: not looked)
+  uint32_t firstGone = 0;
+  std::vector<ShakeEvent> shakes;
+  std::vector<std::string> syncs, prints;
+  double simLuaKB = 0;
+  bool heightsNew = false;
+  std::vector<uint16_t> heights;
+  int heightsW = 0, heightsH = 0;
+  float heightsScale = 0;
+  uint64_t heightsChanges = 0;
+  bool copied = false;
+  BeatCopy copy;
+};
+struct GameSession::BeatRun {
+  using Clock = std::chrono::steady_clock;
+  mutable std::mutex mutex;  // (over the next six)
+  std::deque<std::string> next;  // the beats granted and not begun: each one's orders
+  std::deque<std::unique_ptr<FinishedBeat>> done;
+  std::vector<std::unique_ptr<FinishedBeat>> spare;  // (kept for their room)
+  BeatWants wants;
+  bool open = false, hold = false;  // a beat granted now will run; none may begin (WaitForWorker)
+  Clock::time_point begunAt{};      // the running beat's start
+  // the interface's thread's
+  int owed = 0;          // beats begun or granted whose news was not given yet
+  uint32_t newest = 0;   // the tick the last of them reaches
+  double expected = 0;   // a beat's seconds on the thread, lately
+  // the beats' thread's (set here while it is idle)
+  Clock::time_point ordersAt{};
+  bool copies = false;
+  uint64_t heightsChanges = ~0ull;
+  BeatWants wanted;
+  BeatCopyKept kept;
+  bool Held() const {
+    std::lock_guard<std::mutex> lock(mutex);
+    return !next.empty();
+  }
+};
+
 bool GameSession::BeatRunning() const { return worker_ && worker_->Running(); }
 bool GameSession::GameOver() const { return sim_ && !play_ && !BeatRunning() && (pace.ended || sim_->endGame); }
 int GameSession::SyncsOwed() const {
+  if (run_) return run_->owed + static_cast<int>(syncsToGive_.size());
   return (BeatRunning() || beatToFinish_ ? 1 : 0) + static_cast<int>(syncsToGive_.size());
 }
 
@@ -1963,7 +2022,10 @@ int GameSession::SyncsOwed() const {
 // (while a beat runs on its thread: the tick it will reach).
 double GameSession::PictureTick() const {
   if (!sim_) return 0.0;
-  const double tick = BeatRunning() ? static_cast<double>(beatFrom_) + 1.0 : static_cast<double>(sim_->tick());
+  // ([supcom-fork] beats granted ahead count as begun, as due_ was lowered for each: RunBeats)
+  const double tick = run_ && (BeatRunning() || run_->Held()) ? static_cast<double>(run_->newest)
+                      : BeatRunning()                          ? static_cast<double>(beatFrom_) + 1.0
+                                                               : static_cast<double>(sim_->tick());
   const double moment = tick + due_ / 0.1;
   // (PR-76) A paused game's beats run on (a paused beat each tenth of a second: RunDueBeats) and its clock with them:
   // the moment swept back and forth over the last beat's span, and moving units, their shells and effects went back
@@ -3404,6 +3466,7 @@ void GameSession::End() {
   loadAhead_.reset();
   recordsOpen_ = false;
   beatToFinish_ = false;
+  run_.reset();  // [supcom-fork]
   aheadTo_ = 0, aheadRanTo_ = 0;
   load_ = Load::None;  // (a launch still loading is dropped)
   loadSim_.reset();
@@ -3982,7 +4045,7 @@ bool GameSession::FinishLoad(std::string* why) {
     setupSync_ = setupSyncSaved_;
     for (const SyncRec& r : syncLog_) pendingSync_.push_back(r.text);
     for (std::string& s : sim_->TakeSync()) {
-      KeepSync(s);
+      KeepSync(s, sim_->tick());
       pendingSync_.push_back(std::move(s));
     }
     sim_->PrimeViewAfterRestore();  // (the picture begins on the map as the file has it)
@@ -5904,6 +5967,11 @@ void GameSession::AdvanceClock(double seconds) {
 void GameSession::WaitForBeat() {
   if (worker_) worker_->Wait();
   if (beatToFinish_) FinishBeat();
+  while (run_ && run_->Held()) {  // (granted, recorded and then held by a wait: they run too)
+    StartRun(false);
+    worker_->Wait();
+    FinishBeat();
+  }
   GiveBeatSync();
 }
 
@@ -5918,6 +5986,10 @@ void GameSession::WaitForWorker() {
       parked = a.gate == LoadAhead::Gate::Parked;
     }
     if (parked) ServeLoad();
+  }
+  if (run_ && BeatRunning()) {  // [supcom-fork] (after the beat now running none begins until the frame's step: RunBeats)
+    std::lock_guard<std::mutex> lock(run_->mutex);
+    run_->hold = true;
   }
   if (worker_) worker_->Wait();
 }
@@ -6800,11 +6872,27 @@ void GameSession::Advance(double seconds) {
   // (a test run's made-up time of the card, moho64ui_SetFrameCostForTests: every frame of a game counts, also without
   // a window)
   if (FrameCost().fakeMs >= 0) FrameCost().Note(FrameCost().fakeMs);
+  bool clocked = false;
   if (BeatRunning()) {  // (the beats' thread is busy: the time counts, nothing else is done)
     AdvanceClock(seconds);
-    return;
+    if (!run_) return;
+    // [supcom-fork] (but what it has finished is given, and the beats due next are granted: RunBeats)
+    FinishBeats();
+    GrantBeats();
+    {
+      std::lock_guard<std::mutex> lock(run_->mutex);
+      if (run_->open) return;
+    }
+    worker_->Wait();  // (it ends just now: on as with an idle thread)
+    clocked = true;
   }
   if (beatToFinish_) FinishBeat();
+  if (run_ && run_->Held()) {  // [supcom-fork] (granted, then held by a wait for the thread)
+    if (!clocked) AdvanceClock(seconds);
+    StartRun(false);
+    GrantBeats();
+    return;
+  }
   SeekReached();
   SavePointStep();
   const bool catchingUp = CatchingUp();
@@ -6828,10 +6916,11 @@ void GameSession::Advance(double seconds) {
   }
   if (catchingUp) {  // (--fast-forward, for measurements, or a jump of the replay timeline: up to 50 beats a frame until that beat)
     due_ = (Resuming() ? 50u : std::min<uint32_t>(std::max(fastForwardTo, seekTo_) - sim_->tick(), 50)) * 0.1 + 0.01;
-  } else {
+  } else if (!clocked) {
     AdvanceClock(seconds);  // (after a long stall, catch up by at most a second of beats)
   }
   const bool begun = RunDueBeats(catchingUp);
+  if (begun && run_) GrantBeats();  // [supcom-fork]
   GiveBeatSync();  // (the last beat's sync, now that the next may be running: TakeBeatSync)
   if (begun) return;
   SeekReached();
@@ -6846,7 +6935,7 @@ void GameSession::DeliverBeatSync() {
 void GameSession::TakeBeatSync() {
   const auto t0 = std::chrono::steady_clock::now();
   for (std::string& sync : sim_->TakeSync()) {
-    KeepSync(sync);
+    KeepSync(sync, sim_->tick());
     syncsToGive_.push_back(std::move(sync));
   }
   PostPrints(*sim_);
@@ -6888,6 +6977,14 @@ void GameSession::StartBeatOnThread() {
   if (!worker_) worker_ = std::make_unique<BeatWorker>();
   beatToFinish_ = true;
   beatBegunAt_ = std::chrono::steady_clock::now();
+  if (BeatsRunOn()) {  // [supcom-fork]
+    if (!run_) run_ = std::make_unique<BeatRun>();
+    ++run_->owed;
+    run_->newest = beatFrom_ + 1;
+    run_->ordersAt = measure_.ordersTakenAt;
+    StartRun(true);
+    return;
+  }
   // (what the beats' thread needs of this one's for the beat's sounds: see DecideBeatSounds)
   const bool decideSounds = sounds != nullptr;
   if (decideSounds) loopEntities_ = sounds->LoopEntities(), seekingAtBeat_ = seekTo_ != 0;
@@ -6916,11 +7013,272 @@ void GameSession::StartBeatOnThread() {
   });
 }
 
+// [supcom-fork] --- beats one after another on their thread (BeatRun) ---
+
+bool GameSession::BeatsRunOn() const {
+  static const bool off = std::getenv("MOHO64UI_NO_BEAT_RUN") != nullptr;
+  return !off && !net_;
+}
+
+bool GameSession::MayGrantBeats() const {
+  if (!onSync || net_ || live_ || rejoin_ || resume_ || spTest_ || aheadTo_ || holdBeats_ || pausedBeats_ || pictureDue_ || seekTo_ || seekBack_ ||
+      rewinding_ || run_->newest < fastForwardTo)
+    return false;
+  if (!play_) return true;
+  if (ReplayHeld() || replayEndAsked_) return false;
+  // (a save point is due: taken between beats, SavePointStep)
+  return !simHeap_ || !savePoints_ || savePointsOff_ || run_->newest < std::max(SavePointEvery(), lastCaptureTick_ + SavePointEvery());
+}
+
+void GameSession::SetBeatWants(BeatWants&& wants) {
+  if (!run_) return;
+  std::lock_guard<std::mutex> lock(run_->mutex);
+  run_->wants = std::move(wants);
+}
+
+// The beats that are due, for the run now under way: as many as will begin before the next frame's step, so that the thread
+// has work until then and no order waits longer than it must.
+void GameSession::GrantBeats() {
+  BeatRun& r = *run_;
+  if (play_ && takeOrders) ViewerControls(takeOrders());
+  std::lock_guard<std::mutex> lock(r.mutex);
+  if (play_ && (ReplayHeld() || replayEndAsked_) && !r.next.empty()) {  // (the viewer holds it: the ones not begun wait for him)
+    const int n = static_cast<int>(r.next.size());
+    r.next.clear();
+    r.owed -= n, r.newest -= static_cast<uint32_t>(n), due_ += 0.1 * n;
+  }
+  if (!r.open || r.hold || !MayGrantBeats()) return;
+  constexpr int kOwedAtMost = 6;
+  double work = std::max(0.0, r.expected - std::chrono::duration<double>(BeatRun::Clock::now() - r.begunAt).count()) + r.expected * static_cast<double>(r.next.size());
+  while (due_ >= 0.1 - lead_ && work < lastFrameSeconds_ * 1.25 && r.owed < kOwedAtMost) {
+    due_ -= 0.1;
+    std::string orders;
+    if (!play_) {
+      if (takeOrders) orders = takeOrders();
+      Record(orders);
+      Record(CommandWriter::AdvanceMessage(1));
+    }
+    r.next.push_back(std::move(orders));
+    ++r.owed, ++r.newest;
+    beatToFinish_ = true;
+    work += r.expected;
+  }
+}
+
+// `begun`: the first beat's orders are given already (StartBeatOnThread); else it is the first one granted.
+void GameSession::StartRun(bool begun) {
+  BeatRun& r = *run_;
+  r.copies = onSync != nullptr;
+  r.heightsChanges = heights_.empty() ? ~0ull : heightsChanges_;
+  if (sounds) loopEntities_ = sounds->LoopEntities(), seekingAtBeat_ = seekTo_ != 0;
+  r.hold = false, r.open = true;
+  r.begunAt = BeatRun::Clock::now();
+  worker_->Start([this, begun] { RunBeats(begun); });
+}
+
+// On the beats' thread: the beat begun with the run, if one was, then each granted.
+void GameSession::RunBeats(bool applied) {
+  BeatRun& r = *run_;
+  for (;;) {
+    std::unique_ptr<FinishedBeat> f;
+    std::string orders;
+    {
+      std::lock_guard<std::mutex> lock(r.mutex);
+      if (!applied) {
+        if (r.hold || r.next.empty()) {
+          r.open = false;
+          return;
+        }
+        orders = std::move(r.next.front());
+        r.next.pop_front();
+        r.begunAt = BeatRun::Clock::now();
+      }
+      r.wanted = r.wants;
+      if (!r.spare.empty()) f = std::move(r.spare.back()), r.spare.pop_back();
+    }
+    if (!f) f = std::make_unique<FinishedBeat>();
+    f->over = false;
+    if (!applied) {  // (as RunDueBeats, for a replay and for a local game)
+      r.ordersAt = BeatRun::Clock::now();
+      if (play_) {
+        simheap::Scope heap(simHeap_);
+        f->over = play_->AtEnd() || !play_->ApplyUntilAdvance(*sim_);
+      } else if (!orders.empty() && !ApplyCommands(*sim_, orders)) {
+        Logf(LogLevel::Warning, "moho64ui: an order was not understood by the simulation");
+      }
+    }
+    applied = false;
+    if (!f->over) RunOneBeat(f.get(), r.ordersAt);
+    const bool over = f->over;
+    std::lock_guard<std::mutex> lock(r.mutex);
+    r.done.push_back(std::move(f));
+    if (over) {  // (the replay is over: the game stands where it ended)
+      r.open = false;
+      return;
+    }
+  }
+}
+
+// One beat, and all the interface's thread needs of it.
+void GameSession::RunOneBeat(FinishedBeat* finished, std::chrono::steady_clock::time_point ordersAt) {
+  using Clock = std::chrono::steady_clock;
+  BeatRun& r = *run_;
+  FinishedBeat& f = *finished;
+  auto seconds = [](Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double>(b - a).count(); };
+  const auto ts = Clock::now();
+  f.paused = sim_->Paused();
+  {
+    simheap::Scope heap(simHeap_);
+    if (f.paused) {
+      sim_->PausedBeat();
+    } else {
+      const moho::ui::BeatScope watched(sim_->tick() + 1);  // (the freeze watch: user/events.h)
+      sim_->Tick();
+    }
+  }
+  const auto tp = Clock::now();
+  f.beatMs = sim_->Paused() ? -1.0 : seconds(ordersAt, tp) * 1000.0;  // (NoteBeatTime)
+  f.tick = sim_->tick();
+  NotePictureBeat();
+  const auto tf = Clock::now();
+  FingerprintBeat();
+  f.simSeconds = seconds(ts, tp), f.pictureSeconds = seconds(tp, tf);
+  // the sounds (StartBeatOnThread), and the running ones as they are after them, for the next beat
+  f.sounds.clear();
+  f.soundsDecided = sounds != nullptr;
+  f.goneLoops = -1;
+  if (sounds) {
+    DecideBeatSounds(*sim_, &f.sounds);
+    for (const SoundAction& a : f.sounds) {
+      if (a.kind != SoundAction::Loop) continue;
+      const auto at = std::lower_bound(loopEntities_.begin(), loopEntities_.end(), a.entity);
+      const bool there = at != loopEntities_.end() && *at == a.entity, plays = !a.bank.empty() && !a.cue.empty();
+      if (plays && !there) loopEntities_.insert(at, a.entity);
+      else if (!plays && there) loopEntities_.erase(at);
+    }
+    if (f.tick % 10 == 0) {  // (CheckLoopEntities)
+      f.goneLoops = 0;
+      for (uint32_t id : loopEntities_)
+        if (!sim_->FindEntityById(id) && !f.goneLoops++) f.firstGone = id;
+    }
+  }
+  const auto tc = Clock::now();
+  f.shakes.clear();
+  ShakeEvents(*sim_, &f.shakes);
+  f.syncs = sim_->TakeSync();
+  f.prints = sim_->TakePrints();
+  f.simLuaKB = sim_->L() ? static_cast<double>(lua_getgccount(sim_->L())) : 0;
+  f.heightsNew = false;
+  if (const TerrainMap* map = sim_->map(); map && map->changes() != r.heightsChanges) {  // (CopyHeights)
+    f.heightsNew = true;
+    f.heightsW = map->width(), f.heightsH = map->height(), f.heightsScale = map->heightScale();
+    const uint16_t* raw = map->heightData();
+    f.heights.assign(raw, raw + static_cast<size_t>(f.heightsW + 1) * static_cast<size_t>(f.heightsH + 1));
+    f.heightsChanges = r.heightsChanges = map->changes();
+  }
+  f.copied = r.copies;
+  if (r.copies) TakeBeatCopy(*sim_, r.wanted, &r.kept, &f.copy);
+  else CopySessionFacts(*sim_, &f.copy);
+  const auto end = Clock::now();
+  f.copySeconds = seconds(tc, end), f.seconds = seconds(ts, end);
+}
+
+bool GameSession::FinishBeats() {
+  BeatRun& r = *run_;
+  bool any = false;
+  for (;;) {
+    std::unique_ptr<FinishedBeat> f;
+    {
+      std::lock_guard<std::mutex> lock(r.mutex);
+      if (r.done.empty()) break;
+      f = std::move(r.done.front());
+      r.done.pop_front();
+      if (f->over) r.owed -= static_cast<int>(r.next.size()), r.next.clear();
+    }
+    any = true;
+    --r.owed;
+    beatToFinish_ = r.owed > 0;
+    if (!f->over) FinishRunBeat(f.get());
+    std::lock_guard<std::mutex> lock(r.mutex);
+    r.spare.push_back(std::move(f));
+  }
+  return any;
+}
+
+// (FinishBeat and NoteBeatHere for a beat of a run, from what its thread took: nothing here touches the simulation)
+void GameSession::FinishRunBeat(FinishedBeat* finished) {
+  using Clock = std::chrono::steady_clock;
+  BeatRun& r = *run_;
+  FinishedBeat& f = *finished;
+  measure_.beatMs = f.beatMs;
+  MaxSimRate();
+  beatFinishedAt_ = Clock::now();
+  beatFrom_ = f.tick;
+  r.newest = f.tick + static_cast<uint32_t>(r.owed);  // (a paused beat reached no new tick)
+  FrameTimes& times = Times();
+  times.pictureBeats += f.pictureSeconds;
+  if (f.paused) {
+    if (!play_) pausedBeats_ = true, due_ = std::min(due_, 0.0);  // (RunDueBeats: from here a paused beat a frame at most)
+  } else {
+    times.simBeats += f.simSeconds;
+    ++times.beats;
+    // (the next beat's early start: as FinishBeat)
+    const double speed = std::pow(10.0, pace.rate / 10.0), took = f.seconds * speed;
+    leadBeats_ = std::max(took * 1.3, leadBeats_ * 0.9);
+    lead_ = std::min(0.1, leadBeats_ + lastFrameSeconds_ * speed);
+    r.expected = r.expected > 0 ? 0.8 * r.expected + 0.2 * f.seconds : f.seconds;
+    static const bool beatLog = std::getenv("MOHO64UI_BEAT_LOG") != nullptr;
+    if (beatLog)
+      Logf(LogLevel::Info, "moho64ui: beat %u on its thread: %.1f ms (sim %.1f, picture %.1f, the interface's copy %.1f); next starts %.1f ms early; held so far %d; %d more begun or granted",
+           f.tick, f.seconds * 1000.0, f.simSeconds * 1000.0, f.pictureSeconds * 1000.0, f.copySeconds * 1000.0, lead_ / speed * 1000.0, times.heldPictures, r.owed);
+  }
+  const auto t0 = Clock::now();
+  if (f.heightsNew) {
+    heights_.swap(f.heights);
+    heightsW_ = f.heightsW, heightsH_ = f.heightsH, heightsScale_ = f.heightsScale, heightsChanges_ = f.heightsChanges;
+  }
+  const int focus = f.copy.focusArmy + 1;
+  allies_.clear();  // (CopyAllies)
+  for (const ArmyView& a : f.copy.armies)
+    if (focus >= 1 && a.index >= 1 && a.index != focus && focus <= static_cast<int>(a.alliance.size()) && a.alliance[static_cast<size_t>(focus - 1)] == 2)
+      allies_.push_back(a.index);
+#ifdef MOHO64UI_WORLD_PICTURE
+  if (picture_ && pictureFocus_ != f.copy.focusArmy) {
+    WaitForWorker();  // (not beside the picture's own beat: a new focus army is seldom)
+    pictureFocus_ = f.copy.focusArmy;
+    picture_->picture.SetFocusArmy(pictureFocus_ + 1);
+  }
+#endif
+  times.simLuaKB = f.simLuaKB;
+  const auto t1 = Clock::now();
+  if (f.soundsDecided) ApplyBeatSounds(f.sounds);
+  if (f.goneLoops >= 0 && sounds) {
+    const size_t gone = static_cast<size_t>(f.goneLoops);
+    sounds->NoteGoneLoops(f.goneLoops);
+    if (gone > goneLoopsSaid_)
+      Logf(LogLevel::Warning, "moho64ui: sound: %zu running sound(s) whose entity is gone, at beat %u (the first: entity %u, %s)", gone, f.tick, f.firstGone,
+           sounds->LoopName(f.firstGone).c_str());
+    goneLoopsSaid_ = gone;
+  }
+  times.soundBeats += std::chrono::duration<double>(Clock::now() - t1).count();
+  if (!seekTo_)
+    for (const ShakeEvent& e : f.shakes) PostCameraShake(e.position, e.radius, e.maxShakeEpicenter, e.minShakeAtRadius, e.interval);
+  LongFrames().Note("(beat: after it, here: heights, allies, sounds, shakes)", std::chrono::duration<double, std::milli>(Clock::now() - t0).count());
+  for (std::string& sync : f.syncs) {
+    KeepSync(sync, f.tick);
+    syncsToGive_.push_back(std::move(sync));
+  }
+  for (const std::string& line : f.prints) ConsolePost(line);
+  beatCopyNow_ = f.copied ? &f.copy : nullptr;
+  GiveBeatSync();
+  beatCopyNow_ = nullptr;
+}
+
 // After a beat on the thread: its times, its sounds and shakes, and its sync for the interface.
 
-void GameSession::KeepSync(const std::string& sync) {
+void GameSession::KeepSync(const std::string& sync, uint32_t tick) {
   if (!simHeap_ || !sim_ || savePointsOff_) return;
-  syncLog_.push_back(SyncRec{sim_->tick(), sync});
+  syncLog_.push_back(SyncRec{tick, sync});
   syncLogBytes_ += sync.size();
 }
 
@@ -6967,15 +7325,20 @@ bool GameSession::RestoreForJump(int at) {
   return true;
 }
 
-// The replay's own copies, taken between beats as it plays (not in the test: SpTest). One every `every` beats; the
-// copies together stay within the budget (a tenth of the machine's memory, 256 MB to 3 GB; MOHO64UI_SPBUDGET_MB), the
-// closest ones given up first. None when the machine has too little free memory.
-void GameSession::AutoCapture() {
+uint32_t GameSession::SavePointEvery() {
   static const uint32_t every = [] {
     const char* e = std::getenv("MOHO64UI_SPEVERY");
     const int v = e ? std::atoi(e) : 0;
     return v > 0 ? static_cast<uint32_t>(v) : 3000u;
   }();
+  return every;
+}
+
+// The replay's own copies, taken between beats as it plays (not in the test: SpTest). One every `every` beats; the
+// copies together stay within the budget (a tenth of the machine's memory, 256 MB to 3 GB; MOHO64UI_SPBUDGET_MB), the
+// closest ones given up first. None when the machine has too little free memory.
+void GameSession::AutoCapture() {
+  const uint32_t every = SavePointEvery();
   static const size_t budget = [] {
     size_t total = 0, avail = 0;
     SavePoints::Memory(&total, &avail);
@@ -7234,6 +7597,10 @@ void GameSession::WatchBeat() {
 }
 
 void GameSession::FinishBeat() {
+  if (run_) {  // [supcom-fork]
+    FinishBeats();
+    return;
+  }
   const auto finishFrom = std::chrono::steady_clock::now();  // [supcom-fork] (MOHO64UI_BEAT_CYCLE)
   struct CycleNote {  // (at its end: the beat's times round, game_session.h)
     GameSession& s;
@@ -7548,7 +7915,7 @@ void GameSession::RunFirstBeat() {
   NetAfterBeat();
   NoteBeat();
   for (std::string& sync : sim_->TakeSync()) {
-    KeepSync(sync);
+    KeepSync(sync, sim_->tick());
     if (onSync) onSync(sync);
     else pendingSync_.push_back(std::move(sync));
   }
@@ -7590,7 +7957,7 @@ void GameSession::FinishFirstBeat() {
   NetAfterBeat();
   NoteBeatHere();
   for (std::string& sync : sim_->TakeSync()) {
-    KeepSync(sync);
+    KeepSync(sync, sim_->tick());
     if (onSync) onSync(sync);
     else pendingSync_.push_back(std::move(sync));
   }

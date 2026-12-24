@@ -139,29 +139,46 @@ class WorkerPool {
   };
   struct alignas(64) WorkerStats {
     double busyMs = 0, longestMs = 0;
+    double inJobMs = 0;  // (RunChunks from its first chunk to its last: Cost)
+  };
+  struct alignas(64) Seat {  // a worker's own wake-up
+    std::mutex m;
+    std::condition_variable cv;
+    bool called = false, asleep = false;  // (under m)
+  };
+  struct Cost {  // what a stage has cost lately (Run: how many threads its work is worth)
+    const char* stage;
+    double nsPerItem;
   };
   void WorkerMain(int index);
+  void Wake(int index);
+  void WakeMore(int n);
+  double* CostOf(const char* stage);
   void RunChunks(int worker, bool timed);
   void RunChecked(const char* stage, size_t count, Fn fn, void* ctx);
 
   int threads_ = 1;
+  int watchers_ = 0;  // (the workers 1..watchers_ look out for the next job before they sleep)
   bool simHeap_ = false;
   ParCheck check_;
   std::vector<std::thread> workers_;
-  struct alignas(64) Seat {  // a worker's own wake-up
-    std::mutex m;
-    std::condition_variable cv;
-  };
   std::unique_ptr<Seat[]> seats_;      // [threads_] (0 unused: the calling thread)
   std::mutex mutex_;                   // (with done_: the calling thread's wait, after its watch)
   std::condition_variable done_;
   uint64_t generation_ = 0;            // the calling thread's job count
-  std::atomic<uint64_t> jobWord_{0};   // (generation << 16) | helpers of the job now
-  std::atomic<int> running_{0};        // helpers still in the job
+  // (generation << 16) | kOpen while the job has work to give | the workers in it now. A worker enters only an open
+  // job; the calling thread closes it when no chunk is left and waits for those inside, not for one still waking up.
+  static constexpr uint64_t kOpen = 0x8000, kInside = 0x7fff;
+  alignas(64) std::atomic<uint64_t> jobWord_{0};
+  std::atomic<int> called_{0};         // the job's workers woken so far (1..called_), at most worth_
+  std::atomic<int> worth_{0};          // the workers its work is worth, at most helpers_
+  int helpers_ = 0;                    // the workers it has chunks for (written before jobWord_, as job_)
+  double lateMs_ = 0;                  // (as helpers_: a thread longer in the job than this, and all helpers_ are worth it)
+  std::vector<Cost> costs_;            // (by stage; the calling thread's)
   std::atomic<bool> quit_{false};
   bool timedJob_ = false;  // the job's tasks are timed (MOHO64_PROFILE; written before jobWord_, read after it)
   Job job_;
-  std::atomic<size_t> nextChunk_{0};
+  alignas(64) std::atomic<size_t> nextChunk_{0};
   std::vector<WorkerStats> stats_;
   double poolMs_ = 0;           // (TakePoolMs)
   uint64_t calls_ = 0;          // (the order check's per-call shuffle)

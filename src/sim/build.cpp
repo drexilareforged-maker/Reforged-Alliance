@@ -189,7 +189,8 @@ bool AnyStructureSkirtOverlaps(Sim& sim, lua_State* L, const FRect& R) {
   const placement::GridCells gc = placement::GridCellsOf(R);
   const bool grid = sim.entityGrid().ready();
   bool hit = false;
-  sim.ForUnitsInRect(R.x0 - 32, R.z0 - 32, R.x1 + 32, R.z1 + 32, [&](Unit* e) {
+  auto still = [&](const Sim::UnitGridEntry& e) { return !hit && !e.mobile; };  // (a mobile unit is not touched)
+  sim.ForUnitsInRectIf(R.x0 - 32, R.z0 - 32, R.x1 + 32, R.z1 + 32, [](const Army*) { return true; }, still, [&](Unit* e) {
     if (hit || !e->blueprint) return;
     if (e->motion.bp && e->motion.bp->mobile()) return;
     if (grid && e->gridSeen && !placement::GridCellsShared(gc, e->gridX0, e->gridZ0, e->gridW, e->gridH)) return;

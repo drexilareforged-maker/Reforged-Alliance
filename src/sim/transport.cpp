@@ -1089,7 +1089,7 @@ bool TransportHasCargo(const Unit* u) {
   if (!u->transport) return false;
   Sim& sim = *Sim::From(LS(u));
   uint32_t ref = EntityRef(u);
-  for (Unit* o : sim.units())
+  for (const Unit* o : sim.AttachedUnits())  // (the units with a parentId: a handle is never 0)
     if (!o->destroyQueued && o->parentId == ref && o->attachFull) return true;
   return false;
 }

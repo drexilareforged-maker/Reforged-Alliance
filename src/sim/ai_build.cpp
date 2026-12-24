@@ -356,30 +356,34 @@ bool RectsOverlap(const float a[4], const float b[4]) {  // Rect2<float>::Overla
 // destroy-queued (entity +0x99 / +0x1b9, taken as ours), of that alliance (3: any), that the brain's army knows of
 // (its own, or a blip: the recon DB vt+0x4c), in the category. In id order (the original's order is its spatial
 // hash's; only the count and FindPlaceToBuild's emptiness test use it here).
+// inCat(entry): of a unit's entry in the grid (its blueprint's category bit, -1: none).
 template <class InCategory>
 std::vector<Unit*> BrainUnitsAroundIf(Sim& sim, Army* army, const Vec3& p, float r, int alliance, InCategory&& inCat) {
   std::vector<Unit*> out;
   const int ai = army ? army->index - 1 : -1;
   const float r2 = r * r;
-  sim.ForUnitsInRect(p.x - r, p.z - r, p.x + r, p.z + r, [&](Unit* u) {
+  auto allianceFits = [&](const Army* a) { return alliance == 3 || AllianceOf(army, a) == alliance; };
+  sim.ForUnitsInRectIf(p.x - r, p.z - r, p.x + r, p.z + r, allianceFits, inCat, [&](Unit* u) {
     const float dx = u->position.x - p.x, dz = u->position.z - p.z;
     if (!(r2 > dx * dx + dz * dz)) return;
     if (Gone(u)) return;
-    if (alliance != 3 && AllianceOf(army, u->army) != alliance) return;
     if (u->army != army && !ArmyHasBlip(u, ai)) return;
-    if (!inCat(u)) return;
     out.push_back(u);
   });
   std::sort(out.begin(), out.end(), [](const Unit* a, const Unit* b) { return a->id < b->id; });
   return out;
 }
 std::vector<Unit*> BrainUnitsAround(Sim& sim, Army* army, const uint64_t* cat, const Vec3& p, float r, int alliance) {
-  return BrainUnitsAroundIf(sim, army, p, r, alliance, [&](const Unit* u) { return InCat(u->blueprint, cat); });
+  return BrainUnitsAroundIf(sim, army, p, r, alliance, [&](const Sim::UnitGridEntry& e) {
+    return cat && e.bpIndex >= 0 && CategoryHas(cat, e.bpIndex);
+  });
 }
 // ... in the rules' STRUCTURE category (rules vt+0x58 "STRUCTURE", 0x57ccc0)
 std::vector<Unit*> BrainStructuresAround(Sim& sim, Army* army, const Vec3& p, float r, int alliance) {
-  return BrainUnitsAroundIf(sim, army, p, r, alliance,
-                            [&](const Unit* u) { return BpInCategory(sim, u->blueprint, "STRUCTURE"); });
+  const std::vector<bool>& structure = BpCategoryMask(sim, "STRUCTURE");  // (BpInCategory, once)
+  return BrainUnitsAroundIf(sim, army, p, r, alliance, [&](const Sim::UnitGridEntry& e) {
+    return e.bpIndex >= 0 && static_cast<size_t>(e.bpIndex) < structure.size() && structure[static_cast<size_t>(e.bpIndex)];
+  });
 }
 
 AiBuildPlans& PlansOf(AiBrain* b) {

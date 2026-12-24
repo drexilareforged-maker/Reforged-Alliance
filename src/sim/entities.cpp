@@ -678,6 +678,7 @@ int l_SetOrientation(lua_State* L) {
     lua_pop(L, 1);
   }
   e->orientation = {v[0], v[1], v[2], v[3]};
+  S(L)->NotePropTouched(e);  // (the sync point's placement copy: a turned prop's box)
   if (e->kind == Entity::Kind::Unit) {  // the motion's facing follows (it re-derives the orientation when placed)
     Unit* u = static_cast<Unit*>(e);
     const Quat& q = e->orientation;
@@ -695,6 +696,7 @@ int l_SetRotation(lua_State* L) {
   Entity* e = E(L);
   const float h = static_cast<float>(luaL_checknumber(L, 2)) * 0.017453292519943295f;
   e->orientation = HprQuat(h, 0.0f, 0.0f);
+  S(L)->NotePropTouched(e);  // (as SetOrientation)
   if (e->kind == Entity::Kind::Unit) {
     Unit* u = static_cast<Unit*>(e);
     u->motion.fx = u->motion.bx = dmath::Sin(h);

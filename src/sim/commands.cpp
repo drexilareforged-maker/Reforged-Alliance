@@ -3703,20 +3703,21 @@ int l_GetUnitsAroundPoint(lua_State* L) {
   // the range made an enemy scout 12 away: the original's list is empty (no blip yet: it fires at a random spot,
   // two draws), ours held the scout (one draw) and the random streams parted.
   const int ownArmy = b->army ? b->army->index - 1 : -1;
-  sim->ForUnitsInRect(p.x - r, p.z - r, p.x + r, p.z + r, [&](Unit* u) {
+  auto allianceFits = [&](const Army* army) {
+    if (alliance < 0 || !b->army || !army) return true;
+    int rel = 1;
+    if (army == b->army) rel = 2;
+    else if (army->index - 1 < static_cast<int>(b->army->alliance.size())) rel = b->army->alliance[army->index - 1];
+    // (our relation 0 enemy / 1 neutral / 2 ally as an EAlliance; any other value matches no unit)
+    return (rel == 2 ? 1 : rel == 0 ? 2 : 0) == alliance;
+  };
+  auto inCategory = [&](const Sim::UnitGridEntry& e) { return !cat || (e.bpIndex >= 0 && CategoryHas(cat, e.bpIndex)); };
+  // (the alliance and the category are asked first, of the grid's entries: a unit they refuse is not touched)
+  sim->ForUnitsInRectIf(p.x - r, p.z - r, p.x + r, p.z + r, allianceFits, inCategory, [&](Unit* u) {
     if (u->dead || u->destroyQueued) return;
     float dx = u->position.x - p.x, dz = u->position.z - p.z;
     if (dx * dx + dz * dz > r * r) return;
     if (b->army && u->army != b->army && !ArmyHasBlip(u, ownArmy)) return;
-    if (cat && !(u->blueprint && u->blueprint->entityIndex >= 0 && CategoryHas(cat, u->blueprint->entityIndex)))
-      return;
-    if (alliance >= 0 && b->army && u->army) {
-      int rel = 1;
-      if (u->army == b->army) rel = 2;
-      else if (u->army->index - 1 < static_cast<int>(b->army->alliance.size())) rel = b->army->alliance[u->army->index - 1];
-      // (our relation 0 enemy / 1 neutral / 2 ally as an EAlliance; any other value matches no unit)
-      if ((rel == 2 ? 1 : rel == 0 ? 2 : 0) != alliance) return;
-    }
     found.push_back(u);
   });
   std::sort(found.begin(), found.end(), [](const Unit* x, const Unit* y) { return x->id < y->id; });

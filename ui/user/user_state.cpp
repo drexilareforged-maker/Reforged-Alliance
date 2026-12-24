@@ -447,6 +447,8 @@ void UserState::LinkSession(const Config& links) {
   config_.waitForBeat = links.waitForBeat;
   config_.groundHeight = links.groundHeight;
   config_.beatRunning = links.beatRunning;
+  config_.beatCopy = links.beatCopy;
+  config_.beatWants = links.beatWants;
   config_.syncsOwed = links.syncsOwed;
   config_.orderEchoLead = links.orderEchoLead;
   config_.gameTime = links.gameTime;

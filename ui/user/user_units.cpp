@@ -34,6 +34,7 @@
 #include "sim/session.h"
 #include "sim/sim.h"
 #include "sim/sim_view.h"
+#include "user/beat_copy.h"
 #include "user/bindings.h"
 #include "user/events.h"
 #include "user/keymap.h"
@@ -184,6 +185,7 @@ struct UnitStore : UserState::Extra {
   int rolloverRef = LUA_NOREF;
   uint32_t rolloverId = 0;
   bool rolloverKnown = false;
+  uint64_t rolloverSync = 0;  // (at which sync)
   // CanReclaimAtPlace's last question and answer (see there).
   uint32_t reclaimTick = 0xffffffffu;
   std::vector<UserUnit*> reclaimFor;
@@ -3586,7 +3588,8 @@ int l_GetRolloverInfo(lua_State* L) {
   UserState* user = UserState::From(L);
   UnitStore& store = Store(L);
   const uint32_t under = UnitUnderMouse(L);
-  if (user->config().beatRunning && user->config().beatRunning() && store.rolloverKnown && store.rolloverId == under) {
+  if (user->config().beatRunning && user->config().beatRunning() && store.rolloverKnown && store.rolloverId == under &&
+      store.rolloverSync == user->syncCount) {  // ([supcom-fork] this sync's: a new one's copies are there to be read)
     if (store.rolloverRef == LUA_NOREF) return 0;
     lua_rawgeti(L, LUA_REGISTRYINDEX, store.rolloverRef);
     return 1;
@@ -3598,7 +3601,7 @@ int l_GetRolloverInfo(lua_State* L) {
     lua_pushvalue(L, -1);
     store.rolloverRef = luaL_ref(L, LUA_REGISTRYINDEX);
   }
-  store.rolloverId = under, store.rolloverKnown = true;
+  store.rolloverId = under, store.rolloverKnown = true, store.rolloverSync = user->syncCount;
   return results;
 }
 int RolloverInfoNow(lua_State* L) {
@@ -4569,9 +4572,10 @@ bool SiteMeetsOrdered(lua_State* L, const std::string& blueprint, const float po
 
 void SelectionForWorld(lua_State* L, std::vector<uint32_t>* ids, std::vector<WorldGhost>* ghosts, bool queueShown,
                        std::vector<WorldGhost>* queued) {
-  Sim* sim = TheSim(L);
+  // ([supcom-fork] from the interface's copies alone, so that it can be made while a beat runs: WorldView::EnsurePicture)
   UserState* user = UserState::From(L);
-  if (!sim || !user->units) return;
+  if (!user->HasSim() || !user->units) return;
+  const int focusArmy = FocusArmyNow(L);
   UnitStore& store = static_cast<UnitStore&>(*user->units);
   int shown = 0;
   for (uint32_t id : store.extraSelect) {  // (shown as selected, not selected)
@@ -4582,7 +4586,7 @@ void SelectionForWorld(lua_State* L, std::vector<uint32_t>* ids, std::vector<Wor
   for (UserUnit* u : store.selection) {
     if (u->gone || u->view.dead) continue;
     ids->push_back(u->view.id);
-    if (!queued || !queueShown || u->view.army != sim->focusArmy + 1) continue;
+    if (!queued || !queueShown || u->view.army != focusArmy + 1) continue;
     if ((u->view.queueLength == 0 && !QueueChangesFor(L, u->view.id)) || ++shown > 60) continue;
     UnitStateView s;
     if (!StateOf(L, u, &s)) continue;  // ([placeflash] the interface's copy of the queue, as below)
@@ -4607,13 +4611,13 @@ void SelectionForWorld(lua_State* L, std::vector<uint32_t>* ids, std::vector<Wor
   // ghost there is gone with the build mode; ours showed nothing there for up to a beat). An order the simulation has
   // not seen yet is never begun, whatever the unit works on now.
   if (!ghosts) return;
-  if (store.orderedTick != sim->tick()) {
-    store.orderedTick = sim->tick();
+  if (const uint32_t now = TickNow(L); store.orderedTick != now) {
+    store.orderedTick = now;
     store.ordered.clear();
     store.orderedBy.clear();
     for (auto& entry : store.units) {
       const UserUnit* u = entry.second.get();
-      if (u->gone || u->view.dead || u->view.army != sim->focusArmy + 1) continue;
+      if (u->gone || u->view.dead || u->view.army != focusArmy + 1) continue;
       if (u->view.queueLength == 0 && !QueueChangesFor(L, u->view.id)) continue;
       UnitStateView s;
       if (!StateOf(L, u, &s)) continue;
@@ -4720,7 +4724,7 @@ void NodePlace(const OrderGraph::Node& n, float out[3]) {
 }
 
 // The graph worked out afresh from the units' queues as of the last beat.
-void BuildOrderGraph(lua_State* L, Sim& sim, UnitStore& store, OrderGraph& g, bool buildersOnly = false) {
+void BuildOrderGraph(lua_State* L, UnitStore& store, OrderGraph& g, bool buildersOnly = false) {
   g.nodes.clear();
   g.legs.clear();
   g.queues.clear();
@@ -4732,9 +4736,10 @@ void BuildOrderGraph(lua_State* L, Sim& sim, UnitStore& store, OrderGraph& g, bo
   // 0x5bee40), whose unit data (blip+0x298) is refreshed by 0x5bf810 (its place, layer, a few flags), never its queue;
   // and the commands themselves are published only while one of their units is so visible (0x6e8dc0). (Ours before
   // held its allies' too: 2026-10-25, "Pressing shift I can see all the actions of allies vs just my own".)
-  const int focus = sim.focusArmy + 1;
+  const int focus = FocusArmyNow(L) + 1;
   std::map<int, bool> known;
-  for (const ArmyView& a : ArmyViews(sim)) known[a.index] = focus < 1 || a.index == focus;
+  std::vector<ArmyView> asked;
+  for (const ArmyView& a : ArmiesNow(L, &asked)) known[a.index] = focus < 1 || a.index == focus;
   // The queues to walk, by the units' entity ids (INFERRED: the original goes through its session's
   // entity table in its own order), and every command's units.
   struct Walk {
@@ -4752,7 +4757,7 @@ void BuildOrderGraph(lua_State* L, Sim& sim, UnitStore& store, OrderGraph& g, bo
     for (const CommandView& c : s.queue) g.carriers[c.id].push_back(u->view.id);
     if (factory && s.hasFactoryQueue)
       for (const CommandView& c : s.factoryQueue) g.carriers[c.id].push_back(u->view.id);
-    if (InCategory(L, u, "INSIGNIFICANTUNIT") || BeingUpgraded(L, &sim, u)) continue;
+    if (InCategory(L, u, "INSIGNIFICANTUNIT") || BeingUpgraded(L, nullptr, u)) continue;
     // (ours, ui8cmd: the order lines kept up without Shift, for the player's builders alone)
     if (buildersOnly && !InCategory(L, u, "ENGINEER") && !InCategory(L, u, "COMMAND")) continue;
     if (!s.queue.empty()) walks.push_back({u, std::move(s.queue)});
@@ -5073,18 +5078,13 @@ uint32_t ColorTimes(uint32_t a, uint32_t b) {
 
 // The graph while it is held: Shift held (the world view's drawing, GetCommandGraph(true) 0x895eb0 at 0x86ed32), or a
 // waypoint being dragged (the dragger holds it too, 0x824026). Not held: let go (made again, its tables read again,
-// when next held). While a beat runs on its own thread the graph stays as it is (it would wait for the beat).
+// when next held). ([supcom-fork] Worked out from the interface's copies, so also while a beat runs on its own thread: with
+// one beat right after another there, a frame between two would seldom come.)
 OrderGraph& HoldOrderGraph(lua_State* L, bool held, bool buildersOnly = false) {
   UserState* user = UserState::From(L);
   OrderGraph& g = Store(L).graph;
   held = held || g.drag.command != 0xffffffffu;
   if (!held || !user->HasSim()) {
-    g.made = false;
-    return g;
-  }
-  if (user->config().beatRunning && user->config().beatRunning()) return g;
-  Sim* sim = TheSim(L);
-  if (!sim) {
     g.made = false;
     return g;
   }
@@ -5099,8 +5099,8 @@ OrderGraph& HoldOrderGraph(lua_State* L, bool held, bool buildersOnly = false) {
   if (g.builtSync != user->syncCount || g.buildersOnly != buildersOnly) {
     const auto start = std::chrono::steady_clock::now();
     g.buildersOnly = buildersOnly;
-    BuildOrderGraph(L, *sim, Store(L), g, buildersOnly);
-    WorkOutEtas(L, Store(L), g, sim->tick());
+    BuildOrderGraph(L, Store(L), g, buildersOnly);
+    WorkOutEtas(L, Store(L), g, TickNow(L));
     g.buildMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     g.builtSync = user->syncCount;
   }
@@ -6264,6 +6264,36 @@ bool Builds(lua_State* L, UnitStore& store, const std::string& blueprint) {
 // beats (no beat running) StateOf and RestrictionsOf read the simulation as before when their copy is older.
 const uint64_t kWarmSyncs = 50;
 const size_t kCopyRound = 300;
+// [supcom-fork] The same from a beat's copy (user/beat_copy.h): the beats' thread has chosen the units as above, by what the
+// interface told it with the sync before (BeatWants), which is told anew here.
+void UnitCopiesFromBeat(lua_State* L, BeatCopy& beat, UnitStore& store) {
+  const UserState* user = UserState::From(L);
+  const uint64_t now = user->syncCount;
+  store.armyRestrictedCopy.swap(beat.armyRestricted);
+  store.armyRestrictedCopied = true;
+  BeatWants wants;
+  size_t i = 0;
+  const size_t count = std::min(beat.views.size(), beat.recon.size());
+  for (auto& [id, u] : store.units) {  // (both in the ids' order)
+    while (i < count && beat.views[i].id < id) ++i;
+    if (i < count && beat.views[i].id == id) u->reconCopy = beat.recon[i];
+    if (now - u->askedSync <= kWarmSyncs || now - u->restrictedAskedSync <= kWarmSyncs) wants.states.push_back(id);
+  }
+  for (const UserUnit* u : store.selection) wants.states.push_back(u->view.id);
+  std::sort(wants.states.begin(), wants.states.end());
+  for (size_t k = 0; k < beat.stateCount; ++k) {
+    BeatCopy::State& from = beat.states[k];
+    auto it = store.units.find(from.id);
+    if (it == store.units.end()) continue;
+    UserUnit* u = it->second.get();
+    std::swap(u->stateCopy, from.state), u->stateSync = now;
+    if (from.builds && Builds(L, store, u->view.blueprint)) u->restrictedCopy.swap(from.restricted), u->restrictedSync = now;
+  }
+  wants.builders = store.builders;
+  wants.categorySets = store.categorySets.size();
+  if (user->config().beatWants) user->config().beatWants(std::move(wants));
+}
+
 void RefreshUnitCopies(lua_State* L, Sim& sim, UnitStore& store) {
   const uint64_t now = UserState::From(L)->syncCount;
   const int focus = sim.focusArmy;
@@ -6407,19 +6437,29 @@ bool SameView(const UnitView& a, const UnitView& b) {
 
 // After a beat: the interface's units follow the simulation's.
 void RefreshUserUnits(lua_State* L) {
-  Sim* sim = TheSim(L);
-  if (!sim) return;
+  // [supcom-fork] (the beats' thread's copy of the beat where there is one: another beat may run there already, so neither the
+  // simulation nor its workers are touched then)
+  const auto& config = UserState::From(L)->config();
+  BeatCopy* beat = config.beatCopy ? config.beatCopy() : nullptr;
+  if (beat && beat->taken) return;
+  Sim* sim = beat ? nullptr : TheSim(L);
+  if (!sim && !beat) return;
   UnitStore& store = Store(L);
   RefreshProfile& prof = TheRefreshProfile();  // [supcom-fork] (measuring only)
   prof.Start();
   // [supcom-fork] (kept from beat to beat, on the interface's one thread: UnitViews fills its views again in place, and
   // the copies below into the store reuse the store's own buffers, so a beat makes no strings or lists anew)
-  static std::vector<UnitView> views;
+  static std::vector<UnitView> own;
+  std::vector<UnitView>& views = beat ? beat->views : own;
   // ([supcom-fork] G3: on the simulation's workers, idle between beats - this runs after a beat and before the next
   // begins - each unit's view in its own place: the same views)
-  UnitViews(*sim, &views, &sim->workers());
+  if (sim) UnitViews(*sim, &views, &sim->workers());
+  else beat->taken = true;
   prof.Lap(0);
-  CategorySets(*sim, store.categorySets.size(), &store.categorySets);  // (only the new ones: the table only grows)
+  if (sim) CategorySets(*sim, store.categorySets.size(), &store.categorySets);  // (only the new ones: the table only grows)
+  else
+    for (size_t i = 0; i < beat->categorySets.size(); ++i)
+      if (beat->categoryFrom + i >= store.categorySets.size()) store.categorySets.push_back(std::move(beat->categorySets[i]));
   // (A unit whose id went to another unit is kept aside until the selection has let go of it: the
   // selection holds the units themselves.)
   std::vector<std::unique_ptr<UserUnit>> retired;
@@ -6435,7 +6475,8 @@ void RefreshUserUnits(lua_State* L) {
   // whose health went down are noted by id, in the views' order, and told after the copies (NotifyFocusArmyDamage).
   // A new unit, or an id gone to another unit, has no health before: not noted.
   store.damaged.clear();
-  const int damageArmy = sim->focusArmy >= 0 ? sim->focusArmy + 1 : -1;  // (1-based as UnitView::army; -1: none)
+  const int focusArmy = sim ? sim->focusArmy : beat->focusArmy;
+  const int damageArmy = focusArmy >= 0 ? focusArmy + 1 : -1;  // (1-based as UnitView::army; -1: none)
   // ([supcom-fork] the walk's lines for one view and its place in the store, as they were: for the walk below, and for
   // the views RefreshStoreOnWorkers' workers leave to this thread, above)
   auto byWalk = [&](UnitView& v, std::unique_ptr<UserUnit>& slot) {
@@ -6467,12 +6508,12 @@ void RefreshUserUnits(lua_State* L) {
   // (MOHO64UI_WORKERS_FROM=<units>, checks: on the workers from that many units, for the tests' small games)
   static const char* fromSaid = std::getenv("MOHO64UI_WORKERS_FROM");
   static const size_t workersFrom = fromSaid ? static_cast<size_t>(std::max(std::atoi(fromSaid), 1)) : kRefreshOnWorkers;
-  WorkerPool& pool = sim->workers();
   bool onWorkers = false;
   bool goneKnown = false;  // (goneIds are the store's gone units, all of them)
   static std::vector<uint32_t> goneIds;
   goneIds.clear();
-  if (!workersOff && views.size() >= workersFrom && pool.Threads() > 1) {
+  if (sim && !workersOff && views.size() >= workersFrom && sim->workers().Threads() > 1) {
+    WorkerPool& pool = sim->workers();
     const size_t count = views.size();
     // (the units of the store in the last refresh's order; from the map where they are not kept)
     if (store.order.size() != store.units.size() || store.orderIds.size() != store.order.size()) {
@@ -6678,7 +6719,8 @@ void RefreshUserUnits(lua_State* L) {
   }
   prof.Lap(2);
   // (the copies first: the shown factory's queue is then this sync's, not one sync back while a beat runs)
-  RefreshUnitCopies(L, *sim, store);
+  if (sim) RefreshUnitCopies(L, *sim, store);
+  else UnitCopiesFromBeat(L, *beat, store);
   prof.Lap(3);
   ReportQueueChange(L);
   prof.Lap(4);

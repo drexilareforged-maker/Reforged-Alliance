@@ -923,6 +923,7 @@ class WorldView : public Control {
   bool customRender = false;  // the script wants to draw into the world each frame (see SetCustomRender)
   std::string rightOrder;     // GetRightMouseButtonOrder's last answer (given while a beat runs)
   bool rightOrderKnown = false;
+  uint64_t rightOrderSync = 0;  // [supcom-fork] (at which sync)
   // The mouse is over the view (its +0x275): set by the MouseEnter the view hears, cleared by its MouseExit
   // (CUIWorldView::HandleEvent 0x8704e4, 0x870500), so by the hit test of a mouse event only. Each frame the view
   // with it works out what is under the mouse and asks its script for the pointer (CUIWorldView::Frame 0x871152 ->
@@ -1176,7 +1177,9 @@ class WorldView : public Control {
     // While a beat runs on its own thread the picture keeps the scene it last had (the selection's
     // marks and order lines, the rings, the mark under the mouse: at most a beat old, and they
     // would ask the simulation); only the camera is new.
-    if (sceneMade_ && user->config().beatRunning && user->config().beatRunning()) {
+    // ([supcom-fork] until the next beat's sync: what the scene is made of is the interface's own copies, and with one beat
+    // right after another on their thread no frame may come between two)
+    if (sceneMade_ && sceneSync_ == user->syncCount && user->config().beatRunning && user->config().beatRunning()) {
       pixels_ = source->Draw(cam, drawW, drawH);
       pictureW_ = w, pictureH_ = h, pictureFrame_ = user->frame(), pictureCamera_ = cam;
       if (const Camera* shown = GetCameraObject(L, cameraName)) pictureLodScale_ = shown->lodScale;
@@ -1402,10 +1405,11 @@ class WorldView : public Control {
     pictureW_ = w, pictureH_ = h, pictureFrame_ = user->frame(), pictureCamera_ = cam;
     if (const Camera* shown = GetCameraObject(L, cameraName)) pictureLodScale_ = shown->lodScale;
     NoteViewsDrawn(L, views, specs, drawW, drawH);
-    sceneMade_ = true;
+    sceneMade_ = true, sceneSync_ = user->syncCount;
     return pixels_ != nullptr;
   }
   bool sceneMade_ = false;  // a scene has been given to the picture (EnsurePicture)
+  uint64_t sceneSync_ = 0;  // (at which sync)
 
   // The time left at the order lines' nodes while Shift is held (OrderEta; FA exe 0x828610, the last
   // step of the command graph's drawing 0x829190, after the legs and the marks, by the world view's
@@ -3110,7 +3114,7 @@ int l_ViewRightMouseButtonOrder(lua_State* L) {
   UiManager& ui = user->ui();
   // (Asked by the cursor's script every frame; while a beat runs on its own thread the answer
   // from before it, not a wait for it: the cursor may change up to a beat late.)
-  if (user->config().beatRunning && user->config().beatRunning() && v->rightOrderKnown) {
+  if (user->config().beatRunning && user->config().beatRunning() && v->rightOrderKnown && v->rightOrderSync == user->syncCount) {
     if (v->rightOrder.empty()) lua_pushnil(L);
     else lua_pushstring(L, v->rightOrder.c_str());
     return 1;
@@ -3145,7 +3149,7 @@ int l_ViewRightMouseButtonOrder(lua_State* L) {
       lap("(GetRightMouseButtonOrder: something to reclaim there)");
     }
   }
-  v->rightOrder = order, v->rightOrderKnown = true;
+  v->rightOrder = order, v->rightOrderKnown = true, v->rightOrderSync = user->syncCount;
   if (order.empty()) lua_pushnil(L);
   else lua_pushstring(L, order.c_str());
   return 1;

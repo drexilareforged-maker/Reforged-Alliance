@@ -547,11 +547,10 @@ class Sim {
       others_[e->handle] = e;
     if (byHandle_.size() <= e->handle) byHandle_.resize(static_cast<size_t>(e->handle) + 1, nullptr);
     byHandle_[e->handle] = e;
-    byId_[e->id] = e;
+    byId_.Slot(e->id) = e;
   }
   Entity* FindEntityById(uint32_t id) const {
-    auto it = byId_.find(id);
-    return it == byId_.end() ? nullptr : it->second;
+    return byId_.Find(id);
   }
   // The game id an entity handle (EntityRef) had, also after the entity is gone (units, props and the like; not
   // projectiles); 0xf0000000 if unknown. (A command keeps its target's id encoded: EncodeToSSTITarget 0x5e27d0.)
@@ -673,60 +672,63 @@ class Sim {
   // takes it out and moves the rest down (0x679725..0x67974f), so the list is in attach order; Entity::SyncInterface
   // 0x67a290 sends it to the user side (SSTIEntityVariableData+0x68). Here only UnitViews sorts by the stamp.
   uint64_t NextAttachSeq() { return ++attachSeqNext_; }
+  // One unit of the 16-unit grid below, with what the queries ask of a unit that never changes in its life: its army, its
+  // blueprint's category bit (BlueprintInfo::entityIndex, -1: no blueprint) and whether it has a motion that moves it (0
+  // also while its motion is not made yet), so that a query passes over most units without touching them. runEnd: the
+  // index after the consecutive entries of the same army (a cell is filled in id order, and ids are army-major, so each
+  // army's units in a cell are one run). MOHO64_VERIFY_UNITGRID checks the copies at every entry looked at.
+  struct UnitGridEntry {
+    Unit* u;
+    const Army* army;
+    uint32_t runEnd : 31;
+    uint32_t mobile : 1;
+    int32_t bpIndex;
+  };
   // Units within [x0,x1] x [z0,z1] by position (a 16-unit grid rebuilt when units moved, were
   // created or destroyed); calls f(unit) in id order within each cell row-major - callers that
   // need id order sort.
   template <class F>
   void ForUnitsInRect(float x0, float z0, float x1, float z1, F&& f) {
-    if (gridDirty_) RebuildUnitGrid();
-    int cx0 = std::max(0, static_cast<int>(x0) >> 4), cz0 = std::max(0, static_cast<int>(z0) >> 4);
-    int cx1 = std::min(gridW_ - 1, static_cast<int>(x1) >> 4), cz1 = std::min(gridH_ - 1, static_cast<int>(z1) >> 4);
-    if (x1 < 0 || z1 < 0) return;
-    for (int cz = cz0; cz <= cz1; ++cz)
-      for (int cx = cx0; cx <= cx1; ++cx)
-        for (const UnitGridEntry& e : grid_[static_cast<size_t>(cz) * gridW_ + cx]) {
-          Unit* u = e.u;
-          const Vec3& p = SeenPos(u);  // (another unit in parallel order's phase A: its beat-start place)
-          if (p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1) f(u);
-        }
+    ForUnitsInRectIf(x0, z0, x1, z1, [](const Army*) { return true; }, [](const UnitGridEntry&) { return true; }, f);
   }
-  // One unit in that grid, with its army and the end of its run: the index after the cell's consecutive entries of the
-  // same army (a cell is filled in id order, and ids are army-major, so each army's units in a cell are one run). A unit
-  // keeps its army for life, so the copy is the unit's own (MOHO64_VERIFY_UNITGRID checks it at every entry looked at).
-  struct UnitGridEntry {
-    Unit* u;
-    const Army* army;
-    uint32_t runEnd;
-  };
-  // ForUnitsInRect for the units whose army is neither `skip`'s own nor allied to it (Relation 2) nor none: a run of such
-  // an army's entries is passed over at once, without touching its units (B3-16k 2026-10-31: BlipsInRange walked a
-  // packed army's own units for 4% of the beat time). The units are given cell by cell, run by run: for a caller to whom
-  // the order does not matter (BlipsInRange sorts what it keeps).
-  template <class F>
-  void ForNonAlliedUnitsInRect(const Army* skip, float x0, float z0, float x1, float z1, F&& f) {
+  // ... only the units of the armies with wantArmy(army) (asked once for a run of one army's entries) whose entry has
+  // want(entry): the same units in the same order as ForUnitsInRect with the two tests made first in f. (The cells of a
+  // row lie one after the other in gridUnits_, so a row is one walk.)
+  template <class WantArmy, class Want, class F>
+  void ForUnitsInRectIf(float x0, float z0, float x1, float z1, WantArmy&& wantArmy, Want&& want, F&& f) {
     if (gridDirty_) RebuildUnitGrid();
     int cx0 = std::max(0, static_cast<int>(x0) >> 4), cz0 = std::max(0, static_cast<int>(z0) >> 4);
     int cx1 = std::min(gridW_ - 1, static_cast<int>(x1) >> 4), cz1 = std::min(gridH_ - 1, static_cast<int>(z1) >> 4);
-    if (x1 < 0 || z1 < 0) return;
-    for (int cz = cz0; cz <= cz1; ++cz)
-      for (int cx = cx0; cx <= cx1; ++cx) {
-        const std::vector<UnitGridEntry>& c = grid_[static_cast<size_t>(cz) * gridW_ + cx];
-        for (uint32_t i = 0, n = static_cast<uint32_t>(c.size()); i < n;) {
-          const UnitGridEntry& e = c[i];
-          if (kVerifyUnitGrid) [[unlikely]] VerifyUnitGridEntry(e);
-          if (!e.army || ArmyRelation(skip, e.army) == 2) {
-            i = e.runEnd;
-            continue;
-          }
-          ++i;
-          Unit* u = e.u;
-          const Vec3& p = SeenPos(u);  // (another unit in parallel order's phase A: its beat-start place)
-          if (p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1) f(u);
+    if (x1 < 0 || z1 < 0 || cx0 > cx1) return;
+    for (int cz = cz0; cz <= cz1; ++cz) {
+      const size_t row = static_cast<size_t>(cz) * gridW_;
+      for (uint32_t i = gridStart_[row + cx0], end = gridStart_[row + cx1 + 1]; i < end;) {
+        const uint32_t stop = std::min<uint32_t>(gridUnits_[i].runEnd, end);
+        if (kVerifyUnitGrid) [[unlikely]] VerifyUnitGridEntry(gridUnits_[i]);
+        if (!wantArmy(gridUnits_[i].army)) {
+          i = stop;
+          continue;
+        }
+        for (; i < stop; ++i) {
+          const UnitGridEntry& e = gridUnits_[i];
+          if (!want(e)) continue;
+          const Vec3& p = SeenPos(e.u);  // (another unit in parallel order's phase A: its beat-start place)
+          if (p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1) f(e.u);
         }
       }
+    }
+  }
+  // ForUnitsInRect for the units whose army is neither `skip`'s own nor allied to it (Relation 2) nor none: a run of such
+  // an army's entries is passed over at once, without touching its units (B3-16k 2026-10-31: BlipsInRange walked a
+  // packed army's own units for 4% of the beat time).
+  template <class F>
+  void ForNonAlliedUnitsInRect(const Army* skip, float x0, float z0, float x1, float z1, F&& f) {
+    ForUnitsInRectIf(x0, z0, x1, z1, [skip](const Army* a) { return a && ArmyRelation(skip, a) != 2; },
+                     [](const UnitGridEntry&) { return true; }, f);
   }
   static int ArmyRelation(const Army* a, const Army* b);  // (combat.cpp Relation)
   static inline const bool kVerifyUnitGrid = std::getenv("MOHO64_VERIFY_UNITGRID") != nullptr;
+  static UnitGridEntry GridEntryOf(Unit* u);
   static void VerifyUnitGridEntry(const UnitGridEntry& e);
   static void VerifyUnitGridList(bool same);  // BlipsInRange's two lists agreed or not (counts at exit)
   void MarkUnitsMoved() { gridDirty_ = true; }
@@ -1123,12 +1125,14 @@ class Sim {
   KeptOrder motionKept_, armyKept_, dirtyKept_;  // (KeptOrder: the orders kept instead of sorted again)
   // MOHO64_ORDERKEEP_CHECK: a kept order against the sort of units_ by less; stops at the first difference
   void CheckKeptOrder(const char* what, const std::vector<Unit*>& order, bool (*less)(const Unit*, const Unit*));
-  std::vector<std::vector<UnitGridEntry>> grid_;
+  // The unit grid: cell k (row-major) holds gridUnits_[gridStart_[k] .. gridStart_[k + 1])
+  std::vector<uint32_t> gridStart_;
+  std::vector<UnitGridEntry> gridUnits_;
   int gridW_ = 0, gridH_ = 0;
   bool gridDirty_ = true;
   void RebuildUnitGrid();
   std::vector<uint32_t> gridCellOf_;     // (RebuildUnitGrid on the pool: each unit's cell, ~0u for none, by its place)
-  std::vector<const Army*> gridArmyOf_;  // (and its army)
+  std::vector<UnitGridEntry> gridEntryOf_;  // (and its entry)
   std::vector<std::vector<Prop*>> propGrid_;
   bool propGridDirty_ = true;
   void RebuildPropGrid();
@@ -1141,7 +1145,22 @@ class Sim {
     int head = 0, tail = 1;
   };
   std::map<uint32_t, IdPool> idPools_;  // key: id & 0xFFF00000
-  std::unordered_map<uint32_t, Entity*> byId_;  // (only looked up, set and erased, never walked: a hash)
+  // Game id -> entity: a list per id family and army (the id's top 12 bits), by the serial below them (an id pool gives
+  // the lowest free serial, so the lists are short and full).
+  struct IdTable {
+    std::vector<std::vector<Entity*>> lists;
+    Entity* Find(uint32_t id) const {
+      const uint32_t k = id >> 20, s = id & 0xFFFFFu;
+      return k < lists.size() && s < lists[k].size() ? lists[k][s] : nullptr;
+    }
+    Entity*& Slot(uint32_t id) {
+      const uint32_t k = id >> 20, s = id & 0xFFFFFu;
+      if (k >= lists.size()) lists.resize(k + 1);
+      if (s >= lists[k].size()) lists[k].resize(s + 1, nullptr);
+      return lists[k][s];
+    }
+  };
+  IdTable byId_;
   std::unordered_map<uint32_t, uint32_t> goneIds_;  // handle -> id of a removed entity (IdOfRef)
   uint32_t nextHandle_ = 1;
   void AddUnitToLists(Unit* u);

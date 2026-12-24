@@ -408,46 +408,67 @@ void Sim::PropsSeenBeat() {
   // every wreck not yet seen by all: its place against each army's vision now (a wreck gone has left the table with
   // its destroy pass, and leaves the list here; one destroy-queued goes at the next pass and is not tested)
   const uint32_t all = AllArmiesMask(*this);
-  std::vector<Vec3> pts;
-  std::vector<size_t> at;  // (each point's work entry)
-  std::vector<uint32_t> known;  // (each point's set so far: those armies are not asked again)
-  pts.reserve(s.work.size());
-  at.reserve(s.work.size());
-  known.reserve(s.work.size());
-  size_t keep = 0, newFrom = s.work.size();
-  for (size_t i = 0; i < s.work.size(); ++i) {
-    if (i == firstNew) newFrom = keep;
-    Entity* e = FindEntity(s.work[i].handle);
-    if (!e || e->kind != Entity::Kind::Prop) continue;
-    s.work[keep] = s.work[i];
-    if (!e->destroyQueued) {
-      at.push_back(keep);
-      pts.push_back(e->position);
-      known.push_back(s.work[i].armies);
+  // (2026-12-24: on the worker pool: a task reads the wrecks and the vision grids and writes its own wrecks' slots)
+  constexpr size_t kParWrecksMin = 512;
+  enum : uint8_t { kGone, kQueued, kTested };
+  const size_t n = s.work.size();
+  std::vector<uint8_t> state(n, kGone);
+  std::vector<uint32_t> found(n, 0);
+  auto look = [&](size_t b, size_t e, int) {
+    static thread_local simheap::Scratch<std::vector<Vec3>> ptsList;
+    static thread_local simheap::Scratch<std::vector<uint32_t>> knownList, whichList, seenList;
+    std::vector<Vec3>& pts = ptsList;
+    std::vector<uint32_t>&known = knownList, &which = whichList, &seen = seenList;
+    pts.clear(), known.clear(), which.clear();
+    for (size_t i = b; i < e; ++i) {
+      const Entity* p = FindEntity(s.work[i].handle);
+      if (!p || p->kind != Entity::Kind::Prop) continue;
+      state[i] = p->destroyQueued ? kQueued : kTested;
+      if (p->destroyQueued) continue;
+      pts.push_back(p->position);
+      known.push_back(s.work[i].armies);  // (those armies are not asked again)
+      which.push_back(static_cast<uint32_t>(i));
     }
+    ArmiesSeeingPoints(*this, pts, &seen, &known);
+    for (size_t k = 0; k < which.size(); ++k) found[which[k]] = seen[k];
+  };
+  if (n >= kParWrecksMin || workers().Check().mode != ParCheck::kOff)
+    workers().ParallelFor("props seen", n, 256, look);
+  else
+    look(0, n, 0);
+  const auto t2 = std::chrono::steady_clock::now();
+  std::vector<size_t> at;  // (each tested wreck's work entry)
+  std::vector<uint32_t> seen;
+  at.reserve(n);
+  seen.reserve(n);
+  size_t keep = 0, newFrom = n;
+  for (size_t i = 0; i < n; ++i) {
+    if (i == firstNew) newFrom = keep;
+    if (state[i] == kGone) continue;
+    s.work[keep] = s.work[i];
+    if (state[i] == kTested) at.push_back(keep), seen.push_back(found[i]);
     ++keep;
   }
   if (newFrom > keep) newFrom = keep;
   s.work.resize(keep);
-  const auto t2 = std::chrono::steady_clock::now();
-  std::vector<uint32_t> seen;
-  ArmiesSeeingPoints(*this, pts, &seen, &known);
-  s.tested += pts.size();
+  s.tested += at.size();
   const auto t3 = std::chrono::steady_clock::now();
   s.madeMs += std::chrono::duration<double, std::milli>(t1 - t0).count();
-  s.gatherMs += std::chrono::duration<double, std::milli>(t2 - t1).count();
-  s.batchMs += std::chrono::duration<double, std::milli>(t3 - t2).count();
+  s.batchMs += std::chrono::duration<double, std::milli>(t2 - t1).count();
+  s.gatherMs += std::chrono::duration<double, std::milli>(t3 - t2).count();
   if (s.verify) {  // (MOHO64_DEBUG_PROPSSEEN=2: each answer against ReconAt army by army; its time is not counted)
     const auto c0 = std::chrono::steady_clock::now();
-    const int n = static_cast<int>(std::min<size_t>(armies().size(), 32));
-    for (size_t i = 0; i < pts.size(); ++i) {
+    const int na = static_cast<int>(std::min<size_t>(armies().size(), 32));
+    for (size_t i = 0; i < at.size(); ++i) {
+      const Vec3 pt = FindEntity(s.work[at[i]].handle)->position;
+      const uint32_t known = s.work[at[i]].armies;
       uint32_t r = 0;
-      for (int a = 0; a < n; ++a)
-        if (ReconAtPoint(*this, a, pts[i], 0) & 8) r |= 1u << a;
+      for (int a = 0; a < na; ++a)
+        if (ReconAtPoint(*this, a, pt, 0) & 8) r |= 1u << a;
       ++s.verified;
-      if ((r & ~known[i]) != (seen[i] & ~known[i]) && s.mismatches++ < 20)  // (the armies asked)
+      if ((r & ~known) != (seen[i] & ~known) && s.mismatches++ < 20)  // (the armies asked)
         Logf(LogLevel::Info, "propsseen: tick %u: wreck %#x at %.2f %.2f (known %#x): batch %#x, ReconAt %#x", tick_,
-             s.work[at[i]].id, pts[i].x, pts[i].z, known[i], seen[i], r);
+             s.work[at[i]].id, pt.x, pt.z, known, seen[i], r);
     }
     checkMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - c0).count();
   }
@@ -461,7 +482,7 @@ void Sim::PropsSeenBeat() {
     }
   };
   bool anyDone = false;
-  for (size_t i = 0; i < pts.size(); ++i) {
+  for (size_t i = 0; i < at.size(); ++i) {
     PropsSeenState::Work& w = s.work[at[i]];
     const uint32_t now = w.armies | (seen[i] & all);
     if (now == w.armies) continue;

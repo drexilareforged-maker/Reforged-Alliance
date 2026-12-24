@@ -29,6 +29,7 @@ thread_local bool tl_pathAheadDry = false;
 static thread_local uint64_t tl_workOnceCall = 0;
 thread_local std::vector<HPathTables::StaleMade>* HPathTables::tl_staleMade = nullptr;
 thread_local std::vector<HPathTables::OwnCluster>* HPathTables::tl_ownClusters = nullptr;
+thread_local HPathTables::AheadTurn* HPathTables::tl_aheadTurn = nullptr;
 
 // MOHO64_PAR_PATH's stage (SearchesAhead / WorkAll)
 struct HPathTables::PathSpec {
@@ -47,22 +48,38 @@ struct HPathTables::PathSpec {
   };
   Speculation<Out> spec{"PATH"};
   std::vector<Item> items;
-  // The second plays: by item, what its first play ended with (written by its task). An army's items are
-  // items[b, e) (a group); the task that ends the group's last first play (left: the group's items still playing)
-  // predicts the units the army will have left at each of its searches in WorkAll's order and plays the first search
-  // those units would cut, or the first one not played, again from its Begin with exactly those units; while that
-  // play finishes within them, the next waiting search is played with the units then left, and so on (the chain,
-  // by group, in the same stage).
+  // A waiting search's result holds only for the work units its army has left at its turn, when those cut it. They are
+  // known once the army's searches before it have ended (Settle), often while it plays: it then goes on with those
+  // units, ends at once when none are left, or, already past them, plays again from its Begin with them.
+  struct Turn {
+    std::atomic<int> units{-1};  // the work units left at its turn (-1: not known yet; 0: it has none this beat)
+    std::atomic<int> end{-1};    // the work units it takes (kEnds: it ends its army's beat; -1: not known)
+  };
+  static constexpr int kEnds = 1 << 20;
+  std::unique_ptr<Turn[]> turn;  // by item
+  size_t turnN = 0;
+  // The second plays: by item, what its first play ended with (written by its task). The task that ends the last first
+  // play of an army's items (a group; left: those still playing) predicts the units the army will have left at each of
+  // its searches in WorkAll's order and plays the first search those units would cut, or the first one not played,
+  // again from its Begin with exactly those units; while that play finishes within them, the next waiting search is
+  // played with the units then left, and so on (the chain, by group, in the same stage).
   struct Pred {
     int steps = 0, r = 0;
     bool made = false;
+    int start = 2500;
   };
   std::vector<Pred> pred;
   struct Group {
-    size_t b = 0, e = 0;
+    size_t b = 0, e = 0;  // (in member)
   };
   std::vector<Group> groups;
+  std::vector<uint32_t> member;   // the items, army by army, each army's in its queue's order
   std::vector<uint32_t> groupOf;  // by item
+  struct Next {
+    PathTraveler* t;
+    int army, want;
+  };
+  std::vector<Next> next;  // (SearchesAhead: the queues while the items are listed)
   std::unique_ptr<std::atomic<int>[]> left;
   size_t leftN = 0;
   struct Link {
@@ -175,6 +192,7 @@ float Cls(int k) {
 
 // QuantizeEdgeCost 0x92d8b0: ceil(6 ln(dist / octile)), clamped to 0..31 (above 30: 31)
 int Quantize(float d, float o) {
+  if (d <= o) return 0;  // (a log of 1 or less: not above 0)
   // (fldln2 / fyl2x 0x92d8b8: the natural log, wide; dmath's, not the C library's log2, which is not the same in
   // every library)
   float v = static_cast<float>(dmath::Logd(static_cast<double>(d) / static_cast<double>(o)) * 6.0);
@@ -190,8 +208,8 @@ uint32_t Key(int x, int z) { return (static_cast<uint32_t>(static_cast<uint16_t>
 }  // namespace
 
 float PathOctile(int dx, int dz) {
-  float a = static_cast<float>(std::abs(dx)), b = static_cast<float>(std::abs(dz));
-  return b <= a ? b * kOct + a : a * kOct + b;
+  const float a = static_cast<float>(std::abs(dx)), b = static_cast<float>(std::abs(dz));
+  return std::min(a, b) * kOct + std::max(a, b);
 }
 
 // ---- cluster maps ---------------------------------------------------------------------------
@@ -590,16 +608,15 @@ bool HPathTables::PrepareSearches(int margin, bool all, WorkerPool* pool, int co
   auto bulkFull = [&] { return static_cast<long>(pick_[1].size() + pick_[2].size() - bulkFrom) >= bulkBudget; };
   if (all)
     for (ClusterMap* m : searched) {
-      for (int cz = 0; cz < m->hc[2] && !bulkFull(); ++cz)
-        for (int cx = 0; cx < m->wc[2] && !bulkFull(); ++cx) {
-          const size_t i = static_cast<size_t>(cz) * m->wc[2] + cx;
-          if (m->stale[2][i] && !cooling(*m, 2, i)) PickAhead(*m, 2, cx, cz);
+      for (int L = 2; L >= 1; --L) {  // (row by row; memchr: most of a map is not stale, and this runs every beat)
+        const std::vector<uint8_t>& stale = m->stale[L];
+        for (size_t i = 0; i < stale.size() && !bulkFull(); ++i) {
+          const void* at = std::memchr(stale.data() + i, 1, stale.size() - i);
+          if (!at) break;
+          i = static_cast<size_t>(static_cast<const uint8_t*>(at) - stale.data());
+          if (!cooling(*m, L, i)) PickAhead(*m, L, static_cast<int>(i % m->wc[L]), static_cast<int>(i / m->wc[L]));
         }
-      for (int cz = 0; cz < m->hc[1] && !bulkFull(); ++cz)
-        for (int cx = 0; cx < m->wc[1] && !bulkFull(); ++cx) {
-          const size_t i = static_cast<size_t>(cz) * m->wc[1] + cx;
-          if (m->stale[1][i] && !cooling(*m, 1, i)) PickAhead(*m, 1, cx, cz);
-        }
+      }
     }
   // The data: each cluster's is a function of its map's occupancy grid (an 8-cluster) or of its 8-clusters' data (a
   // 32-cluster) alone, written to its own lv entry; so the 8-clusters first, then the 32-clusters, each list in any
@@ -677,28 +694,254 @@ void HPathTables::TerrainChanged(int vx0, int vz0, int vx1, int vz1) {
 }
 
 namespace {
-// DropUnreachedClusterNodes 0x954650: nodes without an edge go
-void Prune(std::vector<uint8_t>* nx, std::vector<uint8_t>* nz, std::vector<int8_t>* cls, int* n) {
-  int N = *n;
-  std::vector<int> keep;
-  for (int i = 0; i < N; ++i) {
-    bool any = false;
-    for (int j = 0; j < N && !any; ++j)
-      if (j != i && (*cls)[static_cast<size_t>(i) * N + j] >= 0) any = true;
-    if (any) keep.push_back(i);
+// A cluster's nodes and their classes while it is built (at most 5 passable runs a side of an 8-cluster: 20 nodes; a
+// 32-cluster has the 4 x 5 of each side: 80), then into C without the nodes that have no edge
+// (DropUnreachedClusterNodes 0x954650).
+template <int N>
+struct ClusterWork {
+  int n = 0;
+  uint8_t x[N], z[N];
+  int8_t cls[N][N];
+  void Classes() {
+    for (int i = 0; i < n; ++i)
+      for (int j = 0; j < n; ++j) cls[i][j] = -1;
   }
-  int M = static_cast<int>(keep.size());
-  std::vector<uint8_t> ax(M), az(M);
-  std::vector<int8_t> c(static_cast<size_t>(M) * M, -1);
-  for (int a = 0; a < M; ++a) {
-    ax[a] = (*nx)[keep[a]];
-    az[a] = (*nz)[keep[a]];
-    for (int b = 0; b < M; ++b) c[static_cast<size_t>(a) * M + b] = (*cls)[static_cast<size_t>(keep[a]) * N + keep[b]];
+  void Sort() {  // (by x | z << 8, each once)
+    int key[N];
+    for (int i = 0; i < n; ++i) key[i] = x[i] | (z[i] << 8);
+    std::sort(key, key + n);
+    n = static_cast<int>(std::unique(key, key + n) - key);
+    for (int i = 0; i < n; ++i) x[i] = static_cast<uint8_t>(key[i] & 0xff), z[i] = static_cast<uint8_t>(key[i] >> 8);
   }
-  *nx = std::move(ax);
-  *nz = std::move(az);
-  *cls = std::move(c);
-  *n = M;
+  template <class C>
+  void Into(C& c) const {
+    int keep[N], m = 0;
+    for (int i = 0; i < n; ++i) {
+      bool any = false;
+      for (int j = 0; j < n && !any; ++j) any = j != i && cls[i][j] >= 0;
+      if (any) keep[m++] = i;
+    }
+    c.nx.resize(static_cast<size_t>(m));
+    c.nz.resize(static_cast<size_t>(m));
+    c.cls.resize(static_cast<size_t>(m) * m);
+    for (int a = 0; a < m; ++a) {
+      c.nx[a] = x[keep[a]];
+      c.nz[a] = z[keep[a]];
+      for (int b = 0; b < m; ++b) c.cls[static_cast<size_t>(a) * m + b] = cls[keep[a]][keep[b]];
+    }
+    c.n = m;
+  }
+};
+
+// An 8-cluster's data from its 9 x 9 origins' passability (rows[z] bit x).
+template <class C>
+void Cluster8(const uint32_t* rows, C& out) {
+  auto open = [&](int x, int z) { return ((rows[z] >> x) & 1u) != 0; };
+  ClusterWork<20> w;
+  static constexpr int sides[4][4] = {{0, 0, 1, 0}, {0, 8, 1, 0}, {0, 0, 0, 1}, {8, 0, 0, 1}};
+  for (const auto& sd : sides) {
+    int st = -1, en = -1;
+    for (int i = 0; i < 9; ++i) {
+      if (open(sd[0] + sd[2] * i, sd[1] + sd[3] * i)) {
+        en = i;
+        if (st < 0) st = i;
+      }
+      if (st < 0) continue;
+      if (i == 8 || i != en) {
+        int p;
+        if (st <= 4 && en >= 4) p = 4;
+        else if (st == 0) p = 0;
+        else if (en == 8) p = 8;
+        else p = (st + en + (en < 4 ? 1 : 0)) >> 1;
+        w.x[w.n] = static_cast<uint8_t>(sd[2] ? p : sd[0]);
+        w.z[w.n++] = static_cast<uint8_t>(sd[2] ? sd[1] : p);
+        st = en = -1;
+      }
+    }
+  }
+  w.Sort();
+  w.Classes();
+  // Two nodes with every origin of the box between them passable: class 0 without a search. The octile way lies in the
+  // box (its diagonal steps' corners too) and its length, 1 and kDiag a step, is not above PathOctile's (kDiag is
+  // 0.0002 below 1 + kOct, far more than the sums' rounding; a straight way's is the same whole number), and the
+  // class of a length at or below the octile one is 0.
+  auto openBox = [&](int i, int j) {
+    const int x0 = std::min(w.x[i], w.x[j]), x1 = std::max(w.x[i], w.x[j]);
+    const uint32_t mask = ((2u << x1) - 1u) & ~((1u << x0) - 1u);
+    for (int z = std::min(w.z[i], w.z[j]), z1 = std::max(w.z[i], w.z[j]); z <= z1; ++z)
+      if ((rows[z] & mask) != mask) return false;
+    return true;
+  };
+  uint8_t moves[81];
+  bool haveMoves = false;
+  for (int i = 0; i < w.n; ++i) {
+    bool search = false;
+    for (int j = i + 1; j < w.n; ++j) {
+      if (openBox(i, j)) w.cls[i][j] = w.cls[j][i] = 0;
+      else search = true;
+    }
+    if (!search) continue;
+    if (!haveMoves) {  // (each passable origin's steps: no corner cutting)
+      haveMoves = true;
+      for (int z = 0; z < 9; ++z)
+        for (int x = 0; x < 9; ++x) {
+          int added = 0;
+          for (int k = 0; k < 8; ++k) {
+            if ((kNeed[k] & added) != kNeed[k]) continue;
+            const int nx = x + kDX[k], nz = z + kDZ[k];
+            if (nx >= 0 && nz >= 0 && nx <= 8 && nz <= 8 && open(nx, nz)) added |= 1 << k;
+          }
+          moves[z * 9 + x] = static_cast<uint8_t>(added);
+        }
+    }
+    // The shortest ways from node i, label-correcting from a ring of the origins whose length fell. (The original's
+    // work list is another order; a length is the least of its ways' sums, each summed from i, whatever the order.)
+    float dist[81];
+    std::fill(dist, dist + 81, std::numeric_limits<float>::infinity());
+    uint8_t ring[128];
+    bool in[81] = {};
+    unsigned head = 0, tail = 0;
+    const int src = w.z[i] * 9 + w.x[i];
+    dist[src] = 0;
+    ring[tail++] = static_cast<uint8_t>(src);
+    while (head != tail) {
+      const int c = ring[head++ & 127];
+      in[c] = false;
+      const float d1 = 1.0f + dist[c], dd = kDiag + dist[c];
+      for (unsigned m = moves[c]; m; m &= m - 1) {
+        const int k = __builtin_ctz(m), nb = c + kDZ[k] * 9 + kDX[k];
+        const float nd = k < 4 ? d1 : dd;
+        if (nd < dist[nb]) {
+          dist[nb] = nd;
+          if (!in[nb]) in[nb] = true, ring[tail++ & 127] = static_cast<uint8_t>(nb);
+        }
+      }
+    }
+    for (int j = i + 1; j < w.n; ++j) {
+      const float d = dist[w.z[j] * 9 + w.x[j]];
+      if (w.cls[i][j] == 0 || !std::isfinite(d)) continue;
+      w.cls[i][j] = w.cls[j][i] = static_cast<int8_t>(Quantize(d, PathOctile(w.x[i] - w.x[j], w.z[i] - w.z[j])));
+    }
+  }
+  w.Into(out);
+}
+
+// A 32-cluster's data from its 16 8-clusters' (sub[z * 4 + x]; null: off the map): their nodes on its boundary, edges
+// from a Dijkstra over all their nodes.
+template <class C>
+void Rim32(const C* const* sub, ClusterWork<80>& w) {
+  int16_t idAt[33 * 33];  // (a graph node by its place)
+  std::fill(idAt, idAt + 33 * 33, int16_t{-1});
+  int gn = 0, edges = 0;
+  for (int s = 0; s < 16; ++s) {
+    const C* c = sub[s];
+    if (!c) continue;
+    edges += c->n * c->n;
+    for (int k = 0; k < c->n; ++k) {
+      const int x = c->nx[k] + (s & 3) * 8, z = c->nz[k] + (s >> 2) * 8;
+      int16_t& id = idAt[z * 33 + x];
+      if (id >= 0) continue;
+      id = static_cast<int16_t>(gn++);
+      if ((x & 31) != 0 && (z & 31) != 0) continue;
+      w.x[w.n] = static_cast<uint8_t>(x);
+      w.z[w.n++] = static_cast<uint8_t>(z);
+    }
+  }
+  w.Sort();
+  w.Classes();
+  // the graph's edges, by node (cost octile * exp(class / 6))
+  struct Edge {
+    float cost;
+    int16_t to;
+  };
+  static thread_local std::vector<Edge> edge;
+  if (edge.size() < static_cast<size_t>(edges)) {
+    simheap::Scope off(false);  // (the thread's scratch: not the block's)
+    edge.resize(std::max<size_t>(static_cast<size_t>(edges), 1024));
+  }
+  int from[16 * 20 + 1], count[16 * 20 + 1] = {};
+  for (int pass = 0; pass < 2; ++pass) {
+    for (int s = 0; s < 16; ++s) {
+      const C* c = sub[s];
+      if (!c) continue;
+      for (int a = 0; a < c->n; ++a) {
+        const int ia = idAt[(c->nz[a] + (s >> 2) * 8) * 33 + c->nx[a] + (s & 3) * 8];
+        for (int b = 0; b < c->n; ++b) {
+          const int cl = b == a ? -1 : c->Cls(a, b);
+          if (cl < 0) continue;
+          if (pass) edge[from[ia] + count[ia]] = {Cls(cl) * PathOctile(c->nx[a] - c->nx[b], c->nz[a] - c->nz[b]),
+                                                 idAt[(c->nz[b] + (s >> 2) * 8) * 33 + c->nx[b] + (s & 3) * 8]};
+          ++count[ia];
+        }
+      }
+    }
+    if (pass) break;
+    from[0] = 0;
+    for (int i = 0; i < gn; ++i) from[i + 1] = from[i] + count[i], count[i] = 0;
+  }
+  float dist[16 * 20];
+  bool done[16 * 20];
+  int rim[80], rimAt[16 * 20];  // (a boundary node's graph node, and back; -1: inside)
+  std::fill(rimAt, rimAt + gn, -1);
+  for (int i = 0; i < w.n; ++i) rim[i] = idAt[w.z[i] * 33 + w.x[i]], rimAt[rim[i]] = i;
+  using QE = std::pair<float, int>;
+  static thread_local std::vector<QE> pq;
+  auto later = [](const QE& a, const QE& b) { return a.first > b.first; };
+  for (int i = 1; i < w.n; ++i) {
+    std::fill(dist, dist + gn, std::numeric_limits<float>::infinity());
+    std::fill(done, done + gn, false);
+    const int src = rim[i];
+    int left = i;  // (the nodes before it whose length is still open: at 0 the rest is not looked at)
+    dist[src] = 0;
+    simheap::Scope off(false);  // (pq, the thread's scratch)
+    pq.clear();
+    pq.push_back({0.0f, src});
+    while (!pq.empty() && left > 0) {
+      std::pop_heap(pq.begin(), pq.end(), later);
+      const int at = pq.back().second;
+      pq.pop_back();
+      if (done[at]) continue;
+      done[at] = true;
+      if (rimAt[at] >= 0 && rimAt[at] < i) --left;
+      for (int e = from[at]; e < from[at + 1]; ++e) {
+        const float nd = dist[at] + edge[e].cost;
+        if (nd < dist[edge[e].to]) {
+          dist[edge[e].to] = nd;
+          pq.push_back({nd, edge[e].to});
+          std::push_heap(pq.begin(), pq.end(), later);
+        }
+      }
+    }
+    for (int j = 0; j < i; ++j) {
+      const float d = dist[rim[j]];
+      if (!std::isfinite(d)) continue;
+      w.cls[i][j] = w.cls[j][i] = static_cast<int8_t>(Quantize(d, PathOctile(w.x[j] - w.x[i], w.z[j] - w.z[i])));
+    }
+  }
+}
+
+// All 16 open (an 8-cluster on open ground: the middles of its four sides, class 0 between them): the answer is the
+// same every time, and made once.
+template <class C>
+void Cluster32(const C* const* sub, C& out) {
+  static constexpr uint8_t openX[4] = {4, 0, 8, 4}, openZ[4] = {0, 4, 4, 8};
+  static constexpr int8_t openCls[16] = {-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1};
+  bool open = true;
+  for (int k = 0; k < 16 && open; ++k)
+    open = sub[k] && sub[k]->n == 4 && !std::memcmp(sub[k]->nx.data(), openX, 4) &&
+           !std::memcmp(sub[k]->nz.data(), openZ, 4) && !std::memcmp(sub[k]->cls.data(), openCls, 16);
+  if (open) {
+    static const ClusterWork<80> all = [sub] {
+      ClusterWork<80> w;
+      Rim32(sub, w);
+      return w;
+    }();
+    all.Into(out);
+    return;
+  }
+  ClusterWork<80> w;
+  Rim32(sub, w);
+  w.Into(out);
 }
 }  // namespace
 
@@ -720,10 +963,9 @@ void HPathTables::Build1Into(const ClusterMap& m, int cx, int cz, Cluster& C) co
   // (117,424) ...; (116,424) is a node of cluster (14,53) in the original, its cell of terrain type 0 beside the
   // blocking type 9 at (116,425). Ours took the cell's MobileCheck caps (type 9 among its vertices: 0), had no node
   // there, went (120,424) (120,428), and its first waypoint was the goal itself (drive-through 0 for the original's 1).
-  bool bm[9][9];
+  uint32_t rows[9 + 255];
   {
     const int fsx = std::max<int>(1, m.fp.sizeX), fsz = std::max<int>(1, m.fp.sizeZ);
-    uint32_t rows[9 + 255];
     for (int r = 0; r < 8 + fsz; ++r) {
       uint32_t mask = 0x1ff;
       for (int i = 0; i < 8 + fsx; ++i)
@@ -731,78 +973,10 @@ void HPathTables::Build1Into(const ClusterMap& m, int cx, int cz, Cluster& C) co
           mask &= ~static_cast<uint32_t>((((uint64_t{1} << fsx) - 1u) << i) >> (fsx - 1));  // (32-bit in the exe; the same for SizeX <= 24)
       rows[r] = mask;
     }
-    for (int r = 0; r < 9; ++r) {
+    for (int r = 0; r < 9; ++r)
       for (int k = 1; k < fsz; ++k) rows[r] &= rows[r + k];
-      for (int i = 0; i < 9; ++i) bm[r][i] = (rows[r] >> i) & 1u;
-    }
   }
-  std::vector<std::pair<int, int>> nodes;  // (x, z) local
-  const int sides[4][4] = {{0, 0, 1, 0}, {0, 8, 1, 0}, {0, 0, 0, 1}, {8, 0, 0, 1}};
-  for (const auto& sd : sides) {
-    int st = -1, en = -1;
-    for (int i = 0; i < 9; ++i) {
-      int x = sd[0] + sd[2] * i, z = sd[1] + sd[3] * i;
-      if (bm[z][x]) {
-        en = i;
-        if (st < 0) st = i;
-      }
-      if (st < 0) continue;
-      if (i == 8 || i != en) {
-        int p;
-        if (st <= 4 && en >= 4) p = 4;
-        else if (st == 0) p = 0;
-        else if (en == 8) p = 8;
-        else p = (st + en + (en < 4 ? 1 : 0)) >> 1;
-        nodes.push_back(sd[2] ? std::make_pair(p, sd[1]) : std::make_pair(sd[0], p));
-        st = en = -1;
-      }
-    }
-  }
-  std::sort(nodes.begin(), nodes.end(), [](const auto& a, const auto& b) {
-    return (a.first | (a.second << 8)) < (b.first | (b.second << 8));
-  });
-  nodes.erase(std::unique(nodes.begin(), nodes.end()), nodes.end());
-  int n = static_cast<int>(nodes.size());
-  std::vector<int8_t> cls(static_cast<size_t>(n) * n, -1);
-  for (int i = 0; i < n; ++i) {
-    // label-correcting shortest paths (the original's work list; distances converge the same)
-    float dist[9][9];
-    for (auto& row : dist)
-      for (float& d : row) d = std::numeric_limits<float>::infinity();
-    std::vector<std::pair<int, int>> work{nodes[i]};
-    dist[nodes[i].second][nodes[i].first] = 0;
-    while (!work.empty()) {
-      auto c = work.back();
-      work.pop_back();
-      int added = 0;
-      for (int k = 0; k < 8; ++k) {
-        if ((kNeed[k] & added) != kNeed[k]) continue;
-        int nx = c.first + kDX[k], nz = c.second + kDZ[k];
-        if (nx < 0 || nz < 0 || nx > 8 || nz > 8 || !bm[nz][nx]) continue;
-        added |= 1 << k;
-        float nd = (k < 4 ? 1.0f : kDiag) + dist[c.second][c.first];
-        if (nd < dist[nz][nx]) {
-          dist[nz][nx] = nd;
-          work.push_back({nx, nz});
-        }
-      }
-    }
-    for (int j = i + 1; j < n; ++j) {
-      float d = dist[nodes[j].second][nodes[j].first];
-      if (!std::isfinite(d)) continue;
-      int c = Quantize(d, PathOctile(nodes[i].first - nodes[j].first, nodes[i].second - nodes[j].second));
-      cls[static_cast<size_t>(i) * n + j] = cls[static_cast<size_t>(j) * n + i] = static_cast<int8_t>(c);
-    }
-  }
-  C.nx.resize(n);
-  C.nz.resize(n);
-  for (int i = 0; i < n; ++i) {
-    C.nx[i] = static_cast<uint8_t>(nodes[i].first);
-    C.nz[i] = static_cast<uint8_t>(nodes[i].second);
-  }
-  C.cls = std::move(cls);
-  C.n = n;
-  Prune(&C.nx, &C.nz, &C.cls, &C.n);
+  Cluster8(rows, C);
 }
 
 // ClusterBuild level 2 (0x9310e0): the sub-clusters' nodes on the 32-cell boundary, edges from a
@@ -812,139 +986,18 @@ void HPathTables::Build2(ClusterMap& m, int cx, int cz, int* /*budget*/) {
 }
 
 void HPathTables::Build2Into(const ClusterMap& m, int cx, int cz, Cluster& C, const std::vector<OwnCluster>* own) const {
-  std::vector<std::pair<int, int>> nodes;  // local to the 32-cluster
-  auto sub = [&](int i, int j) -> const Cluster* {
-    int a = 4 * cx + i, b = 4 * cz + j;
-    if (a >= m.wc[1] || b >= m.hc[1]) return nullptr;
-    const size_t si = static_cast<size_t>(b) * m.wc[1] + a;
-    if (own)
+  const Cluster* sub[16];
+  for (int k = 0; k < 16; ++k) {
+    const int a = 4 * cx + (k & 3), b = 4 * cz + (k >> 2);
+    sub[k] = a >= m.wc[1] || b >= m.hc[1] ? nullptr : &m.lv[1][static_cast<size_t>(b) * m.wc[1] + a];
+    if (own && sub[k])
       for (const OwnCluster& o : *own)
-        if (o.m == &m && o.L == 1 && o.i == si) return &o.C;
-    return &m.lv[1][si];
-  };
-  for (int j = 0; j < 4; ++j)
-    for (int i = 0; i < 4; ++i) {
-      const Cluster* s = sub(i, j);
-      if (!s) continue;
-      for (int k = 0; k < s->n; ++k) {
-        int gx = s->nx[k] + i * 8, gz = s->nz[k] + j * 8;
-        if (gx % 32 == 0 || gz % 32 == 0) nodes.push_back({gx, gz});
-      }
-    }
-  std::sort(nodes.begin(), nodes.end(), [](const auto& a, const auto& b) {
-    return (a.first | (a.second << 8)) < (b.first | (b.second << 8));
-  });
-  nodes.erase(std::unique(nodes.begin(), nodes.end()), nodes.end());
-  int n = static_cast<int>(nodes.size());
-  std::vector<int8_t> cls(static_cast<size_t>(n) * n, -1);
-  // the sub-cluster graph: every node of the 16 sub-clusters (local 0..32 coordinates), edges
-  // from each sub-cluster containing it (cost octile * exp(class/6))
-  std::vector<std::pair<int, int>> gn;  // graph nodes (x, z)
-  std::unordered_map<int, int> gid;
-  auto idOf = [&](int x, int z) {
-    int k = x | (z << 8);
-    auto it = gid.find(k);
-    if (it != gid.end()) return it->second;
-    int id = static_cast<int>(gn.size());
-    gn.push_back({x, z});
-    gid[k] = id;
-    return id;
-  };
-  std::vector<std::vector<std::pair<int, float>>> adj;
-  for (int sz = 0; sz < 4; ++sz)
-    for (int sx = 0; sx < 4; ++sx) {
-      const Cluster* sc = sub(sx, sz);
-      if (!sc) continue;
-      std::vector<int> ids(sc->n);
-      for (int a = 0; a < sc->n; ++a) ids[a] = idOf(sc->nx[a] + sx * 8, sc->nz[a] + sz * 8);
-      if (adj.size() < gn.size()) adj.resize(gn.size());
-      for (int a = 0; a < sc->n; ++a)
-        for (int b = 0; b < sc->n; ++b) {
-          if (b == a) continue;
-          int cl = sc->Cls(a, b);
-          if (cl < 0) continue;
-          adj[ids[a]].push_back({ids[b], Cls(cl) * PathOctile(sc->nx[a] - sc->nx[b], sc->nz[a] - sc->nz[b])});
+        if (o.m == &m && o.L == 1 && &m.lv[1][o.i] == sub[k]) {
+          sub[k] = &o.C;
+          break;
         }
-    }
-  adj.resize(gn.size());
-  // a node's neighbours in the order the original visits them: sub-clusters x-major over the
-  // cluster index rect, z inner, node order inside each (as the sub-cluster loop above, but per node)
-  std::vector<std::vector<std::pair<int, float>>> ordered(gn.size());
-  for (size_t v = 0; v < gn.size(); ++v) {
-    int x = gn[v].first, z = gn[v].second;
-    int ix0 = std::max(0, (x - 1) >> 3), ix1 = std::min(4, (x >> 3) + 1);
-    int iz0 = std::max(0, (z - 1) >> 3), iz1 = std::min(4, (z >> 3) + 1);
-    for (int sx = ix0; sx < ix1; ++sx)
-      for (int sz = iz0; sz < iz1; ++sz) {
-        const Cluster* sc = sub(sx, sz);
-        if (!sc) continue;
-        int lx = x - sx * 8, lz = z - sz * 8, a = -1;
-        for (int k = 0; k < sc->n; ++k)
-          if (sc->nx[k] == lx && sc->nz[k] == lz) {
-            a = k;
-            break;
-          }
-        if (a < 0) continue;
-        for (int b = 0; b < sc->n; ++b) {
-          if (b == a) continue;
-          int cl = sc->Cls(a, b);
-          if (cl < 0) continue;
-          ordered[v].push_back({gid[(sc->nx[b] + sx * 8) | ((sc->nz[b] + sz * 8) << 8)],
-                                Cls(cl) * PathOctile(sc->nx[a] - sc->nx[b], sc->nz[a] - sc->nz[b])});
-        }
-      }
   }
-  std::vector<float> dist(gn.size());
-  std::vector<uint8_t> done(gn.size());
-  struct QE {
-    float d;
-    int x, z, id;
-  };
-  auto cmp = [](const QE& a, const QE& b) {
-    if (a.d != b.d) return a.d > b.d;
-    if (a.x != b.x) return a.x > b.x;
-    return a.z > b.z;
-  };
-  std::vector<QE> pq;
-  for (int i = 1; i < n; ++i) {
-    std::fill(dist.begin(), dist.end(), std::numeric_limits<float>::infinity());
-    std::fill(done.begin(), done.end(), 0);
-    int src = gid[nodes[i].first | (nodes[i].second << 8)];
-    dist[src] = 0;
-    pq.clear();
-    pq.push_back({0.0f, nodes[i].first, nodes[i].second, src});
-    while (!pq.empty()) {
-      std::pop_heap(pq.begin(), pq.end(), cmp);
-      QE top = pq.back();
-      pq.pop_back();
-      if (done[top.id]) continue;
-      done[top.id] = 1;
-      for (const auto& [nb, cost] : ordered[top.id]) {
-        float nd = top.d + cost;
-        if (nd < dist[nb]) {
-          dist[nb] = nd;
-          pq.push_back({nd, gn[nb].first, gn[nb].second, nb});
-          std::push_heap(pq.begin(), pq.end(), cmp);
-        }
-      }
-    }
-    for (int j = 0; j < i; ++j) {
-      auto it = gid.find(nodes[j].first | (nodes[j].second << 8));
-      if (it == gid.end() || !std::isfinite(dist[it->second])) continue;
-      int c = Quantize(dist[it->second],
-                       PathOctile(nodes[j].first - nodes[i].first, nodes[j].second - nodes[i].second));
-      cls[static_cast<size_t>(i) * n + j] = cls[static_cast<size_t>(j) * n + i] = static_cast<int8_t>(c);
-    }
-  }
-  C.nx.resize(n);
-  C.nz.resize(n);
-  for (int i = 0; i < n; ++i) {
-    C.nx[i] = static_cast<uint8_t>(nodes[i].first);
-    C.nz[i] = static_cast<uint8_t>(nodes[i].second);
-  }
-  C.cls = std::move(cls);
-  C.n = n;
-  Prune(&C.nx, &C.nz, &C.cls, &C.n);
+  Cluster32(sub, C);
 }
 
 // ---- the traveler's predicates (CAiPathFinder virtuals) --------------------------------------
@@ -1028,10 +1081,18 @@ bool HPathTables::CanTraverse(const Search& s, const PathCell& n) const {
 // outside the playable rect (+0x75), the cell with a margin of the footprint size inside the rect (as floats there;
 // the ints compare the same)
 bool HPathTables::EdgeAllowed(const PathTraveler& t, const PathCell& n) const {
-  if (t.useWholeMap || !t.insidePlayable) return true;
-  const int r[4] = {playRect ? playRect[0] : 0, playRect ? playRect[1] : 0, playRect ? playRect[2] : w_,
-                    playRect ? playRect[3] : h_};
-  return n.x - t.S >= r[0] && n.z - t.S >= r[1] && n.x + t.S <= r[2] && n.z + t.S <= r[3];
+  int in[4];
+  return !EdgeBounds(t, in) || (n.x >= in[0] && n.z >= in[1] && n.x <= in[2] && n.z <= in[3]);
+}
+
+// (its cells, x0 z0 x1 z1 with both ends; false, and `in` left as it is: every cell)
+bool HPathTables::EdgeBounds(const PathTraveler& t, int* in) const {
+  if (t.useWholeMap || !t.insidePlayable) return false;
+  in[0] = (playRect ? playRect[0] : 0) + t.S;
+  in[1] = (playRect ? playRect[1] : 0) + t.S;
+  in[2] = (playRect ? playRect[2] : w_) - t.S;
+  in[3] = (playRect ? playRect[3] : h_) - t.S;
+  return true;
 }
 
 float HPathTables::Heuristic(const PathTraveler& t, const PathCell& c) const {
@@ -1058,33 +1119,41 @@ int HPathTables::ArmyPathcap() const {
 
 // ---- the search ------------------------------------------------------------------------------
 
+// (both move the entry through a hole: the same places as swapping it step by step)
 void HPathTables::HeapUp(Search& s, int i) {
-  auto& H = s.heap;
+  auto* H = s.heap.data();
+  Node* N = s.nodes.data();
+  const auto x = H[i];
   while (i > 0) {
-    int p = (i - 1) >> 1;
-    if (H[i].first > H[p].first) break;  // an equal key moves up
-    std::swap(H[i], H[p]);
-    s.nodes[H[i].second].heapPos = i;
-    s.nodes[H[p].second].heapPos = p;
+    const int p = (i - 1) >> 1;
+    if (x.first > H[p].first) break;  // an equal key moves up
+    H[i] = H[p];
+    N[H[i].second].heapPos = i;
     i = p;
   }
+  H[i] = x;
+  N[x.second].heapPos = i;
 }
 
 void HPathTables::HeapDown(Search& s, int i) {
-  auto& H = s.heap;
-  int n = static_cast<int>(H.size());
+  auto* H = s.heap.data();
+  Node* N = s.nodes.data();
+  const int n = static_cast<int>(s.heap.size());
+  const auto x = H[i];
   for (;;) {
-    int l = 2 * i + 1;
-    if (l >= n) return;
+    const int l = 2 * i + 1;
+    if (l >= n) break;
     int sm = i;
-    if (H[i].first > H[l].first) sm = l;
-    if (l + 1 < n && H[sm].first > H[l + 1].first) sm = l + 1;
-    if (sm == i) return;
-    std::swap(H[i], H[sm]);
-    s.nodes[H[i].second].heapPos = i;
-    s.nodes[H[sm].second].heapPos = sm;
+    float least = x.first;
+    if (least > H[l].first) sm = l, least = H[l].first;
+    if (l + 1 < n && least > H[l + 1].first) sm = l + 1;
+    if (sm == i) break;
+    H[i] = H[sm];
+    N[H[i].second].heapPos = i;
     i = sm;
   }
+  H[i] = x;
+  N[x.second].heapPos = i;
 }
 
 // BeginQuery 0x765fe0
@@ -1102,7 +1171,7 @@ void HPathTables::Begin(Search& s, PathTraveler* t) {
   st.state = 1;
   st.heapPos = 0;
   s.nodes.push_back(st);
-  s.index.Set(Key(st.c.x, st.c.z), 0);
+  s.index.Set(Key(st.c.x, st.c.z), 0, st.g);
   s.heap.push_back({st.h, 0});
   s.best = 0;
   s.bestH = st.h;  // (the oracle probe: an unreachable goal next to the start gives the path [start])
@@ -1127,7 +1196,10 @@ bool HPathTables::AddNeighbours(Search& s, const PathCell& c, int L, std::vector
     return true;
   }
   ClusterMap& m = *s.cm;
-  int sh = kShift[L];
+  const int sh = kShift[L];
+  int in[4] = {std::numeric_limits<int>::min(), std::numeric_limits<int>::min(), std::numeric_limits<int>::max(),
+               std::numeric_limits<int>::max()};
+  EdgeBounds(t, in);
   int ix0 = std::max(0, (c.x - 1) >> sh), ix1 = std::min(m.wc[L], (c.x >> sh) + 1);
   int iz0 = std::max(0, (c.z - 1) >> sh), iz1 = std::min(m.hc[L], (c.z >> sh) + 1);
   for (int cx = ix0; cx < ix1; ++cx)
@@ -1135,25 +1207,23 @@ bool HPathTables::AddNeighbours(Search& s, const PathCell& c, int L, std::vector
       if (!Ready(m, L, cx, cz, budget)) return false;
       const Cluster& C = ClusterAt(m, L, static_cast<size_t>(cz) * m.wc[L] + cx);
       int lx = c.x - (cx << sh), lz = c.z - (cz << sh);
-      int a = -1;
-      for (int k = 0; k < C.n; ++k)
-        if (C.nx[k] == lx && C.nz[k] == lz) {
-          a = k;
-          break;
-        }
-      if (a < 0) continue;
-      for (int b = 0; b < C.n; ++b) {
-        if (b == a) continue;
-        int cl = C.Cls(a, b);
+      const int n = C.n, x0 = cx << sh, z0 = cz << sh;
+      const uint8_t *px = C.nx.data(), *pz = C.nz.data();
+      int a = 0;
+      while (a < n && !(px[a] == lx && pz[a] == lz)) ++a;
+      if (a == n) continue;
+      const int8_t* cls = C.cls.data() + static_cast<size_t>(a) * n;
+      for (int b = 0; b < n; ++b) {
+        const int cl = cls[b];  // (-1 for a itself)
         if (cl < 0) continue;
-        PathCell nb{C.nx[b] + (cx << sh), C.nz[b] + (cz << sh)};
+        const PathCell nb{px[b] + x0, pz[b] + z0};
         if (L != kTop) {
           int r[4];
           ClusterRect(nb.x, nb.z, L + 1, r);
           if (!ShouldSearchRect(t, r)) continue;
         }
-        if (!EdgeAllowed(t, nb)) continue;
-        out->push_back({nb, PathOctile(C.nx[a] - C.nx[b], C.nz[a] - C.nz[b]) * Cls(cl)});
+        if (nb.x < in[0] || nb.z < in[1] || nb.x > in[2] || nb.z > in[3]) continue;  // (EdgeAllowed)
+        out->push_back({nb, PathOctile(lx - px[b], lz - pz[b]) * Cls(cl)});
       }
     }
   return true;
@@ -1182,7 +1252,17 @@ int HPathTables::WorkOnce(Search& s, int* budget) {
   MOHO_ZONE("path search");
   ++tl_workOnceCall;  // (CanTraverse's kept answers: this call's own)
   std::vector<std::pair<PathCell, float>> nb;
+  AheadTurn* turn = tl_aheadTurn;
   for (;;) {
+    if (turn) {  // (a search played ahead: its army's work units left at its turn, once they are known)
+      if (const int u = turn->units->load(std::memory_order_relaxed); u >= 0) {
+        const int used = turn->start - *budget;
+        if (used >= u) return 6;
+        *budget = u - used;
+        turn->start = u;
+        turn = nullptr;
+      }
+    }
     if (s.heap.empty()) return 0;
     int ni = s.heap[0].second;
     *budget -= 1;
@@ -1197,6 +1277,7 @@ int HPathTables::WorkOnce(Search& s, int* budget) {
     nb.clear();
     if (!Collect(s, c, &nb, budget)) return 2;
     s.nodes[ni].state = 2;
+    s.index.At(Key(c.x, c.z))->g = -std::numeric_limits<float>::infinity();
     // pop
     int last = static_cast<int>(s.heap.size()) - 1;
     std::swap(s.heap[0], s.heap[last]);
@@ -1204,10 +1285,12 @@ int HPathTables::WorkOnce(Search& s, int* budget) {
     s.heap.pop_back();
     s.nodes[ni].heapPos = -1;
     if (!s.heap.empty()) HeapDown(s, 0);
+    const float g0 = s.nodes[ni].g;  // (a closed node's: it does not change)
     for (const auto& [m, cost] : nb) {
-      float g = s.nodes[ni].g + cost;
-      const int at = s.index.Find(Key(m.x, m.z));
-      if (at < 0) {
+      const float g = g0 + cost;
+      // (the index holds each cell's g too, a closed one's as less than any: most neighbours end here)
+      CellIndex::Slot* known = s.index.At(Key(m.x, m.z));
+      if (!known) {
         Node n;
         n.c = m;
         n.h = Heuristic(*s.t, m);
@@ -1221,20 +1304,19 @@ int HPathTables::WorkOnce(Search& s, int* budget) {
         n.heapPos = static_cast<int>(s.heap.size());
         int idx = static_cast<int>(s.nodes.size());
         s.nodes.push_back(n);
-        s.index.Set(Key(m.x, m.z), idx);
+        s.index.Set(Key(m.x, m.z), idx, g);
         s.heap.push_back({n.h + g, idx});
         HeapUp(s, n.heapPos);
-      } else {
-        Node& n = s.nodes[at];
-        if (n.state == 1 && g < n.g) {
-          n.g = g;
-          n.parent = ni;
-          int i = n.heapPos;
-          float old = s.heap[i].first;
-          s.heap[i].first = n.h + g;
-          if (old > s.heap[i].first) HeapUp(s, i);
-          else HeapDown(s, i);
-        }
+      } else if (g < known->g) {
+        known->g = g;
+        Node& n = s.nodes[known->val];
+        n.g = g;
+        n.parent = ni;
+        int i = n.heapPos;
+        float old = s.heap[i].first;
+        s.heap[i].first = n.h + g;
+        if (old > s.heap[i].first) HeapUp(s, i);
+        else HeapDown(s, i);
       }
     }
   }
@@ -1301,8 +1383,9 @@ bool SameBits(float a, float b) { return std::memcmp(&a, &b, sizeof a) == 0; }
 
 // One search played as SearchesAhead does, on this thread (the stage's task, and verify's serial computation):
 // from a copy of the carried search `from`, or from t's Begin, with `start` work units.
+// With `turn`, the units may still change while it plays (WorkOnce): *r 6 when it is already past them.
 void HPathTables::PlayAhead(Search& s, const Search* from, PathTraveler* t, int start, int* steps, int* r, int* why,
-                            std::vector<StaleMade>* made, std::vector<OwnCluster>* own) {
+                            std::vector<StaleMade>* made, std::vector<OwnCluster>* own, AheadTurn* turn) {
   const bool was = tl_pathAheadDry, wasReads = tl_specDryReads;
   tl_pathAheadDry = true;
   tl_specDryReads = true;
@@ -1310,6 +1393,10 @@ void HPathTables::PlayAhead(Search& s, const Search* from, PathTraveler* t, int 
   if (made) made->clear();
   tl_ownClusters = own;
   if (own) own->clear();
+  AheadTurn given{nullptr, start};
+  if (!turn) turn = &given;
+  turn->start = start;
+  tl_aheadTurn = turn->units ? turn : nullptr;
   int budget = start;
   bool begun = false;
   try {
@@ -1317,7 +1404,7 @@ void HPathTables::PlayAhead(Search& s, const Search* from, PathTraveler* t, int 
     else Begin(s, t);
     begun = true;
     *r = WorkOnce(s, &budget);
-    *steps = start - budget;
+    *steps = turn->start - budget;
   } catch (const PathAheadStop& e) {
     if (why) *why = e.why;
     if (!begun) {
@@ -1327,7 +1414,7 @@ void HPathTables::PlayAhead(Search& s, const Search* from, PathTraveler* t, int 
       // (stopped inside a step's Collect, after its `-1` and before it changed the search: the step is undone, so
       // that the serial loop makes it from the same state)
       s.expansions -= 1;
-      *steps = start - budget - 1;
+      *steps = turn->start - budget - 1;
       *r = 4;
     }
   }
@@ -1335,6 +1422,7 @@ void HPathTables::PlayAhead(Search& s, const Search* from, PathTraveler* t, int 
   tl_specDryReads = wasReads;
   tl_staleMade = nullptr;
   tl_ownClusters = nullptr;
+  tl_aheadTurn = nullptr;
 }
 
 bool HPathTables::SameSearch(const Search& a, const Search& b, std::string* why) const {
@@ -1371,39 +1459,66 @@ void HPathTables::SearchesAhead(WorkerPool& pool, uint32_t round) {
   if (!P.spec.active()) return;
   P.items.clear();
   P.carried.clear();
+  P.groupOf.clear();
+  P.groups.clear();
+  P.cutOf.clear();
+  // (in the order the pool takes them: every army's carried search, the likely longest and the one the rest of its
+  // queue waits for, then each army's first waiting one, and so on)
+  size_t armies = 0;
   for (auto& [a, q] : queues_) {
+    if (!q.active && !q.head) continue;
+    P.cutOf[a] = armies;
     if (q.active) {
       P.carried[a] = P.items.size();
       P.items.push_back({a, nullptr});
+      P.groupOf.push_back(static_cast<uint32_t>(armies));
     }
-    // (MOHO64_PAR_PATH_MAX: waiting searches played ahead per army, at most; the number is the whole queue after a beat
-    // that emptied it, else the last beat's begun + 2: WorkAll's end)
-    static const int most = getenv("MOHO64_PAR_PATH_MAX") ? std::max(1, std::atoi(getenv("MOHO64_PAR_PATH_MAX"))) : 64;
+    ++armies;
+  }
+  P.groups.resize(armies);
+  // (MOHO64_PAR_PATH_MAX: waiting searches played ahead per army, at most; the number is the whole queue after a beat
+  // that emptied it, else the last beat's begun + 2: WorkAll's end)
+  static const int most = getenv("MOHO64_PAR_PATH_MAX") ? std::max(1, std::atoi(getenv("MOHO64_PAR_PATH_MAX"))) : 64;
+  P.next.clear();
+  for (auto& [a, q] : queues_) {
     auto w = P.want.find(a);
-    const int want = std::min(most, w != P.want.end() ? w->second : 4);
-    int k = 0;
-    for (PathTraveler* t = q.head; t && k < want; t = t->qNext, ++k) {
-      t->aheadRound = round;
-      t->aheadItem = static_cast<uint32_t>(P.items.size());
-      P.items.push_back({a, t});
+    if (q.head) P.next.push_back({q.head, a, std::min(most, w != P.want.end() ? w->second : 4)});
+  }
+  for (int k = 0; !P.next.empty(); ++k) {
+    size_t kept = 0;
+    for (PathSpec::Next& x : P.next) {
+      if (k >= x.want) continue;
+      x.t->aheadRound = round;
+      x.t->aheadItem = static_cast<uint32_t>(P.items.size());
+      P.items.push_back({x.army, x.t});
+      P.groupOf.push_back(static_cast<uint32_t>(P.cutOf[x.army]));
+      if ((x.t = x.t->qNext)) P.next[kept++] = x;
     }
+    P.next.resize(kept);
   }
   if (P.items.empty()) return;
   if (P.spec.Below(P.items.size(), round)) return;  // (a small beat: the queues' work searches serially, as with the switch off)
   P.round = round;
   P.ready = true;
   if (P.pred.size() < P.items.size()) P.pred.resize(P.items.size());
-  // (the groups: each army's items, contiguous as pushed above)
-  P.groups.clear();
-  P.groupOf.resize(P.items.size());
-  P.cutOf.clear();
-  for (size_t k = 0; k < P.items.size();) {
-    size_t e = k;
-    while (e < P.items.size() && P.items[e].army == P.items[k].army) P.groupOf[e++] = static_cast<uint32_t>(P.groups.size());
-    P.cutOf[P.items[k].army] = P.groups.size();
-    P.groups.push_back({k, e});
-    k = e;
+  if (P.turnN < P.items.size()) {
+    P.turnN = P.items.size() * 2;
+    P.turn = std::make_unique<PathSpec::Turn[]>(P.turnN);
   }
+  for (size_t i = 0; i < P.items.size(); ++i) {
+    P.turn[i].units.store(-1, std::memory_order_relaxed);
+    P.turn[i].end.store(-1, std::memory_order_relaxed);
+  }
+  // (the groups: each army's items)
+  for (PathSpec::Group& g : P.groups) g = {};
+  for (uint32_t g : P.groupOf) ++P.groups[g].e;
+  for (size_t g = 0, at = 0; g < P.groups.size(); ++g) {
+    const size_t n = P.groups[g].e;
+    P.groups[g] = {at, at};
+    at += n;
+  }
+  P.member.resize(P.items.size());
+  for (size_t i = 0; i < P.items.size(); ++i) P.member[P.groups[P.groupOf[i]].e++] = static_cast<uint32_t>(i);
   if (P.leftN < P.groups.size()) {
     P.leftN = P.groups.size();
     P.left = std::make_unique<std::atomic<int>[]>(P.leftN);
@@ -1418,12 +1533,13 @@ void HPathTables::SearchesAhead(WorkerPool& pool, uint32_t round) {
   // first plays read, which nothing writes while the stage runs, and writes only the group's Cut.)
   auto playCut = [&](size_t g) {
     const size_t k = P.groups[g].b, e = P.groups[g].e;
-    const int a = P.items[k].army;
+    const int a = P.items[P.member[k]].army;
     int units = 2500;
     bool known = true;
     PathTraveler* last = nullptr;
     PathTraveler* cutT = nullptr;
-    for (size_t j = k; j < e && known && !cutT; ++j) {
+    for (size_t m = k; m < e && known && !cutT; ++m) {
+      const size_t j = P.member[m];
       const PathSpec::Pred& pr = P.pred[j];
       if (!P.items[j].t) {  // (the carried search: it ends the beat if cut; unknown if stopped)
         if (!pr.made || pr.r == 2 || pr.r == 4) known = false;
@@ -1431,9 +1547,11 @@ void HPathTables::SearchesAhead(WorkerPool& pool, uint32_t round) {
         continue;
       }
       last = P.items[j].t;
-      if (!pr.made) {  // (a waiting search needing more than 2500 units: cut by any units it begins with)
-        if (pr.r == 2) cutT = P.items[j].t;
-        else known = false;
+      if (pr.made && pr.r == 2 && pr.start == units) return;  // (played with its units, which cut it: the beat ends)
+      if (pr.r == 2) {  // (a waiting search needing more than it was played with: cut by any units it begins with)
+        cutT = P.items[j].t;
+      } else if (!pr.made) {
+        known = false;
       } else if (pr.r == 4) {
         known = false;
       } else if (units - pr.steps >= 1) {
@@ -1461,15 +1579,48 @@ void HPathTables::SearchesAhead(WorkerPool& pool, uint32_t round) {
       cutT = cutT->qNext;
     }
   };
+  // The work units left at each of group g's turns, as far as its searches have ended (any task may write them: the
+  // same numbers from the same ends).
+  auto settle = [&](size_t g) {
+    int units = 2500;
+    for (size_t m = P.groups[g].b; m < P.groups[g].e; ++m) {
+      PathSpec::Turn& t = P.turn[P.member[m]];
+      t.units.store(units);
+      if (units == 0) continue;
+      const int end = t.end.load();
+      if (end < 0) return;
+      units = std::max(0, units - end);
+    }
+  };
   P.spec.Run(pool, "path searches ahead", round, P.items.size(), 1, [&](size_t i, ReadLog&, PathSpec::Out& o) {
     const PathSpec::Item it = P.items[i];
-    // (a carried search has the 2500 work units of its army's beat; a waiting one has at most those: one that would
-    // need more is cut by them in any beat it begins, and is not kept)
-    PlayAhead(o.s, it.t ? nullptr : queues_.find(it.army)->second.active.get(), it.t, 2500, &o.steps, &o.r, &o.why, &o.made, &o.own);
-    o.start = 2500;
-    const bool made = o.r != 5 && !(it.t && o.r == 2);
-    P.pred[i] = {o.steps, o.r, made};
     const uint32_t g = P.groupOf[i];
+    bool made = false;
+    if (!it.t) {  // (a carried search has the 2500 work units of its army's beat)
+      PlayAhead(o.s, queues_.find(it.army)->second.active.get(), nullptr, 2500, &o.steps, &o.r, &o.why, &o.made, &o.own);
+      o.start = 2500;
+      made = o.r != 5;
+    } else {  // (a waiting one the units left at its turn, 2500 at most: Turn)
+      settle(g);
+      PathSpec::Turn& t = P.turn[i];
+      int units = t.units.load();
+      o.r = 6;
+      o.steps = 0;
+      while (units != 0) {
+        AheadTurn turn{units < 0 ? &t.units : nullptr, 0};
+        PlayAhead(o.s, nullptr, it.t, units < 0 ? 2500 : units, &o.steps, &o.r, &o.why, &o.made, &o.own, &turn);
+        o.start = turn.start;
+        if (o.r != 6 && o.r != 2) break;
+        const int now = t.units.load();
+        if (o.r == 2 && (now < 0 || now == o.start)) break;
+        units = now;
+      }
+      made = units != 0 && o.r != 5 && o.r != 6 && (o.r != 2 || t.units.load() == o.start);
+    }
+    P.pred[i] = {o.steps, o.r, made, o.start};
+    if (o.r == 2) P.turn[i].end.store(PathSpec::kEnds);
+    else if (o.r != 4 && o.r != 5 && o.r != 6) P.turn[i].end.store(o.steps);
+    settle(g);
     if (P.left[g].fetch_sub(1, std::memory_order_acq_rel) == 1) playCut(g);  // (the group's last first play ended)
     return made;
   });
@@ -1516,7 +1667,7 @@ void HPathTables::WorkAll(int /*armies*/) {
         }
       }
       first = false;
-      if (ahead && !carried && budget - ahead->steps < 1) {  // (the serial loop would stop it earlier: made here)
+      if (ahead && !carried && (ahead->r == 2 ? budget != ahead->start : budget - ahead->steps < 1)) {  // (the serial loop would stop it at another step: made here)
         ++P->over;
         ahead = nullptr;
       }

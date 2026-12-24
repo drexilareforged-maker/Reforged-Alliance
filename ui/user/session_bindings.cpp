@@ -27,6 +27,7 @@
 #include "maui/world_source.h"
 #include "user/bindings.h"
 #include "user/keymap.h"
+#include "user/beat_copy.h"
 #include "user/user_state.h"
 
 namespace moho::ui {
@@ -1016,10 +1017,16 @@ void UserState::CallProvider(const char* fn, int nargs) {
 // simulation's scripts filled becomes the global Sync, the one before it PreviousSync, and
 // OnSync() runs.
 void UserState::CopyFromSimulation() {
-  Sim* sim = LiveSim("the beat's copies");  // (between beats: no wait)
-  if (!sim) return;
-  EconomyTotals e = EconomyTotalsOf(*sim, sim->focusArmy + 1);
-  std::memcpy(economyCopy, &e, sizeof e);
+  // [supcom-fork] (from the beats' thread's copy of the beat where there is one: user/beat_copy.h)
+  BeatCopy here;
+  BeatCopy* sim = config_.beatCopy ? config_.beatCopy() : nullptr;
+  if (!sim) {
+    Sim* live = LiveSim("the beat's copies");  // (between beats: no wait)
+    if (!live) return;
+    CopySessionFacts(*live, &here);
+    sim = &here;
+  }
+  std::memcpy(economyCopy, &sim->economy, sizeof sim->economy);
   // A new focus army (SetFocusArmy, applied by the engine at this beat's Sync): the selection is
   // emptied, as the original's CWldSession::DoBeat does (0x8945b9 .. 0x894663); GetFocusArmy,
   // IsObserver and what goes by the focus army read the copy from here on.
@@ -1030,24 +1037,22 @@ void UserState::CopyFromSimulation() {
     SelectUnitsById(state_->L(), {}, false);
   }
   // (a sync whose beat ran takes its ticks off the clock's part of a tick; a paused one leaves it)
-  const uint32_t ticks = economyCopied && sim->tick() > tickCopy ? sim->tick() - tickCopy : 0;
+  const uint32_t ticks = economyCopied && sim->tick > tickCopy ? sim->tick - tickCopy : 0;
   lastSyncTicked = !economyCopied || ticks > 0;
   tickFraction = std::clamp(tickFraction - static_cast<double>(ticks), 0.0, 1.0);
-  tickCopy = sim->tick();
+  tickCopy = sim->tick;
   isReplayCopy = sim->isReplay;
   endGameCopy = sim->endGame;
   pauseOwnerCopy = sim->pauseOwner;
-  commandSourcesCopy.clear();
-  for (const auto& source : sim->cmdSources) commandSourcesCopy.push_back(source.name);
-  armiesCopy = ArmyViews(*sim);
-  armySourcesCopy.clear();
-  for (const auto& a : sim->armies()) armySourcesCopy.push_back(a->sources);
+  commandSourcesCopy.swap(sim->commandSources);
+  armiesCopy = sim->armies;
+  armySourcesCopy.swap(sim->armySources);
   // (the deposits: the map's script makes them at the start, CreateResourceDeposit; a script may add more)
   if (depositsCopy.size() != sim->deposits.size()) {
     depositsCopy.clear();
     for (const ResourceDeposit& d : sim->deposits) depositsCopy.push_back({d.x0, d.z0, d.x1, d.z1, d.type});
   }
-  if (const TerrainMap* map = sim->map()) hasWaterCopy = map->hasWater, waterElevationCopy = map->waterElevation;
+  if (sim->hasMap) hasWaterCopy = sim->hasWater, waterElevationCopy = sim->waterElevation;
   focusNickname.clear();
   for (const ArmyView& a : armiesCopy)
     if (a.index == sim->focusArmy + 1) focusNickname = a.nickname;

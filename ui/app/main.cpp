@@ -1536,6 +1536,8 @@ int main(int argc, char** argv) {
     gameCfg.waitForBeat = [&session]() { session.WaitForWorker(); };
     gameCfg.groundHeight = [&session](float x, float z) { return session.TerrainHeight(x, z); };
     gameCfg.beatRunning = [&session]() { return session.BeatRunning(); };
+    gameCfg.beatCopy = [&session]() { return session.BeatCopyNow(); };  // [supcom-fork] (user/beat_copy.h)
+    gameCfg.beatWants = [&session](ui::BeatWants&& wants) { session.SetBeatWants(std::move(wants)); };
     gameCfg.syncsOwed = [&session]() { return session.SyncsOwed(); };
     gameCfg.orderEchoLead = [&session]() { return session.OrderEchoLead(); };  // [net1]
     gameCfg.gameTime = [&session]() { return session.PictureTick() * 0.1; };
@@ -1742,6 +1744,7 @@ int main(int argc, char** argv) {
       return;
     }
     session.WaitForWorker();  // (the game's state goes and a new one may come: not while a beat runs)
+    session.WaitForBeat();  // (beats granted ahead are in the replay already: they run before the game goes)
     takeHeadSizes();  // (the heads' sizes now)
     if (game) ui::SavePreferencesOf(game->L());  // (what the game changed: the next front end reads the file)
     shown = front.get();

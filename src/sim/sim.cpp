@@ -2397,7 +2397,7 @@ void Sim::ProcessDestroyQueue() {
     others_.erase(e->handle);
     if (e->handle < byHandle_.size()) byHandle_[e->handle] = nullptr;
     purgedHandles_.push_back(e->handle);  // (TakePurgedHandles: EffectsEndOfBeat)
-    byId_.erase(e->id);
+    byId_.Slot(e->id) = nullptr;
     if (e->kind != Entity::Kind::Projectile) goneIds_[e->handle] = e->id;
     ReleaseEntityIntel(*this, e);
     GridRemove(*this, e);
@@ -2760,80 +2760,76 @@ struct UnitGridCounts {
   }
 } g_unitGridCounts;
 }  // namespace
+Sim::UnitGridEntry Sim::GridEntryOf(Unit* u) {
+  return UnitGridEntry{u, u->army, 0, u->motion.bp && u->motion.bp->mobile() ? 1u : 0u, u->blueprint ? u->blueprint->entityIndex : -1};
+}
 void Sim::VerifyUnitGridEntry(const UnitGridEntry& e) {
+  const UnitGridEntry now = GridEntryOf(e.u);
   g_unitGridCounts.entries.fetch_add(1, std::memory_order_relaxed);
-  if (e.army != e.u->army) g_unitGridCounts.entryMismatches.fetch_add(1, std::memory_order_relaxed);
+  if (e.army != now.army || e.bpIndex != now.bpIndex || (e.mobile && !now.mobile))
+    g_unitGridCounts.entryMismatches.fetch_add(1, std::memory_order_relaxed);
 }
 void Sim::VerifyUnitGridList(bool same) {
   g_unitGridCounts.lists.fetch_add(1, std::memory_order_relaxed);
   if (!same) g_unitGridCounts.listMismatches.fetch_add(1, std::memory_order_relaxed);
 }
 void Sim::RebuildUnitGrid() {
-  int w = map_ ? (map_->width() + 15) / 16 + 1 : 64, h = map_ ? (map_->height() + 15) / 16 + 1 : 64;
-  if (w != gridW_ || h != gridH_) {
-    gridW_ = w;
-    gridH_ = h;
-    grid_.assign(static_cast<size_t>(w) * h, {});
-  } else {
-    for (auto& c : grid_) c.clear();
-  }
+  gridW_ = map_ ? (map_->width() + 15) / 16 + 1 : 64;
+  gridH_ = map_ ? (map_->height() + 15) / 16 + 1 : 64;
+  const size_t cells = static_cast<size_t>(gridW_) * gridH_;
   auto cellOf = [this](const Unit* u) {
     int cx = std::clamp(static_cast<int>(u->position.x) >> 4, 0, gridW_ - 1);
     int cz = std::clamp(static_cast<int>(u->position.z) >> 4, 0, gridH_ - 1);
     return static_cast<uint32_t>(cz) * static_cast<uint32_t>(gridW_) + static_cast<uint32_t>(cx);
   };
-  // (2026-11-20: with the worker pool, each unit's cell and army are read on the pool into gridCellOf_ / gridArmyOf_
-  // by its place in units_, and the lists are filled from them on this thread in units_ order: the same entries in the
-  // same order as the one loop's, which read every unit here (50k: 1.5 ms a beat, the navigators' first EnsureUnitGrid
-  // every beat). A turn reads its own unit only and writes its own two slots. Not from inside a pool task (a lazy
-  // rebuild there) and not for a few units: the one loop. MOHO64_UNITGRID_CHECK=1 makes the one loop's grid beside
-  // and compares every cell.)
+  // Each unit's cell and entry are read into gridCellOf_ / gridEntryOf_ by its place in units_ (2026-11-20: on the worker
+  // pool for many units; a turn reads its own unit only and writes its own two slots. Not from inside a pool task, a lazy
+  // rebuild there), then the cells are counted and filled on this thread in units_ order. MOHO64_UNITGRID_CHECK=1 makes
+  // the grid beside by one plain loop and compares every cell.
   static const bool parGrid = !(getenv("MOHO64_PAR_UNITGRID") && !strcmp(getenv("MOHO64_PAR_UNITGRID"), "0"));
   const size_t n = units_.size();
+  gridCellOf_.resize(n);
+  gridEntryOf_.resize(n);
+  auto read = [&](size_t b, size_t e, int) {
+    for (size_t i = b; i < e; ++i) {
+      Unit* u = units_[i];
+      gridCellOf_[i] = u->destroyQueued ? ~0u : cellOf(u);
+      gridEntryOf_[i] = GridEntryOf(u);
+    }
+  };
   if (parGrid && n >= 4096 && (workers_->Threads() > 1 || workers_->Check().mode != ParCheck::kOff) &&
       !InParallelTask()) {
-    gridCellOf_.resize(n);
-    gridArmyOf_.resize(n);
-    workers_->ParallelFor("unit grid", n, 1024, [&](size_t b, size_t e, int) {
-      for (size_t i = b; i < e; ++i) {
-        const Unit* u = units_[i];
-        gridCellOf_[i] = u->destroyQueued ? ~0u : cellOf(u);
-        gridArmyOf_[i] = u->army;
-      }
-    });
-    for (size_t i = 0; i < n; ++i)
-      if (gridCellOf_[i] != ~0u) grid_[gridCellOf_[i]].push_back(UnitGridEntry{units_[i], gridArmyOf_[i], 0});
+    workers_->ParallelFor("unit grid", n, 1024, read);
   } else {
-    for (Unit* u : units_) {
-      if (u->destroyQueued) continue;
-      grid_[cellOf(u)].push_back(UnitGridEntry{u, u->army, 0});
-    }
+    read(0, n, 0);
   }
-  for (auto& c : grid_)  // each entry's run of one army (UnitGridEntry::runEnd)
-    for (size_t i = c.size(); i-- > 0;)
-      c[i].runEnd = i + 1 < c.size() && c[i + 1].army == c[i].army ? c[i + 1].runEnd : static_cast<uint32_t>(i + 1);
+  gridStart_.assign(cells + 1, 0);
+  for (uint32_t k : gridCellOf_)
+    if (k != ~0u) ++gridStart_[k + 1];
+  for (size_t k = 0; k < cells; ++k) gridStart_[k + 1] += gridStart_[k];
+  gridUnits_.resize(gridStart_[cells]);
+  for (size_t i = 0; i < n; ++i)  // (gridStart_[k] is cell k's next free place here ...)
+    if (gridCellOf_[i] != ~0u) gridUnits_[gridStart_[gridCellOf_[i]]++] = gridEntryOf_[i];
+  for (size_t k = cells; k > 0; --k) gridStart_[k] = gridStart_[k - 1];  // (... and its start again)
+  gridStart_[0] = 0;
+  for (size_t i = gridUnits_.size(); i-- > 0;)  // each entry's run of one army (UnitGridEntry::runEnd)
+    gridUnits_[i].runEnd = i + 1 < gridUnits_.size() && gridUnits_[i + 1].army == gridUnits_[i].army
+                               ? gridUnits_[i + 1].runEnd
+                               : static_cast<uint32_t>(i + 1);
   gridDirty_ = false;
   static const bool check = getenv("MOHO64_UNITGRID_CHECK") && strcmp(getenv("MOHO64_UNITGRID_CHECK"), "0");
-  if (check) {  // (the one loop's grid, made beside, cell by cell, entry by entry)
-    std::vector<std::vector<UnitGridEntry>> ref(grid_.size());
-    for (Unit* u : units_) {
-      if (u->destroyQueued) continue;
-      int cx = std::clamp(static_cast<int>(u->position.x) >> 4, 0, gridW_ - 1);
-      int cz = std::clamp(static_cast<int>(u->position.z) >> 4, 0, gridH_ - 1);
-      ref[static_cast<size_t>(cz) * gridW_ + cx].push_back(UnitGridEntry{u, u->army, 0});
-    }
-    for (auto& c : ref)
-      for (size_t i = c.size(); i-- > 0;)
-        c[i].runEnd = i + 1 < c.size() && c[i + 1].army == c[i].army ? c[i + 1].runEnd : static_cast<uint32_t>(i + 1);
-    for (size_t k = 0; k < grid_.size(); ++k) {
-      bool same = ref[k].size() == grid_[k].size();
-      for (size_t i = 0; same && i < ref[k].size(); ++i)
-        same = ref[k][i].u == grid_[k][i].u && ref[k][i].army == grid_[k][i].army &&
-               ref[k][i].runEnd == grid_[k][i].runEnd;
+  if (check) {  // (the plain loop's grid, made beside, cell by cell, unit by unit)
+    std::vector<std::vector<Unit*>> ref(cells);
+    for (Unit* u : units_)
+      if (!u->destroyQueued) ref[cellOf(u)].push_back(u);
+    for (size_t k = 0; k < cells; ++k) {
+      const size_t have = gridStart_[k + 1] - gridStart_[k];
+      bool same = ref[k].size() == have;
+      for (size_t i = 0; same && i < have; ++i) same = ref[k][i] == gridUnits_[gridStart_[k] + i].u;
       if (!same) {
         Logf(LogLevel::Error, "moho64 MOHO64_UNITGRID_CHECK: cell %zu differs from the one loop's at beat %u "
              "(%zu / %zu)",
-             k, tick_, grid_[k].size(), ref[k].size());
+             k, tick_, have, ref[k].size());
         fprintf(stderr, "moho64 MOHO64_UNITGRID_CHECK: cell %zu differs from the one loop's at beat %u\n", k, tick_);
         abort();
       }

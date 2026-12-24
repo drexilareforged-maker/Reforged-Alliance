@@ -12,6 +12,7 @@ namespace moho {
 
 class Sim;
 class Entity;
+class Unit;
 
 class EntityGrid {
  public:
@@ -40,6 +41,10 @@ class EntityGrid {
   // is first met, through a table of this thread's own): what a speculative task may ask while others read the grid
   // (core/speculate.h). Writes nothing of the grid or of an entity.
   void GatherBoxNoMarks(float x0, float z0, float x1, float z1, int mask, std::vector<Entity*>* out) const;
+  // Keeps of these units (each listed once) the ones GatherBox(x0, z0, x1, z1, 1) would find, in the order it would give
+  // them, from the units' own cells: for a few units in a wide box, whose thousands of cells are then not walked. Writes
+  // nothing of the grid or of a unit.
+  void KeepInGatherOrder(float x0, float z0, float x1, float z1, std::vector<Unit*>* units) const;
   bool ready() const { return w_ > 0; }
   // Parallel order (docs/parallel-mode.md 3.4): a cell's lists kept in creation order (by Entity::handle) instead of
   // the original's "the last registered at the head", so that what every query finds, and in what order, does not

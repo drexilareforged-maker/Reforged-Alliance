@@ -656,8 +656,9 @@ bool NoBlockingUnits(Sim& sim, Unit* u, float x0, float z0, float x1, float z1) 
   // 35 of army 1's engineers guarding 0x1001ce re-pick their anchors on the row z 289 every beat: the original refuses
   // the cells x 72..82 under the carrier and sends 0x100157 to (88,289), 0x100165 to (90,289) and the rest to the
   // column x 92; ours, looking only 8 around the cell, missed the carrier and kept the row.)
-  sim.ForUnitsInRect(x0 - 32, z0 - 32, x1 + 32, z1 + 32, [&](Unit* o) {
-    if (blocked || o == u || o->dead || o->destroyQueued || o->fractionComplete < 1.0f) return;
+  auto more = [&](const Sim::UnitGridEntry& e) { return !blocked && e.u != u; };
+  sim.ForUnitsInRectIf(x0 - 32, z0 - 32, x1 + 32, z1 + 32, [](const Army*) { return true; }, more, [&](Unit* o) {
+    if (o->dead || o->destroyQueued || o->fractionComplete < 1.0f) return;
     if (SeenLayer(o) == "Air") return;
     if (u->layer == "Sub" && SeenLayer(o) != "Sub") return;
     if (!o->transport || InCategory(sim, o, "PODSTAGINGPLATFORM")) {
@@ -718,10 +719,8 @@ bool LandGroundOk(Sim& sim, Unit* u, int cx, int cz, int S, int caps) {
   fp.minWaterDepth = b.fpMinWaterDepth;
   fp.maxWaterDepth = 0;
   fp.flags = b.fpFlags;
-  char key[96];
-  std::snprintf(key, sizeof key, "__air_land_%d_%d_%a_%a", S, caps, fp.maxSlope, fp.minWaterDepth);
-  fp.name = key;
-  int c = sim.navigation().CellCaps(fp, cx, cz);  // (Grid(fp)->Caps without making the grid)
+  // (this footprint is the test's own, no rules footprint: no path grid is ever made for it, so its cells are measured)
+  int c = sim.navigation().MobileCaps(fp, cx, cz);
   if (u->layer == "Water") c &= ~kSub;
   c = FitsCaps(static_cast<uint8_t>(c), (fp.flags & 1) != 0, sim.navigation().AnyStructureIn(cx, cz, cx + S, cz + S, kOccLand),
                sim.navigation().AnyStructureIn(cx, cz, cx + S, cz + S, kOccWater));

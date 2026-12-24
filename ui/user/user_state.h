@@ -175,6 +175,10 @@ class UserState {
     // Whether a beat runs on its own thread now (the host's; unset: never). What asks the
     // simulation every frame for something that can be a beat old answers from before it then.
     std::function<bool()> beatRunning;
+    // [supcom-fork] The copy the beats' thread took of the beat whose sync is being given (user/beat_copy.h), or nullptr:
+    // the simulation is idle and is read itself; and where the interface says what the next copies are to hold.
+    std::function<struct BeatCopy*()> beatCopy;
+    std::function<void(struct BeatWants&&)> beatWants;
     // How many beats' syncs are still to come before the one an order written now goes with (the host's
     // GameSession::SyncsOwed; unset: none).
     std::function<int()> syncsOwed;

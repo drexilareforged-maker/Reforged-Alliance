@@ -19,6 +19,7 @@
 #include "core/sim_heap.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <map>
@@ -119,6 +120,8 @@ class HPathTables {
   // stale cluster, a map or grid not made yet, a due unit grid), that step left undone. WorkAll takes a search's
   // result when its army's work units left cover the steps: the serial loop would have made the same steps from the
   // same state, as nothing in the loop changes a clean cluster, a unit or a grid. A stopped one goes on serially.
+  // A waiting search learns the work units it will have as soon as the army's searches before it have ended (often while
+  // it plays) and plays with those: cut by exactly them, its result is taken too.
   // The second plays: in the same stage, each army's first search that its work units left would cut, or its first
   // waiting search not played (predicted from its first plays, in WorkAll's order), is played again from its Begin
   // with exactly those units, and while such a play finishes within them the next waiting search is played with the
@@ -213,56 +216,62 @@ class HPathTables {
     void clear() {
       count_ = 0;
       if (++gen_ == 0) {  // (wrapped: every old stamp could match again)
-        std::fill(gens_.begin(), gens_.end(), 0u);
+        for (Slot& s : slots_) s.gen = 0;
         gen_ = 1;
       }
     }
-    int Find(uint32_t key) const {
-      if (gens_.empty()) return -1;
-      for (size_t i = Slot(key);; i = (i + 1) & mask_) {
-        if (gens_[i] != gen_) return -1;
-        if (keys_[i] == key) return vals_[i];
+    struct Slot {  // (together: a look at one is one cache line)
+      uint32_t key = 0, gen = 0;
+      int val = 0;
+      float g = 0;  // (Search: the node's g, below any once it is closed)
+    };
+    Slot* At(uint32_t key) {  // (null: not in it; good until the next Set)
+      if (slots_.empty()) return nullptr;
+      for (size_t i = Place(key);; i = (i + 1) & mask_) {
+        Slot& s = slots_[i];
+        if (s.gen != gen_) return nullptr;
+        if (s.key == key) return &s;
       }
     }
-    void Set(uint32_t key, int val) {
-      if ((count_ + 1) * 2 > gens_.size()) Grow();
-      for (size_t i = Slot(key);; i = (i + 1) & mask_) {
-        if (gens_[i] != gen_) {
-          gens_[i] = gen_;
-          keys_[i] = key;
-          vals_[i] = val;
+    int Find(uint32_t key) const {
+      const Slot* s = const_cast<CellIndex*>(this)->At(key);
+      return s ? s->val : -1;
+    }
+    void Set(uint32_t key, int val, float g = 0) {
+      if ((count_ + 1) * 2 > slots_.size()) Grow();
+      for (size_t i = Place(key);; i = (i + 1) & mask_) {
+        Slot& s = slots_[i];
+        if (s.gen != gen_) {
+          s = {key, gen_, val, g};
           ++count_;
           return;
         }
-        if (keys_[i] == key) {
-          vals_[i] = val;
+        if (s.key == key) {
+          s.val = val;
+          s.g = g;
           return;
         }
       }
     }
 
    private:
-    size_t Slot(uint32_t key) const { return (key * 0x9E3779B1u) >> shift_ & mask_; }
+    size_t Place(uint32_t key) const { return (key * 0x9E3779B1u) >> shift_ & mask_; }
     void Grow() {
       simheap::Scope where(out_ ? false : simheap::tl_on);  // (a scratch table's buffers are not the block's)
-      std::vector<uint32_t> oldKeys = std::move(keys_), oldGens = std::move(gens_);
-      std::vector<int> oldVals = std::move(vals_);
-      const size_t n = oldGens.empty() ? 1024 : oldGens.size() * 2;
+      std::vector<Slot> old = std::move(slots_);
+      const size_t n = old.empty() ? 1024 : old.size() * 2;
       int bits = 0;
       while ((size_t{1} << bits) < n) ++bits;
       shift_ = 32 - bits;
       mask_ = n - 1;
-      keys_.assign(n, 0);
-      vals_.assign(n, 0);
-      gens_.assign(n, 0);
+      slots_.assign(n, Slot{});
       const uint32_t g = gen_;
       gen_ = 1;
       count_ = 0;
-      for (size_t i = 0; i < oldGens.size(); ++i)
-        if (oldGens[i] == g) Set(oldKeys[i], oldVals[i]);
+      for (const Slot& s : old)
+        if (s.gen == g) Set(s.key, s.val, s.g);
     }
-    std::vector<uint32_t> keys_, gens_;
-    std::vector<int> vals_;
+    std::vector<Slot> slots_;
     uint32_t gen_ = 1;
     size_t count_ = 0, mask_ = 0;
     int shift_ = 32;
@@ -326,13 +335,14 @@ class HPathTables {
   void Build2Into(const ClusterMap& m, int cx, int cz, Cluster& C, const std::vector<OwnCluster>* own) const;
   const Cluster& ClusterAt(const ClusterMap& m, int L, size_t i) const;  // (a play's own data first)
   void Begin(Search& s, PathTraveler* t);
-  int WorkOnce(Search& s, int* budget);  // 0 exhausted, 1 goal, 2 suspended, 3 capped
+  int WorkOnce(Search& s, int* budget);  // 0 exhausted, 1 goal, 2 suspended, 3 capped (6: AheadTurn)
   void Finish(Search& s, bool accepted);
   int Collect(Search& s, const PathCell& c, std::vector<std::pair<PathCell, float>>* out, int* budget);
   bool AddNeighbours(Search& s, const PathCell& c, int L, std::vector<std::pair<PathCell, float>>* out, int* budget);
   bool ShouldSearchRect(const PathTraveler& t, const int* r) const;
   bool CanTraverse(const Search& s, const PathCell& n) const;
   bool EdgeAllowed(const PathTraveler& t, const PathCell& n) const;
+  bool EdgeBounds(const PathTraveler& t, int* in) const;
   float Heuristic(const PathTraveler& t, const PathCell& c) const;
   bool IsGoal(const PathTraveler& t, const PathCell& c) const;
   void ClusterRect(int x, int z, int L, int* r) const;
@@ -355,11 +365,19 @@ class HPathTables {
     int own = -1;      // its data built by the play (an index into the play's OwnCluster list), or -1: made ahead
     bool sub = false;  // an 8-cluster built first for a 32-cluster (its Make is the 32-cluster's)
   };
+  // (MOHO64_PAR_PATH) the work units a waiting search played ahead will have, when they become known while it plays
+  // (WorkOnce reads them; start: the units it plays with)
+  struct AheadTurn {
+    const std::atomic<int>* units;
+    int start;
+  };
+  static thread_local AheadTurn* tl_aheadTurn;
   static thread_local std::vector<StaleMade>* tl_staleMade;
   static thread_local std::vector<OwnCluster>* tl_ownClusters;
   bool DryStale(ClusterMap& m, int L, int cx, int cz, size_t i);
   void PlayAhead(Search& s, const Search* from, PathTraveler* t, int start, int* steps, int* r, int* why = nullptr,
-                 std::vector<StaleMade>* made = nullptr, std::vector<OwnCluster>* own = nullptr);
+                 std::vector<StaleMade>* made = nullptr, std::vector<OwnCluster>* own = nullptr,
+                 AheadTurn* turn = nullptr);
   bool SameSearch(const Search& a, const Search& b, std::string* why) const;
 };
 

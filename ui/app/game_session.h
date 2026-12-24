@@ -22,6 +22,7 @@
 #include "draw/draw.h"
 #include "maui/world_source.h"
 #include "script/lua.hpp"
+#include "user/beat_copy.h"
 
 namespace moho {
 class CommandStream;
@@ -588,6 +589,10 @@ class GameSession {
   // finished (FinishBeat: also after a script waited for it, WaitForWorker), and the syncs taken but not given. An
   // order written now goes with the beat after them (the interface's copy of the queues: ui::NoteIssued).
   int SyncsOwed() const;
+  // [supcom-fork] For the interface's state (UserState::Config): the copy of the beat whose sync is being given (nullptr: the
+  // simulation is idle and is read itself), and what the copies to come are to hold (user/beat_copy.h).
+  BeatCopy* BeatCopyNow() const { return beatCopyNow_; }
+  void SetBeatWants(BeatWants&& wants);
   // [net1] (ui::Config::orderEchoLead) -1: the interface's copy of the queues as the original keeps it (a Vanilla game,
   // a replay); else the beats an order written now takes more than a local game's to reach the simulation: the
   // network game's input delay + 1 (a batch for the next beat may be sent already), 0 in a local Reforged game.
@@ -684,6 +689,20 @@ class GameSession {
   double lastFrameSeconds_ = 0;  // the last frame's real time (Advance's `seconds`)
   void StartBeatOnThread();
   void FinishBeat();
+  // [supcom-fork] (step 9, 2026-12-24) Beats one after another on their thread, in a local game or a replay: RunBeats.
+  struct FinishedBeat;
+  struct BeatRun;
+  std::unique_ptr<BeatRun> run_;
+  BeatCopy* beatCopyNow_ = nullptr;
+  bool BeatsRunOn() const;       // (this game's beats go that way)
+  bool MayGrantBeats() const;    // (and more than the one running may be begun ahead)
+  void GrantBeats();
+  void RunBeats(bool applied);               // (the job on the beats' thread)
+  void RunOneBeat(FinishedBeat* finished, std::chrono::steady_clock::time_point ordersAt);
+  bool FinishBeats();            // the finished ones' news given here; true when there were any
+  void FinishRunBeat(FinishedBeat* finished);
+  void StartRun(bool begun);
+  static uint32_t SavePointEvery();
   void DeliverBeatSync();
   // The game's replay file being written (LastGame), and a replay being played back: its bytes
   // and the stream over them. `profile_`: the player's profile name at the launch.
@@ -819,7 +838,7 @@ class GameSession {
   std::vector<SyncRec> syncLog_;
   size_t syncLogBytes_ = 0;
   std::vector<std::string> setupSyncSaved_;
-  void KeepSync(const std::string& sync);
+  void KeepSync(const std::string& sync, uint32_t tick);
   std::unique_ptr<Sim> heldSim_;  // (the ending session's simulation, kept for the restore)
   int restoreFrom_ = -1;          // (Relaunch: the save point the next session begins from)
   bool adopt_ = false;            // (the loading session is the restored simulation)

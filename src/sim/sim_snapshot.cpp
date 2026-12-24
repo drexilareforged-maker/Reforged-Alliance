@@ -20,11 +20,11 @@
 #include <cctype>
 #include <cstdlib>
 #include <unordered_map>
-#include <unordered_set>  // [engine]
 #include <vector>
 
 #include "core/fpenv.h"
 #include "core/log.h"
+#include "core/workers.h"
 #include "sim/blueprints.h"
 #include "sim/build.h"  // [engine] (batch 2: the rebuild exception's parts)
 #include "sim/collision.h"
@@ -72,6 +72,15 @@ struct ObstructEntry {
   std::string assoc;
   bool reclaimable = false;  // [wreck2] (2026-12-13, PR-42) its blueprint RECLAIMABLE: the cursor does not refuse it
 };
+// The list in blocks of 32 places: an Update copies the block list and the blocks it changes. A place whose prop went
+// is free (its bit in `used` clear) until another takes it. The test asks whether any prop refuses the site, so the
+// order of the places changes no answer.
+constexpr uint32_t kObstructBlock = 32;
+struct ObstructBlock {
+  uint32_t used = 0;
+  std::array<ObstructEntry, kObstructBlock> at;
+};
+using ObstructTable = std::vector<std::shared_ptr<const ObstructBlock>>;
 
 struct ReclaimEntry {
   uint32_t id = 0, seq = 0, name = 0;  // entity id, the props' order, the blueprint (ReclaimSnapshot::names)
@@ -152,7 +161,7 @@ class PlacementSnapshot {
   int gridW = 0, gridH = 0;              // the sim's unit grid (ForUnitsInRect)
   std::shared_ptr<const std::vector<PlacedUnit>> units;  // by cell
   std::shared_ptr<const std::vector<uint32_t>> cellStart;  // gridW * gridH + 1
-  std::shared_ptr<const std::vector<ObstructEntry>> obstructs;  // [engine] (null: a Vanilla game, or none yet)
+  std::shared_ptr<const ObstructTable> obstructs;  // [engine] (null: a Vanilla game, or none yet)
 };
 
 class ReclaimSnapshot {
@@ -230,16 +239,18 @@ struct SnapPlaceWorld {
     if (!s.obstructs) return false;
     const Vec3 mn{static_cast<float>(x0), -100000.0f, static_cast<float>(z0)};
     const Vec3 mx{static_cast<float>(x1), 100000.0f, static_cast<float>(z1)};
-    for (const ObstructEntry& e : *s.obstructs) {
-      if (e.mn.x > mx.x || e.mx.x < mn.x || e.mn.z > mx.z || e.mx.z < mn.z) continue;
-      if (!ShapeOverlapsAABox(e.ws, mn, mx)) continue;
-      if (OnSiteCentre(e.px, e.pz, cx, cz) && RebuildsOnWreck(rebuild, e.assoc)) continue;
+    auto refuses = [&](const ObstructEntry& e) {
+      if (e.mn.x > mx.x || e.mx.x < mn.x || e.mn.z > mx.z || e.mx.z < mn.z) return false;
+      if (!ShapeOverlapsAABox(e.ws, mn, mx)) return false;
+      if (OnSiteCentre(e.px, e.pz, cx, cz) && RebuildsOnWreck(rebuild, e.assoc)) return false;
       // [wreck2] (2026-12-12/13, PR-42) the cursor's answer leads to an order: a reclaimable prop (a wreck, a tree
       // group, a small rock) does not refuse the site (the build task reclaims it first, as the sim's own
       // ObstructingPropIn with reclaimFree)
-      if (e.reclaimable) continue;
-      return true;
-    }
+      return !e.reclaimable;
+    };
+    for (const auto& b : *s.obstructs)
+      for (uint32_t i = 0; i < kObstructBlock; ++i)
+        if ((b->used >> i & 1) && refuses(b->at[i])) return true;
     return false;
   }
   bool LiveStructureSkirtOverlaps(const placement::Rect& R) const {  // sim/build.cpp LiveSkirtScan, relation 3
@@ -295,11 +306,11 @@ struct SyncSnapshots::Builder {
   std::vector<CellOps> ops;   // per cell (kept: their buffers are reused)
   std::vector<uint8_t> opsMark;  // the cell is in `touched`
   std::vector<int> touched;      // the cells with ops this Update
-  // [engine] the props of OBSTRUCTSBUILDING (a Reforged game only): the list made anew only when one of them, or a
-  // prop of that category, was noted (made, moved, destroy-queued); shared by the snapshots in between
-  std::shared_ptr<const std::vector<ObstructEntry>> obstructs;
-  std::unordered_set<uint32_t> obstructHandles;
-  std::unordered_map<uint32_t, std::string> obstructAssoc;  // (batch 2) the AssociatedBP read of each listed prop
+  // [engine] the props of OBSTRUCTSBUILDING (a Reforged game only), each in its place of the table, by its handle; the
+  // places of the ones noted (made, moved, destroy-queued) are written anew, the other blocks shared
+  std::shared_ptr<const ObstructTable> obstructs;
+  std::unordered_map<uint32_t, uint32_t> obstructAt;
+  std::vector<uint32_t> obstructFree;  // the free places
   bool obstructWalked = false;
   CellOps& OpsAt(int c) {
     if (!opsMark[static_cast<size_t>(c)]) opsMark[static_cast<size_t>(c)] = 1, touched.push_back(c);
@@ -317,40 +328,98 @@ struct SyncSnapshots::Builder {
 
 // [engine] (2026-12-12, builder engine; F-sim-320) The obstructing props for the cursor's placement test, a Reforged game
 // only (a Vanilla game's snapshot has none: its test never asks). Sim::snapPropsTouched names every prop made, moved,
-// warped or destroy-queued since the last Update; the list is made anew when one of them is in it or is of the
-// category, else the last one is shared.
+// turned, warped, reshaped or destroy-queued since the last Update: only their entries are made anew. (2026-12-24: the
+// whole list was, whenever one of them was in it: 0.7 ms a beat in a ten-AI game, where trees fall and wrecks come and
+// go every beat.) MOHO64_SNAPSHOT_CHECK=1 compares every prop's entry with the prop.
 void SyncSnapshots::Builder::Obstructs(Sim& sim, PlacementSnapshot& out) {
   if (!sim.ReforgedRules()) return;
-  bool dirty = !obstructWalked;
-  for (size_t i = 0; i < sim.snapPropsTouched.size() && !dirty; ++i) {
-    const uint32_t h = sim.snapPropsTouched[i];
-    if (obstructHandles.count(h)) dirty = true;
-    else if (Entity* e = sim.FindEntity(h))
-      if (e->kind == Entity::Kind::Prop && BpInCategory(sim, e->blueprint, "OBSTRUCTSBUILDING")) dirty = true;
-  }
-  if (dirty) {
-    obstructWalked = true;
-    auto list = std::make_shared<std::vector<ObstructEntry>>();
-    obstructHandles.clear();
-    // (batch 2, E12) each prop's AssociatedBP read from its Lua table once, when it first enters the list (the wreck
-    // scripts write it in the beat that makes the wreck, before this sync point)
-    std::unordered_map<uint32_t, std::string> assocNow;
-    for (Prop* p : sim.props) {
-      if (!p->blueprint || !BpInCategory(sim, p->blueprint, "OBSTRUCTSBUILDING")) continue;
-      obstructHandles.insert(p->handle);  // (a destroy-queued one too: it is still there until the drain)
-      ObstructEntry e;
-      if (p->destroyQueued || !GetWorldShape(p, &e.ws)) continue;
-      ShapeBounds(e.ws, &e.mn, &e.mx);
-      e.px = p->position.x;
-      e.pz = p->position.z;
-      auto seen = obstructAssoc.find(p->handle);
-      e.assoc = seen != obstructAssoc.end() ? seen->second : WreckAssociatedBp(sim, p);
-      e.reclaimable = BpInCategory(sim, p->blueprint, "RECLAIMABLE");  // [wreck2] (PR-42)
-      assocNow.emplace(p->handle, e.assoc);
-      list->push_back(std::move(e));
+  std::shared_ptr<ObstructTable> table;  // (this Update's own copy, from the first change on)
+  std::unordered_map<uint32_t, ObstructBlock*> made;  // the blocks copied this Update, by index
+  auto place = [&](uint32_t at) -> ObstructBlock& {
+    if (!table) table = obstructs ? std::make_shared<ObstructTable>(*obstructs) : std::make_shared<ObstructTable>();
+    const uint32_t bi = at / kObstructBlock;
+    ObstructBlock*& b = made[bi];
+    if (!b) {
+      if (bi == table->size()) table->push_back(nullptr);
+      auto n = (*table)[bi] ? std::make_shared<ObstructBlock>(*(*table)[bi]) : std::make_shared<ObstructBlock>();
+      b = n.get();
+      (*table)[bi] = std::move(n);
     }
-    obstructAssoc = std::move(assocNow);
-    obstructs = std::move(list);
+    return *b;
+  };
+  auto entryOf = [&](const Prop* p, ObstructEntry* e) {  // (all but the AssociatedBP; false: it obstructs nothing)
+    if (p->destroyQueued || !GetWorldShape(p, &e->ws)) return false;
+    ShapeBounds(e->ws, &e->mn, &e->mx);
+    e->px = p->position.x;
+    e->pz = p->position.z;
+    return true;
+  };
+  auto note = [&](uint32_t handle, Prop* p) {  // (p null: gone)
+    auto it = obstructAt.find(handle);
+    if (it == obstructAt.end() && !(p && BpInCategory(sim, p->blueprint, "OBSTRUCTSBUILDING"))) return;
+    ObstructEntry e;
+    if (!p || !entryOf(p, &e)) {
+      if (it == obstructAt.end()) return;
+      const uint32_t i = it->second % kObstructBlock;
+      ObstructBlock& b = place(it->second);
+      b.used &= ~(1u << i);
+      b.at[i] = ObstructEntry{};
+      obstructFree.push_back(it->second);
+      obstructAt.erase(it);
+      return;
+    }
+    uint32_t at;
+    if (it != obstructAt.end()) {
+      at = it->second;
+      const ObstructEntry& was = (*(table ? table : obstructs))[at / kObstructBlock]->at[at % kObstructBlock];
+      e.assoc = was.assoc;
+      e.reclaimable = was.reclaimable;
+    } else {
+      // (batch 2, E12) each prop's AssociatedBP read from its Lua table once, when it enters the list (the wreck
+      // scripts write it in the beat that makes the wreck, before this sync point)
+      e.assoc = WreckAssociatedBp(sim, p);
+      e.reclaimable = BpInCategory(sim, p->blueprint, "RECLAIMABLE");  // [wreck2] (PR-42)
+      if (obstructFree.empty()) {
+        at = static_cast<uint32_t>(obstructAt.size());  // (no free place: they fill the first ones)
+      } else {
+        at = obstructFree.back();
+        obstructFree.pop_back();
+      }
+      obstructAt.emplace(handle, at);
+    }
+    ObstructBlock& b = place(at);
+    b.used |= 1u << (at % kObstructBlock);
+    b.at[at % kObstructBlock] = std::move(e);
+  };
+  if (!obstructWalked) {
+    obstructWalked = true;
+    for (Prop* p : sim.props) note(p->handle, p);
+  } else {
+    for (uint32_t h : sim.snapPropsTouched) {
+      Entity* e = sim.FindEntity(h);
+      note(h, e && e->kind == Entity::Kind::Prop ? static_cast<Prop*>(e) : nullptr);
+    }
+  }
+  if (table) obstructs = std::move(table);
+  static const bool check = getenv("MOHO64_SNAPSHOT_CHECK") != nullptr;
+  if (check) {
+    size_t n = 0;
+    for (const Prop* p : sim.props) {
+      ObstructEntry e;
+      if (!BpInCategory(sim, p->blueprint, "OBSTRUCTSBUILDING") || !entryOf(p, &e)) continue;
+      ++n;
+      auto it = obstructAt.find(p->handle);
+      const ObstructBlock* b = it != obstructAt.end() ? (*obstructs)[it->second / kObstructBlock].get() : nullptr;
+      const ObstructEntry* was = b && (b->used >> (it->second % kObstructBlock) & 1) ? &b->at[it->second % kObstructBlock] : nullptr;
+      if (!(was && was->px == e.px && was->pz == e.pz && was->ws.type == e.ws.type &&
+            std::memcmp(&was->mn, &e.mn, sizeof e.mn) == 0 && std::memcmp(&was->mx, &e.mx, sizeof e.mx) == 0) && missed++ < 20)
+        Logf(LogLevel::Info, "snapshots: tick %u: obstructing prop %#x (%s) changed unnoted", sim.tick(), p->id,
+             p->blueprint->id.c_str());
+    }
+    if (n != obstructAt.size() && missed++ < 20)
+      Logf(LogLevel::Info, "snapshots: tick %u: %zu obstructing props listed, %zu in the simulation", sim.tick(), obstructAt.size(), n);
+    if (sim.tick() % 1000 == 0)
+      Logf(LogLevel::Info, "snapshots: tick %u: %zu obstructing props, %zu changes not noted", sim.tick(), n, missed);
   }
   out.obstructs = obstructs;
 }
@@ -481,16 +550,22 @@ void SyncSnapshots::Builder::Units(Sim& sim, PlacementSnapshot& out, Costs& cost
   found.reserve(structs.size());
   lua_State* L = sim.L();
   ViewReadScope view;
-  size_t keep = 0;
-  for (size_t ui = 0; ui < structs.size(); ++ui) {
+  // Each one's entry, in its own slot; its cell, or why it has none. (2026-12-24: on the worker pool when they are
+  // many. A unit whose blueprint data is not read yet needs the Lua state: those are read after, on this thread.)
+  constexpr uint32_t kGone = ~0u, kNone = ~1u, kLater = ~2u;
+  constexpr size_t kParStructsMin = 512;
+  const size_t n = structs.size();
+  std::vector<PlacedUnit> entry(n);
+  std::vector<uint32_t> cell(n, kGone);
+  auto read = [&](size_t ui, bool inTask) -> uint32_t {
     Entity* ent = sim.FindEntity(structs[ui]);
-    if (!ent || ent->kind != Entity::Kind::Unit) continue;  // (gone: dropped from the list)
-    structs[keep++] = structs[ui];
-    if (ui + 8 < structs.size())  // (speed only: the units lie apart in memory; their lines asked for ahead)
+    if (!ent || ent->kind != Entity::Kind::Unit) return kGone;  // (dropped from the list)
+    if (ui + 8 < n)  // (speed only: the units lie apart in memory; their lines asked for ahead)
       if (const Entity* q = sim.FindEntity(structs[ui + 8])) __builtin_prefetch(&q->position);
     Unit* u = static_cast<Unit*>(ent);
-    if (u->destroyQueued || !u->blueprint) continue;
-    PlacedUnit e;
+    if (u->destroyQueued || !u->blueprint) return kNone;
+    if (inTask && !u->bpData) return kLater;
+    PlacedUnit& e = entry[ui];
     e.px = u->position.x;
     e.pz = u->position.z;
     const int cx = std::clamp(static_cast<int>(u->position.x) >> 4, 0, gw - 1);
@@ -503,7 +578,20 @@ void SyncSnapshots::Builder::Units(Sim& sim, PlacementSnapshot& out, Costs& cost
     WorldShape s;
     e.hasShape = GetWorldShape(u, &s);
     if (e.hasShape) ShapeBounds(s, &e.mn, &e.mx);
-    found.emplace_back(static_cast<uint32_t>(cz) * gw + cx, e);
+    return static_cast<uint32_t>(cz) * gw + cx;
+  };
+  if (n >= kParStructsMin || sim.workers().Check().mode != ParCheck::kOff)
+    sim.workers().ParallelFor("snapshots: structures", n, 128, [&](size_t b, size_t e, int) {
+      for (size_t i = b; i < e; ++i) cell[i] = read(i, true);
+    });
+  else
+    for (size_t i = 0; i < n; ++i) cell[i] = read(i, false);
+  size_t keep = 0;
+  for (size_t i = 0; i < n; ++i) {
+    if (cell[i] == kLater) cell[i] = read(i, false);
+    if (cell[i] == kGone) continue;
+    structs[keep++] = structs[i];
+    if (cell[i] != kNone) found.emplace_back(cell[i], entry[i]);
   }
   structs.resize(keep);
   static const bool check = getenv("MOHO64_SNAPSHOT_CHECK") != nullptr;

@@ -18,7 +18,6 @@
 #include <cstring>
 #include <map>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -54,41 +53,50 @@ struct SThreat {
   float f[kSlots] = {};
 };
 
-// InfluenceMapEntry (0x2c bytes; the value of the cell's map, keyed by the blip's entity id): one blip the army
-// has seen in this cell.
+struct ThreatBp;
+
+// InfluenceMapEntry (0x2c bytes): one blip the army has seen, in the cell that lists it. (The original also keeps the
+// blip's id, +0x00, and where it was put in, +0x08, which neither the update nor the queries read.)
 struct Entry {
-  uint32_t id = 0;     // +0x00 the blip's entity id
+  int cell = -1;       // the cell that lists it (-1: the map does not hold this blip)
   int army = -1;       // +0x04 the army in the id's army byte (IArmy*; -1: none)
-  Vec3 pos;            // +0x08 where it was put in (not read by the update or the queries)
   const BlueprintInfo* bp = nullptr;  // +0x14 the blip's blueprint (its source's)
+  const ThreatBp* tb = nullptr;       // ... and what the update reads of it (BpOf)
   int layer = 0;       // +0x18 the blip's layer bit, refreshed by each update while the blip exists
-  bool identified = false;  // +0x1c once the army had it on omni or in sight: its threat counts by kind
   float threat = 1;    // +0x20 its weight: 1 when seen, fading out after `counter` updates without a sighting
   float decay = 0;     // +0x24 per update: 0.02 (0xe4f8dc) for mobile units, 0 for structures
   int counter = 10;    // +0x28 updates left at full weight
+  bool identified = false;  // +0x1c once the army had it on omni or in sight: its threat counts by kind
 };
 
 // InfluenceGrid (0x8c bytes): one cell.
 struct Cell {
-  std::map<uint32_t, Entry> entries;  // +0x04
-  std::vector<SThreat> perArmy;       // +0x10: the threat each army's blips in the cell pose (made by the update)
-  SThreat assigned;                   // +0x1c: what the scripts assigned (AssignThreatAtPosition)
-  SThreat assignedDecay;              // +0x54: per update
+  std::vector<uint32_t> ids;     // +0x04: the blips in it, ascending (the original: a map of its entries by id)
+  std::vector<SThreat> perArmy;  // +0x10: the threat each army's blips in the cell pose (made by the update)
+  SThreat assigned;              // +0x1c: what the scripts assigned (AssignThreatAtPosition)
+  SThreat assignedDecay;         // +0x54: per update
 };
 
 // CInfluenceMap (0x30 bytes).
 struct InfluenceMap {
   int army = -1;                  // +0x00 (0-based index)
   int W = 0, H = 0, cs = 32;      // +0x08, +0x0c, +0x10
-  // +0x14: blip id -> cell index (the original's is a map; ours is only looked up, inserted and erased, never
-  // walked, so a hash gives the same answers), and the entry it made there (a std::map node stays where it is
-  // until erased, and every erase of an entry erases its id here too: UpdateBlipPosition skips the cell's lookup)
-  struct Where {
-    int cell = 0;
-    Entry* entry = nullptr;
-  };
-  std::unordered_map<uint32_t, Where> cellOf;
+  // +0x14: the original maps a blip's id to its cell, and the cell holds the entry. Here the entries lie by id, a list per
+  // id family and army (the id's top 12 bits) by the serial below them (an id pool gives the lowest free one, so the
+  // lists are short): the recon tick, which refreshes every blip in about id order, walks them in memory order.
+  std::vector<std::vector<Entry>> byId;
   std::vector<Cell> cells;        // +0x20: cz * W + cx
+  Entry* Find(uint32_t id) {      // (null: not in the map)
+    const uint32_t k = id >> 20, s = id & 0xFFFFFu;
+    if (k >= byId.size() || s >= byId[k].size() || byId[k][s].cell < 0) return nullptr;
+    return &byId[k][s];
+  }
+  Entry& Make(uint32_t id) {
+    const uint32_t k = id >> 20, s = id & 0xFFFFFu;
+    if (k >= byId.size()) byId.resize(k + 1);
+    if (s >= byId[k].size()) byId[k].resize(s + 1);
+    return byId[k][s];
+  }
 };
 
 // What the update reads of a blueprint: RUnitBlueprint Defense (+0x420) AirThreatLevel +0x42c, SurfaceThreatLevel
@@ -253,46 +261,45 @@ void DecayInfluence(Cell& c) {
 
 // CInfluenceMap::RemoveEntry 0x715eb0
 void RemoveEntry(InfluenceMap& m, uint32_t id) {
-  auto it = m.cellOf.find(id);
-  if (it == m.cellOf.end()) return;
-  Cell& c = m.cells[static_cast<size_t>(it->second.cell)];
-  auto e = c.entries.find(id);
-  if (e != c.entries.end()) c.entries.erase(e);
-  m.cellOf.erase(it);
+  Entry* e = m.Find(id);
+  if (!e) return;
+  std::vector<uint32_t>& ids = m.cells[static_cast<size_t>(e->cell)].ids;
+  ids.erase(std::lower_bound(ids.begin(), ids.end(), id));
+  e->cell = -1;
 }
 
 // CInfluenceMap::InsertEntry 0x715d10 (id, &pos, bp): the entry is made or overwritten in the cell of pos.
+// (An id the map holds is in that cell already: the recon tick inserts a blip right after UpdateBlipPosition put it
+// there, or finds it gone.)
 void InsertEntry(Sim& sim, InfluenceMap& m, uint32_t id, Vec3 pos, const BlueprintInfo* bp) {
   if (m.cells.empty()) return;
   const int cell = VectorToCoords(m, pos.x, pos.z);
   // the army: the id's army byte (id >> 20 & 0xff; 0xff or past the armies: none)
   const uint32_t ai = (id >> 20) & 0xffu;
   const int army = ai != 0xffu && ai < sim.armies().size() ? static_cast<int>(ai) : -1;
-  const float decay = BpOf(sim, bp).mobile ? 0.02f : 0.0f;  // 0xe4f8dc
-  Entry& e = m.cells[static_cast<size_t>(cell)].entries[id];
-  e.id = id;
+  const ThreatBp& tb = BpOf(sim, bp);
+  Entry& e = m.Make(id);
+  if (e.cell != cell) {
+    if (e.cell >= 0) RemoveEntry(m, id);
+    std::vector<uint32_t>& ids = m.cells[static_cast<size_t>(cell)].ids;
+    ids.insert(std::lower_bound(ids.begin(), ids.end(), id), id);
+  }
+  e = Entry{};
+  e.cell = cell;
   e.army = army;
-  e.pos = pos;
   e.bp = bp;
-  e.layer = 0;
-  e.identified = false;
-  e.threat = 1.0f;  // 0xdfec20
-  e.decay = decay;
-  e.counter = 10;
-  m.cellOf[id] = InfluenceMap::Where{cell, &e};
+  e.tb = &tb;
+  e.decay = tb.mobile ? 0.02f : 0.0f;  // 0xe4f8dc
 }
 
 // CInfluenceMap::UpdateBlipPosition 0x715f30: a blip the map holds is seen again: full weight for another 10
 // updates, or moved to its new cell (RemoveEntry + InsertEntry, which also forgets that it was identified).
 void UpdateBlipPosition(Sim& sim, InfluenceMap& m, uint32_t id, Vec3 pos, const BlueprintInfo* bp) {
-  auto it = m.cellOf.find(id);
-  if (it == m.cellOf.end()) return;
-  const int cell = it->second.cell;
-  if (cell == VectorToCoords(m, pos.x, pos.z)) {
-    Entry& e = *it->second.entry;  // (the cell's entry for the id: its map's find would give this node)
-    e.threat = 1.0f;
-    e.counter = 10;
-    e.pos = pos;
+  Entry* e = m.Find(id);
+  if (!e) return;
+  if (e->cell == VectorToCoords(m, pos.x, pos.z)) {
+    e->threat = 1.0f;
+    e->counter = 10;
     return;
   }
   RemoveEntry(m, id);
@@ -330,8 +337,10 @@ void Update(Sim& sim, InfluenceMap& m) {
   for (Cell& c : m.cells) {
     DecayInfluence(c);
     for (SThreat& t : c.perArmy) t = SThreat{};
-    for (auto it = c.entries.begin(); it != c.entries.end();) {
-      Entry& e = it->second;
+    size_t kept = 0;  // (the cell's list without the blips that go: written back in place)
+    for (size_t i = 0; i < c.ids.size(); ++i) {
+      const uint32_t id = c.ids[i];
+      Entry& e = *m.Find(id);
       e.counter = std::max(e.counter - 1, 0);
       if (e.counter == 0) {  // fade toward 0 by decay, not past it
         const float v = e.threat, d = e.decay;
@@ -341,26 +350,22 @@ void Update(Sim& sim, InfluenceMap& m) {
         e.threat = mm;
       }
       if (!(e.threat > 0.0f)) {  // faded out (or a known fake): out of the map
-        auto ci = m.cellOf.find(e.id);
-        if (ci != m.cellOf.end()) m.cellOf.erase(ci);
-        it = c.entries.erase(it);
+        e.cell = -1;
         continue;
       }
+      c.ids[kept++] = id;
       // IArmy::GetAllianceWith 0x579430 (our army's view): allies' blips are kept but do not count
       const Army* src = e.army >= 0 ? armies[static_cast<size_t>(e.army)].get() : nullptr;
-      if (!src || combat::Relation(us, src) == 2) {
-        ++it;
-        continue;
-      }
+      if (!src || combat::Relation(us, src) == 2) continue;
       // the blip entity (EntityDB sim+0x984 by id): its layer, and what we know of it (blip+0x4c4[us].flags)
-      if (Entity* ent = sim.FindEntityById(e.id); ent && ent->kind == Entity::Kind::Blip) {
+      if (Entity* ent = sim.FindEntityById(id); ent && ent->kind == Entity::Kind::Blip) {
         const ReconBlip* b = static_cast<const ReconBlip*>(ent);
         if (b->source) e.layer = combat::LayerBit(b->source->layer);  // (the blip's layer = its source's)
         const uint8_t f = BlipFlags(b, m.army);
         if (f & 0x20) e.threat = 0.0f;               // KnownFake: counts nothing, goes at the next update
         else if (f & (0x04 | 0x10)) e.identified = true;  // Omni or LOSEver
       }
-      const ThreatBp& bp = BpOf(sim, e.bp);
+      const ThreatBp& bp = *e.tb;
       const float t = e.threat;
       const float eco = bp.economy * t, sub = bp.sub * t, surf = bp.surface * t, air = bp.air * t;
       const float total = ((eco + sub) + surf) + air;
@@ -387,8 +392,8 @@ void Update(Sim& sim, InfluenceMap& m) {
       } else {
         s.f[kUnknown] += total;
       }
-      ++it;
     }
+    c.ids.resize(kept);
   }
 }
 
@@ -908,7 +913,7 @@ void ThreatMapBeat(Sim& sim) {
     size_t entries = 0;
     float overall = 0;
     for (const Cell& c : m.cells) {
-      entries += c.entries.size();
+      entries += c.ids.size();
       overall += GetThreat(c, -1, 0);
     }
     Logf(LogLevel::Info, "threat %u army %d update: %zu entries, Overall %g", sim.tick(), m.army + 1, entries,
@@ -916,7 +921,7 @@ void ThreatMapBeat(Sim& sim) {
     if (DebugThreat() >= 2)  // =2: every cell with blips, per army: its non-zero classes
       for (size_t i = 0; i < m.cells.size(); ++i) {
         const Cell& c = m.cells[i];
-        if (c.entries.empty()) continue;
+        if (c.ids.empty()) continue;
         for (size_t k = 0; k < c.perArmy.size(); ++k) {
           const SThreat& t = c.perArmy[k];
           std::string s;
@@ -926,7 +931,7 @@ void ThreatMapBeat(Sim& sim) {
             if (t.f[j] != 0) s += std::string(" ") + names[j] + "=" + std::to_string(t.f[j]);
           if (!s.empty())
             Logf(LogLevel::Info, "threat   cell (%d, %d) %zu blips, army %zu:%s", static_cast<int>(i) % m.W,
-                 static_cast<int>(i) / m.W, c.entries.size(), k + 1, s.c_str());
+                 static_cast<int>(i) / m.W, c.ids.size(), k + 1, s.c_str());
         }
       }
   }

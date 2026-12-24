@@ -67,6 +67,11 @@ inline void CpuRelax() {
 #endif
 }
 
+// (measured 2026-12-24 on 8 cores / 16 threads)
+constexpr int kFan = 2;            // workers called by the calling thread, and by each worker that finds work left
+constexpr double kWatchUs = 30.0;  // how long a watching worker looks out for the beat's next stage
+constexpr double kWorthUs = 10.0;  // the work a woken worker must be worth
+
 double Ms() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 }  // namespace
 
@@ -182,7 +187,10 @@ std::string ParallelStats::Summary(double tickMs) const {
 
 // (core/placement.h: in MOHO64_PLACE=all the pool takes at most the big-cache processors' count, and each worker pins
 // itself there; the results do not depend on the pool's size, docs/multicore.md 1)
-WorkerPool::WorkerPool(int threads, ParCheck check) : threads_(std::max(1, place::PoolThreads(threads))), check_(check) {
+WorkerPool::WorkerPool(int threads, ParCheck check)
+    : threads_(std::max(1, place::PoolThreads(threads))),
+      watchers_(std::min(threads_ / 5, 3)),  // (few, and none on 4 threads: a watching thread takes a core's share)
+      check_(check) {
   stats_.resize(static_cast<size_t>(threads_));
   if (check_.mode != ParCheck::kOff) return;  // (the order check runs every task on the calling thread)
   seats_.reset(new Seat[static_cast<size_t>(threads_)]);
@@ -196,39 +204,85 @@ WorkerPool::~WorkerPool() {
   // that does not exist (a crash at exit with MOHO64_THREADS=32 and shuffle / reverse). Every worker is joined
   // before the members it uses (seats_, mutex_, done_) go with the pool.
   quit_.store(true, std::memory_order_release);
-  for (size_t i = 1; i <= workers_.size(); ++i) {
-    { std::lock_guard<std::mutex> g(seats_[i].m); }  // (taken and let go: a worker between its test and its wait sees quit_)
-    seats_[i].cv.notify_one();
-  }
+  for (size_t i = 1; i <= workers_.size(); ++i) Wake(static_cast<int>(i));
   for (std::thread& t : workers_) t.join();
 }
 
-// A worker sleeps on its own seat until a job takes it: job_ word = (generation << 16) | helpers, and a job takes the
-// workers 1..helpers (the first ones, so the same few stay warm); the others are not woken. A helper of job g always
-// sees g: g + 1 is published only after every helper of g has finished (running_ == 0).
+// A worker sleeps on its own seat until it is called. The calling thread calls the first ones and each worker that
+// finds work left calls the next (WakeMore), so that no thread pays for all the wake-ups and a stage that is over
+// soon wakes few; the same few stay warm. After a job a worker looks out for the next one for a moment (kWatchUs: the
+// stages of one beat follow each other) before it sleeps: a bounded time, and nothing runs between two beats.
 void WorkerPool::WorkerMain(int index) {
   MOHO_THREAD_NAME(("worker " + std::to_string(index)).c_str());  // (the profiler build's timeline)
   place::PinWorkerThread();
   uint64_t seenGen = 0;
   Seat& seat = seats_[static_cast<size_t>(index)];
+  auto enter = [&] {  // (into the job now, when it is open and not one this worker has been in)
+    uint64_t w = jobWord_.load(std::memory_order_acquire);
+    while ((w & kOpen) && (w >> 16) != seenGen)
+      if (jobWord_.compare_exchange_weak(w, w + 1, std::memory_order_acq_rel, std::memory_order_acquire)) {
+        seenGen = w >> 16;
+        return true;
+      }
+    return false;
+  };
   for (;;) {
-    uint64_t w = 0;
     {
       std::unique_lock<std::mutex> g(seat.m);
-      seat.cv.wait(g, [&] {
-        w = jobWord_.load(std::memory_order_acquire);
-        return quit_.load(std::memory_order_acquire) || (w >> 16) != seenGen;
-      });
+      seat.asleep = true;
+      seat.cv.wait(g, [&] { return seat.called; });
+      seat.called = seat.asleep = false;
     }
     if (quit_.load(std::memory_order_acquire)) return;
-    seenGen = w >> 16;
-    if (index > static_cast<int>(w & 0xffff)) continue;  // (not one of this job's helpers: a spurious wake)
-    RunChunks(index, timedJob_);
-    if (running_.fetch_sub(1, std::memory_order_acq_rel) == 1) {
-      std::lock_guard<std::mutex> g(mutex_);
-      done_.notify_one();
+    if (enter()) for (;;) {
+      WakeMore(kFan);
+      RunChunks(index, timedJob_);
+      const uint64_t was = jobWord_.fetch_sub(1, std::memory_order_acq_rel);
+      if ((was & kInside) == 1 && !(was & kOpen)) {  // (the last one out of a closed job: the calling thread may sleep)
+        std::lock_guard<std::mutex> g(mutex_);
+        done_.notify_one();
+      }
+      if (index > watchers_) break;
+      const double until = Ms() + kWatchUs / 1000.0;
+      bool in = false;
+      for (unsigned k = 1; !(in = enter()); ++k) {
+        CpuRelax();
+        if ((k & 63) == 0 && Ms() > until) break;
+      }
+      if (!in) break;
     }
   }
+}
+
+void WorkerPool::Wake(int index) {
+  Seat& s = seats_[static_cast<size_t>(index)];
+  bool asleep;
+  {
+    std::lock_guard<std::mutex> g(s.m);
+    s.called = true;
+    asleep = s.asleep;
+  }
+  if (asleep) s.cv.notify_one();
+}
+
+// (inside the job, or its calling thread: the counts are the job's)
+void WorkerPool::WakeMore(int n) {
+  for (int k = 0; k < n && nextChunk_.load(std::memory_order_relaxed) < job_.chunks; ++k) {
+    const int most = worth_.load(std::memory_order_relaxed);
+    int c = called_.load(std::memory_order_relaxed);
+    while (c < most && !called_.compare_exchange_weak(c, c + 1, std::memory_order_relaxed)) {
+    }
+    if (c >= most) return;
+    Wake(c + 1);
+  }
+}
+
+double* WorkerPool::CostOf(const char* stage) {
+  for (Cost& c : costs_)
+    if (c.stage == stage) return &c.nsPerItem;
+  simheap::Scope off(false);  // (the pool's own memory: SetSimHeap)
+  costs_.push_back({stage, -1});
+  return &costs_.back().nsPerItem;
 }
 
 void WorkerPool::RunChunks(int worker, bool timed) {
@@ -240,9 +294,13 @@ void WorkerPool::RunChunks(int worker, bool timed) {
     ~Place() { g_crashPlace.stage = prev; }
   } place(job_.stage);
   WorkerStats& st = stats_[static_cast<size_t>(worker)];
+  const double from = Ms();
   for (;;) {
     const size_t c = nextChunk_.fetch_add(1, std::memory_order_relaxed);
-    if (c >= job_.chunks) return;
+    if (c >= job_.chunks) {
+      st.inJobMs = Ms() - from;
+      return;
+    }
     const size_t b = c * job_.grain, e = std::min(job_.count, b + job_.grain);
 #if defined(TRACY_ENABLE)
     const TracyCZoneCtx zone = ___tracy_emit_zone_begin(job_.chunkZone, job_.chunkZone != nullptr);
@@ -251,15 +309,17 @@ void WorkerPool::RunChunks(int worker, bool timed) {
       ~End() { ___tracy_emit_zone_end(z); }
     } end{zone};
 #endif
-    if (!timed) {
-      job_.fn(job_.ctx, b, e, worker);
-      continue;
-    }
-    const double t0 = Ms();
+    const double t0 = timed ? Ms() : 0;
     job_.fn(job_.ctx, b, e, worker);
-    const double d = Ms() - t0;
-    st.busyMs += d;
-    st.longestMs = std::max(st.longestMs, d);
+    if (timed) {
+      const double d = Ms() - t0;
+      st.busyMs += d;
+      st.longestMs = std::max(st.longestMs, d);
+    }
+    if (called_.load(std::memory_order_relaxed) < helpers_ && Ms() - from > lateMs_) {
+      worth_.store(helpers_, std::memory_order_relaxed);  // (more work than the stage has been lately: all may help)
+      WakeMore(kFan);
+    }
   }
 }
 
@@ -323,37 +383,44 @@ void WorkerPool::Run(const char* stage, size_t count, size_t grain, Fn fn, void*
     return;
   }
   const double poolFrom = Ms();  // (TakePoolMs)
-  if (timed)
-    for (WorkerStats& s : stats_) s = WorkerStats{};
+  for (WorkerStats& w : stats_) w = WorkerStats{};
   job_ = Job{fn, ctx, count, grain, (count + grain - 1) / grain};
   job_.stage = stage;
 #if defined(TRACY_ENABLE)
   job_.chunkZone = chunkZone;
 #endif
-  nextChunk_.store(0, std::memory_order_relaxed);
-  // Only as many workers as the job has chunks beyond the calling thread's first are woken, each on its own seat
-  // (waking all of them, on one mutex, cost about 0.1 ms a call with 31 workers: more than a small stage's work).
-  const int helpers = static_cast<int>(std::min<size_t>(static_cast<size_t>(threads_ - 1), job_.chunks - 1));
+  // No more workers than the job has chunks beyond the calling thread's first, nor than its work is worth by what the
+  // stage's items have cost lately (none for a very small one); when a thread is at it much longer than that says, the
+  // others are called after all (RunChunks). Which thread runs what changes nothing a task computes.
+  helpers_ = static_cast<int>(std::min<size_t>(static_cast<size_t>(threads_ - 1), job_.chunks - 1));
+  double* cost = CostOf(stage);
+  const double guessUs = *cost >= 0 ? *cost * static_cast<double>(count) / 1000.0 : 1e9;
+  const int worth = guessUs >= kWorthUs * helpers_ ? helpers_ : static_cast<int>(guessUs / kWorthUs);
+  worth_.store(worth, std::memory_order_relaxed);
+  lateMs_ = (2 * guessUs / (worth + 1) + kWorthUs) / 1000.0;
+  called_.store(0, std::memory_order_relaxed);
   timedJob_ = timed;
-  running_.store(helpers, std::memory_order_relaxed);
-  jobWord_.store((++generation_ << 16) | static_cast<uint64_t>(helpers), std::memory_order_release);
-  for (int i = 1; i <= helpers; ++i) {
-    { std::lock_guard<std::mutex> g(seats_[static_cast<size_t>(i)].m); }
-    seats_[static_cast<size_t>(i)].cv.notify_one();
-  }
+  nextChunk_.store(0, std::memory_order_relaxed);
+  jobWord_.store((++generation_ << 16) | kOpen, std::memory_order_release);
+  WakeMore(kFan);
   RunChunks(0, timed);  // (the calling thread is worker 0)
-  // The calling thread has nothing else to do: it watches the count for a while (about 0.2 ms), then sleeps.
-  if (running_.load(std::memory_order_acquire) != 0) {
+  // No chunk is left: the job closes. The calling thread watches those inside for a while (about 0.2 ms), then sleeps.
+  jobWord_.fetch_and(~kOpen, std::memory_order_acq_rel);
+  if (jobWord_.load(std::memory_order_acquire) & kInside) {
     const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(200);
-    for (unsigned k = 1; running_.load(std::memory_order_acquire) != 0; ++k) {
+    for (unsigned k = 1; jobWord_.load(std::memory_order_acquire) & kInside; ++k) {
       CpuRelax();
       if ((k & 255) == 0 && std::chrono::steady_clock::now() > until) {
         std::unique_lock<std::mutex> g(mutex_);
-        done_.wait(g, [&] { return running_.load(std::memory_order_acquire) == 0; });
+        done_.wait(g, [&] { return (jobWord_.load(std::memory_order_acquire) & kInside) == 0; });
         break;
       }
     }
   }
+  double inJob = 0;
+  for (const WorkerStats& w : stats_) inJob += w.inJobMs;
+  const double ns = inJob * 1e6 / static_cast<double>(count);
+  *cost = ns > *cost ? ns : *cost + (ns - *cost) * 0.1;  // (up at once, down slowly)
   poolMs_ += Ms() - poolFrom;
   if (timed) {
     double busy = 0, longest = 0;
