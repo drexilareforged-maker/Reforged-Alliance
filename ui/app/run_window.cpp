@@ -10,6 +10,7 @@
 #include <thread>
 
 #include "core/trace.h"
+#include "core/crash.h"
 #include "app/window.h"
 #include "core/log.h"
 #include "maui/control.h"
@@ -770,6 +771,21 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
       const double ms = std::chrono::duration<double>(shownAt - lastShown).count() * 1000.0;
       if (frames > statsFrom) frameMs.push_back(static_cast<float>(ms));
       stats.NoteFrame(ms);
+      {  // (the frame rate, a line a minute: what a report from another PC says of its speed)
+        static std::vector<float> minute;
+        static double sum = 0;
+        minute.push_back(static_cast<float>(ms));
+        sum += ms;
+        if (sum >= 60000.0) {
+          std::sort(minute.begin(), minute.end());
+          const size_t n = minute.size();
+          Logf(LogLevel::Info, "moho64ui: speed: %.0f frames a second in the last minute (a frame: half under %.1f ms, 99 in 100 under %.1f ms, the longest %.0f ms), %s",
+               static_cast<double>(n) * 1000.0 / sum, minute[n / 2], minute[n * 99 / 100], minute[n - 1],
+               g_crashTick >= 0 ? ("in a game, tick " + std::to_string(static_cast<long long>(g_crashTick))).c_str() : "no game yet");
+          minute.clear();
+          sum = 0;
+        }
+      }
       if (longFrames.thresholdMs > 0) {
         parts.world = (Times().worldDraw - worldBefore) * 1000.0;
         worldBefore = Times().worldDraw;

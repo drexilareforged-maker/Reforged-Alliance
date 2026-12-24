@@ -326,6 +326,14 @@ bool ParseSoundBank(const uint8_t* data, size_t size, SoundBankInfo* out, std::s
           }
         }
       }
+      // [cuelimit] (2026-12-23, TODO 42 and 57) The cue's own limit, laid out as a category's (ParseGlobalSettings). The
+      // game's banks give nearly every unit's sound one, 2 to 13; until ui-86 it was not read, and twenty Riptides fired twenty
+      // of the four gun sounds they may.
+      c.U32();
+      const int most = c.U8();
+      c.U16();  // (the new one's fade in: a few milliseconds, not built, as for a category)
+      const int fadeOut = c.U16(), full = c.U8() >> 3;
+      if (!c.bad && most > 0) cue.maxInstances = most, cue.replaceOldest = full >= 2, cue.fadeOutMs = fadeOut;
     }
     out->cues[Lower(cue.name)] = cue;
   }

@@ -209,8 +209,8 @@ do
                     return false
                 end
                 local t = other.ReforgedTarget
-                if t and Has(ANTIMISSILE, other) and type(t) == 'table' and t ~= self and not IsUnit(t)
-                    and t.BeenDestroyed and not t:BeenDestroyed() and Has(STRATEGIC, t) then
+                if t and Has(ANTIMISSILE, other) and type(t) == 'table' and t ~= self
+                    and t.BeenDestroyed and not t:BeenDestroyed() and not IsUnit(t) and Has(STRATEGIC, t) then   -- (IsUnit fails on a missile that is gone: asked last)
                     Before.OnCollisionCheck(self, other, firingWeapon)
                     return false
                 end

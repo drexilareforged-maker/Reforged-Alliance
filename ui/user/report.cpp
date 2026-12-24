@@ -795,6 +795,12 @@ std::string WriteReport(lua_State* L, const std::string& note, std::string* why)
 // dump exists then, the report holds that run's log, which the program now writes to its disk every second. When that
 // log ends inside a time without frames (the freeze watch's lines, EndedFrozen), the report and the menu say "froze".
 // Returns the zip's file; "" when nothing was to do or it failed (`why` says which).
+namespace {
+bool SendsReports() {  // (keymap.cpp, moho64ui_SendsReports)
+  const char* v = std::getenv("REFORGED_SENDS_REPORTS");
+  return v && v[0] == '1';
+}
+}  // namespace
 std::string AutoCrashReport(lua_State* L, std::string* why) {
   static bool asked = false;
   static std::string written;
@@ -863,7 +869,8 @@ std::string AutoCrashReport(lua_State* L, std::string* why) {
   written = file;
   const std::string name = Name(PathOf(file));
   AddMenuNotice(sentence + " A report for it is " + std::string(onDesktop ? "on your Desktop" : "in the game's reports folder") + ": " + name +
-                ". Nothing was sent anywhere; passing it on helps find the cause. (Options > Interface > Crash Reports turns this off.)");
+                (SendsReports() ? ". The log of that run goes to the Reforged team, as you allowed at the first start."
+                                : ". Nothing was sent anywhere; passing it on helps find the cause. (Options > Interface > Crash Reports turns this off.)"));
   Logf(LogLevel::Info, "moho64ui: the report: written by itself for %s (%s; %s)", what.c_str(), identity.c_str(), onDesktop ? "onto the Desktop" : "into the reports folder");
   return file;
 }

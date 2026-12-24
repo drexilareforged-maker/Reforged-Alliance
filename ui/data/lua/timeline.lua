@@ -29,6 +29,10 @@
 -- keeps them with the replay in a small file beside it (<replay>.bookmarks.txt; the replay itself is never written:
 -- moho64ui_ReplayBookmarks, moho64ui_ReplaySetBookmarks, ui/user/replay_timeline.cpp), read when that replay is opened
 -- again.
+--
+-- [noevents] (2026-12-23, a player who casts games, TODO 46) The button "Hide events" under the times puts away what tells how
+-- the game went: the game's moments above the track and the fighting strip. The player's own bookmarks stay. Kept in the
+-- preferences with the rest.
 
 local UIUtil = import("/lua/ui/uiutil.lua")
 local LayoutHelpers = import("/lua/maui/layouthelpers.lua")
@@ -46,7 +50,7 @@ local Edit = import("/lua/maui/edit.lua").Edit
 -- top of the game's bottom panels the bar docks above), bookmarks (how many), popup (the bookmark whose rename / remove
 -- panel is open; false).
 State = { created = false, shown = true, visible = false, place = 'bottom', hover = false, status = "", markers = 0,
-    restored = false, bookmarks = 0, popup = false }
+    restored = false, bookmarks = 0, popup = false, events = true }
 -- The controls by name (bar, track, played, scanned, thumb, time, length, status, close, handle, markers = {...}, flags
 -- = {...} (the bookmarks', in their order), bookmarkButton, popup, popupEdit, popupRemove), for the tests.
 Controls = {}
@@ -84,14 +88,15 @@ local my = {
     note = "", noteFrames = 0,  -- (a bookmark's line in the status place, and for how many frames more)
     popupGen = 0,  -- (the rename / remove panel's: one opened again is not closed by the one before's late close)
 }
+-- ([noevents] the strategic icons by the game's own files; until ui-86 by names it does not have: empty boxes)
 local kinds = {
-    CommanderDied = { icon = '/textures/ui/icons_strategic/commander_generic.dds', frame = 'ffd23c2c' },
-    ExperimentalFinished = { icon = '/textures/ui/icons_strategic/experimental_generic.dds', frame = 'ff4fb04a', unitIcon = true },
-    ExperimentalDied = { icon = '/textures/ui/icons_strategic/experimental_generic.dds', frame = 'ffd23c2c', unitIcon = true },
+    CommanderDied = { icon = '/game/strategicicons/icon_commander_generic_rest.dds', frame = 'ffd23c2c', skin = true },
+    ExperimentalFinished = { icon = '/game/strategicicons/icon_experimental_generic_rest.dds', frame = 'ff4fb04a', skin = true, unitIcon = true },
+    ExperimentalDied = { icon = '/game/strategicicons/icon_experimental_generic_rest.dds', frame = 'ffd23c2c', skin = true, unitIcon = true },
     ArmyDefeated = { icon = '/game/unit-over/icon-skull_bmp.dds', frame = 'ff8c8c8c', skin = true },
     NukeLaunched = { icon = '/game/orders/launch-nuke_btn_up.dds', frame = 'ffe0a020', skin = true },
     NukeLanded = { icon = '/game/orders/nuke_btn_up.dds', frame = 'ffd23c2c', skin = true },
-    NukeIntercepted = { icon = '/textures/ui/icons_strategic/structure_antimissile.dds', frame = 'ff3c8cd2' },
+    NukeIntercepted = { icon = '/game/strategicicons/icon_structure_antimissile_rest.dds', frame = 'ff3c8cd2', skin = true },
     -- (FAF puts the armies still in out of the game too when it ends: the observer's icon, as the score panel's)
     GameEnded = { icon = '/widgets/faction-icons-alpha_bmp/observer_ico.dds', frame = 'ffd8c060', skin = true },
 }
@@ -159,7 +164,7 @@ function MomentText(m)
 end
 
 local function SavePlace()
-    SetPreference(prefKey, { shown = State.shown, place = State.place, x = my.placeX, y = my.placeY })
+    SetPreference(prefKey, { shown = State.shown, place = State.place, x = my.placeX, y = my.placeY, events = State.events })
 end
 
 -- The track: where a beat lies along it, and the beat at a place of the screen.
@@ -287,6 +292,15 @@ local function HideTip()
     Tooltip.DestroyMouseoverDisplay()
 end
 
+-- [noevents] A marker, its line or a column of the strip: no Show while the events are put away (the bar's own Show brings
+-- every child back; a true from OnHide refuses it).
+local function EventPart(c)
+    c.OnHide = function(self, hidden)
+        if not hidden and not State.events then return true end
+    end
+    if not State.events then c:Hide() end
+end
+
 -- The markers sit above the track at their moment's place; one too near the one before it moves to its right, and a
 -- thin line from it points at its moment's place.
 local function LayoutMarkers()
@@ -354,6 +368,8 @@ local function AddMarker(m)
         end
         return false
     end
+    EventPart(mk)
+    EventPart(mk.pointer)
     table.insert(Controls.markers, mk)
 end
 
@@ -369,6 +385,7 @@ local function MakeColumns()
         c:SetSolidColor('d0c8642c')
         c.Depth:Set(function() return my.bar.Depth() + 3 end)
         c:DisableHitTest()
+        EventPart(c)
         my.columns[i] = c
         my.columnValue[i] = 0
     end
@@ -400,6 +417,23 @@ local function LayoutColumns()
         c.Top:Set(function() return my.bar.Top() + S(K.stripTop + K.stripHeight) - h end)
         if h > 0 then c:Show() else c:Hide() end
     end
+end
+-- [noevents] The events put away or brought back (the button; the tests).
+function ShowEvents(on)
+    State.events = on and true or false
+    SavePlace()
+    if not my.bar then return end
+    HideTip()
+    for _, mk in Controls.markers do
+        if State.events and State.visible then mk:Show() mk.pointer:Show() else mk:Hide() mk.pointer:Hide() end
+    end
+    if State.events then LayoutColumns() else for _, c in my.columns do c:Hide() end end
+    if not State.visible then my.bar:Hide() end
+    if Controls.eventsText then Controls.eventsText:SetText(EventsLabel()) end
+end
+function EventsLabel()
+    if State.events then return Tr("Hide events", "Скрыть события") end
+    return Tr("Show events", "Показать события")
 end
 local function AddFight(list)
     local count = table.getn(my.columns)
@@ -909,6 +943,7 @@ function Create()
     if my.bar or not SessionIsReplay() or not moho64ui_ReplayTimeline or not moho64ui_ReplayTimeline() then return end
     local saved = GetPreference(prefKey) or {}
     State.shown = saved.shown ~= false
+    State.events = saved.events ~= false
     State.place = (saved.place == 'top' or saved.place == 'free') and saved.place or 'bottom'
     my.placeX, my.placeY = tonumber(saved.x) or 0.5, tonumber(saved.y) or 0.8
     my.info = moho64ui_ReplayTimeline()
@@ -992,6 +1027,38 @@ function Create()
         t.Depth:Set(function() return my.bar.Depth() + 2 end)
         t:DisableHitTest()
     end
+
+    -- [noevents] the button under the times
+    local events = Bitmap(my.bar)
+    events:SetSolidColor('ff0c1114')
+    LayoutHelpers.SetDimensions(events, 106, 17)
+    LayoutHelpers.AtLeftTopIn(events, my.bar, 0, 39)
+    events.Depth:Set(function() return my.bar.Depth() + 8 end)
+    c.eventsText = UIUtil.CreateText(events, EventsLabel(), 11, UIUtil.bodyFont)
+    c.eventsText:SetColor('ffa8c0c8')
+    LayoutHelpers.AtCenterIn(c.eventsText, events)
+    c.eventsText.Depth:Set(function() return events.Depth() + 1 end)
+    c.eventsText:DisableHitTest()
+    events.HandleEvent = function(self, event)
+        if event.Type == 'MouseEnter' then
+            self:SetSolidColor('ff1c2a30')
+            Tooltip.CreateMouseoverDisplay(self, { text = Tr("Events on the bar", "События на шкале"),
+                body = Tr("The game's moments and the fighting strip. Hide them to watch or cast without knowing what comes. Your bookmarks stay.",
+                    "События игры и полоса боёв. Скройте их, чтобы смотреть или комментировать, не зная, что будет дальше. Ваши закладки остаются.") },
+                0, true, nil, true)
+            return true
+        elseif event.Type == 'MouseExit' then
+            self:SetSolidColor('ff0c1114')
+            Tooltip.DestroyMouseoverDisplay()
+            return true
+        elseif event.Type == 'ButtonPress' and event.Modifiers.Left then
+            PlaySound(Sound({ Cue = 'UI_Tab_Click_01', Bank = 'Interface' }))
+            ShowEvents(not State.events)
+            return true
+        end
+        return false
+    end
+    c.eventsButton = events
 
     -- the track: the whole replay, the part scanned, the part played; its mouse surface over the strip below it
     local function Strip(color, depth)

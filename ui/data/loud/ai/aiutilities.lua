@@ -1041,7 +1041,7 @@ function SetupAICheat(aiBrain)
    
 	newbuff.Affects.MaxHealth.Mult = modifier
     newbuff.Affects.MaxHealth.DoNoFill = false   --- prevents health from being added upon creation
-	newbuff.Affects.RegenPercent.Mult = modifier
+	newbuff.Affects.Regen.Mult = modifier      -- [fix-loudregen] (see buff.lua: LOUD's RegenPercent is this game's Regen)
 	newbuff.Affects.ShieldRegeneration.Mult = modifier
 	newbuff.Affects.ShieldHealth.Mult = modifier
 
@@ -1207,7 +1207,7 @@ function SetArmyPoolBuff(aiBrain, AIMult)
 
 	buffAffects.MaxHealth.Mult = modifier
     buffAffects.MaxHealth.DoNoFill = false   -- prevents health from being added upon creation
-	buffAffects.RegenPercent.Mult = modifier
+	buffAffects.Regen.Mult = modifier
 	-- [loudonline] (as above: an effect the buff has not got is skipped)
 	if buffAffects.ShieldRegeneration then buffAffects.ShieldRegeneration.Mult = modifier end
 	if buffAffects.ShieldHealth then buffAffects.ShieldHealth.Mult = modifier end

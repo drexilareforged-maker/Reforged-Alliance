@@ -375,6 +375,20 @@ do
     end
 end
 
+-- [panelsaway] (2026-12-23, TODO 44) Reforged's own panels go and come with the game's (HideGameUI: the photo mode, a cinematic,
+-- the player's key), at once, a paused game's too.
+do
+    local HideGameUIBeforeOurs = HideGameUI
+    function HideGameUI(state)
+        HideGameUIBeforeOurs(state)
+        local ok, why = pcall(function()
+            if import('/moho64ui/reforged/mode.lua').Vanilla() then return end
+            for _, name in { 'hud', 'survival', 'rsurv' } do import('/moho64ui/reforged/' .. name .. '.lua').PanelsChanged() end
+        end)
+        if not ok then WARN("Reforged panels put away: " .. tostring(why)) end
+    end
+end
+
 -- [ui8cmd] (2026-12-19) The console variables of Reforged's placing rings, row spacing and order lines put as this game has them
 -- (/moho64ui/reforged/placerings.lua SessionStart): all off in a Vanilla game, the Options' for a Reforged one.
 do
@@ -603,6 +617,7 @@ _G.InternalSaveGame = function(file, name, callback)
     -- went on later than in the game that was saved. Such a save now waits: the player is told so, writes nothing, and saves
     -- again a few seconds on. Campaign missions only, both modes; a save at any other moment is as before.
     if info and not SessionIsMultiplayer() and not SessionIsReplay() and SC64CutsceneBusy() then
+        LOG("Reforged: a campaign save refused (cutscene " .. tostring(IsNISMode()) .. ", or a transmission on screen)")  -- [campload] (for reports)
         if callback then
             callback(false, "This mission cannot be saved during a cutscene or a transmission. Wait until it ends, then save again.")
         end

@@ -5003,6 +5003,15 @@ int TickFireAt(Sim& sim, Unit* u, BuildTask& t) {
         t.waitUntil = sim.tick() + 9;  // return 10
         return kTaskRunning;
       case 2:
+        // [fix-tml] (TODO 34, Reforged games only) FireNow does nothing while the unit is stunned, but the state below
+        // waits for the unit to turn Busy, which no fire event brings: a launcher stunned in the beat its launch order
+        // reached this state kept the order, and its missiles, for ever (measured here: launchers of all 4 factions,
+        // stunned 3 s with the order, nothing left in 120 s). Reforged waits here until the stun is over and then
+        // launches as ordered; Vanilla stays as it was.
+        if (u->stunned && sim.ReforgedRules()) {
+          t.waitUntil = sim.tick() + 2;
+          return kTaskRunning;
+        }
         if (!u->unitStates.Has(US("Busy"))) {
           if (nuke) sim.CallMethod(sim.L(), u, "OnNukeLaunched", 0);
           SetTarget(sim, w, target);

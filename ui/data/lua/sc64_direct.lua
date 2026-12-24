@@ -85,8 +85,8 @@ HintForTests = HintFor  -- (ui/tests/ident_hint.lua)
 -- the one before: which archive differs (PR-81) and what to do about it (PR-152: long, short, tiny), then neither. Fit sends
 -- the first level that fits; the game's log keeps the long hint of every player.)
 local kLevels = {
-    { detail = true, hint = 'long' }, { detail = true, hint = 'short' }, { detail = false, hint = 'short' },
-    { detail = false, hint = 'tiny' }, { detail = false, hint = false },
+    { detail = true, hint = 'long' }, { detail = true, hint = 'short' }, { detail = true, hint = 'tiny' },  -- [differs]
+    { detail = false, hint = 'short' }, { detail = false, hint = 'tiny' }, { detail = true, hint = false }, { detail = false, hint = false },
 }
 local kLineChars = 290
 local function Chars(text)  -- (UTF-8 continuation bytes are not characters)
@@ -100,6 +100,43 @@ local function Sentence(name, a, b, level)
     local hint = level.hint and HintFor(a, b, level.hint)
     return name .. "'s game differs from the host's: " .. differs .. ". " .. (hint or "Everyone needs the same version.")
 end
+-- [differs] (2026-12-23, TODO 53) The sentences for everyone whose game differs from the host's, and the names they are about.
+-- `people`: { { name, identity }, ... }. When the others (two or more) have the same game and only the host's is another, the
+-- host's is named, once: until ui-86 every other player was blamed for it. Players with the same other game share a sentence, so
+-- the archive's name has room more often.
+local function Same(a, b)
+    if not a or not b then return false end
+    for _, p in kParts do if a[p[1]] ~= b[p[1]] then return false end end
+    return true
+end
+local function DifferLines(mine, people, level)
+    local groups, about = {}, {}
+    for _, one in people do
+        if Differs(mine, one.identity, true) then
+            about[one.name] = true
+            local found = false
+            for _, g in groups do
+                if Same(g.identity, one.identity) then found = g break end
+            end
+            if found then table.insert(found.names, one.name) else table.insert(groups, { identity = one.identity, names = { one.name } }) end
+        end
+    end
+    local lines = {}
+    local all = groups[1] and table.getn(groups[1].names) == table.getn(people)
+    if all and table.getn(people) > 1 and groups[1].identity then
+        local theirs = groups[1].identity
+        local hint = level.hint and HintFor(theirs, mine, level.hint)
+        table.insert(lines, "The host's game differs from everyone else's: " .. Differs(theirs, mine, not level.detail) .. ". "
+            .. (hint or "Everyone needs the same version."))
+    else
+        for _, g in groups do
+            table.sort(g.names)
+            table.insert(lines, Sentence(table.concat(g.names, ", "), mine, g.identity, level))
+        end
+    end
+    return lines, about
+end
+DifferLinesForTests = DifferLines  -- (ui/tests/ident_host.lua)
 -- build(level) -> the list of problems at that level; the first level whose text fits (the last one when none does)
 local function Fit(build)
     local problems
@@ -238,11 +275,14 @@ local function HostThread()
             local function Build(level)
                 local problems = {}
                 if mine.map == "none" then table.insert(problems, "The host doesn't have this map.") end
+                local people = {}
+                for id, name in others do table.insert(people, { name = name, identity = S.peers[id].identity }) end
+                local lines, about = DifferLines(Mine(), people, level)
+                for _, line in lines do table.insert(problems, line) end
                 for id, name in others do
                     local p = S.peers[id]
-                    local said = Sentence(name, Mine(), p.identity, level)
-                    if said then
-                        table.insert(problems, said)
+                    if about[name] then
+                        -- (said above)
                     elseif not p.content or p.content.scenario ~= mine.scenario then
                         table.insert(problems, name .. "'s game didn't check this map.")
                     else

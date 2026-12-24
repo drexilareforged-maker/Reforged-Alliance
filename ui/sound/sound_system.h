@@ -187,6 +187,7 @@ class SoundSystem {
     std::string bank, cue;
     float position[3] = {0, 0, 0};
     int handle = 0;
+    int wait = 0;  // [cuelimit] updates until it is tried again (it could not start: its cue at its limit, or not heard)
     int hum = -1;  // 1: a working building's hum (the "ActiveLoops" categories), 0: not, -1: not looked up yet
   };
   int PlayCue(const std::string& bank, const std::string& cue, bool prepareOnly, const float* position);
@@ -211,6 +212,7 @@ class SoundSystem {
   std::map<std::string, std::unique_ptr<Bank>> banks_;
   std::map<std::string, std::unique_ptr<WaveBank>> waveBanks_;
   std::map<int, std::vector<int>> handles_;  // a playing cue's voices
+  std::map<const CueDef*, std::vector<int>> cueHandles_;  // [cuelimit] the handles of a cue with a limit, oldest first
   std::map<uint32_t, Curve> curves_;         // the global settings' curves, by offset
   std::map<int, Placed> placed_;             // the world's playing sounds, by handle
   std::map<int, std::vector<uint32_t>> byCamera_;  // sounds not placed that follow the camera's distance or the duck: those curves

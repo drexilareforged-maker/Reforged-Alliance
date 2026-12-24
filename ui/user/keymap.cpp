@@ -1838,7 +1838,7 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
         if (on && RayTracingHeldForCard(looks)) {
           on = false;
           static bool told = false;
-          if (!told) Logf(LogLevel::Info, "moho64ui: Ray Tracing held off on this AMD card (vendor 0x1002) until the player turns it on in the options");
+          if (!told) Logf(LogLevel::Info, "moho64ui: Ray Tracing held off on this card (vendor 0x%04x) until the player turns it on in the options", static_cast<unsigned>(looks.cardVendor));
           told = true;
         }
       }
@@ -2330,6 +2330,21 @@ void RegisterKeyMapBindings(lua_State* L) {
   // the graphics card can ray trace, nil before (the Remastered tab's Ray Tracing: one state, greyed, where it cannot).
   // [gpuamd2] moho64ui_GraphicsCardVendor() -> the PCI vendor id of the card the renderer draws on (0x1002 AMD, 0x10de
   // NVIDIA, 0x8086 Intel), 0 unknown; known from the start, before any picture.
+  // moho64ui_OnLinux() -> true on Linux. moho64ui_SendsReports() -> true when what started the program sends its log to the
+  // Reforged team once it ends, with the player's yes (the Linux test version's start file sets REFORGED_SENDS_REPORTS=1).
+  lua_register(L, "moho64ui_OnLinux", [](lua_State* S) -> int {
+#if defined(__linux__)
+    lua_pushboolean(S, 1);
+#else
+    lua_pushboolean(S, 0);
+#endif
+    return 1;
+  });
+  lua_register(L, "moho64ui_SendsReports", [](lua_State* S) -> int {
+    const char* v = std::getenv("REFORGED_SENDS_REPORTS");
+    lua_pushboolean(S, v && v[0] == '1');
+    return 1;
+  });
   lua_register(L, "moho64ui_GraphicsCardVendor", [](lua_State* S) -> int {
     lua_pushnumber(S, static_cast<lua_Number>(Looks().cardVendor));
     return 1;

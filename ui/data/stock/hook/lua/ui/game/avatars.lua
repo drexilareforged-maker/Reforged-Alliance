@@ -145,8 +145,24 @@ do
     local CreateIdleTabBeforeExperimental = CreateIdleTab
     function CreateIdleTab(unitData, id, expandFunc)
         local bg = CreateIdleTabBeforeExperimental(unitData, id, expandFunc)
-        if id ~= 'factory' or not Reforged() then return bg end
+        if (id ~= 'factory' and id ~= 'engineer') or not Reforged() then return bg end
         local UpdateBefore = bg.Update
+        if id == 'engineer' then
+            -- [fix-small87] the same for engineers of the experimental tier (mods have them): the original sorts tech 1 to 3 and
+            -- support commanders only, so the button was a black square and a click selected nothing
+            bg.Update = function(self, units)
+                UpdateBefore(self, units)
+                local ok, why = pcall(function()
+                    local more = EntityCategoryFilterDown(categories.EXPERIMENTAL - categories.TECH1 - categories.TECH2 - categories.TECH3
+                        - categories.SUBCOMMANDER - categories.FIELDENGINEER, self.allunits)
+                    if not more[1] then return end
+                    if table.getn(self.units) == 0 then self.icon:SetTexture(ReforgedExperimentalIcon(more[1])) end
+                    for _, unit in more do table.insert(self.units, unit) end
+                end)
+                if not ok then WARN("Reforged avatars: " .. tostring(why)) end
+            end
+            return bg
+        end
         bg.Update = function(self, units)
             UpdateBefore(self, units)
             self.ReforgedExperimentalId = nil

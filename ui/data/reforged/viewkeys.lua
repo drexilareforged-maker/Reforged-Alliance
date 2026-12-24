@@ -138,9 +138,7 @@ end
 
 -- this profile's quick save, where the game's own Quick Save writes it
 function QuickSavePath()
-    local saveType = 'SaveGame'
-    local ok, campaign = pcall(function() return import('/lua/ui/campaign/campaignmanager.lua').campaignMode end)
-    if ok and campaign then saveType = 'CampaignSave' end
+    local saveType = 'SaveGame'  -- ([campload] TODO 65: a campaign mission's too, every save is written as this kind)
     local profile = import('/lua/user/prefs.lua').GetCurrentProfile()
     return GetSpecialFilePath(profile.Name, LOC("<LOC QuickSave>QuickSave"), saveType), profile.Name, saveType
 end

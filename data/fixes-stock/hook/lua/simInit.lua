@@ -340,3 +340,91 @@ do
         end
     end
 end
+
+-- [fix-transport] (2026-12-23; a player's map "20x20 White Fire 8v8" did not start: its save places a DALK003, a unit of
+-- another version of the game; CreateUnitHPR stops at an id it does not know, the error goes up through the map's OnPopulate
+-- and the session ends before it begins.) As the session begins, before the map's own scripts run, the units and props this
+-- game does not have are taken out of the map's lists (Scenario.Armies, every group in them, wreckage too, and
+-- Scenario.Props), so InitializeArmies, CreateArmyGroup, CreatePlatoons, CreateProps and all that read them place the rest;
+-- one log line names what was left out. The same for a map's script that makes such a unit or prop itself in OnPopulate or
+-- OnStart: the call gives back nothing (nil) instead of ending the game. Only while the session begins: afterwards the
+-- calls are the game's own again. Both modes: a map without unknown ids starts exactly as before.
+do
+    local function Known(id)
+        return type(id) == 'string' and (__blueprints[id] or __blueprints[string.lower(id)]) and true or false
+    end
+    local function Note(left, id)
+        id = tostring(id)
+        local key = string.lower(id)  -- (ids have no case: DALK003 and dalk003 are one)
+        if not left[key] then table.insert(left, id) end
+        left[key] = (left[key] or 0) + 1
+    end
+    local function Text(left)
+        local t = {}
+        for i, id in ipairs(left) do
+            local n = left[string.lower(id)]
+            t[i] = id .. (n > 1 and ' (' .. n .. ' times)' or '')
+        end
+        return table.concat(t, ', ')
+    end
+    local function Prune(node, left)
+        if type(node) ~= 'table' or type(node.Units) ~= 'table' then return end
+        local out = {}
+        for name, data in pairs(node.Units) do
+            if type(data) == 'table' then
+                if data.type == 'GROUP' then
+                    Prune(data, left)
+                elseif not Known(data.type) then
+                    table.insert(out, name)
+                    Note(left, data.type)
+                end
+            end
+        end
+        for _, name in ipairs(out) do node.Units[name] = nil end
+    end
+
+    -- the calls a map's script makes units and props with, and which argument is the id
+    local Calls = { CreateUnit = 1, CreateUnit2 = 1, CreateUnitHPR = 1, CreatePropHPR = 1, CreateProp = 2 }
+
+    local BeginSessionBeforeUnknown = BeginSession
+    function BeginSession()
+        local scenario, left = rawget(_G, 'Scenario'), {}
+        if type(scenario) == 'table' then
+            for _, army in pairs(scenario.Armies or {}) do
+                if type(army) == 'table' then Prune(army.Units, left) end
+            end
+            if type(scenario.Props) == 'table' then
+                local out = {}
+                for name, data in pairs(scenario.Props) do
+                    if type(data) == 'table' and not Known(data.prop) then
+                        table.insert(out, name)
+                        Note(left, data.prop)
+                    end
+                end
+                for _, name in ipairs(out) do scenario.Props[name] = nil end
+            end
+        end
+        if left[1] then WARN("SupCom 64: the map places units this game does not have, left out: " .. Text(left)) end
+
+        local own, called = {}, {}
+        for name, at in pairs(Calls) do
+            local call, at = rawget(_G, name), at
+            if call then
+                own[name] = call
+                rawset(_G, name, function(...)
+                    local id = arg[at]
+                    if type(id) == 'string' and not Known(id) then
+                        if not called[string.lower(id)] then
+                            WARN("SupCom 64: the map's script makes a unit or prop this game does not have, left out: " .. id)
+                        end
+                        Note(called, id)
+                        return nil
+                    end
+                    return call(unpack(arg))
+                end)
+            end
+        end
+        BeginSessionBeforeUnknown()
+        for name, call in pairs(own) do rawset(_G, name, call) end
+    end
+end

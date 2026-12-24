@@ -445,12 +445,16 @@ bool SavePoints::Restore(size_t index, std::string* why, bool verify) {
     std::vector<std::pair<uintptr_t, uintptr_t>> now;
     StaticWords(&now);
     std::map<uintptr_t, uintptr_t> was(pt.statics.begin(), pt.statics.end());
+    uintptr_t image = 0;  // (elsewhere than Windows the message gives the address itself)
+#if defined(_WIN32)
+    image = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+#endif
     for (const auto& w : now) {
       const auto it = was.find(w.first);
       if (it == was.end() || it->second != w.second) {
         char b[160];
         std::snprintf(b, sizeof b, "a static of the program (image +%#zx) holds block memory it did not hold when the copy was taken",
-                      static_cast<size_t>(w.first - reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr))));
+                      static_cast<size_t>(w.first - image));
         *why = b;
         return false;
       }

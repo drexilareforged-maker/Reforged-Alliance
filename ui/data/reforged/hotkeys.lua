@@ -470,6 +470,128 @@ function NoteSeenOrders()
     SaveRecord(r)
 end
 
+-- [fix-hotkeys] (2026-12-23, TODO 58; players: "imported my hotkeys, E should be Reclaim but builds radars") Keys brought
+-- from another client: the launcher's import writes its whole key map into UserKeyMap, the hotbuild families too, but a
+-- family counts only in its preset's layers, so every imported build key was lost and the preset's own stayed (Hotbuild's E:
+-- radar). A first start on a PC with the other client takes its map as it is, in that client's own names, and there
+-- nothing named otherwise did anything. Both are put right here, once: afterwards the map holds no family and no
+-- such name. The names become ours (importnames.lua); the families move into the preset's layers:
+--   - a whole hotbuild layout takes the place of the preset's build and unit keys, each building family with the
+--     factory units its letter has in that layout (one action there, two here); single families come on top of them;
+--   - build keys the player set in Key Bindings before are kept (an import after that replaces them: `imported`).
+-- The orders stay as they were. What happened is noted for the player (ShowImportNote). Only UserKeyMap, the record and
+-- the note are written; without such a key nothing is.
+local NOTE = 'ReforgedImportNote'
+local function TakeImported(name)
+    local saved = Prefs.GetFromCurrentProfile('UserKeyMap')
+    if type(saved) ~= 'table' then return end
+    local names = import('/moho64ui/reforged/importnames.lua').Names
+    local any = false
+    for _, a in saved do
+        if HB.Family(a) or names[a] then any = true break end
+    end
+    if not any then return end
+    local actions = import('/lua/keymap/keymapper.lua').GetKeyActions(true)
+    local map, families, left = {}, {}, {}
+    local renamed, layout, alternative = false, false, false
+    for key, a in saved do
+        local k = Normalize(key)
+        if k and type(a) == 'string' then
+            if names[a] and not actions[a] then a = names[a]; renamed = true end
+            map[k] = a
+            local f = HB.Family(a)
+            if f then
+                families[k] = a
+                if f.group == 'layout' or f.group == 'altlayout' then layout = true end
+                if f.group == 'altlayout' then alternative = true end
+            elseif not actions[a] then
+                table.insert(left, { k, a })
+            end
+        end
+    end
+    local moving = next(families) ~= nil
+    if not moving and not renamed then return end
+    -- (the preset's own order keys only where the map brought has nothing: E stays that client's Reclaim in every preset)
+    local orders = Landed(name, map, false)
+    for k, a in map do orders[k] = a end
+    for k in families do orders[k] = nil end
+    local note = Prefs.GetFromCurrentProfile(NOTE)
+    if type(note) ~= 'table' then note = {} end
+    if moving then
+        local r = Record()
+        local p = r.presets[name] or {}
+        if (p.build or p.unit) and not p.imported then
+            note.kept = true
+        else
+            local def = Presets[name]
+            local build = layout and {} or DefaultLayer(def, 'build', orders)
+            local unit = layout and {} or DefaultLayer(def, 'unit', orders)
+            for k, a in families do
+                if LayerOf(a) == 'unit' then unit[k] = a else build[k] = a end
+            end
+            if layout then
+                local pair = Presets[alternative and 'alternative' or 'hotbuild']
+                for letter, a in pair.build do
+                    for k, b in build do
+                        if a == b and not unit[k] then unit[k] = pair.unit[letter] end
+                    end
+                end
+            end
+            p.build, p.unit = build, unit
+            note.moved = Presets[name].name
+        end
+        p.imported = true
+        r.presets[name] = p
+        SaveRecord(r)
+    end
+    if left[1] then note.left = left end
+    Prefs.SetToCurrentProfile('UserKeyMap', orders)
+    NoteSeenOrders()
+    Prefs.SetToCurrentProfile(NOTE, note)
+    Save()
+    LOG("Reforged hotkeys: another client's keys taken into the preset " .. name .. (note.kept and " (the player's own build keys kept)" or ""))
+end
+
+-- The note's words for the player, or nil (nothing to tell). `left`: { { key, that client's name }, ... }, written above or
+-- by the launcher's import.
+function ImportNoteText()
+    local note = Prefs.GetFromCurrentProfile(NOTE)
+    if type(note) ~= 'table' then return nil end
+    local parts = {}
+    if note.moved then
+        table.insert(parts, string.format(LOC("The build keys you brought from the other client work now, in place of the build keys of the preset %s."), LOC(tostring(note.moved))))
+    elseif note.kept then
+        table.insert(parts, LOC("You brought build keys from another client, but you had set build keys of your own: yours were kept. To use the others, import them again in the launcher."))
+    end
+    local list = {}
+    for _, e in type(note.left) == 'table' and note.left or {} do
+        if type(e) == 'table' and e[1] and e[2] then table.insert(list, tostring(e[1]) .. ' (' .. tostring(e[2]) .. ')') end
+    end
+    table.sort(list)
+    local n = table.getn(list)
+    if n > 0 then
+        while table.getn(list) > 12 do table.remove(list) end
+        local text = table.concat(list, ', ') .. (n > 12 and ' ... +' .. (n - 12) or '')
+        table.insert(parts, string.format(LOC("These imported keys have no match in this game and do nothing: %s. You can put another action on them in Key Bindings."), text))
+    end
+    return parts[1] and table.concat(parts, ' ') or nil
+end
+
+-- Told once, in the first Reforged game after it (the game runs on behind it)
+ImportNoteDialog = false  -- (for the tests)
+local function ShowImportNote()
+    if Vanilla() or SessionIsReplay() or not Prefs.GetFromCurrentProfile(NOTE) then return end
+    local GM = import('/lua/ui/game/gamemain.lua')
+    while GetGameTimeSeconds() < 5 or GM.IsNISMode() do WaitSeconds(0.5) end
+    local text = ImportNoteText()
+    Prefs.SetToCurrentProfile(NOTE, nil)
+    Save()
+    if not text then return end
+    LOG("Reforged hotkeys: told: " .. text)
+    ImportNoteDialog = import('/lua/ui/uiutil.lua').QuickDialog(GetFrame(0), text, "<LOC _Ok>", nil, nil, nil, nil, nil, true,
+        { worldCover = false, enterButton = 1, escapeButton = 1 })
+end
+
 -- What the keys do now: { orders = { key -> action }, build = { key -> family }, unit = { key -> family }, vanilla }
 -- (all keys normalized; made again after any change)
 -- (`includeDebugKeys` nil: as the engine's key map has them)
@@ -480,6 +602,10 @@ function Current(includeDebugKeys)
     if includeDebugKeys == nil then debug = engineDebug else debug = includeDebugKeys and true or false end
     local c = cache[debug]
     if c and c.version == version and c.vanilla == vanilla and c.name == name then return c end
+    if not vanilla then
+        local ok, why = pcall(TakeImported, name)
+        if not ok then WARN("Reforged hotkeys: the imported keys: " .. tostring(why)) end
+    end
     local KM = import('/lua/keymap/keymapper.lua')
     local orders = {}
     local raw
@@ -718,6 +844,7 @@ function GameStart()
     engineDebug = want
     cache = {}
     ApplyToEngine()
+    ForkThread(ShowImportNote)  -- [fix-hotkeys]
 end
 
 -- After any change: the cache, the engine's map, and the build icons' labels at once

@@ -5705,7 +5705,10 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       if (r.blueprint >= iconKinds_.size()) iconKinds_.resize(frame.blueprints->size(), nullptr);
       const StrategicIcons::Kind*& kind = iconKinds_[r.blueprint];
       if (!kind) kind = icons.ForBlueprint(models.UnitBlueprintPath(blueprint));
-      const Vec3 iconColor = IconColor((it->first >> 20) & 0xff, r.color);
+      // [deadicon] (a player's report, TODO 60) its symbol at half its colour's strength, as the original draws one the army's
+      // recon holds as maybe dead (FA exe 0x8637c0: the recon byte's 0x40, red, green and blue halved, the alpha as it was);
+      // here and, by rememberedGone, on the minimap
+      const Vec3 iconColor = IconColor((it->first >> 20) & 0xff, r.color) * 0.5f;
       icons.Add(kind, r.position, iconColor, false, false, true);
       rememberedGone.push_back({kind, r.position, iconColor});
       const Model* model = models.Unit(blueprint);

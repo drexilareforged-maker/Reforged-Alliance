@@ -950,6 +950,7 @@ class GameSession {
   bool LaunchWith(lua_State* L, int config, net::LobbyCore* lobby, std::string* why);
   bool NetEveryoneReady();                  // (false: the beats wait for the others' READY, the waiting dialog shown)
   bool NetBeatOrders(std::string* merged);  // (the next beat's merged orders, or false: wait)
+  void NetPaceNote(uint32_t beat);          // [netpace] (a network game's beats counted, a line of the log each minute)
   void NetDigest();                         // (right after that beat, on its thread: the digest of a 50th beat)
   void NetAfterBeat();                      // (then here: the digest to the lockstep, desyncs to the dialog)
   // This program's maxSP, in every game (the original's sim driver after each dispatch, CSimDriver+0x1b8..+0x228): each

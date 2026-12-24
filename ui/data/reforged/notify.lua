@@ -210,7 +210,7 @@ local function Frame()
                 t.eta:SetText('ETA ' .. (eta and Clock(eta) or '--:--'))
                 State.labels[id] = { army = t.army, text = t.text:GetText(), eta = t.eta:GetText() }
             end
-            local at = view and shown and u:GetPosition()
+            local at = view and shown and not import('/moho64ui/reforged/hud.lua').PanelsAway() and u:GetPosition()  -- ([panelsaway])
             local s = at and view:Project(at)
             if s and s.x >= 0 and s.x <= view.Width() and s.y >= 0 and s.y <= view.Height() then
                 local x, y = view.Left() + s.x, view.Top() + s.y - Lift

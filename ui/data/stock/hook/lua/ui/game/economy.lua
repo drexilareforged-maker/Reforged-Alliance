@@ -94,13 +94,19 @@ local function SC64Show(controls, key, prefix, e, perSecond)
     controls.maxStorage:SetText(math.ceil(most))
     controls.income:SetText(string.format('+%d', math.ceil(math.min(incomeOwn, 999999))))
     controls.expense:SetText(string.format('-%d', math.ceil(math.min(spent, 999999))))
-    controls.income:Show()
-    controls.expense:Show()
+    -- ([panelsaway] not while the game's panels are put away, as in the photo mode: shown by themselves they stayed there)
+    local away = GameMain.gameUIHidden
+    if not away then
+        controls.income:Show()
+        controls.expense:Show()
+    end
     SC64ReclaimColumn(controls, prefix)
     controls.sc64Reclaim:SetText(string.format('+%d', math.ceil(reclaimRate)))
     controls.sc64ReclaimTotal:SetText(SC64Short(reclaimedNow))
-    controls.sc64Reclaim:Show()
-    controls.sc64ReclaimTotal:Show()
+    if not away then
+        controls.sc64Reclaim:Show()
+        controls.sc64ReclaimTotal:Show()
+    end
 
     local rate = math.ceil(income - spent)
     local efficiency

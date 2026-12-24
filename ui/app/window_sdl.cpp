@@ -117,8 +117,13 @@ int VirtualKeyOf(SDL_Scancode sc) {
   }
 }
 
+// (Shift, Ctrl and Alt as they were at the event, not as they are when it is read: SDL_PollEvent takes in everything that
+// waits at once, so a quick Ctrl+F1 or Shift+click in a slow frame had already lost its key. Windows keeps them so itself.)
+SDL_Keymod g_eventMods = SDL_KMOD_NONE;
+SDL_MouseButtonFlags g_eventButtons = 0;  // (the mouse's buttons, the same)
+
 void Modifiers(UiEvent* e) {
-  const SDL_Keymod m = SDL_GetModState();
+  const SDL_Keymod m = g_eventMods;
   e->shift = (m & SDL_KMOD_SHIFT) != 0;
   e->ctrl = (m & SDL_KMOD_CTRL) != 0 || (kCmdIsCtrl && (m & SDL_KMOD_GUI) != 0);
   e->alt = (m & SDL_KMOD_ALT) != 0;
@@ -128,7 +133,7 @@ UiEvent MouseEvent(float x, float y) {
   UiEvent e;
   e.x = x, e.y = y;
   Modifiers(&e);
-  const SDL_MouseButtonFlags b = SDL_GetMouseState(nullptr, nullptr);
+  const SDL_MouseButtonFlags b = g_eventButtons;
   e.left = (b & SDL_BUTTON_LMASK) != 0;
   e.middle = (b & SDL_BUTTON_MMASK) != 0;
   e.right = (b & SDL_BUTTON_RMASK) != 0;
@@ -476,6 +481,11 @@ uint32_t WindowIdOf(const SDL_Event& ev) {
 bool Window::Pump() {
   SDL_Event ev;
   while (SDL_PollEvent(&ev)) {
+    if (ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_KEY_UP) g_eventMods = ev.key.mod;
+    else if (ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED || ev.type == SDL_EVENT_WINDOW_FOCUS_LOST) g_eventMods = SDL_GetModState(), g_eventButtons = SDL_GetMouseState(nullptr, nullptr);
+    else if (ev.type == SDL_EVENT_MOUSE_MOTION) g_eventButtons = ev.motion.state;
+    else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) g_eventButtons |= SDL_BUTTON_MASK(ev.button.button);
+    else if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP) g_eventButtons &= ~SDL_BUTTON_MASK(ev.button.button);
     Window* to = this;
     if (const uint32_t id = WindowIdOf(ev)) {
       auto found = SdlWindows().find(id);
@@ -532,6 +542,11 @@ bool Window::Pump() {
         // Alt+Enter: the other mode (Callbacks::toggleFullScreen); not a key for the game, and not again while held.
         if (vk == 13 && (ev.key.mod & SDL_KMOD_ALT) && w.callbacks.toggleFullScreen) {
           if (!ev.key.repeat) w.callbacks.toggleFullScreen();
+          break;
+        }
+        // Alt+F4 closes the window, as Windows does it (most window managers take the key before it gets here; one did not).
+        if (vk == 115 && (ev.key.mod & SDL_KMOD_ALT) && !w.noActivate) {
+          closed = true;
           break;
         }
         const int code = KeycodeMSWToMaui(vk);
@@ -646,6 +661,7 @@ int l_SdlMods(lua_State* L) {
   if (names.find("Alt") != std::string::npos) m |= SDL_KMOD_LALT;
   if (names.find("Cmd") != std::string::npos) m |= SDL_KMOD_LGUI;
   SDL_SetModState(m);
+  g_eventMods = m;
   return 0;
 }
 int l_SdlText(lua_State* L) {

@@ -243,7 +243,20 @@ function BigText(t)
     return Say('bigBuild', t.r or 1, Clock(t.t)), color
 end
 
-local function Update(t)
+-- [panelsaway] the game's panels put away (the photo mode): this one too; brought back: as the last news had it
+local lastNews = false
+function PanelsChanged()
+    if import('/moho64ui/reforged/hud.lua').PanelsAway() then
+        for _, c in { controls.group, controls.big, controls.button } do
+            if c and not IsDestroyed(c) then c:Hide() end
+        end
+    elseif lastNews then
+        Update(lastNews)
+    end
+end
+
+function Update(t)
+    lastNews = t
     if t.ph == 'over' then
         if controls.group then controls.group:Hide() end
         if controls.big then controls.big:Hide() end
@@ -254,6 +267,7 @@ local function Update(t)
     if not controls.group then return end
     local lines, color = PanelText(t)
     State.panel = lines
+    if import('/moho64ui/reforged/hud.lua').PanelsAway() then return PanelsChanged() end  -- [panelsaway]
     controls.group:Show()
     local shown = 0
     for i = 1, 8 do

@@ -259,6 +259,15 @@ BOOL CALLBACK FirstIcon(HMODULE, LPCWSTR, LPWSTR name, LONG_PTR to) {
   else out->text = name;
   return FALSE;  // (the first is the program's own icon, the one the system shows for the file)
 }
+// [winmax] (2026-12-23, TODO 43) A framed window of this outer size is larger than what its screen has free (the desktop less
+// the taskbar): 1920x1080 inside on a 1920x1080 screen, the launcher's window size. As a plain window its frame and edges stood
+// beyond the screen, and a recorder of the window caught it so; it opens maximized instead.
+bool LargerThanScreen(HWND hwnd, int width, int height) {
+  MONITORINFO screen{};
+  screen.cbSize = sizeof screen;
+  if (!GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY), &screen)) return false;
+  return width > screen.rcWork.right - screen.rcWork.left || height > screen.rcWork.bottom - screen.rcWork.top;
+}
 }  // namespace
 
 void Window::NoteWindowed() {
@@ -493,7 +502,7 @@ void Window::SetMode(bool full, int width, int height, const Screen* on) {
   }
   if (fullScreen) ClipCursor(nullptr);
   const bool wasFull = fullScreen;
-  const bool toMaximized = wasFull && windowed_.maximized;  // (it was maximized before the full screen)
+  bool toMaximized = wasFull && windowed_.maximized;  // (it was maximized before the full screen)
   fullScreen = false;
   if (!wasFull && IsZoomed(hwnd)) ShowWindow(hwnd, SW_RESTORE);  // (a size set for a maximized window: a plain one first)
   SetWindowLongPtrW(hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
@@ -501,6 +510,7 @@ void Window::SetMode(bool full, int width, int height, const Screen* on) {
   AdjustWindowRect(&rc, WS_OVERLAPPEDWINDOW, FALSE);
   const RECT& work = screen.rcWork;
   const int w = rc.right - rc.left, h = rc.bottom - rc.top;
+  if (wasFull && LargerThanScreen(hwnd, w, h)) toMaximized = true;  // [winmax]
   int x = windowed_.known ? windowed_.x : static_cast<int>(work.left) + (static_cast<int>(work.right - work.left) - w) / 2;
   int y = windowed_.known ? windowed_.y : static_cast<int>(work.top) + (static_cast<int>(work.bottom - work.top) - h) / 2;
   KeepOnScreen(&x, &y, w, h);
@@ -597,6 +607,12 @@ bool Window::Create(int width, int height, const char* title, Callbacks cb, bool
 
 void Window::Show() {
   if (!hwnd_ || HiddenForTests()) return;  // [minimap] (never shown)
+  // [winmax] (the size asked for, not the window's own: the system may have cut that down already)
+  if (!fullScreen && !noActivate && !windowed_.maximized) {
+    RECT rc{0, 0, windowed_.width, windowed_.height};
+    AdjustWindowRect(&rc, WS_OVERLAPPEDWINDOW, FALSE);
+    windowed_.maximized = LargerThanScreen(static_cast<HWND>(hwnd_), rc.right - rc.left, rc.bottom - rc.top);
+  }
   // (a framed window that was maximized when it was last open opens so: RememberPlace)
   const bool maximized = !fullScreen && !noActivate && windowed_.maximized;
   ShowWindow(static_cast<HWND>(hwnd_), noActivate ? SW_SHOWNOACTIVATE : maximized ? SW_SHOWMAXIMIZED : SW_SHOW);

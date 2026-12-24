@@ -2083,6 +2083,17 @@ struct GameSession::Net {
   uint32_t askedFor = 0;
   bool inSeen = false;
   // (message 57, this program's maxSP: GameSession::measure_, the same in every game)
+  // [netpace] (fix-online3, TODO 59) how the beats came, for one line of the log every 600 beats (NetPaceNote)
+  struct Pace {
+    uint32_t from = 0;         // the first beat counted
+    std::chrono::steady_clock::time_point since{}, clockAt{};
+    uint32_t waited = 0;       // beats that were due before every client's orders and acknowledgements were in
+    double waitMs = 0, longestMs = 0;
+    double droppedSeconds = 0; // game time not owed for them (RunDueBeats)
+    double lostSeconds = 0;    // real time this PC's own clock missed (frames longer than its limit)
+    std::map<uint8_t, uint32_t> missing;  // client -> beats waited for until its orders came
+    std::set<uint8_t> missingNow;         // (the clients whose orders this wait's beat lacked)
+  } counts;
 };
 
 // [net1] (game_session.h)
@@ -5877,6 +5888,13 @@ void GameSession::AdvanceClock(double seconds) {
   // game speed; RunDueBeats)
   const double rate = pausedBeats_ && !net_ && !play_ ? 1.0 : std::pow(10.0, pace.rate / 10.0);
   due_ = std::min(1.0, due_ + seconds * rate);  // (game time: the pace's rate, WLD_GetSimRate 0x88d0b0)
+  if (net_) {  // [netpace] (a frame longer than the loop's limit: the rest is lost here, not on the others' PCs)
+    const auto now = std::chrono::steady_clock::now();
+    Net::Pace& c = net_->counts;
+    const double over = c.clockAt.time_since_epoch().count() ? std::chrono::duration<double>(now - c.clockAt).count() - seconds : 0;
+    if (over > 0.05) c.lostSeconds += over;
+    c.clockAt = now;
+  }
   lastFrameSeconds_ = seconds;
 }
 
@@ -6073,6 +6091,15 @@ bool GameSession::RunDueBeats(bool catchingUp) {
       }
       if (!NetBeatOrders(&orders)) {
         due_ += 0.1;
+        // [netpace] (fix-online3, 2026-12-23, TODO 59: "sometimes a match is very choppy for everyone until it is started
+        // again") A beat that waits for the others is not owed: the clock stands at its moment (the picture at the end of its
+        // last move) and counts on from there once it runs, as the original times each beat from the last one it had
+        // (net_Lag's wait, docs/ui-net-game.md). Until ui-86 the time waited was owed, up to a second: when one PC's clock
+        // fell behind for good (a frame longer than the loop's 0.25 s, as for a shader made right after the loading), every
+        // other PC owed that time to the end of the match, for a clock that runs as fast as theirs never gives it back.
+        // Each of its beats then began the moment the slow PC's orders came, with no time in hand for a late packet, and
+        // its units stood and jumped once a beat.
+        if (due_ > 0.1) net_->counts.droppedSeconds += due_ - 0.1, due_ = 0.1;
         if (!window) std::this_thread::sleep_for(std::chrono::milliseconds(1));  // (a run without a window: no spinning)
         break;
       }
@@ -6136,10 +6163,13 @@ bool GameSession::NetBeatOrders(std::string* merged) {
   const uint32_t beat = n.lockstep->nextBeat();
   static const bool beatLog = std::getenv("MOHO64UI_NET_BEAT_LOG") != nullptr;
   if (beatLog && n.askedFor != beat) n.askedFor = beat, n.askedAt = std::chrono::steady_clock::now(), n.inSeen = false;
+  if (!n.counts.from) n.counts.from = beat, n.counts.since = std::chrono::steady_clock::now(), n.counts.lostSeconds = 0;  // [netpace]
   if (!n.lockstep->Ready(merged)) {
     const auto now = std::chrono::steady_clock::now();
     if (beatLog && !n.inSeen && n.exchange->OrdersIn(beat)) n.inSeen = true, n.inAt = now;
     if (!n.waiting) n.waiting = true, n.waitingSince = now, n.waitTold = false;
+    for (const NetClient& c : n.clients)  // [netpace]
+      if (!c.local && n.exchange->ReceivedBeats(c.client) < beat) n.counts.missingNow.insert(c.client);
     if (!n.waitTold && now - n.waitingSince > std::chrono::seconds(2)) {
       n.waitTold = true;
       std::string missing, lost;
@@ -6162,11 +6192,40 @@ bool GameSession::NetBeatOrders(std::string* merged) {
     n.lastBegun = now;
   }
   if (n.waiting && n.waitTold) Logf(LogLevel::Info, "moho64ui: the network game goes on with beat %u", beat);
+  NetPaceNote(beat);
   n.waiting = false;
   n.beat = beat;
   n.digest.clear();
   n.afterDue = true;
   return true;
+}
+
+// [netpace] A network game's beats counted, and one line of the log for the first 100 and then every 600 (a minute): how
+// long they took, how many waited for the others and for whom, and the time this PC's own clock lost. No names: the
+// clients' numbers. So that a match told as slow or choppy can be read from any one player's log.
+void GameSession::NetPaceNote(uint32_t beat) {
+  Net& n = *net_;
+  Net::Pace& c = n.counts;
+  const auto now = std::chrono::steady_clock::now();
+  if (n.waiting) {
+    const double ms = std::chrono::duration<double, std::milli>(now - n.waitingSince).count();
+    ++c.waited, c.waitMs += ms, c.longestMs = std::max(c.longestMs, ms);
+    for (uint8_t client : c.missingNow) ++c.missing[client];
+    c.missingNow.clear();
+  }
+  if (beat != 100 && beat % 600 != 0) return;
+  std::string missing, pings;
+  for (const auto& [client, beats] : c.missing) missing += (missing.empty() ? "" : ", ") + std::to_string(client) + " x" + std::to_string(beats);
+  for (const NetClient& k : NetClients())
+    if (!k.local && k.connected) pings += " " + std::to_string(k.client) + ":" + std::to_string(static_cast<int>(k.ping));
+  Logf(LogLevel::Info,
+       "moho64ui: net pace: beats %u-%u in %.1f s; %u waited for the others, %.1f s in all, the longest %.0f ms (late orders, client x beats: %s); "
+       "%.1f s of it not caught up; this PC's clock lost %.1f s; ping%s ms; speed %d",
+       c.from, beat, std::chrono::duration<double>(now - c.since).count(), c.waited, c.waitMs / 1000.0, c.longestMs,
+       missing.empty() ? "none" : missing.c_str(), c.droppedSeconds, c.lostSeconds, pings.empty() ? " -" : pings.c_str(), pace.rate);
+  const auto clockAt = c.clockAt;
+  c = Net::Pace{};
+  c.from = beat + 1, c.since = now, c.clockAt = clockAt;
 }
 
 // After a network game's beat, on the thread that ran it (the engine's: on the beats' thread right after the beat):

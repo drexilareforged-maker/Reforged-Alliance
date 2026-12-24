@@ -21,8 +21,11 @@ end
 function IsSimpleRefresh(buffDef) return false end
 
 -- the effects the original game's buff code applies; the others are not registered on a unit
+-- [fix-loudregen] RegenPercent is left out on purpose. LOUD's own Buff.lua multiplies a unit's normal regeneration by it; this
+-- game's Buff.lua multiplies the MAXIMUM HEALTH, so a multiplier of 1 healed every LOUD unit in full each second. LOUD's meaning
+-- is this game's 'Regen' (blueprint rate + veterancy, times Mult), so the LOUD bonus uses that one.
 local Known = {
-    Health = true, MaxHealth = true, Regen = true, RegenPercent = true, Damage = true, DamageRadius = true,
+    Health = true, MaxHealth = true, Regen = true, Damage = true, DamageRadius = true,
     MaxRadius = true, MoveMult = true, Stun = true, WeaponsEnable = true, VisionRadius = true, RadarRadius = true,
     OmniRadius = true, BuildRate = true, EnergyActive = true, MassActive = true, EnergyMaintenance = true,
     MassMaintenance = true, EnergyProduction = true, MassProduction = true, EnergyWeapon = true, RateOfFire = true,
@@ -88,7 +91,7 @@ function Define()
     end
     if not Buffs['LoudCheatALL'] then
         BuffBlueprint { Name = 'LoudCheatALL', BuffType = 'OVERALLCHEAT', Stacks = 'ALWAYS', Duration = -1,
-            Affects = { MaxHealth = { Add = 0, Mult = 1 }, RegenPercent = { Add = 0, Mult = 1 },
+            Affects = { MaxHealth = { Add = 0, Mult = 1 }, Regen = { Add = 0, Mult = 1 },
                         ShieldRegeneration = { Add = 0, Mult = 1 }, ShieldHealth = { Add = 0, Mult = 1 } } }
     end
 end

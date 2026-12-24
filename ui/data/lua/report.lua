@@ -53,6 +53,7 @@ function Write(note, asked)
         note = note .. (note ~= "" and " " or "") .. string.format("[asked at game time %d:%02d]", math.floor(s / 60), math.mod(s, 60))
     end
     State.note = note
+    LOG("moho64ui: the player's note: " .. note)
     local file, why = moho64ui_Report(note, true)
     State.last, State.why = file or false, why or false
     local text
@@ -62,8 +63,13 @@ function Write(note, asked)
         local folder = Folder(file)
         local where = string.find(string.lower(folder), "[/\\]desktop$") and "The report is on your Desktop:\n" .. FileName(file)
             or "The report is written:\n" .. FileName(file) .. "\nin " .. folder
-        text = where ..
-            "\n\nSend this file to us. It holds this game's log and recording, your settings and a description of your PC. Nothing was sent anywhere."
+        if rawget(_G, 'moho64ui_SendsReports') and moho64ui_SendsReports() then  -- (the Linux test version, with the player's yes)
+            text = "Thank you. Your note and this run's log are sent to the Reforged team when you close the game.\n\n" .. where ..
+                "\n\nYou only need to send this file if we ask for it: it also holds this game's recording."
+        else
+            text = where ..
+                "\n\nSend this file to us. It holds this game's log and recording, your settings and a description of your PC. Nothing was sent anywhere."
+        end
     else
         text = "The report could not be written:\n" .. tostring(why)
     end

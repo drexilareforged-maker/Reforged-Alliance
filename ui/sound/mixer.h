@@ -105,6 +105,7 @@ class Mixer {
   void FadeOutSound(int sound, float ms);  // every voice of a sound (its first voice's number, as CountOf gives it)
   void StopAll();
   bool Alive(int voice);
+  bool Sounding(const std::vector<int>& voices);  // [cuelimit] (one of them alive and not on its way out)
   bool AnyAlive(const std::vector<int>& voices);  // [r17-perf] Alive of any of them (one lock)
   // Whether a voice's wave may be read now (WaveData::Ready); true for a voice that is no more.
   bool Ready(int voice);

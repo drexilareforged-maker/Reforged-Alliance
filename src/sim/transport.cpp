@@ -62,7 +62,12 @@ struct TransportTaskData {
   // unload
   std::vector<uint32_t> which;
   bool specific = false;
-  int unloadTries = 0;  // [rules1] how often a Reforged unload has gone on to a nearer place for cargo that did not fit
+  int unloadTries = 0;  // [rules1] a Reforged unload going on to another place for cargo that did not fit: how often, since the
+                        // last place where some of it could go
+  bool ownSpot = false;  // [fix-transport] the move goes to a place FindUnloadSpot picked: only cargo that can stand there goes
+  Vec3 spot;             // ... that place
+  int settle = 0;        // ... the beats waited over it for cargo that would drift off
+  bool dropped = false;  // ... and whether some of it went there
   Vec3 goal;
   std::weak_ptr<UnitCommand> goalCmd;  // a ferry's unload child: the route point it unloads at (unload task +0x80)
   std::weak_ptr<UnitCommand> legCmd;   // a ferry's own leg (states 1 and 3): the route point its move task links
@@ -1825,47 +1830,240 @@ bool AnyEntityAttached(Sim& sim, const Unit* T) {
   return false;
 }
 
-// [rules1] (2026-12-19, Reforged only) The nearest place to `goal` (rings of 2 up to 40 out) where every unit of `rem`, still
-// aboard `T`, would fit if the transport hovered there (each unit keeps its offset from the transport: TransportDetachUnit's
-// own footprint test at the shifted place); failing that, the nearest where more of them fit than now. false: none better.
-bool FindUnloadSpot(Sim& sim, const Unit* T, const std::vector<Unit*>& rem, const Vec3& goal, Vec3* out) {
-  const Vec3 base = T->position;
-  auto fitting = [&](float px, float pz) {
-    int n = 0;
-    for (const Unit* c : rem) {
-      Vec3 at = CommittedUnitPos(sim, c);
-      at.x += px - base.x;
-      at.z += pz - base.z;
-      if (FootprintFitsAt(sim, c, at)) ++n;
+// [fix-transport] (2026-12-23, Reforged only; Discord "if there is land nearby, the transport will head there"; it takes the
+// place of rules1's FindUnloadSpot) Where a transport goes to let its cargo down. The original sends it to a LANDING spot:
+// PrepareMove takes only dry, nearly level ground, on rings of twice the transport's footprint round the point, up to about
+// 120 (tier 1) or 180 (tier 2) away. So a commander or an engineer sent into the water came down on the nearest shore, and
+// cargo for a slope on the next plain. A transport that hovers needs no ground of its own: what counts is whether the CARGO
+// can stand there (TransportDetachUnit's own footprint test: walkers of the seabed down to their depth, hovering and floating
+// units on the water, land units on land they can drive on).
+
+// The units aboard that the order is for.
+std::vector<Unit*> UnloadUnitsOf(Sim& sim, const Unit* T, const TransportTaskData& d) {
+  std::vector<Unit*> v;
+  for (Unit* o : LoadedUnits(sim, T))
+    if (!o->dead && (!d.specific || std::find(d.which.begin(), d.which.end(), EntityRef(o)) != d.which.end())) v.push_back(o);
+  return v;
+}
+
+// The place for `rem`, nearest to `asked` (integer cells and square roots only: the same on every machine):
+// 1. the asked point when all of them can stand there; 2. the nearest place where all can, within 12 of it; 3. the asked
+// point when some of them can stand there (the rest go on from there, a call of its own); 4. the nearest place on the map
+// where all can; 5. the one that takes the most of them. How many it takes; 0: none of them can stand anywhere.
+// Each unit keeps its place under the transport, which is taken to arrive flying straight at the point. anyHeading: they
+// must fit whichever way it faces (after an arrival that did not turn out so).
+// The work is bounded, for the largest maps (4096 cells, 28 tanks, nothing but sea): over 40 away a place is first tried with
+// one unit of each kind, the rings' step grows with the distance (the place found is then moved nearer in smaller steps), and
+// after kMaxWork the best place found so far is taken. (Work: 1 a depth looked up, 8 a footprint, 64 the room for the transport.)
+int FindUnloadSpot(Sim& sim, Unit* T, const std::vector<Unit*>& rem, const Vec3& asked, bool anyHeading, Vec3* out) {
+  const TerrainMap* map = sim.map();
+  if (!map || rem.empty()) return 0;
+  const NamedFootprint& tf = Fp(T);
+  const int S = std::max<int>(tf.sizeX, tf.sizeZ);
+  const Vec3 base = CommittedUnitPos(sim, T);
+  auto level = [](float x, float z, float* ox, float* oz) {
+    const float n = std::sqrt(x * x + z * z);
+    if (n < 1e-3f) return false;
+    *ox = x / n;
+    *oz = z / n;
+    return true;
+  };
+  float hx = 0, hz = 1;  // the heading now
+  const Vec3 f = Rotate(T->orientation, Vec3{0, 0, 1});
+  level(f.x, f.z, &hx, &hz);
+  float wx = hx, wz = hz;  // ... and on arrival
+  const float ax = asked.x - base.x, az = asked.z - base.z;
+  if (ax * ax + az * az > 100.0f) level(ax, az, &wx, &wz);
+  const float c = hx * wx + hz * wz, s = hz * wx - hx * wz;  // the turn between them
+  struct Item {
+    const Unit* u;
+    float x, z;
+    float wades;  // the deepest water it stands in; -1: it swims, hovers or dives, or there is no water here
+  };
+  std::vector<Item> items;
+  for (const Unit* u : rem) {
+    const Vec3 at = CommittedUnitPos(sim, u);
+    const float x = at.x - base.x, z = at.z - base.z;
+    const NamedFootprint& fp = Fp(u);
+    items.push_back({u, x * c + z * s, z * c - x * s, map->hasWater && !(fp.caps & 0x0c) ? fp.maxWaterDepth : -1.0f});
+  }
+  static const float kTurn[8][2] = {{1, 0},  {0.70710678f, 0.70710678f},   {0, 1},  {-0.70710678f, 0.70710678f},
+                                    {-1, 0}, {-0.70710678f, -0.70710678f}, {0, -1}, {0.70710678f, -0.70710678f}};
+  auto cell = [&](float x, float z) {  // (the goal cell's centre, as AirSetGoal rounds it)
+    return Vec3{std::nearbyint(x - tf.sizeX * 0.5f) + tf.sizeX * 0.5f, asked.y, std::nearbyint(z - tf.sizeZ * 0.5f) + tf.sizeZ * 0.5f};
+  };
+  constexpr int kMaxWork = 200000;
+  int work = 0;
+  auto fits = [&](const Item& it, const Vec3& p, int k) {
+    const float co = kTurn[k][0], si = kTurn[k][1];
+    const Vec3 at{p.x + it.x * co + it.z * si, 0, p.z + it.z * co - it.x * si};
+    ++work;  // (its footprint covers this point: too deep here is too deep for it, without the footprint's own test)
+    if (it.wades >= 0.0f && map->waterElevation - Elev(map, at.x, at.z) > it.wades) return false;
+    work += 8;
+    return FootprintFitsAt(sim, it.u, at);
+  };
+  // how many can stand at p; 0 when fewer than `least` can (the unit that did not fit is asked first at the next place)
+  auto fitting = [&](const Vec3& p, int least) {
+    int n = 0, left = static_cast<int>(items.size());
+    for (size_t i = 0; i < items.size(); ++i) {
+      bool ok = true;
+      for (int k = 0; ok && k < (anyHeading ? 8 : 1); ++k) ok = fits(items[i], p, k);
+      --left;
+      if (ok) ++n;
+      if (n + left < least) {
+        std::swap(items[0], items[i]);
+        return 0;
+      }
     }
     return n;
   };
-  const int need = static_cast<int>(rem.size());
-  int bestN = fitting(base.x, base.z);
-  bool found = false;
-  Vec3 best = goal;
-  for (int r = 2; r <= 40; r += 2) {
-    const int steps = std::max(8, r * 2);
-    for (int k = 0; k < steps; ++k) {
-      const float a = 6.2831853f * static_cast<float>(k) / static_cast<float>(steps);
-      const float px = goal.x + static_cast<float>(r) * std::cos(a), pz = goal.z + static_cast<float>(r) * std::sin(a);
-      if (sim.map() && !sim.IsWithin(px, pz, 4.0f, Sim::UseWholeMap(T->army))) continue;
-      const int n = fitting(px, pz);
-      if (n > bestN) {
-        bestN = n;
-        best = Vec3{px, goal.y, pz};
-        found = true;
-        if (n == need) {
-          if (sim.map()) best.y = sim.map()->TerrainHeight(px, pz);
-          *out = best;
-          return true;
+  // one unit of each kind, the one nearest under the transport
+  std::vector<Item> kinds;
+  for (const Item& it : items) {
+    auto same = std::find_if(kinds.begin(), kinds.end(), [&](const Item& o) { return o.u->blueprint == it.u->blueprint; });
+    if (same == kinds.end()) kinds.push_back(it);
+    else if (it.x * it.x + it.z * it.z < same->x * same->x + same->z * same->z) *same = it;
+  }
+  const int need = static_cast<int>(items.size());
+  const Vec3 a0 = cell(asked.x, asked.z);
+  const int nHere = AirSpotFree(sim, T, a0) ? fitting(a0, 1) : 0;
+  if (nHere == need) {
+    *out = a0;
+    return need;
+  }
+  int bestN = nHere;
+  float bestD = nHere > 0 ? 0.0f : std::numeric_limits<float>::infinity();
+  Vec3 best = a0;
+  bool some = false;  // a place where one of them could stand, the nearest: taken when the work ran out before a better one
+  Vec3 someAt = a0;
+  float someD = 0;
+  auto spent = [&]() { return work > kMaxWork && (bestN > 0 || some); };
+  auto look = [&](int dx, int dz, bool kindsFirst) {
+    if (spent()) return false;
+    const float D = static_cast<float>(dx) * dx + static_cast<float>(dz) * dz;
+    if (bestN == need && D >= bestD) return false;
+    const Vec3 p{a0.x + dx, a0.y, a0.z + dz};
+    if (p.x < 0 || p.z < 0 || p.x >= map->width() || p.z >= map->height()) return false;
+    if (kindsFirst) {
+      if (!std::any_of(kinds.begin(), kinds.end(), [&](const Item& it) { return fits(it, p, 0); })) return false;
+      if (!some || D < someD) some = true, someAt = p, someD = D;
+    }
+    const int n = fitting(p, nHere > 0 ? need : D < bestD ? std::max(bestN, 1) : bestN + 1);
+    if (n == 0) return false;
+    work += 64;
+    if (!AirSpotFree(sim, T, p, S)) return false;
+    bestN = n;
+    bestD = D;
+    best = p;
+    return true;
+  };
+  auto stepAt = [](int r) { return r <= 12 ? 1 : r <= 40 ? 2 : r <= 120 ? 4 : r <= 256 ? 8 : r <= 512 ? 16 : r <= 1024 ? 32 : r <= 2048 ? 64 : 128; };
+  const int far = nHere > 0 ? 12 : std::max(map->width(), map->height());
+  int bestStep = 1;
+  for (int r = 1; r <= far; r += stepAt(r + 1)) {
+    if (bestN == need && static_cast<float>(r) * r >= bestD) break;  // (nothing on this ring is nearer)
+    if (spent()) break;
+    const int step = stepAt(r);
+    const bool kindsFirst = r > 40;
+    for (int i = -r; i <= r; i += step) {
+      if (look(i, -r, kindsFirst)) bestStep = step;
+      if (look(i, r, kindsFirst)) bestStep = step;
+    }
+    for (int i = -r + step; i < r; i += step) {
+      if (look(-r, i, kindsFirst)) bestStep = step;
+      if (look(r, i, kindsFirst)) bestStep = step;
+    }
+  }
+  if (bestN == 0 && some) {
+    *out = someAt;
+    return 1;
+  }
+  if (bestStep >= 4)  // (nearer, between the rings)
+    for (int st = bestStep / 2; st >= 1; st /= 2) {
+      const int bx = static_cast<int>(best.x - a0.x), bz = static_cast<int>(best.z - a0.z);
+      const float D = bestD;  // (round the place as it is now)
+      for (int i = -1; i <= 1; ++i)
+        for (int j = -1; j <= 1; ++j) {
+          const int dx = bx + i * st, dz = bz + j * st;
+          if ((i || j) && static_cast<float>(dx) * dx + static_cast<float>(dz) * dz < D) look(dx, dz, false);
         }
+    }
+  *out = best;
+  return bestN;
+}
+
+// Would `u`, let go now, come down where it can stand? It falls on with its transport's speed (LandBallisticTick: the last
+// step, and 0.049 more downward every beat), 1 to 2 cells on a flat field and up to 5 over a falling shore, and a unit that
+// lands where its footprint does not fit is killed.
+bool FallFits(Sim& sim, Unit* u) {
+  const TerrainMap* map = sim.map();
+  if (!map) return true;
+  CatchUpCargo(sim, u);
+  Vec3 p = u->position, v = u->lastPosTick ? Sub(u->position, u->lastPosition) : u->motion.lastMove;
+  const bool walksUnder = u->motion.bp && u->motion.bp->motionType == kMotionAmphibious;
+  auto over = [&](const Vec3& q) {
+    float g = Elev(map, q.x, q.z);
+    if (!walksUnder && map->hasWater) g = std::max(g, map->waterElevation);
+    return q.y - g;
+  };
+  float was = over(p);
+  for (int i = 0; i < 100 && was > 0; ++i) {
+    v.y -= 0.049f;
+    const Vec3 q = Add(p, v);
+    const float now = over(q);
+    if (now <= 0) {
+      const float t = was / (was - now);
+      p = Vec3{p.x + v.x * t, p.y + v.y * t, p.z + v.z * t};
+      break;
+    }
+    p = q;
+    was = now;
+  }
+  return FootprintFitsAt(sim, u, p);
+}
+
+// An unload's move to its drop point p (TickUnload state 2; the point dragged: RetargetUnloadMoves). false: the units that
+// are still aboard (d.unloadTries > 0) can stand nowhere, no move is made.
+bool UnloadMove(Sim& sim, Unit* T, TransportTaskData& d, const Vec3& p, bool newTask) {
+  d.ownSpot = false;
+  if (!sim.ReforgedRules() || !T->transport || T->transport->isAirStaging) {
+    LandingMove(sim, T, p, newTask);
+    return true;
+  }
+  if (d.unloadTries == 0) {
+    // The original's own spot, when it is the point asked for, or when only others being there moves it on a little way
+    // (several transports sent to one point spread out as they always did).
+    const NamedFootprint& tf = Fp(T);
+    const int S = std::max<int>(tf.sizeX, tf.sizeZ);
+    if (AirSpotGroundOk(sim, T, p)) {
+      Vec3 own = p;
+      if (AirPrepareMove(sim, T, &own) && std::fabs(own.x - p.x) <= 2.5f * S && std::fabs(own.z - p.z) <= 2.5f * S) {
+        LandingMove(sim, T, p, newTask);
+        return true;
       }
     }
   }
-  if (found && sim.map()) best.y = sim.map()->TerrainHeight(best.x, best.z);
-  *out = best;
-  return found;
+  Vec3 spot;
+  const std::vector<Unit*> rem = UnloadUnitsOf(sim, T, d);
+  const int n = FindUnloadSpot(sim, T, rem, p, d.unloadTries >= 2, &spot);
+  if (n == 0) {
+    if (d.unloadTries > 0) return false;
+    LandingMove(sim, T, p, newTask);
+    return true;
+  }
+  // A place far from the point (found on the wide rings, moved to the water's edge): one a few steps further where they fit
+  // whichever way the transport arrives, if there is one, saves it a trip on with those that did not fit after all.
+  auto away = [&p](const Vec3& q) { return std::sqrt((q.x - p.x) * (q.x - p.x) + (q.z - p.z) * (q.z - p.z)); };
+  Vec3 any;
+  if (d.unloadTries < 2 && away(spot) > 40.0f && FindUnloadSpot(sim, T, rem, p, true, &any) >= n && away(any) <= away(spot) + 6.0f)
+    spot = any;
+  d.ownSpot = true;
+  d.spot = spot;
+  d.settle = 0;
+  d.dropped = false;
+  AirSetGoal(sim, T, spot, sim.tick(), 1 /*Land*/, true, true);
+  if (newTask) AirSetFirstGoal(sim, T, spot);
+  return true;
 }
 
 int TickUnload(Sim& sim, Unit* T, BuildTask& t, TransportTaskData& d) {
@@ -1903,7 +2101,12 @@ int TickUnload(Sim& sim, Unit* T, BuildTask& t, TransportTaskData& d) {
       case 2:
         if (!O.isAirStaging && T->motion.bp && T->motion.bp->mobile()) {
           if (CanFly(T)) {
-            LandingMove(sim, T, d.goal);
+            if (!UnloadMove(sim, T, d, d.goal, true)) {  // [fix-transport]
+              Logf(LogLevel::Info, "Reforged: transport %u keeps %d units: they can stand nowhere on this map", T->id,
+                   static_cast<int>(UnloadUnitsOf(sim, T, d).size()));
+              AirSetTargetNow(sim, T, T->position, 0x10);
+              return kTaskDone;
+            }
             if (auto gc = d.goalCmd.lock()) {
               LinkMoveListener(gc.get(), T, t.tdata);
             } else if (!T->commands.empty()) {
@@ -1971,7 +2174,31 @@ int TickUnload(Sim& sim, Unit* T, BuildTask& t, TransportTaskData& d) {
           }
           return kTaskDone;
         }
-        if (d.which.empty()) {
+        const size_t before = sim.ReforgedRules() ? UnloadUnitsOf(sim, T, d).size() : 0;
+        if (d.ownSpot) {
+          // [fix-transport] A transport that has come down to its hover height is on the layer it came down to, Land, and then
+          // the original lets everything go without a look at the ground (TransportDetachUnit asks only under a carrier in
+          // the Air layer): at a landing spot all is dry land. At a place picked for the cargo each unit is asked, so that a
+          // tank that rode with engineers is not dropped into the water with them; asked is the place where its fall ends.
+          // While one that could stand there with the transport at rest would still drift off, it waits (2 s at most).
+          bool wait = false;
+          for (Unit* u : UnloadUnitsOf(sim, T, d)) {
+            const Vec3 at = Add(CommittedUnitPos(sim, u), Sub(d.spot, CommittedUnitPos(sim, T)));
+            if (FallFits(sim, u) && TransportDetach(sim, O, u)) d.dropped = true;
+            else if (FootprintFitsAt(sim, u, at)) wait = true;
+          }
+          if (wait && d.settle < 20) {
+            if (d.settle++ == 0) {
+              Vec3 rest = d.spot;
+              if (const TerrainMap* m = sim.map()) {
+                rest.y = m->TerrainHeight(rest.x, rest.z);
+                if (m->hasWater && m->waterElevation > rest.y) rest.y = m->waterElevation;
+              }
+              AirSetTargetNow(sim, T, rest, 1);
+            }
+            return kTaskRunning;
+          }
+        } else if (d.which.empty()) {
           TransportDetachAll(sim, O, false);
         } else {
           for (uint32_t r : d.which)
@@ -1980,18 +2207,19 @@ int TickUnload(Sim& sim, Unit* T, BuildTask& t, TransportTaskData& d) {
         // [rules1] (2026-12-19, a Reforged game only; Discord 16.12 "you cannot drop all the units") The original lets
         // a unit go only where its footprint fits under the hovering transport (TransportDetachUnit's test) and ends the
         // order with the rest still aboard, silently. Now, while some of the units the order is for are still aboard, the
-        // transport goes on to the nearest place where they fit (up to 5 times, at most 40 away) and lets them go there.
-        if (sim.ReforgedRules() && d.unloadTries < 5 && !O.isAirStaging && CanFly(T) && T->layer == "Air") {
-          std::vector<Unit*> rem;
-          for (Unit* o : LoadedUnits(sim, T))
-            if (d.which.empty() || std::find(d.which.begin(), d.which.end(), EntityRef(o)) != d.which.end()) rem.push_back(o);
-          Vec3 spot;
-          if (!rem.empty() && FindUnloadSpot(sim, T, rem, d.goal, &spot)) {
+        // transport goes on to the place nearest to the point asked for where they can stand and lets them go there
+        // ([fix-transport]: FindUnloadSpot; given up after 5 places in a row that took none of them).
+        if (sim.ReforgedRules() && !O.isAirStaging && CanFly(T) && (d.ownSpot || T->layer == "Air")) {
+          const size_t left = UnloadUnitsOf(sim, T, d).size();
+          if (left < before || (d.ownSpot && d.dropped)) d.unloadTries = 0;
+          if (left > 0 && d.unloadTries < 5) {
             ++d.unloadTries;
-            d.goal = spot;
             t.state = 2;
             continue;
           }
+          if (left > 0)
+            Logf(LogLevel::Info, "Reforged: transport %u keeps %d units: none of %d places took them", T->id, static_cast<int>(left),
+                 d.unloadTries);
         }
         if (!O.isAirStaging && CanFly(T)) AirSetTargetNow(sim, T, T->position, 0x10);
         return kTaskDone;
@@ -4436,7 +4664,9 @@ void RetargetUnloadMoves(Sim& sim, UnitCommand& c) {
       if (d.kind != kUnload || !d.moving || d.goalCmd.lock().get() != &c) continue;
       if (dbg)
         Logf(LogLevel::Info, "retarget %u ferry %x unload unit %x to %.3f %.3f", sim.tick(), c.id, u->id, p.x, p.z);
-      LandingMove(sim, u, p, false);
+      d.goal = p;
+      d.unloadTries = 0;
+      UnloadMove(sim, u, d, p, false);
       AirTakeGoalNow(sim, u);
       continue;
     }
@@ -4445,7 +4675,9 @@ void RetargetUnloadMoves(Sim& sim, UnitCommand& c) {
       continue;
     if (d.kind != kUnload || u->task->state != 3 || !d.moving) continue;
     if (dbg) Logf(LogLevel::Info, "retarget %u unload %x unit %x to %.3f %.3f", sim.tick(), c.id, u->id, p.x, p.z);
-    LandingMove(sim, u, p, false);
+    d.goal = p;  // (where a Reforged unload goes on looking from; nothing else reads it once the move is under way)
+    d.unloadTries = 0;
+    UnloadMove(sim, u, d, p, false);
     // (the listener's SetGoal 0x618d74 -> the air navigator's SetGoal 0x5a4c60 -> SetMotionTarget 0x5a4a90 ->
     // CUnitMotion::SetTarget 0x6b85e0, at once: the new target, MovingUp / MovingDown cleared, so the beat's record
     // shows the transport not coming down until its next motion step lands it again. Seen: MP1 10588, army 2's

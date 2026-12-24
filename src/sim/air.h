@@ -145,7 +145,9 @@ void AirFormationFollowDeferred(Sim& sim);
 // The navigator's SetGoal: fly to the cell of `goal`; takes effect at `tick`. layer 1 (Land) is a
 // landing move (NewMoveTask with goal layer Land): the spot goes through PrepareMove and the
 // aircraft lands (or hovers at TransportHoverHeight while loading / carrying) there.
-void AirSetGoal(Sim& sim, Unit* u, Vec3 goal, uint32_t tick, int layer = 0, bool landingSpot = true);
+// spotChosen: a landing move whose spot the caller has picked itself (a Reforged unload, transport.cpp): no PrepareMove,
+// the spot is reserved all the same.
+void AirSetGoal(Sim& sim, Unit* u, Vec3 goal, uint32_t tick, int layer = 0, bool landingSpot = true, bool spotChosen = false);
 // ... and the goal given in the command stream, between beats: the navigator's SetGoal sets the motion's target at
 // once (SetMotionTarget 0x5a4a90 -> CUnitMotion::SetTarget 0x6b85e0), where ours waits for the motion step.
 void AirTakeGoalNow(Sim& sim, Unit* u);
@@ -166,6 +168,11 @@ void AirTerrainChanged(const Sim& sim, const TerrainMap* map, int x0, int z0, in
 // Unit::PrepareMove: a free landing spot near *pos (false: none found), its cell outside `excl` (x0, z0, x1, z1;
 // null or empty = none), rings `spacing` cells apart (0 = 2 x the squared footprint).
 bool AirPrepareMove(Sim& sim, Unit* u, Vec3* pos, const float* excl = nullptr, int spacing = 0);
+// [fix-transport] The two halves of PrepareMove's test of one candidate, at p's own cell: the ground (land, not too steep, no
+// structure), and everything else (the map's edge, other units' reserved spots at least `clear` cells away, units standing
+// there).
+bool AirSpotGroundOk(Sim& sim, Unit* u, const Vec3& p);
+bool AirSpotFree(Sim& sim, Unit* u, const Vec3& p, int clear = 0);
 // NewMoveTask's first navigator goal, the order's own cell, given before the move task's free spot (a factory rally
 // Move, RunPathSearch; a transport's landing move, LandingMove).
 void AirSetFirstGoal(Sim& sim, Unit* u, Vec3 raw);

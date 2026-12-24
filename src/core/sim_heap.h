@@ -72,6 +72,21 @@ class Scratch : public V {
 
 // A container that is an allocator-aware std one but must take its memory from the C runtime (a thread's cache of
 // something, as an unordered_map): the block never has it.
+// (aligned memory from the C runtime: Windows has its own pair; elsewhere aligned_alloc, whose size must be a multiple of the alignment, and free)
+inline void* OutAligned(size_t n, size_t align) {
+#if defined(_WIN32)
+  return _aligned_malloc(n, align);
+#else
+  return std::aligned_alloc(align, (n + align - 1) / align * align);
+#endif
+}
+inline void OutAlignedFree(void* p) {
+#if defined(_WIN32)
+  _aligned_free(p);
+#else
+  std::free(p);
+#endif
+}
 template <class T>
 struct OutAlloc {
   using value_type = T;
@@ -79,12 +94,12 @@ struct OutAlloc {
   template <class U>
   OutAlloc(const OutAlloc<U>&) noexcept {}
   T* allocate(size_t n) {
-    void* p = alignof(T) > 16 ? _aligned_malloc(n * sizeof(T), alignof(T)) : std::malloc(n * sizeof(T));
+    void* p = alignof(T) > 16 ? OutAligned(n * sizeof(T), alignof(T)) : std::malloc(n * sizeof(T));
     if (!p) throw std::bad_alloc();
     return static_cast<T*>(p);
   }
   void deallocate(T* p, size_t) noexcept {
-    if constexpr (alignof(T) > 16) _aligned_free(p);
+    if constexpr (alignof(T) > 16) OutAlignedFree(p);
     else std::free(p);
   }
   template <class U>

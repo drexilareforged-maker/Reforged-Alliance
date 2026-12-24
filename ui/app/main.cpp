@@ -903,13 +903,15 @@ int main(int argc, char** argv) {
       Logf(LogLevel::Info, "moho64ui: Safe Graphics is off for this run (--no-safe-graphics; its setting says on)");
     }
   }
+#ifdef MOHO64UI_WORLD_PICTURE
   {  // [gpuamd2] (PR-50) the card's vendor, before any picture: on an AMD card Ray Tracing starts off (user_state.h)
     ui::LookSettings& looks = ui::Looks();
     looks.cardVendor = render::WorldPicture::AdapterVendorId();
     if (ui::RayTracingHeldForCard(looks)) looks.rayTracing = false;
     Logf(LogLevel::Info, "moho64ui: graphics card vendor 0x%04x%s", static_cast<unsigned>(looks.cardVendor),
-         ui::RayTracingHeldForCard(looks) ? ": an AMD card, Ray Tracing starts off unless the player turned it on" : "");
+         ui::RayTracingHeldForCard(looks) ? ": Ray Tracing starts off here unless the player turned it on" : "");
   }
+#endif
   cfg.launchReplay = [&session](lua_State* L, const std::string& file, std::string* why) { return session.LaunchReplay(L, file, why); };
   // [supcom-fork] a saved game continued (GameSession::ContinueSaved): from the front end at once; the game's state's
   // own (below) checks it, then leaves the running game for it
@@ -1112,6 +1114,12 @@ int main(int argc, char** argv) {
       cfg.width = width, cfg.height = height;
       Logf(LogLevel::Info, "moho64ui: display mode at the start (the player's option): %s %dx%d%s", fullScreen ? "full screen" : "a window of",
            width, height, fullScreen ? (" on screen " + std::to_string(display.screen + 1)).c_str() : "");
+    } else if (windowed && !fullScreen) {
+      // [winmax] (2026-12-23, TODO 43) A window of a size the command line gave (the launcher's): that size, but where the
+      // player's last window stood, and maximized when that one was left so. Until ui-86 both were forgotten.
+      display.placeKept = true;
+      ui::ReadWindowPlace(front->L());
+      display.windowedWidth = width, display.windowedHeight = height;
     }
     // The Secondary Adapter: the original opens a second head on that screen, both heads in full screen
     // (CScApp::CreateDevice 0x8d0712: secondary_adapter not "disabled" (0x8d0721..0x8d0755) and primary_adapter not

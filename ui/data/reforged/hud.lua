@@ -416,6 +416,32 @@ local function RefreshCommanded()
     LayoutHelpers.AtHorizontalCenterIn(bar, frame)
     LayoutHelpers.AtTopIn(bar, frame, 84)
     controls.armyBar = bar
+    if PanelsAway() then bar:Hide() end  -- [panelsaway]
+end
+
+-- [panelsaway] (2026-12-23, TODO 44: the photo mode left the economy numbers and the score board on the screen) Whether the
+-- game's panels are put away (its own HideGameUI: the photo mode, a cinematic, the player's key). What is drawn anew by
+-- itself every beat or second asks this first: a control shown under a hidden parent is on the screen.
+function PanelsAway()
+    return import('/lua/ui/game/gamemain.lua').gameUIHidden and true or false
+end
+
+-- The panels put away or brought back just now (gamemain.lua's hook of HideGameUI), a paused game's too.
+function PanelsChanged()
+    if not State.created then return end
+    local away = PanelsAway()
+    for _, c in { controls.noticeGroup, controls.armyBar } do
+        if c and not IsDestroyed(c) then if away then c:Hide() else c:Show() end end
+    end
+    -- (the economy bar's reclaim figures hang on its warning light, which does not hide with the bar)
+    local bar = import('/lua/ui/game/economy.lua').GUI
+    for _, group in { bar.mass, bar.energy } do
+        for _, c in { group.sc64Reclaim, group.sc64ReclaimTotal } do
+            if c and not IsDestroyed(c) then if away then c:Hide() else c:Show() end end
+        end
+    end
+    if controls.board then controls.board:Refresh() end
+    if controls.eco then controls.eco:Refresh() end
 end
 
 local function CreateEconomyPanel()
@@ -464,7 +490,7 @@ local function CreateEconomyPanel()
     g.back.Bottom:Set(g.Bottom)
     g.back.Right:Set(function() return g.up2.Right() + 4 end)
     g.Refresh = function(self)
-        if not OptionOn('reforged_economy_panel') or not economy then
+        if not OptionOn('reforged_economy_panel') or not economy or PanelsAway() then
             self:Hide()
             return
         end
@@ -942,6 +968,7 @@ local function CreateScoreBoard()
     g.mapLine.Right:Set(function() return g.Right() - 6 end)
     g.mapLine:SetClipToWidth(true)
     g.mapLine.Left:Set(function() return g.Left() + 6 end)
+    LayoutHelpers.AtTopIn(g.mapLine, g, SpeedLine + 1)  -- (a place from the start: [panelsaway]'s Refresh gives it none while the panels are away)
     do
         local info = SessionGetScenarioInfo() or {}
         local options = info.Options or {}
@@ -972,6 +999,10 @@ local function CreateScoreBoard()
         Tooltip.AddControlTooltip(g.mapLine, { text = name ~= '' and name or "The map", body = body })
     end
     g.Refresh = function(self)
+        if PanelsAway() then  -- [panelsaway]
+            self:Hide()
+            return
+        end
         local scorePanel = import('/lua/ui/game/score.lua')
         local scores = scorePanel.currentScores
         -- the game speed line: the speed asked for, and the real one (the score panel's measure)
@@ -1182,5 +1213,6 @@ function Create()
             if not ok2 then WARN("Reforged in-game information: " .. tostring(why2)) end
         end
     end)
+    if PanelsAway() then PanelsChanged() end  -- [panelsaway] (made during the opening, before the game's own panels come)
     LOG("Reforged: the in-game information is up")
 end

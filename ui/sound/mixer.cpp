@@ -184,6 +184,15 @@ bool Mixer::AnyAlive(const std::vector<int>& voices) {  // [r17-perf]
   return false;
 }
 
+bool Mixer::Sounding(const std::vector<int>& voices) {  // [cuelimit]
+  std::lock_guard<std::mutex> lock(mutex_);
+  for (int id : voices) {
+    const Voice* v = FindVoice(voices_, id);
+    if (v && v->fadeStep <= 0 && v->releasing < 0) return true;
+  }
+  return false;
+}
+
 bool Mixer::Ready(int voice) {
   std::lock_guard<std::mutex> lock(mutex_);
   const Voice* v = FindVoice(voices_, voice);  // [r17-perf]

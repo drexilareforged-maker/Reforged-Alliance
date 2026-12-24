@@ -61,6 +61,9 @@ struct CueDef {
   std::string name;
   std::vector<int> sounds;   // indices into SoundBankInfo::sounds
   std::vector<int> weights;  // for the pick among them
+  int maxInstances = 255;    // [cuelimit] how many of it may sound at a time (255: no limit), as its category's
+  bool replaceOldest = false;  // at the limit a new one takes the oldest one's place (else it is not played)
+  int fadeOutMs = 0;         // over how long the oldest goes then
 };
 struct SoundBankInfo {
   std::string name;

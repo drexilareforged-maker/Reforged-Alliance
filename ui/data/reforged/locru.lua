@@ -1091,3 +1091,8 @@ Ru["Planned Building Look"] = "Вид запланированных здани�
 Ru["A building you have ordered and that is not begun yet. Clear: its ghost is brighter, its outline shows at any time (also with nothing selected and without Shift), and its symbol shows from far up. Original look: as the original game."] = "Здание, которое вы заказали и которое ещё не начато. Чёткий вид: его контур ярче и виден всегда (и без выбранных юнитов, и без Shift), а издалека показывается его значок. Как в оригинале: без изменений."
 Ru["Original look"] = "Как в оригинале"
 Ru["Clear"] = "Чёткий"
+
+-- [fix-hotkeys] (2026-12-23) keys brought from another client (hotkeys.lua ImportNoteText)
+Ru["The build keys you brought from the other client work now, in place of the build keys of the preset %s."] = "Клавиши постройки, перенесённые из другого клиента, теперь работают — вместо клавиш постройки раскладки %s."
+Ru["You brought build keys from another client, but you had set build keys of your own: yours were kept. To use the others, import them again in the launcher."] = "Вы перенесли клавиши постройки из другого клиента, но уже назначили свои: ваши сохранены. Чтобы использовать перенесённые, импортируйте их ещё раз в лаунчере."
+Ru["These imported keys have no match in this game and do nothing: %s. You can put another action on them in Key Bindings."] = "Для этих перенесённых клавиш в игре нет соответствия, они ничего не делают: %s. Назначить им другое действие можно в «Назначении клавиш»."

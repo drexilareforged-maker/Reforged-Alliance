@@ -708,8 +708,8 @@ bool NoBlockingUnits(Sim& sim, Unit* u, float x0, float z0, float x1, float z1) 
 // One PrepareMove candidate (air_extra.md 3.1): bounds, terrain for the modified footprint fp'
 // (S x S, Land (+Water), the blueprint's MaxSlope / MinWaterDepth, MaxWaterDepth 0), structures,
 // other units' o-grid reservations, blocking units.
-bool CanLandAt(Sim& sim, Unit* u, int cx, int cz, const Vec3& w, int S, int caps) {
-  if (!IsWithin(sim, u, w, static_cast<float>(S))) return false;
+// [fix-transport] (its ground half, terrain and structures, on its own: AirSpotGroundOk)
+bool LandGroundOk(Sim& sim, Unit* u, int cx, int cz, int S, int caps) {
   const AirBp& b = *A(u).bp;
   NamedFootprint fp;
   fp.sizeX = fp.sizeZ = static_cast<uint8_t>(S);
@@ -725,7 +725,11 @@ bool CanLandAt(Sim& sim, Unit* u, int cx, int cz, const Vec3& w, int S, int caps
   if (u->layer == "Water") c &= ~kSub;
   c = FitsCaps(static_cast<uint8_t>(c), (fp.flags & 1) != 0, sim.navigation().AnyStructureIn(cx, cz, cx + S, cz + S, kOccLand),
                sim.navigation().AnyStructureIn(cx, cz, cx + S, cz + S, kOccWater));
-  if (!c) return false;
+  return c != 0;
+}
+bool CanLandAt(Sim& sim, Unit* u, int cx, int cz, const Vec3& w, int S, int caps) {
+  if (!IsWithin(sim, u, w, static_cast<float>(S))) return false;
+  if (!LandGroundOk(sim, u, cx, cz, S, caps)) return false;
   int r[4] = {cx, cz, cx + S, cz + S};
   if (!CanReserve(sim, u, r)) return false;
   float x0 = static_cast<float>(cx), z0 = static_cast<float>(cz);
@@ -2153,7 +2157,7 @@ void AirSetImmediateVelocity(Sim& sim, Unit* u, Vec3 vel, Quat q) {
   (void)sim;
 }
 
-void AirSetGoal(Sim& sim, Unit* u, Vec3 goal, uint32_t tick, int layer, bool landingSpot) {
+void AirSetGoal(Sim& sim, Unit* u, Vec3 goal, uint32_t tick, int layer, bool landingSpot, bool spotChosen) {
   if (!u->motion.air) return;
   AirMotion& a = A(u);
   // the goal cell's centre (SNavGoal of the command position; CellToWorld)
@@ -2176,7 +2180,7 @@ void AirSetGoal(Sim& sim, Unit* u, Vec3 goal, uint32_t tick, int layer, bool lan
     int cz = static_cast<int>(std::nearbyint(goal.z - b.footprintZ * 0.5f));
     goal = {cx + b.footprintX * 0.5f, 0.0f, cz + b.footprintZ * 0.5f};
     goal.y = cellHeight(goal.x, goal.z);
-    PrepareMove(sim, u, &goal);
+    if (!spotChosen) PrepareMove(sim, u, &goal);
     // ... and the ctor reserves the footprint's rect at the spot found (0x618613..0x618631: 0x50b010, ReserveOgridRect
     // 0x6ab6f0, +0x92 = 1) until the move task ends, as for a factory's rally Move (commands.cpp): the ctor's
     // PrepareMove branch (0x6184c5..) is the same for both. So a second transport sent to the same place finds the
@@ -2314,6 +2318,32 @@ bool GroundCellFits(Sim& sim, Unit* u, int cx, int cz) {  // as GroundSpotOkImpl
 bool AirPrepareMove(Sim& sim, Unit* u, Vec3* pos, const float* excl, int spacing) {
   if (!u->motion.air) return false;
   return PrepareMove(sim, u, pos, excl, spacing);
+}
+
+// [fix-transport] (air.h)
+bool AirSpotGroundOk(Sim& sim, Unit* u, const Vec3& p) {
+  if (!u->motion.air) return false;
+  const AirBp& b = *A(u).bp;
+  const int S = std::max(b.footprintX, b.footprintZ);
+  const int cx = static_cast<int>(std::nearbyint(p.x - S * 0.5f)), cz = static_cast<int>(std::nearbyint(p.z - S * 0.5f));
+  return LandGroundOk(sim, u, cx, cz, S, kLand);
+}
+bool AirSpotFree(Sim& sim, Unit* u, const Vec3& p, int clear) {
+  if (!u->motion.air) return false;
+  const AirBp& b = *A(u).bp;
+  const int S = std::max(b.footprintX, b.footprintZ);
+  const int cx = static_cast<int>(std::nearbyint(p.x - S * 0.5f)), cz = static_cast<int>(std::nearbyint(p.z - S * 0.5f));
+  if (!IsWithin(sim, u, p, static_cast<float>(S))) return false;
+  int r[4] = {cx - clear, cz - clear, cx + S + clear, cz + S + clear};
+  if (clear && sim.map()) {
+    r[0] = std::max(r[0], 0);
+    r[1] = std::max(r[1], 0);
+    r[2] = std::min(r[2], sim.map()->width() - 1);
+    r[3] = std::min(r[3], sim.map()->height() - 1);
+  }
+  if (!CanReserve(sim, u, r)) return false;
+  const float x0 = static_cast<float>(cx), z0 = static_cast<float>(cz);
+  return NoBlockingUnits(sim, u, x0, z0, x0 + S, z0 + S);
 }
 
 // NewMoveTask 0x6190a0 sets the navigator's goal first (SetGoal 0x5a4c60: the goal cell, SetMotionTarget 0x5a4a90 ->

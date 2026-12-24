@@ -169,7 +169,18 @@ function PanelText(t)
     return one, two, three, color, four, five
 end
 
-local function Update(t)
+-- [panelsaway] the game's panels put away (the photo mode): this one too; brought back: as the last news had it
+local lastNews = false
+function PanelsChanged()
+    if import('/moho64ui/reforged/hud.lua').PanelsAway() then
+        if controls.group and not IsDestroyed(controls.group) then controls.group:Hide() end
+    elseif lastNews then
+        Update(lastNews)
+    end
+end
+
+function Update(t)
+    lastNews = t
     if t.s == 'end' or t.s == 'none' then
         if controls.group then controls.group:Hide() end
         if State.noticeTop and State.noticeTop ~= 110 then
@@ -184,6 +195,7 @@ local function Update(t)
     State.panel = { one, two, three, four, five, nukeLine }
     CreatePanel()
     if not controls.group then return end
+    if import('/moho64ui/reforged/hud.lua').PanelsAway() then return PanelsChanged() end  -- [panelsaway]
     controls.group:Show()
     local texts = { one, two, three, '', '', '' }
     local colors = { color, 'ffe8eef2', 'ffe8eef2', 'ffa8c0d0', 'ffe0b080', 'fff06060' }

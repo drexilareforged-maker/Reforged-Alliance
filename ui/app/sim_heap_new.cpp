@@ -16,7 +16,8 @@
 #endif
 
 // MOHO64UI_SPTRACK=1 (a test): every allocation made outside the block while a block exists is noted with its callers,
-// until it is freed, so that Validate can say who made the memory a block object owns.
+// until it is freed, so that Validate can say who made the memory a block object owns. Windows only, as the save points are.
+#if defined(_WIN32)
 namespace {
 struct TrackEntry {
   uintptr_t p;
@@ -116,6 +117,11 @@ bool SimHeapTrackLookup(const void* p, uint32_t* frames) {
   ReleaseSRWLockShared(&g_trackLock);
   return found;
 }
+#else
+bool SimHeapTrackOn() { return false; }
+void SimHeapTrackEach(void (*)(void*, uintptr_t, const uint32_t*), void*) {}
+bool SimHeapTrackLookup(const void*, uint32_t*) { return false; }
+#endif
 
 namespace {
 // MOHO64UI_SPDEL=<file>: a test's check of every delete that is not the block's: the pointer must be one the process
@@ -144,14 +150,16 @@ inline void* Take(size_t n) {
     if (void* p = moho::simheap::Alloc(n)) return p;
   }
   void* p = std::malloc(n ? n : 1);
+#if defined(_WIN32)
   if (g_trackOn) TrackAdd(p);
+#endif
   return p;
 }
 inline void* TakeAligned(size_t n, size_t align) {
   if (moho::simheap::tl_on) {
     if (void* p = moho::simheap::AllocAligned(n, align)) return p;
   }
-  return _aligned_malloc(n ? n : 1, align);
+  return moho::simheap::OutAligned(n ? n : 1, align);
 }
 inline void Give(void* p) {
   if (!p) return;
@@ -167,7 +175,7 @@ inline void Give(void* p) {
 inline void GiveAligned(void* p) {
   if (!p) return;
   if (moho::simheap::Contains(p)) moho::simheap::Free(p);
-  else _aligned_free(p);
+  else moho::simheap::OutAlignedFree(p);
 }
 }  // namespace
 

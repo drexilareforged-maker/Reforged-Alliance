@@ -105,6 +105,7 @@ std::string SoundSystem::Find(const std::string& file) const {
 void SoundSystem::SetLanguage(const std::string& name) {
   const std::string language = Lower(name);
   if (language == language_ && voicesTaken_) return;
+  cueHandles_.clear();  // [cuelimit] (its cues go with their banks)
   for (auto it = banks_.begin(); it != banks_.end();) it = it->second->voice ? banks_.erase(it) : std::next(it);
   for (auto it = waveBanks_.begin(); it != waveBanks_.end();) it = it->second->voice ? waveBanks_.erase(it) : std::next(it);
   language_ = language;
@@ -454,6 +455,22 @@ int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName
          category >= 0 ? categories_[static_cast<size_t>(category)].name.c_str() : "-");
   if (position && heard < kHeardFrom) return 0;
 
+  // [cuelimit] A cue that sounds as often as it may already: the same choice for it alone. (A prepared one, the music's and
+  // the voices', is counted but never refused. The hums of working buildings keep their own rule, set by ear: kHumTrim.)
+  const bool limited = cue.maxInstances < 255 && !IsHumCategory(category);
+  if (limited) {
+    std::vector<int>& same = cueHandles_[&cue];
+    same.erase(std::remove_if(same.begin(), same.end(), [&](int h) {
+      auto voices = handles_.find(h);
+      return voices == handles_.end() || !mixer_.Sounding(voices->second);
+    }), same.end());
+    if (!prepareOnly && static_cast<int>(same.size()) >= cue.maxInstances) {
+      if (!cue.replaceOldest) return 0;
+      mixer_.FadeOutSound(handles_[same.front()].front(), static_cast<float>(cue.fadeOutMs));
+      same.erase(same.begin());
+    }
+  }
+
   // A category that is full: the new sound takes the oldest one's place, or is not played. The
   // old one goes over the category's fade out (the music's 200 ms; none: at once). (The new one's
   // fade in is not built: only the Ambient category has one, and it has no limit.)
@@ -529,6 +546,7 @@ int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName
   }
   int handle = nextHandle_++;
   handles_[handle] = voices;
+  if (limited) cueHandles_[&cue].push_back(handle);  // [cuelimit]
   // (With MOHO64UI_SOUND_LOG: every sound that is not of the world, the interface's own, the
   // music and the scripts' PlaySound, by its cue, category and wave.)
   if (!position && std::getenv("MOHO64UI_SOUND_LOG"))
@@ -616,7 +634,7 @@ void SoundSystem::SetLoop(uint32_t entity, const std::string& bank, const std::s
     return;
   }
   Loop& loop = loops_[entity];
-  loop.bank = bank, loop.cue = cue, loop.handle = 0;
+  loop.bank = bank, loop.cue = cue, loop.handle = 0, loop.wait = 0;
   loop.position[0] = position[0], loop.position[1] = position[1], loop.position[2] = position[2];
 }
 
@@ -698,7 +716,14 @@ void SoundSystem::UpdateWorld() {
     const float eyeDistance = std::sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
     if (placed == placed_.end()) {
       const bool may = MayStartLoop(loop.position) && !(loop.hum == 1 && eyeDistance > kHumWithin);
-      loop.handle = may ? PlayCue(loop.bank, loop.cue, false, loop.position) : 0;  // 0 while it cannot be heard
+      loop.handle = 0;  // (0 while it cannot be heard)
+      if (!may) continue;
+      if (loop.wait > 0) {  // [cuelimit]
+        --loop.wait;
+        continue;
+      }
+      loop.handle = PlayCue(loop.bank, loop.cue, false, loop.position);
+      if (!loop.handle) loop.wait = 8 + static_cast<int>(entry.first % 8);
       continue;
     }
     float left = 1, right = 1;
