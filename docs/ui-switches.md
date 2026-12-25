@@ -33,6 +33,7 @@ before a change, to measure the change again (no suite job runs it unless the la
 | `DRAW_PROFILE` | look | where drawing the interface's picture goes, by kind of control | - |
 | `FLIGHT_HAZE` | test | the menu flight's share of the haze (0..2; 0.4 unless given), for pictures side by side | - |
 | `FLIGHT_REOPEN` | old way | the menu's map is always opened again after a game, never kept | - (the measure's other half) |
+| `FOG_GLIDE` | old way | `0`: the fog of war's lit area jumps once a beat, in the picture and on the minimap (the newest beat's sight grid as it comes), not gliding with the units between the last two beats' grids (`render/sight.h`, [fogglide]) | - |
 | `FORCE_MAXSP` | test | a local game's maxSP as if it had been measured | suite (spmaxsp) |
 | `FREEZE_DUMP` | old way | `0`: no dump of the program when its main loop has stood for ten seconds, only the freeze watch's lines as before 2026-11-20 (`user/freeze_dump.h`; the dump's own run, `moho64ui --dump-of <process> <thread>`, is given its file in `MOHO64UI_DUMP_FILE`, which the program sets itself and no one else should) | freeze_dump (its case "off") |
 | `FREEZE_SECONDS` | test | `<s>`: the freeze watch's time without a frame before the log says so (unset: 5; `user/events.h`) | none (kept for a test) |

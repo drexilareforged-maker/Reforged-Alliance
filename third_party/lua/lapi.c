@@ -513,12 +513,59 @@ LUA_API void lua_setextra (lua_State *L, int i, void *p) {
   G(L)->extra[i] = p;
 }
 
+/*
+** moho64: what luaH_getstr(h, cobjkey) holds, written to *res; *box: a userdata's block, a light userdata's pointer,
+** else NULL. A table that keeps where its userdata is (Table::cobj, lobject.h) is answered from its header.
+*/
+static void getcobject (lua_State *L, Table *h, TObject *res, void **box) {
+  if (h->cobj != 0) {
+    Udata *u = cobjat(h);
+    res->tt = LUA_TUSERDATA;
+    res->value.gc = cast(GCObject *, u);
+    *box = cast(void *, u + 1);
+  }
+  else {
+    const TObject *c = luaH_getstri(h, G(L)->cobjkey);
+    if (ttisuserdata(c)) {
+      *box = cast(void *, uvalue(c) + 1);
+      luaH_notecobj(h, uvalue(c));
+    }
+    else
+      *box = ttislightuserdata(c) ? pvalue(c) : NULL;
+    setobj(res, c);
+  }
+}
+
 LUA_API void lua_rawgetcobject (lua_State *L, int idx) {
   StkId t;
+  void *box;
   lua_lock(L);
   t = luaA_index(L, idx);
   api_check(L, ttistable(t));
-  setobj2s(L->top, luaH_getstr(hvalue(t), G(L)->cobjkey));
+  getcobject(L, hvalue(t), L->top, &box);
+  api_incr_top(L);
+  lua_unlock(L);
+}
+
+/*
+** moho64: the value is also left in the free slot above the top, where the push and the pop left it: a Lua caller's
+** registers may lie over that slot, and what stands in them decides what the collector keeps.
+*/
+LUA_API int lua_gpg_objectbox (lua_State *L, int idx, void **box) {
+  const TObject *o;
+  int istable;
+  lua_lock(L);
+  o = luaA_indexAcceptable(L, idx);
+  istable = (o != NULL && ttistable(o));
+  if (istable)
+    getcobject(L, hvalue(o), L->top, box);
+  lua_unlock(L);
+  return istable;
+}
+
+LUA_API void lua_gpg_pushtableat (lua_State *L, const void *t) {
+  lua_lock(L);
+  sethvalue(L->top, cast(Table *, t));
   api_incr_top(L);
   lua_unlock(L);
 }
@@ -718,8 +765,8 @@ LUA_API int lua_gpg_peeki (lua_State *L, int idx, int n, const char **s, size_t 
     *len = tsvalue(o)->tsv.len;
   }
   else if (t == LUA_TTABLE) {
-    const TObject *c = luaH_getstr(hvalue(o), G(L)->cobjkey);
-    *box = ttisuserdata(c) ? cast(void *, uvalue(c) + 1) : ttislightuserdata(c) ? pvalue(c) : NULL;
+    TObject c;
+    getcobject(L, hvalue(o), &c, box);
   }
   lua_unlock(L);
   return t;
@@ -775,6 +822,11 @@ LUA_API const char *lua_gpg_strptr (const void *s, size_t *len) {
   return getstr(ts);
 }
 
+LUA_API const void *lua_gpg_strat (lua_State *L, int idx) {
+  StkId o = luaA_indexAcceptable(L, idx);
+  return (o != NULL && ttisstring(o)) ? tsvalue(o) : NULL;
+}
+
 LUA_API void lua_gpg_pushgc (lua_State *L, const void *p, int type) {
   lua_lock(L);
   if (type == LUA_TTABLE) { sethvalue(L->top, (Table *)p); }
@@ -824,7 +876,7 @@ LUA_API int lua_gpg_nocollect (lua_State *L, int tables, int slots, int nodes, i
   int r;
   lua_lock(L);
   bytes = cast(lu_mem, tables) * sizeof(Table) + 2 * cast(lu_mem, slots) * sizeof(TObject) +
-          2 * cast(lu_mem, nodes) * sizeof(Node) + cast(lu_mem, strings) * sizestring(0) + cast(lu_mem, chars);
+          2 * cast(lu_mem, nodes) * (sizeof(Node) + NODEUNCOUNTED) + cast(lu_mem, strings) * sizestring(0) + cast(lu_mem, chars);
   if (strings > 0) bytes += 3 * cast(lu_mem, g->strt.size) * sizeof(GCObject *);  /* (new array before the old freed) */
   r = strings < g->strt.size && g->nblocks < g->GCthreshold && bytes < g->GCthreshold - g->nblocks;
   if (r && g->inc) r = luaC_incroom(L, cast(lu_mem, tables) + cast(lu_mem, strings));
@@ -963,6 +1015,9 @@ LUA_API int lua_setmetatable (lua_State *L, int objindex) {
     case LUA_TTABLE: {
       hvalue(obj)->metatable = hvalue(mt);  /* write barrier */
       luaC_barrierfo(L, gcvalue(obj), valtogco(hvalue(mt)));
+      if (!(hvalue(obj)->flags & TF_INST) && hvalue(mt) != hvalue(defaultmeta(L)) &&
+          fasttm(L, hvalue(mt), TM_INDEX) != NULL)
+        luaH_markinst(hvalue(obj));
       break;
     }
     case LUA_TUSERDATA: {

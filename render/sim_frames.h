@@ -41,7 +41,11 @@ class SimFrames {
   // What the focus army sees, when that has been worked out anew since the last call: for every
   // place the bits of `SightBits` (frame.h), row by row from z = 0. An empty grid: there is no
   // focus army any more. False: nothing new.
-  bool TakeSight(std::vector<uint8_t>* grid, int* cells);
+  // [fogglide] `fine`, when asked: for every place how much of it the circles clear, 0..255 (what the grid's four bits
+  // say in sixteen steps: with those the fog's edge crept on in steps of a tenth of a cell); empty with the empty grid.
+  // `beat`: the beat whose circles these are (the fog is drawn between two grids by the moment shown: sight.h); `army`:
+  // the focus army they are of (1-based; 0 with the empty grid): another army's grid is never mixed with the one before.
+  bool TakeSight(std::vector<uint8_t>* grid, int* cells, std::vector<uint8_t>* fine = nullptr, uint32_t* beat = nullptr, int* army = nullptr);
   // After every beat, on the simulation's thread. For the scripts' effects the simulation must have
   // had `collectEffects` set from before its first beat, and for the scenery's changes `collectProps`.
   void Beat(const moho::Sim& sim);
@@ -150,6 +154,7 @@ class SimFrames {
   std::vector<float> sightCircles_;
   bool sightNoFog_ = false, sightJobNew_ = false;
   int sightFocus_ = 0;
+  uint32_t sightTick_ = 0;  // [fogglide] (the beat the circles are of)
   // (TakeSight's thread alone: the grid as it is laid, and what the focus army has seen at some time)
   std::vector<float> sightJob_, sightShare_;
   std::vector<uint8_t> sightWork_, sightEver_;

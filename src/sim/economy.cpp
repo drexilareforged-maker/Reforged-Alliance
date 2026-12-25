@@ -596,6 +596,16 @@ void UnitEconomyTick(Sim& sim, Unit* u) {
   u->producedTick[1] += add[1];
 }
 
+void SetUnitRate(Unit* u, int resource, bool production, float perSecond) {
+  if (perSecond < 0) perSecond = 0;
+  if (production) {
+    u->production[resource] = perSecond;
+  } else {
+    u->consumption[resource] = perSecond;
+    if (u->consumptionActive) ApplyConsumption(u, true);
+  }
+}
+
 // ---- bindings ------------------------------------------------------------------------------
 
 namespace {
@@ -686,14 +696,7 @@ int l_SetArmyEconomy(lua_State* L) {
 template <int R, bool Prod>
 int l_SetRate(lua_State* L) {
   Unit* u = U(L);
-  float v = static_cast<float>(luaL_checknumber(L, 2));
-  if (v < 0) v = 0;
-  if (Prod) {
-    u->production[R] = v;
-  } else {
-    u->consumption[R] = v;
-    if (u->consumptionActive) ApplyConsumption(u, true);
-  }
+  SetUnitRate(u, R, Prod, static_cast<float>(luaL_checknumber(L, 2)));
   return 0;
 }
 template <int R, bool Prod>

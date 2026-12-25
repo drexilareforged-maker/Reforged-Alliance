@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -215,7 +216,7 @@ void ThreadScheduler::Fork(lua_State* caller, int fn, int nargs) {
   // ran the fab's thread first (its Random(120, 300) before the scorch's Random()), ours after: the fab drew
   // another number for its Goal and its next turn came at 4889 instead of 4885.
   WakeSignalled();
-  threads_.push_back(t);
+  threads_.push_back(std::move(t));
   byCo_[co] = std::prev(threads_.end());
 }
 
@@ -312,6 +313,7 @@ void ThreadScheduler::Step(Thread& t) {
   (void)hooked;
   Thread* prev = current_;
   current_ = &t;
+  t.poll.reset();  // (a poll answers only the wait it was made for: the script runs now, e.g. after a wait of 0 ticks)
   int nargs = t.started ? 0 : t.pendingArgs;
   t.started = true;
   g_threadError.clear();
@@ -350,6 +352,7 @@ void ThreadScheduler::Step(Thread& t) {
     return;
   }
   if (t.dead || t.suspended) {
+    t.poll.reset();  // (its stack is emptied, so nothing would hold what a poll reads; a resumed thread's loop looks itself)
     lua_settop(t.co, 0);
     return;
   }
@@ -362,7 +365,7 @@ void ThreadScheduler::Step(Thread& t) {
     return;
   }
   double n = lua_tonumber(t.co, 1);
-  lua_settop(t.co, 0);
+  if (!t.poll) lua_settop(t.co, 0);  // (a poll's wait: what it reads stays on the stack, script_natives.cpp WaitOn)
   // yield(0) / WaitTicks(0): the task runs again at once, in the same dispatch. The count is an integer: a
   // fraction below 1 is 0 too (seen: FAF's Projectile.RetargetThread does WaitTicks(0.5) and the original has
   // already set the new lifetime in the Lua pass in which that thread first runs)
@@ -465,12 +468,37 @@ void ThreadScheduler::KillWaitersOn(const ScriptObject* o) {
   }
 }
 
+static const bool kVerifyPolls = std::getenv("MOHO64_VERIFY_POLLS") != nullptr;
+
+// The coroutines of the next threads that will run, asked for while this one does (a resume begins with misses on the
+// state, then on its frame and stack). Speed only.
+void ThreadScheduler::PrefetchDue(std::list<Thread>::const_iterator it) const {
+  int found = 0;
+  for (int n = 0; n < 6 && it != threads_.end(); ++n, ++it) {
+    if (it->dead || it->suspended || it->wakeTick > tick_) continue;
+    if (found++) {
+      __builtin_prefetch(it->co);
+      return;
+    }
+    lua_gpg_prefetch(it->co);
+  }
+}
+
 void ThreadScheduler::RunTick(uint32_t tick) {
   tick_ = tick;
   WakeSignalled();
+  // Most threads of the list only wait, and each is a cache miss that the walk learns of one at a time: the thread
+  // kAhead places later in the last pass is asked for ahead (only a hint: the order may have changed since).
+  constexpr unsigned kAhead = 8;
+  Thread* seen[kAhead] = {};
+  unsigned at = 0;
   // Threads forked during this pass are appended and run in the same pass.
   for (auto it = threads_.begin(); it != threads_.end();) {
     Thread& t = *it;
+    __builtin_prefetch(t.ahead);
+    Thread*& eighth = seen[at++ % kAhead];
+    if (eighth && eighth->ahead != &t) eighth->ahead = &t;
+    eighth = &t;
     if (!t.dead && !t.suspended && t.wakeTick <= tick) {
       const bool waited = t.waitRef != LUA_NOREF;
       if (StillWaiting(t)) {
@@ -487,6 +515,29 @@ void ThreadScheduler::RunTick(uint32_t tick) {
         continue;
       } else {
         t.woken = false;
+        if (t.poll) {
+          const bool idle = t.poll->Step(L_);
+          if (kVerifyPolls && idle) {
+            const std::string was = t.poll->State(L_);
+            t.poll.reset();
+            Step(t);
+            static uint64_t calls = 0, other = 0;
+            if (!t.poll || t.poll->State(L_) != was) {
+              ++other;
+              Logf(LogLevel::Warning, "verify polls: DIFFERENT at tick %u: %s, the script: %s", tick, was.c_str(), t.poll ? t.poll->State(L_).c_str() : "went on");
+            }
+            if (++calls % 50000 == 0) Logf(LogLevel::Info, "verify polls: %llu polls, %llu different", static_cast<unsigned long long>(calls), static_cast<unsigned long long>(other));
+            ++it;
+            continue;
+          }
+          if (idle) {  // (the wait Step gives for the script's WaitTicks)
+            t.wakeTick = tick + static_cast<uint32_t>(std::max(1, t.poll->ticks - 1));
+            ++it;
+            continue;
+          }
+          t.poll.reset();
+        }
+        PrefetchDue(std::next(it));
         Step(t);
         for (int n = 0; t.again && !t.dead && !t.suspended && n < 100000; ++n) {
           t.again = false;
@@ -500,6 +551,8 @@ void ThreadScheduler::RunTick(uint32_t tick) {
       }
     }
     if (t.dead) {
+      for (Thread*& s : seen)  // (twice there when a wake moved it to the end during the pass)
+        if (s == &t) s = nullptr;
       Release(t);
       byCo_.erase(t.co);
       it = threads_.erase(it);

@@ -152,6 +152,25 @@ static const TObject *luaV_index (lua_State *L, const TObject *t,
   else return luaV_gettable(L, tm, key, loop);
 }
 
+/*
+** moho64: luaV_index for a string key: the same steps (the table's __index, a lookup in it, its own __index, ...) and
+** the same end (a function called, an error, nil), as a loop. A table known not to hold the key is not looked into
+** (TF_INST, lobject.h).
+*/
+static const TObject *luaV_indexstr (lua_State *L, const TObject *t, TObject *key, int loop) {
+  const TString *ks = tsvalue(key);
+  for (;; loop++) {
+    const TObject *v;
+    const TObject *tm = fasttm(L, hvalue(t)->metatable, TM_INDEX);
+    if (tm == NULL) return &luaO_nilobject;  /* no TM */
+    if (!ttistable(tm)) return luaV_index(L, t, key, loop);
+    if (loop > MAXTAGLOOP)
+      luaG_runerror(L, "loop in gettable");
+    if (!hasnotstr(hvalue(tm), ks) && !ttisnil(v = luaH_getstri(hvalue(tm), ks))) return v;
+    t = tm;
+  }
+}
+
 static const TObject *luaV_getnotable (lua_State *L, const TObject *t,
                                        TObject *key, int loop) {
   const TObject *tm = luaT_gettmbyobj(L, t, TM_INDEX);
@@ -176,7 +195,12 @@ const TObject *luaV_gettable (lua_State *L, const TObject *t, TObject *key,
     luaG_runerror(L, "loop in gettable");
   if (ttistable(t)) {  /* `t' is a table? */
     Table *h = hvalue(t);
-    const TObject *v = luaH_get(h, key);  /* do a primitive get */
+    const TObject *v;
+    if (ttisstring(key)) {
+      if (!hasnotstr(h, tsvalue(key)) && !ttisnil(v = luaH_getstri(h, tsvalue(key)))) return v;
+      return luaV_indexstr(L, t, key, loop+1);
+    }
+    v = luaH_get(h, key);  /* do a primitive get */
     if (!ttisnil(v)) return v;
     else return luaV_index(L, t, key, loop+1);
   }
@@ -587,10 +611,10 @@ StkId luaV_execute (lua_State *L) {
         TObject *rb = KBx(i);
         const TObject *v;
         lua_assert(ttisstring(rb) && ttistable(&cl->g));
-        v = luaH_getstr(hvalue(&cl->g), tsvalue(rb));
-        if (!ttisnil(v)) { setobj2s(ra, v); }
+        if (!hasnotstr(hvalue(&cl->g), tsvalue(rb)) &&
+            !ttisnil(v = luaH_getstri(hvalue(&cl->g), tsvalue(rb)))) { setobj2s(ra, v); }
         else
-          setobj2s(XRA(i), luaV_index(L, &cl->g, rb, 0));
+          setobj2s(XRA(i), luaV_indexstr(L, &cl->g, rb, 0));
         vmbreak;
       }
       vmcase(OP_GETTABLE) {
@@ -607,8 +631,12 @@ StkId luaV_execute (lua_State *L) {
             else
               v = luaH_get(h, rc);
           }
-          else if (ttisstring(rc))
-            v = luaH_getstr(h, tsvalue(rc));
+          else if (ttisstring(rc)) {
+            if (!hasnotstr(h, tsvalue(rc)) && !ttisnil(v = luaH_getstri(h, tsvalue(rc)))) { setobj2s(ra, v); }
+            else
+              setobj2s(XRA(i), luaV_indexstr(L, rb, rc, 0));
+            vmbreak;
+          }
           else
             v = luaH_get(h, rc);
           if (!ttisnil(v)) { setobj2s(ra, v); }
@@ -632,7 +660,7 @@ StkId luaV_execute (lua_State *L) {
       }
       vmcase(OP_SETTABLE) {
         /* moho64: existing array slots and string keys set directly (a nil slot of a table
-        ** with a metatable still goes through luaV_settable for __newindex) */
+        ** whose metatable has a __newindex goes through luaV_settable) */
         TObject *rb = RKB(i);
         if (ttistable(ra)) {
           Table *h = hvalue(ra);
@@ -643,9 +671,11 @@ StkId luaV_execute (lua_State *L) {
               slot = &h->array[k - 1];
           }
           else if (ttisstring(rb))
-            slot = cast(TObject *, luaH_getstr(h, tsvalue(rb)));
-          if (slot && slot != &luaO_nilobject && (!ttisnil(slot) || h->metatable == NULL)) {
-            h->flags = 0;
+            slot = cast(TObject *, luaH_getstri(h, tsvalue(rb)));
+          if (slot && slot != &luaO_nilobject &&
+              (clearflags(h), !ttisnil(slot) || fasttm(L, h->metatable, TM_NEWINDEX) == NULL)) {
+            if (ttisnil(slot)) noteinstkey(h, rb);
+            cobjstore(h, slot);  /* (moho64: Table::cobj) */
             h->wstamp++;
             luaC_logslot(L, h, slot);
             setobj2t(slot, RKC(i));
@@ -669,10 +699,11 @@ StkId luaV_execute (lua_State *L) {
         runtime_check(L, ttisstring(rc));
         setobjs2s(ra+1, rb);
         if (ttistable(rb)) {
-          const TObject *v = luaH_getstr(hvalue(rb), tsvalue(rc));
-          if (!ttisnil(v)) { setobj2s(ra, v); }
+          const TObject *v;
+          if (!hasnotstr(hvalue(rb), tsvalue(rc)) &&
+              !ttisnil(v = luaH_getstri(hvalue(rb), tsvalue(rc)))) { setobj2s(ra, v); }
           else
-            setobj2s(XRA(i), luaV_index(L, rb, rc, 0));
+            setobj2s(XRA(i), luaV_indexstr(L, rb, rc, 0));
         }
         else
           setobj2s(XRA(i), luaV_getnotable(L, rb, rc, 0));

@@ -1,6 +1,13 @@
 -- [loudreal] LOUD's own formations.lua has BlockFormation, LOUDClusterFormation, ScatterFormation and DMSCircleFormation; this game's has
 -- not, and the game issues nothing for a formation order with a name it does not know. In this module those four names mean the
 -- game's AttackFormation / GrowthFormation (see NOTICE.md); any other name is passed on as it is.
+-- The engine's own C++ for the hot loops below (src/sim/script_natives.cpp): each answers as the lines beside it do, or
+-- answers nothing and those lines run. (Reforged)
+local WaitWhile = (rawget(_G, 'Remastered') or {}).WaitWhile
+local TerrainBlocked = (rawget(_G, 'Remastered') or {}).TerrainBlocked
+local SortByField = (rawget(_G, 'Remastered') or {}).SortByField
+local SortPathNodes = (rawget(_G, 'Remastered') or {}).SortPathNodes
+
 do
     local Same = { BlockFormation = 'AttackFormation', LOUDClusterFormation = 'AttackFormation', ScatterFormation = 'GrowthFormation', DMSCircleFormation = 'GrowthFormation' }
     local FormMove, FormAggressiveMove, FormAttack, FormPatrol = IssueFormMove, IssueFormAggressiveMove, IssueFormAttack, IssueFormPatrol
@@ -601,7 +608,7 @@ Platoon = Class(PlatoonMethods) {
 
 					while self.MovingToWaypoint and self.WaypointCallback do
 
-                        WaitTicks(2)
+                        if WaitWhile and WaitWhile(WaitTicks) then WaitWhile(2, self, false, false, 2, 'MovingToWaypoint', 'WaypointCallback') else WaitTicks(2) end
 
                     end
                     
@@ -1091,6 +1098,12 @@ Platoon = Class(PlatoonMethods) {
                 deviation = 0.5
             end
             
+            local blocked = TerrainBlocked and TerrainBlocked( pos, targetPos, deviation, platoonLayer == 'Amphibious' or platoonLayer == 'Water', platoonLayer != 'Amphibious', 1, LOUDFLOOR, VDist2, terrainfunction, GetSurfaceHeight, LOUDABS )
+
+            if blocked != nil then
+                return blocked
+            end
+
 			-- This gives us the number of approx. 8 ogrid steps in the distance
 			steps = LOUDFLOOR( VDist2(pos[1], pos[3], targetPos[1], targetPos[3]) / 8 ) + 1
 	
@@ -1240,7 +1253,7 @@ Platoon = Class(PlatoonMethods) {
                 end
 
 				-- sort the table by closest to the given location (start position of this test)
-				LOUDSORT(temptable, function(a,b) return a.resultdist < b.resultdist end)
+				if not (SortByField and SortByField( temptable, 'resultdist', false, LOUDSORT )) then LOUDSORT(temptable, function(a,b) return a.resultdist < b.resultdist end) end
 
                 counter         = 0
                 goaldistance    = VDist3(location,goalseek) * 1.25   -- only allow points within 125% of the distance to the goal than the start, sometimes the only marker is further away
@@ -1286,10 +1299,10 @@ Platoon = Class(PlatoonMethods) {
 
 				if not seeksafest then
                     -- goalseek only -- shortest total distance (sum of both distances, from start and to goal)
-					LOUDSORT(positions, function(a,b) return a[4]+a[5] < b[4]+b[5] end)
+					if not (SortPathNodes and SortPathNodes( positions, false, LOUDSORT )) then LOUDSORT(positions, function(a,b) return a[4]+a[5] < b[4]+b[5] end) end
 				else
                     -- seeksafest -- lowest threat with minor distance modifier (favors lowest threat and distance values)
-                    LOUDSORT(positions, function(a,b) return a[1]+((a[4]+a[5])*.05) < b[1]+((b[4]+b[5])*.05) end)
+                    if not (SortPathNodes and SortPathNodes( positions, true, LOUDSORT )) then LOUDSORT(positions, function(a,b) return a[1]+((a[4]+a[5])*.05) < b[1]+((b[4]+b[5])*.05) end) end
                 end
                 
                 ---LoudDebug("*AI DEBUG sorted positions is "..repr(positions))
@@ -6181,7 +6194,7 @@ Platoon = Class(PlatoonMethods) {
 
             end
 
-			WaitTicks(6)
+			if WaitWhile and WaitWhile(WaitTicks, PlatoonExists) then WaitWhile(6, self, self, false, 0, 'UnderAttack', 'DistressCall') else WaitTicks(6) end
  
         end
     end,

@@ -9,6 +9,8 @@
 #include <unordered_set>
 #include <new>  // [bgload] (the beats begun afresh: SwapMap)
 #include <chrono>
+#include <cstdlib>  // [fogglide] (getenv)
+#include <cstring>
 #include <cmath>
 #include <thread>
 
@@ -171,6 +173,7 @@ struct WorldPicture::Impl {
   void GroundFromCapture(int width, int height);
   float mapX0 = 0, mapY0 = 0, mapX1 = 1, mapY1 = 1;  // where the map's corners (0, 0) and (width, height) are on it
   std::vector<uint8_t> seen;  // what the focus army sees (SimFrames::TakeSight); empty: no focus army
+  std::vector<uint8_t> seenFine;  // [fogglide] (TakeSight's fine shares, on their way to the world's sight)
   int seenCells = 0;
   int mapWidth = 0, mapHeight = 0;
   Camera mapCamera;
@@ -1787,6 +1790,21 @@ void WorldPicture::TakeStats(float endMs) {
     s.gpuStages.push_back({st.first, static_cast<float>(st.second)});
     s.gpuMs += static_cast<float>(st.second);
   }
+  {  // [fogglide] (measuring only, MOHO64_DEBUG_SIGHT=1: the card's time of the fog of war's stage, the mean of every 600 frames)
+    static const bool tell = std::getenv("MOHO64_DEBUG_SIGHT") != nullptr;
+    if (tell && m.world && m.world->sight.On()) {
+      static double fog = 0, all = 0;
+      static int frames = 0;
+      for (const auto& st : stages)
+        if (st.first && std::strcmp(st.first, "fog of war") == 0) fog += st.second;
+      all += s.gpuMs;
+      if (++frames == 600) {
+        printf("render: sight: the card's fog of war stage %.4f ms a frame of %.3f ms in all, over 600 frames (%dx%d, %s)\n", fog / frames, all / frames, s.width, s.height,
+               m.world->sight.glide ? "gliding" : "the newest grid alone");
+        fog = all = 0, frames = 0;
+      }
+    }
+  }
   if (m.world) {
     s.models = m.world->meshes.drawnInstances;
     s.triangles = m.world->meshes.drawnTriangles;
@@ -1849,10 +1867,23 @@ void WorldPicture::PrepareWorld(const Camera& camera, int width, int height, dou
     if (!buildable.empty()) m.world->MakeAhead(buildable);
     std::vector<uint8_t> seen;  // what the focus army sees, when it has been worked out anew
     int cells = 0;
-    if (m.frames.TakeSight(&seen, &cells)) {
-      m.world->sight.Set(seen, cells);
+    uint32_t beat = 0;  // [fogglide] (the fine shares, the grid's beat and its army: the fog drawn between two grids, sight.h)
+    int sightArmy = 0;
+    static const bool tell = std::getenv("MOHO64_DEBUG_SIGHT") != nullptr;  // (measuring only: a new grid's cost here, the mean of every 100)
+    const auto sightStart = tell ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    if (m.frames.TakeSight(&seen, &cells, &m.seenFine, &beat, &sightArmy)) {
+      m.world->sight.Set(seen, cells, &m.seenFine, beat, sightArmy);
       m.seen.swap(seen);
       m.seenCells = cells;
+      if (tell) {
+        static double sum = 0;
+        static int grids = 0;
+        sum += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - sightStart).count();
+        if (++grids == 100) {
+          printf("render: sight: a new grid taken and set in %.3f ms (the circles laid, its picture's pixels) over 100 grids (%s)\n", sum / grids, m.world->sight.glide ? "gliding" : "the newest grid alone");
+          sum = 0, grids = 0;
+        }
+      }
     }
   }
   // the moment shown lies between the last two beats known: one beat back from the newest
@@ -1877,6 +1908,7 @@ void WorldPicture::PrepareWorld(const Camera& camera, int width, int height, dou
     }
   }
   m.lastTick = shown;
+  m.world->sight.shown = shown;  // [fogglide] (the fog's two grids mixed by the moment the units are drawn at)
   CpuTimes::Part("picture: the frame begun (the device, the world's Begin)");  // [supcom-fork]
 
   // [heldworld] (the interface's request 45 R2: a replay's jump back holds its last picture while the world is not shown)
@@ -2544,11 +2576,23 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
   if (!m.seen.empty() && m.seenCells > 0 && m.mapX1 != m.mapX0 && m.mapY1 != m.mapY0) {
     const float sx = static_cast<float>(m.seenCells) / (m.mapX1 - m.mapX0), sy = static_cast<float>(m.seenCells) / (m.mapY1 - m.mapY0);
     const bool dark = w.sight.dome.On();  // [rsurv1]
+    // [fogglide] The lit area glides here too: each pixel by how much of its place is seen (the fog's soft edge, as the
+    // picture's: unseen up to a share of 0.2, lit from 0.8) between the grid before and the newest, mixed by the moment
+    // shown. It was the newest grid's yes or no for the cell: a hard edge that went on a cell at a time.
+    const std::vector<uint8_t>& sharesNow = w.sight.Shares();
+    const std::vector<uint8_t>& sharesWas = w.sight.SharesBefore();
+    const size_t cellCount = static_cast<size_t>(m.seenCells) * static_cast<size_t>(m.seenCells);
+    const bool glide = w.sight.glide && !dark && sharesNow.size() == cellCount && sharesWas.size() == cellCount;
+    const uint32_t mix = static_cast<uint32_t>(w.sight.Blend() * 256.0f + 0.5f);
+    static const bool tell = std::getenv("MOHO64_DEBUG_SIGHT") != nullptr;  // (the shading's cost: the mean of every 600)
+    const auto shadeStart = tell ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     for (int y = 0; y < height; ++y) {
       const int cz = static_cast<int>((static_cast<float>(y) + 0.5f - m.mapY0) * sy);
       if (cz < 0 || cz >= m.seenCells) continue;
       const uint8_t* row = &m.seen[static_cast<size_t>(cz) * static_cast<size_t>(m.seenCells)];
       uint32_t* out = &m.mapPixels[static_cast<size_t>(y) * static_cast<size_t>(width)];
+      const uint8_t* rowNow = glide ? &sharesNow[static_cast<size_t>(cz) * static_cast<size_t>(m.seenCells)] : nullptr;
+      const uint8_t* rowWas = glide ? &sharesWas[static_cast<size_t>(cz) * static_cast<size_t>(m.seenCells)] : nullptr;
       for (int x = 0; x < width; ++x) {
         const int cx = static_cast<int>((static_cast<float>(x) + 0.5f - m.mapX0) * sx);
         if (cx < 0 || cx >= m.seenCells) continue;
@@ -2560,11 +2604,32 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
           out[x] = (row[cx] & kSightNow) ? (q & 0xff000000u) | (((q >> 1) & 0x007f7f7fu) + ((q >> 4) & 0x000f0f0fu)) : (q & 0xff000000u);
           continue;
         }
-        if (row[cx] & kSightNow) continue;
+        uint32_t lit = 0;  // [fogglide] how far from unseen to lit, 0..256
+        if (glide) {
+          const uint32_t share = (rowWas[cx] * (256 - mix) + rowNow[cx] * mix) >> 8;
+          if (share >= 204) continue;
+          if (share > 51) lit = (share - 51) * 256 / 153;
+        } else if (row[cx] & kSightNow) {
+          continue;
+        }
         const uint32_t p = out[x];
         if (!(row[cx] & kSightEver) && w.unexplored) out[x] = (p & 0xff000000u) | ((p >> 4) & 0x000f0f0fu);  // never seen: next to none of it
         else if (row[cx] & (kSightRadar | kSightSonar)) out[x] = (p & 0xff000000u) | ((p & 0x00ffffffu) - ((p >> 3) & 0x001f1f1fu));
         else out[x] = (p & 0xff000000u) | (((p >> 1) & 0x007f7f7fu) + ((p >> 3) & 0x001f1f1fu) + ((p >> 4) & 0x000f0f0fu));
+        if (lit) {  // (the edge: between the unseen shade just laid and the ground as it is)
+          const uint32_t q = out[x], rest = 256 - lit;
+          out[x] = (p & 0xff000000u) | ((((q & 0x00ff00ffu) * rest + (p & 0x00ff00ffu) * lit) >> 8) & 0x00ff00ffu) |
+                   ((((q & 0x0000ff00u) * rest + (p & 0x0000ff00u) * lit) >> 8) & 0x0000ff00u);
+        }
+      }
+    }
+    if (tell) {
+      static double sum = 0;
+      static int calls = 0;
+      sum += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - shadeStart).count();
+      if (++calls == 600) {
+        printf("render: sight: the minimap's fog shaded in %.4f ms a call over 600 calls (%dx%d, %s)\n", sum / calls, width, height, glide ? "gliding" : "the newest grid's cells");
+        sum = 0, calls = 0;
       }
     }
   }

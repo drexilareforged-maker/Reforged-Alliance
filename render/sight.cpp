@@ -2,6 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
+#include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
 namespace render {
 namespace {
@@ -14,7 +18,7 @@ cbuffer SightCamera : register(b1) {
   float4 cameraUp;     // w: aspect
   float4 cameraBack;   // w: near distance
   float4 mapInfo;      // x, y: 1 / the map's size; z: what an unseen place keeps of its light; w: a place never seen
-  float4 cover;        // x: what an unseen place under radar keeps; y: the water's level; z: [fogframe] how far outside the map the dimming is held (0: let go from the edge on)
+  float4 cover;        // x: what an unseen place under radar keeps; y: the water's level; z: [fogframe] how far outside the map the dimming is held (0: let go from the edge on); w: [fogglide] PS: how far from the grid before to the newest (1: the newest alone)
   float4 playable;     // BoundaryPS: the part of the map that can be played now, x0, z0, x1, z1. PS and DomeRingPS: [rsurv1] the dome's x, z, radius, and the light kept by what is seen outside it
   float4 boundary;     // BoundaryPS: x what lies outside keeps of its light (0: black); y 1: only on the map. PS and DomeRingPS: [rsurv1] x the ring (0 none, 1 glow, 2 closing), y the next dome's radius (0 none), z 1: the dome's dark is on, w the dome's equator height
 };
@@ -27,6 +31,14 @@ Texture2D<float> sceneDepth : register(t1);
 float DepthAt(int2 p) { return sceneDepth.Load(int3(p, 0)); }
 #endif
 Texture2D<float> heightMap : register(t2);  // [rsurv1] DomeRingPS: the ground's heights, one per grid point (Terrain::HeightTexture)
+Texture2D sightBefore : register(t3);       // [fogglide] the grid of the beat before `sight`'s
+// [fogglide] What is seen at a place between the two beats the picture shows: the grid before and the newest, mixed by
+// the moment shown (seen now; seen at some time; radar; sonar).
+float4 SightAt(float2 uv) {
+  float4 grid = sight.SampleLevel(samplerLinearClamp, uv, 0);
+  [branch] if (cover.w < 1) grid = lerp(sightBefore.SampleLevel(samplerLinearClamp, uv, 0), grid, cover.w);
+  return grid;
+}
 // [rsurv1] The ground's height at a place of the map (DomeRingPS: cover.x the heights' unit, cover.y 1 = there is a ground; the map's size 1 / mapInfo.xy).
 float DomeGroundAt(float2 xz) {
   float2 size = 1 / mapInfo.xy;
@@ -50,11 +62,11 @@ float3 SightKeeps(float2 uv, float3 world) {
   // (the fog keeps no memory: `known` and radar are not read), and what is seen there keeps `playable.w` of its light.
   [branch] if (boundary.z > 0.5) {
     float inDome = saturate((playable.z - length(world.xz - playable.xy)) / 1.5 + 0.5);
-    float seenNow = smoothstep(0.2, 0.8, sight.SampleLevel(samplerLinearClamp, uv, 0).r);
+    float seenNow = smoothstep(0.2, 0.8, SightAt(uv).r);
     float lit = max(inDome, seenNow * playable.w);
     return lerp(float3(0.8, 0.9, 1.15), 1, inDome) * lit;
   }
-  float4 grid = sight.SampleLevel(samplerLinearClamp, uv, 0);  // seen now; seen at some time; radar; sonar
+  float4 grid = SightAt(uv);  // seen now; seen at some time; radar; sonar
   float seen = smoothstep(0.2, 0.8, grid.r);
   float known = smoothstep(0.2, 0.8, grid.g);
   // (sonar tells of water only; with the modern water the depth here is the bed's, which lies under the level)
@@ -209,52 +221,110 @@ bool SightShade::Init(std::string* error) {
   return static_cast<bool>(ring_);
 }
 
-void SightShade::Set(const std::vector<uint8_t>& grid, int cells) {
+void SightShade::Set(const std::vector<uint8_t>& grid, int cells, const std::vector<uint8_t>* fine, uint32_t beat, int army) {
   grid_.clear();
   cells_ = 0;
-  if (cells <= 0 || grid.size() < static_cast<size_t>(cells) * static_cast<size_t>(cells)) {
-    if (texture_) device_->Destroy(texture_);
-    texture_ = {};
+  const size_t count = cells > 0 ? static_cast<size_t>(cells) * static_cast<size_t>(cells) : 0;
+  if (cells <= 0 || grid.size() < count) {
+    for (int k = 0; k < 2; ++k) {
+      if (texture_[k]) device_->Destroy(texture_[k]);
+      texture_[k] = {};
+      fine_[k].clear();
+      beat_[k] = 0;
+    }
+    now_ = 0;
     made_ = 0;
-    fresh_ = false;
+    army_ = 0;
+    fresh_ = abrupt_ = false;
     return;
   }
   grid_ = grid;
   cells_ = cells;
-  pixels_.resize(static_cast<size_t>(cells) * static_cast<size_t>(cells) * 4);
-  for (size_t i = 0; i < static_cast<size_t>(cells) * static_cast<size_t>(cells); ++i) {
+  // [fogglide] The grid waits for its moment (Upload): the picture is still between the two grids before this one,
+  // which comes a little before the picture reaches the beat before it (the beat is made ahead of the moment shown).
+  const bool both = glide && made_ == cells && texture_[0] && texture_[1];
+  next_.resize(count);
+  const bool given = fine && fine->size() >= count;
+  pixels_.resize(count * 4);
+  for (size_t i = 0; i < count; ++i) {
     // ([fogwar] how much of it a vision circle clears, where the grid says: the fog's soft round edge)
     const int share = (grid[i] & kSightShare) >> kSightShareShift;
-    pixels_[i * 4] = static_cast<uint8_t>(share ? share * 17 : (grid[i] & kSightNow) ? 255 : 0);
+    next_[i] = given ? (*fine)[i] : static_cast<uint8_t>(share ? share * 17 : (grid[i] & kSightNow) ? 255 : 0);
+    pixels_[i * 4] = next_[i];
     pixels_[i * 4 + 1] = (grid[i] & kSightEver) ? 255 : 0;
     pixels_[i * 4 + 2] = (grid[i] & kSightRadar) ? 255 : 0;
     pixels_[i * 4 + 3] = (grid[i] & kSightSonar) ? 255 : 0;
   }
-  // (the same picture kept from grid to grid, its pixels sent in the frame, Upload: it was destroyed and made anew each
-  // beat, ten a second: an upload buffer, a copy and a retired texture every time)
-  if (texture_ && made_ == cells) {
+  if (both) {
+    // (a grid that comes while one still waits: the game is more than a beat ahead of the picture, or two beats ran
+    // between two frames. The one waiting is dropped and this one shown at once, with no way from the grid before: as
+    // it was before the glide. The same for another army's grid, a new focus army: its fog is never mixed with the
+    // army before's)
+    if (fresh_ || army != army_) abrupt_ = true;
+    army_ = army;
+    nextBeat_ = beat;
     fresh_ = true;
     return;
   }
-  if (texture_) device_->Destroy(texture_);
+  now_ = 0;
+  fine_[0].swap(next_);
+  beat_[0] = beat;
+  army_ = army;
+  // (the same picture kept from grid to grid, its pixels sent in the frame, Upload: it was destroyed and made anew each
+  // beat, ten a second: an upload buffer, a copy and a retired texture every time)
+  if (!glide && texture_[0] && made_ == cells) {
+    fresh_ = true;
+    return;
+  }
   gfx::TextureDesc td;
   td.width = td.height = cells;
   td.format = gfx::Format::RGBA8;
   td.data = pixels_.data();
   td.dataSize = pixels_.size();
-  texture_ = device_->CreateTexture(td);
-  made_ = texture_ ? cells : 0;
-  fresh_ = false;
+  for (int k = 0; k < 2; ++k) {  // (made anew, the first grid or another size: no grid before, both pictures this one)
+    if (texture_[k]) device_->Destroy(texture_[k]);
+    texture_[k] = k == 0 || glide ? device_->CreateTexture(td) : gfx::Texture{};
+  }
+  fine_[1] = fine_[0], beat_[1] = beat_[0];
+  made_ = texture_[0] && (!glide || texture_[1]) ? cells : 0;
+  fresh_ = abrupt_ = false;
 }
 
 void SightShade::Upload() {
-  if (!fresh_ || !texture_) return;
-  device_->UpdateTexture(texture_, 0, 0, made_, made_, pixels_.data(), static_cast<uint32_t>(made_) * 4);
+  if (!fresh_ || !texture_[0]) return;
+  if (glide && texture_[1]) {
+    // [fogglide] the grid that waits takes the older picture when the moment shown has reached the newest grid's beat
+    // (from there on the fog is between that grid and this one); at once and alone where there is no such moment or no
+    // way from the newest grid to this one (the moment not told, a clock gone back, a grid dropped or another army's:
+    // Set; a grid that is not of the very next beat: beats left out between two frames, at a high game speed or with
+    // slow frames, where the mix would hold light of a grid older than the beat before the moment shown)
+    if (!abrupt_ && nextBeat_ == beat_[now_]) {
+      // (the newest beat's grid given once more, as a pause does: into the newest picture's place, the way from the grid
+      // before kept)
+      fine_[now_].swap(next_);
+    } else {
+      const bool follows = !abrupt_ && shown >= 0 && nextBeat_ == beat_[now_] + 1;
+      if (follows && shown < static_cast<double>(beat_[now_])) return;
+      now_ = 1 - now_;
+      fine_[now_].swap(next_);
+      beat_[now_] = nextBeat_;
+      if (!follows) beat_[1 - now_] = nextBeat_;  // (Blend: this grid alone)
+    }
+    abrupt_ = false;
+  }
+  device_->UpdateTexture(texture_[now_], 0, 0, made_, made_, pixels_.data(), static_cast<uint32_t>(made_) * 4);
   fresh_ = false;
 }
 
+float SightShade::Blend() const {
+  if (!glide || shown < 0 || !texture_[1]) return 1;
+  const double from = beat_[1 - now_], to = beat_[now_];
+  if (to != from + 1) return 1;  // (no grid of the beat before: the first, a clock gone back, a grid dropped, beats left out, another army's: the newest alone, as before the glide)
+  return static_cast<float>(std::clamp((shown - from) / (to - from), 0.0, 1.0));
+}
+
 void SightShade::Draw(const View& view, const Camera& camera, gfx::Texture sceneDepth, float mapWidth, float mapHeight) {
-  if (!texture_ || mapWidth <= 0 || mapHeight <= 0 || view.height <= 0) return;
+  if (!texture_[now_] || mapWidth <= 0 || mapHeight <= 0 || view.height <= 0) return;
   Vec3 right, up, back;
   camera.Axes(&right, &up, &back);
   // [fogframe] how far outside the map the game's farthest zoom shows in a view of this shape (the map takes 1 / 1.4 of
@@ -268,14 +338,21 @@ void SightShade::Draw(const View& view, const Camera& camera, gfx::Texture scene
                                up.x, up.y, up.z, aspect,
                                back.x, back.y, back.z, camera.zNear,
                                1 / mapWidth, 1 / mapHeight, darkness, neverSeen,
-                               std::max(covered, darkness), waterLevel, held, 0,
+                               std::max(covered, darkness), waterLevel, held, Blend(),
                                dome.x, dome.z, dome.radius, dome.outsideLight,
                                0, 0, dome.On() ? 1.0f : 0.0f, 0};
   device_->SetPipeline(pipeline_);
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   device_->SetConstants(1, constants, sizeof constants);
-  device_->SetTexture(0, texture_);
+  device_->SetTexture(0, texture_[now_]);
   device_->SetTexture(1, sceneDepth);
+  device_->SetTexture(3, texture_[1 - now_] ? texture_[1 - now_] : texture_[now_]);  // [fogglide] (the grid before)
+  {  // (looking inside only, MOHO64_DEBUG_SIGHT=2: every frame's place between the two grids)
+    static const bool tell = std::getenv("MOHO64_DEBUG_SIGHT") && std::atoi(std::getenv("MOHO64_DEBUG_SIGHT")) >= 2;
+    if (tell)
+      printf("render: sight: shown %.3f, the fog between the grids of beats %u and %u at %.3f%s (army %d)\n", shown, beat_[1 - now_], beat_[now_], Blend(),
+             fresh_ ? " (the next grid waits)" : "", army_);
+  }
   device_->Draw(3);
 }
 

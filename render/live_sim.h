@@ -122,7 +122,9 @@ class LiveSim {
   void SetFocusArmy(int army) { frames_.SetFocusArmy(army); }
   // The grid of what the focus army sees (SimFrames::SetSightGrid, TakeSight).
   void SetSightGrid(float mapWidth, float mapHeight) { frames_.SetSightGrid(mapWidth, mapHeight); }
-  bool TakeSight(std::vector<uint8_t>* grid, int* cells) { return frames_.TakeSight(grid, cells); }
+  bool TakeSight(std::vector<uint8_t>* grid, int* cells, std::vector<uint8_t>* fine = nullptr, uint32_t* beat = nullptr, int* army = nullptr) {
+    return frames_.TakeSight(grid, cells, fine, beat, army);
+  }
   // The session's seed, once the game has started (0 before).
   uint32_t Seed() const { return frames_.Seed(); }
   // Each army's colour as the game shows it, by army index from 0; empty until the game has started.

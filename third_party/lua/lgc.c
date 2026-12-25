@@ -303,6 +303,7 @@ static void cleartablekeys (GCObject *l) {
     Table *h = gcotoh(l);
     int i = sizenode(h);
     h->wstamp++;  /* (moho64: Table::wstamp) */
+    h->cobj = 0;  /* (moho64: Table::cobj) */
     lua_assert(h->marked & KEYWEAK);
     while (i--) {
       Node *n = gnode(h, i);
@@ -322,6 +323,7 @@ static void cleartablevalues (GCObject *l) {
     Table *h = gcotoh(l);
     int i = h->sizearray;
     h->wstamp++;  /* (moho64: Table::wstamp) */
+    h->cobj = 0;  /* (moho64: Table::cobj) */
     lua_assert(h->marked & VALUEWEAK);
     while (i--) {
       TObject *o = &h->array[i];
@@ -499,7 +501,7 @@ void luaC_collectgarbage (lua_State *L) {
 void luaC_link (lua_State *L, GCObject *o, lu_byte tt) {
   o->gch.next = G(L)->rootgc;
   G(L)->rootgc = o;
-  o->gch.marked = G(L)->inc ? luaC_newmark(L, 0) : 0;
+  o->gch.marked = G(L)->inc ? luaC_linkmark(L, o) : 0;  /* (lgcinc.c: also noted for the sweep's scouts) */
   o->gch.tt = tt;
 }
 

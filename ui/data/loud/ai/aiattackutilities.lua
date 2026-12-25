@@ -27,6 +27,10 @@ local CanAttackTarget        = moho.platoon_methods.CanAttackTarget
 local GetPlatoonPosition     = moho.platoon_methods.GetPlatoonPosition
 local GetPlatoonUnits        = moho.platoon_methods.GetPlatoonUnits
 
+-- The engine's own C++ for the hot loops below (src/sim/script_natives.cpp): each answers as the lines beside it do, or
+-- answers nothing and those lines run. (Reforged)
+local SortByDistance = (rawget(_G, 'Remastered') or {}).SortByDistance
+
 local ALLBUTWALLS   = categories.ALLUNITS - categories.WALL
 local ECONOMIC      = categories.ECONOMIC
 local FACTORY       = categories.FACTORY
@@ -54,6 +58,8 @@ function GetClosestPathNodeInRadiusByLayer(location, layer, distance_override)
         local VDist3 = VDist3		
 
 		-- the sort key of an entry is the same in every comparison: computed once per entry
+		if not (SortByDistance and SortByDistance( nodes, 'position', location, LOUDSORT, VDist3, 2 )) then
+
 		local sortkey = {}
 		LOUDSORT( nodes, function(a,b)
 			local ka = sortkey[a]
@@ -68,6 +74,8 @@ function GetClosestPathNodeInRadiusByLayer(location, layer, distance_override)
 			end
 			return ka < kb
 		end )
+
+        end
         
         local position = nodes[1].position
 

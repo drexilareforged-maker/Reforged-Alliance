@@ -62,6 +62,7 @@ typedef union {
 */
 typedef struct lua_TObject {
   int tt;
+  int next;  /* moho64: only a hash node's key uses it (Node): what was padding. Nothing that copies a value touches it */
   Value value;
 } TObject;
 
@@ -181,6 +182,7 @@ typedef union TString {
   struct {
     CommonHeader;
     lu_byte reserved;
+    lu_byte instkey;  /* moho64: may be a key of a table with TF_INST (below) */
     lu_hash hash;
     size_t len;
   } tsv;
@@ -296,22 +298,31 @@ typedef union Closure {
 ** Tables
 */
 
+/*
+** moho64: a node is 32 bytes (two to a cache line, none across two): the chain's link is the distance to the next node
+** (0: the last), kept in the key's padding. It was a pointer of its own, 40 bytes a node, so half of all lookups read
+** two lines. The state's byte count (nblocks: collectgarbage, gcinfo) goes on counting the 40.
+*/
 typedef struct Node {
   TObject i_key;
   TObject i_val;
-  struct Node *next;  /* for chaining */
 } Node;
+
+#define gnext(n)	((n)->i_key.next)  /* for chaining */
+#define NODEUNCOUNTED	8  /* bytes a node is smaller than the byte count says */
 
 
 typedef struct Table {
   CommonHeader;
-  lu_byte flags;  /* 1<<p means tagmethod(p) is not present */ 
+  lu_byte flags;  /* 1<<p means tagmethod(p) is not present; TF_INST */ 
   lu_byte lsizenode;  /* log2 of size of `node' array */
   lu_hash serial;  /* hash as a table key (moho64) */
   struct Table *metatable;
   TObject *array;  /* array part */
   Node *node;
-  Node *firstfree;  /* this position is free; all positions after it are full */
+  int firstfree;  /* index of a node: this position is free; all positions after it are full (moho64: an index,
+                  ** it was a pointer, which makes room for cobj) */
+  int cobj;  /* moho64: 0, or where the userdata is that the table holds under the key `_c_object' (cobjat below) */
   GCObject *gclist;
   int sizearray;  /* size of `array' array */
   unsigned int wstamp;  /* moho64: bumped by every store into the table (luaH_set, luaH_setnum, OP_SETTABLE's direct
@@ -319,6 +330,34 @@ typedef struct Table {
                         ** struct's tail padding (64 bytes on a 64-bit build either way: the heap's sizes as before) */
 } Table;
 
+
+
+/*
+** moho64: Table::flags' top bit (no fast tag method has it): the table was given a metatable with an __index (an object
+** of a class, a module's environment), and since then every string key it holds has TString::instkey set (luaH_markinst,
+** newkey; luaH_set and the VM when they store into a slot whose value was nil). So a string without instkey, most method names, is known not to be in it without a look at its nodes, which
+** for a unit's table is a cache miss, and the lookup goes on to the class at once. Never cleared.
+*/
+#define TF_INST		0x80
+
+
+/*
+** moho64: Table::cobj. An engine object's table holds the object's box, a userdata, under the key `_c_object', and
+** every call of an engine function on it reads that field: the table's header, already read by the call itself, then
+** a node of a hash part of its own, a cache miss for most units. cobj keeps where that userdata is (its distance from
+** the table in 8-byte steps), so the read ends at the header.
+** The rule that makes it exact: cobj != 0 only while the table holds, under that key, the userdata at cobjat(t).
+** It is set by a lookup that just found it (luaH_notecobj) and cleared by everything that can change the value of a
+** slot that holds a userdata: luaH_set when it returns such a slot, OP_SETTABLE's direct store over one, and the
+** collectors' clearing of a weak table (the places that bump wstamp there). Moving nodes (newkey, resize) changes no
+** value. The table keeps the userdata alive as long as the slot holds it. A memory save point copies the header with
+** the rest. Off: MOHO64_NO_ITAB_COBJ (never set then).
+*/
+#define cobjat(t)	cast(Udata *, cast(char *, t) + cast(ptrdiff_t, (t)->cobj) * 8)
+#define cobjstore(t,slot)	{ if (ttisuserdata(slot)) (t)->cobj = 0; }
+#define clearflags(t)	((t)->flags &= TF_INST)
+#define hasnotstr(t,s)	(((t)->flags & TF_INST) && !(s)->tsv.instkey)
+#define noteinstkey(t,k)	{ if (((t)->flags & TF_INST) && ttisstring(k)) tsvalue(k)->tsv.instkey = 1; }
 
 
 /*

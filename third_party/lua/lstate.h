@@ -156,7 +156,7 @@ typedef struct global_State {
   int simheap;
 } global_State;
 
-#define luaE_gsize	(offsetof(global_State, inc))
+#define luaE_gsize	(offsetof(global_State, inc) + NODEUNCOUNTED)  /* (dummynode: lobject.h) */
 
 
 /*

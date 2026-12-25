@@ -43,6 +43,7 @@ class ScriptObject {
   lua_State* L_ = nullptr;
   int ref_ = LUA_NOREF;
   void** box_ = nullptr;  // the _c_object userdata's payload
+  const void* tab_ = nullptr;  // the table the registry holds at ref_ (PushObject pushes it without reading the registry)
 };
 
 // Once per Lua state, before the first BindObject: the handle's metatable ("moho64.cobject", which

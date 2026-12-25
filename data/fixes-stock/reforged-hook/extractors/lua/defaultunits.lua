@@ -21,6 +21,11 @@ do
         return math.min(1, (brain:GetEconomyIncome('ENERGY') or 0) / need)
     end
 
+    -- The engine's own form of the loop below, from its second turn on (src/sim/script_natives.cpp): only while WaitTicks
+    -- is the engine's own; at every turn it looks first whether each function these lines call (the unit's methods, the
+    -- brain's getters, math.min, WaitTicks) still is the engine's own, and hands the turn back to these lines if not.
+    local WaitUpgradeConsumption = (rawget(_G, 'Remastered') or {}).WaitUpgradeConsumption
+
     MassCollectionUnit = Class(CollectorBeforeExtractors) {
         WatchUpgradeConsumption = function(self, massConsumption, massProduction)
             while not self.Dead and not self:BeenDestroyed() do
@@ -36,7 +41,8 @@ do
                 local out = massProduction * ef
                 if granted and granted > 0.01 and granted < 1 then out = out / granted end
                 self:SetProductionPerSecondMass(out)
-                WaitTicks(1)
+                local wait = WaitTicks
+                if WaitUpgradeConsumption and WaitUpgradeConsumption(wait) then WaitUpgradeConsumption(self, massConsumption, massProduction) else wait(1) end
             end
         end,
     }

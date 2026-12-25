@@ -38,6 +38,7 @@ void ScriptObject::UnbindLua() {
   box_ = nullptr;
   if (L_ && ref_ != LUA_NOREF) luaL_unref(L_, LUA_REGISTRYINDEX, ref_);
   ref_ = LUA_NOREF;
+  tab_ = nullptr;
 }
 
 namespace {
@@ -62,6 +63,7 @@ void BindObject(lua_State* L, int idx, ScriptObject* obj) {
   lua_pushvalue(L, idx);
   // Keep the reference with the main state (L may be a coroutine that goes away).
   obj->L_ = ScriptState::From(L)->L();
+  obj->tab_ = lua_topointer(L, -1);
   obj->ref_ = luaL_ref(L, LUA_REGISTRYINDEX);
   obj->box_ = box;
 }
@@ -71,32 +73,34 @@ void PushObject(lua_State* L, ScriptObject* obj) {
     lua_pushnil(L);
     return;
   }
-  lua_rawgeti(L, LUA_REGISTRYINDEX, obj->ref_);
+  // The registry's slot ref_ holds the object's table from BindObject to UnbindLua (only luaL_unref gives the slot
+  // back, and the registry keeps the table alive), so its kept address is what lua_rawgeti would read there: the
+  // push without the read of a slot of the registry's array, a cache miss for an object not used lately.
+  // MOHO64_NO_ITAB_PUSH: the read.
+  static const bool kept = getenv("MOHO64_NO_ITAB_PUSH") == nullptr;
+  if (kept)
+    lua_gpg_pushtableat(L, obj->tab_);
+  else
+    lua_rawgeti(L, LUA_REGISTRYINDEX, obj->ref_);
 }
 
 ScriptObject* GetObject(lua_State* L, int idx) {
-  if (!lua_istable(L, idx)) return nullptr;
-  lua_rawgetcobject(L, idx);
-  void** box = static_cast<void**>(lua_touserdata(L, -1));
-  lua_pop(L, 1);
-  return box ? static_cast<ScriptObject*>(*box) : nullptr;
+  void* box;
+  if (!lua_gpg_objectbox(L, idx, &box) || !box) return nullptr;
+  return static_cast<ScriptObject*>(*static_cast<void**>(box));
 }
 
 ScriptObject* OptAnyObject(lua_State* L, int idx) {
-  if (!lua_istable(L, idx)) luaL_error(L, "Expected a game object. (Did you call with '.' instead of ':'?)");
-  lua_rawgetcobject(L, idx);
-  void** box = static_cast<void**>(lua_touserdata(L, -1));
-  lua_pop(L, 1);
-  if (!box) luaL_error(L, "Expected a game object. (Did you call with '.' instead of ':'?)");
+  void* at;
+  if (!lua_gpg_objectbox(L, idx, &at) || !at) luaL_error(L, "Expected a game object. (Did you call with '.' instead of ':'?)");
+  void** const box = static_cast<void**>(at);
   return static_cast<ScriptObject*>(*box);
 }
 
 ScriptObject* CheckAnyObject(lua_State* L, int idx) {
-  if (!lua_istable(L, idx)) luaL_error(L, "Expected a game object. (Did you call with '.' instead of ':'?)");
-  lua_rawgetcobject(L, idx);
-  void** box = static_cast<void**>(lua_touserdata(L, -1));
-  lua_pop(L, 1);
-  if (!box) luaL_error(L, "Expected a game object. (Did you call with '.' instead of ':'?)");
+  void* at;
+  if (!lua_gpg_objectbox(L, idx, &at) || !at) luaL_error(L, "Expected a game object. (Did you call with '.' instead of ':'?)");
+  void** const box = static_cast<void**>(at);
   if (!*box) {
     static const bool dbg = getenv("MOHO64_DEBUG_DESTROY") != nullptr;
     if (dbg) {  // which object (sim.cpp tags destroyed units)

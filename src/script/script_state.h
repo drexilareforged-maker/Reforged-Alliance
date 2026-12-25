@@ -29,6 +29,9 @@ class ScriptState {
   // The FAF game version GetVersion() names (core_bindings.cpp): the sim state's is its session's (Sim::gameVersion,
   // set by Sim::Start); every other state's the build the lab was read from.
   int gameVersion = 3839;
+  // sim/natives_gunit.cpp Kind: how many functions this state's table of looked-at functions holds (the state's own count:
+  // a second game of the program starts at 0, and a replay's save point puts it back with the table).
+  int callbacksExamined = 0;
   enum class Kind { Init, Rules, Sim, User };
 
   ScriptState(Kind kind, Vfs* vfs);

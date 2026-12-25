@@ -171,11 +171,17 @@ LUA_API void  lua_gettable (lua_State *L, int idx);
 LUA_API void  lua_rawget (lua_State *L, int idx);
 LUA_API void  lua_rawgeti (lua_State *L, int idx, int n);
 LUA_API void  lua_gpg_rawgetstr (lua_State *L, int idx, const char *k);  /* moho64: makes and collects nothing */
+/* moho64: pushes the table whose address (lua_topointer) is t; it must be a live table of L's state */
+LUA_API void  lua_gpg_pushtableat (lua_State *L, const void *t);
 /* moho64: lua_gettable in a protected call of its own, for host code outside any lua_pcall (lapi.c). 0: the key
 ** is replaced by the value, as lua_gettable leaves it; else the error's code, the key replaced by its message. */
 LUA_API int   lua_gpg_pgettable (lua_State *L, int idx);
 /* moho64: 1 when the running C function's Lua caller drops its results (a call made as a statement; lapi.c) */
 LUA_API int   lua_gpg_resultsdropped (lua_State *L);
+/* moho64: 1 when lua_yield from the running C function would yield; 0 when it would raise its error (ldo.c) */
+LUA_API int   lua_gpg_canyield (lua_State *L);
+/* moho64: a coroutine about to be resumed: asks for the memory its resume reads first (speed only) */
+LUA_API void  lua_gpg_prefetch (const lua_State *L);
 /* moho64: the collector's check that lua_pushstring makes (luaC_checkGC), alone: for a binding that no longer pushes
 ** a string but must keep the collector's moments where they were. */
 LUA_API void  lua_gpg_checkgc (lua_State *L);
@@ -187,6 +193,9 @@ LUA_API void  lua_gpg_setnum3 (lua_State *L, int idx, lua_Number a, lua_Number b
 ** dst[k] = src[ix[k-1]] for k = 1..n into a new table's array part made at once; a new table's array part for n
 ** stores made at once; whether no collector check can fire while a binding makes so much; a text's string hash. */
 LUA_API lua_Number lua_gpg_maxnumkey (lua_State *L, int idx);
+/* moho64: 0 unless the value at idx is a table; else 1 and the block of its `_c_object' (NULL: none), read in one call as
+** lua_istable + lua_rawgetcobject + lua_touserdata + lua_pop read it (lapi.c) */
+LUA_API int   lua_gpg_objectbox (lua_State *L, int idx, void **box);
 LUA_API int   lua_gpg_peeki (lua_State *L, int idx, int n, const char **s, size_t *len, void **box);
 LUA_API void  lua_gpg_copyi (lua_State *L, int dst, int src, const int *ix, int n);
 LUA_API void  lua_gpg_arrayfor (lua_State *L, int idx, int n);
@@ -268,12 +277,14 @@ LUA_API void  lua_gpg_gcstep (lua_State *L, int point);
 ** lua_gpg_tablestamp: the serial and the write stamp (lobject.h Table::wstamp) of a table given by its address
 ** (lua_topointer, or a v of lua_gpg_tablepairs); the table must be alive. Equal serial and stamp: the same table with
 ** the same contents. lua_gpg_strptr: a live string's text and length by its address (a k of lua_gpg_tablepairs).
-** lua_gpg_pushgc: pushes the live table or string at that address (LUA_TTABLE / LUA_TSTRING). */
+** lua_gpg_pushgc: pushes the live table or string at that address (LUA_TTABLE / LUA_TSTRING).
+** lua_gpg_strat: the address of the string at idx, for the two above (NULL: no string). */
 typedef struct lua_GpgPair { const void *k, *v; int kt, vt; } lua_GpgPair;
 LUA_API int   lua_gpg_tablepairs (lua_State *L, int idx, lua_GpgPair *out, int cap);
 LUA_API void  lua_gpg_tablestamp (const void *t, unsigned *serial, unsigned *stamp);
 LUA_API const char *lua_gpg_strptr (const void *s, size_t *len);
 LUA_API void  lua_gpg_pushgc (lua_State *L, const void *p, int type);
+LUA_API const void *lua_gpg_strat (lua_State *L, int idx);
 /* moho64: the incremental collector's counts (all 0 in a classic state). Units: objects traversed or swept. */
 typedef struct lua_GCStats {
   int incremental, state;

@@ -16,6 +16,11 @@ local AssignTransportToPool         = import('/moho64ui/loud/ai/transportutiliti
 local ReturnTransportsToPool        = import('/moho64ui/loud/ai/transportutilities.lua').ReturnTransportsToPool
 
 
+-- The engine's own C++ for the hot loops below (src/sim/script_natives.cpp): each answers as the lines beside it do, or
+-- answers nothing and those lines run. (Reforged)
+local WaitWhile = (rawget(_G, 'Remastered') or {}).WaitWhile
+local EnemyUnitsInRect = (rawget(_G, 'Remastered') or {}).EnemyUnitsInRect
+
 local EntityCategoryCount   = EntityCategoryCount
 local ForkThread            = ForkThread
 local GetArmyUnitCap        = GetArmyUnitCap
@@ -653,6 +658,15 @@ function NavalStrengthRatioLessThan ( aiBrain, value )
 end
 
 function GetEnemyUnitsInRect( aiBrain, x1, z1, x2, z2 )
+
+    if EnemyUnitsInRect then
+
+        local enemyunits, counter = EnemyUnitsInRect( aiBrain.ArmyIndex, x1, z1, x2, z2, GetUnitsInRect, IsEnemy )
+
+        if counter then
+            return enemyunits, counter
+        end
+    end
     
     local units = GetUnitsInRect(x1, z1, x2, z2)
     local ArmyIndex = aiBrain.ArmyIndex
@@ -2148,7 +2162,7 @@ function AirUnitRefitThread( unit, aiBrain )
 
                 -- wait for the movement orders to execute --
                 while returnpool.MoveThread and PlatoonExists(aiBrain, returnpool) and ( (GetFuelRatio(unit) < fuellimit and GetFuelRatio(unit) != -1) or GetHealthPercent(unit) < healthlimit ) do
-                    WaitTicks(2)
+                    if WaitWhile and WaitWhile(WaitTicks, PlatoonExists, GetFuelRatio) then WaitWhile(2, returnpool, returnpool, unit, 1, 'MoveThread') else WaitTicks(2) end
                 end
 
                 if returnpool.MoveThread then

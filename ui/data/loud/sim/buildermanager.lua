@@ -1,6 +1,10 @@
 --  /lua/sim/BuilderManager.lua
 --  Manage builders
 
+-- The engine's own C++ for the hot loops below (src/sim/script_natives.cpp): each answers as the lines beside it do, or
+-- answers nothing and those lines run. (Reforged)
+local SortByField = (rawget(_G, 'Remastered') or {}).SortByField
+
 local CreateBuilder = import('/moho64ui/loud/sim/builder.lua').CreateBuilder
 
 local LOUDCOPY      = table.copy
@@ -73,7 +77,7 @@ BuilderManager = Class {
 
 			local oldtable = LOUDCOPY(self.BuilderData[bType].Builders)
 
-			LOUDSORT(oldtable, function(a,b) return a.Priority > b.Priority end )
+			if not (SortByField and SortByField( oldtable, 'Priority', true, LOUDSORT )) then LOUDSORT(oldtable, function(a,b) return a.Priority > b.Priority end ) end
 
 			self.BuilderData[bType].Builders = LOUDCOPY(oldtable)
 
@@ -280,7 +284,7 @@ BuilderManager = Class {
                 LOG( dialog.." sorting "..LOUDGETN(self.BuilderData[BuilderType].Builders).." tasks on tick "..GetGameTick() )
             end
     
-			LOUDSORT( self.BuilderData[BuilderType].Builders, function(a,b) return a.Priority > b.Priority end )
+			if not (SortByField and SortByField( self.BuilderData[BuilderType].Builders, 'Priority', true, LOUDSORT )) then LOUDSORT( self.BuilderData[BuilderType].Builders, function(a,b) return a.Priority > b.Priority end ) end
 
             if PriorityDialog then
             
@@ -616,7 +620,7 @@ BuilderManager = Class {
                         LOG( header.." sorts tasks on tick "..GetGameTick() )
                     end
 
-                    LOUDSORT( BuilderData['Any'].Builders, function(a,b) return a.Priority > b.Priority end )
+                    if not (SortByField and SortByField( BuilderData['Any'].Builders, 'Priority', true, LOUDSORT )) then LOUDSORT( BuilderData['Any'].Builders, function(a,b) return a.Priority > b.Priority end ) end
 
                     BuilderData['Any'].NeedSort = false
                     

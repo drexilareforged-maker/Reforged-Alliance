@@ -269,12 +269,13 @@ void SimFrames::SetSightGrid(float mapWidth, float mapHeight, int cells) {
   sightCells_ = cells;
 }
 
-bool SimFrames::TakeSight(std::vector<uint8_t>* grid, int* cells) {
+bool SimFrames::TakeSight(std::vector<uint8_t>* grid, int* cells, std::vector<uint8_t>* fine, uint32_t* beat, int* army) {
   // [sightoff] the newest beat's vision circles, laid into the grid here (the caller's thread: the render thread), not on the
   // simulation's
   int n = 0, focus = 0;
   float mapWidth = 0, mapHeight = 0;
   bool noFog = false;
+  uint32_t tick = 0;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!sightJobNew_) {
@@ -282,12 +283,15 @@ bool SimFrames::TakeSight(std::vector<uint8_t>* grid, int* cells) {
       sightNew_ = false;  // (no focus army any more: the empty grid)
       *grid = sight_;
       *cells = sight_.empty() ? 0 : sightCells_;
+      if (fine) fine->clear();
+      if (beat) *beat = 0;
+      if (army) *army = 0;
       return true;
     }
     sightJobNew_ = false;
     sightNew_ = false;
     sightJob_.swap(sightCircles_);
-    n = sightCells_, focus = sightFocus_, noFog = sightNoFog_;
+    n = sightCells_, focus = sightFocus_, noFog = sightNoFog_, tick = sightTick_;
     mapWidth = sightWidth_, mapHeight = sightHeight_;
   }
   const auto sightStart = std::chrono::steady_clock::now();
@@ -350,6 +354,12 @@ bool SimFrames::TakeSight(std::vector<uint8_t>* grid, int* cells) {
   }
   *grid = sightWork_;
   *cells = n;
+  if (fine) {  // [fogglide] (the same shares, unrounded to the grid's sixteen steps)
+    fine->resize(count);
+    for (size_t i = 0; i < count; ++i) (*fine)[i] = static_cast<uint8_t>(sightShare_[i] * 255.0f + 0.5f);
+  }
+  if (beat) *beat = tick;
+  if (army) *army = focus;
   return true;
 }
 
@@ -637,6 +647,7 @@ void SimFrames::Beat(const moho::Sim& sim) {
       sightCircles_.swap(circles);
       sightNoFog_ = noFog;
       sightFocus_ = focus;
+      sightTick_ = sim.tick();  // [fogglide]
       sightJobNew_ = sightWasOn_ = true;
     } else if (focus <= 0 && wasOn) {
       std::lock_guard<std::mutex> lock(mutex_);

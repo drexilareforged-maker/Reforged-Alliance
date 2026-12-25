@@ -312,6 +312,11 @@ do
         local brain = unit:GetAIBrain()
         unit:ForkThread(function()
             local last = -1
+            -- (the engine's own wait, which looks at the unit, the slider and the ratio as this loop does and comes back only
+            -- when there is something to do: src/sim/script_natives.cpp. Only while WaitTicks is the engine's own; the wait
+            -- itself looks at every turn whether the functions these lines call still are, and hands the turn back if not.
+            -- No `or {}` here: this runs once per storage, and with MOHO64_NO_REMASTERED=1 each would make a table more.)
+            local Remastered = rawget(_G, 'Remastered'); local WaitStorage = Remastered and Remastered.WaitStorage
             while not unit.Dead and not slider:BeenDestroyed() do
                 local ratio = brain:GetEconomyStoredRatio(resource) or 0
                 if ratio < 0 then ratio = 0 elseif ratio > 1 then ratio = 1 end
@@ -319,7 +324,8 @@ do
                     last = ratio
                     slider:SetGoal(x0 + (x1 - x0) * ratio, y0 + (y1 - y0) * ratio, z0 + (z1 - z0) * ratio)
                 end
-                WaitTicks(5)
+                local wait = WaitTicks
+                if WaitStorage and WaitStorage(wait) then WaitStorage(5, unit, slider, brain, resource, last) else wait(5) end
             end
         end)
         return slider

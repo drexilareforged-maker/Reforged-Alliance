@@ -385,6 +385,17 @@ extern void (*lua_gpg_prof_exit)(lua_State *L);
 
 static int lua_resume_unprofiled (lua_State *L, int nargs);
 
+/* moho64: for the host's scheduler: the frame and the stack a resume of L reads, asked for while another thread runs */
+LUA_API void lua_gpg_prefetch (const lua_State *L) {
+#if defined(__GNUC__)
+  __builtin_prefetch(L->ci - 1);
+  __builtin_prefetch(L->ci);
+  __builtin_prefetch((L->ci == L->base_ci) ? L->base : L->base - 1);
+#else
+  (void)L;
+#endif
+}
+
 LUA_API int lua_resume (lua_State *L, int nargs) {
   int status;
   if (lua_gpg_prof_enter) lua_gpg_prof_enter(L, 1);
@@ -417,6 +428,12 @@ static int lua_resume_unprofiled (lua_State *L, int nargs) {
   return status;
 }
 
+
+/* moho64: whether lua_yield from the running C function would yield, and not raise one of its two errors (inside a
+** pcall, a metamethod or another C function's call) */
+LUA_API int lua_gpg_canyield (lua_State *L) {
+  return L->nCcalls == 0 && (L->ci->state & CI_C) && !((L->ci - 1)->state & CI_C);
+}
 
 LUA_API int lua_yield (lua_State *L, int nresults) {
   CallInfo *ci;

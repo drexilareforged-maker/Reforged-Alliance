@@ -30,6 +30,10 @@ local LOUDMIN       = math.min
 local LOUDPARSE     = ParseEntityCategory
 local LOUDREMOVE    = table.remove
 local LOUDUPPER     = string.upper
+-- The engine's own C++ for the hot loops below (src/sim/script_natives.cpp): each answers as the lines beside it do, or
+-- answers nothing and those lines run. (Reforged)
+local SortByDistance = (rawget(_G, 'Remastered') or {}).SortByDistance
+
 local LOUDSORT      = table.sort
 local VDist3        = VDist3
 
@@ -126,7 +130,7 @@ function AIExecuteBuildStructure( aiBrain, engineer, buildingType, closeToBuilde
             local VDist3 = VDist3
             local position
         
-            LOUDSORT( markerlist, function (a,b) local VDist3 = VDist3 return VDist3( a.Position, SourcePosition ) < VDist3( b.Position, SourcePosition ) end )
+            if not (SortByDistance and SortByDistance( markerlist, 'Position', SourcePosition, LOUDSORT, VDist3, 1 )) then LOUDSORT( markerlist, function (a,b) local VDist3 = VDist3 return VDist3( a.Position, SourcePosition ) < VDist3( b.Position, SourcePosition ) end ) end
 
             for _,v in markerlist do
             

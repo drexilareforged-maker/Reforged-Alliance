@@ -43,6 +43,7 @@ void luaC_inclogfull (lua_State *L, struct Table *t);
 void luaC_incbarrierf (lua_State *L, GCObject *o, GCObject *v);
 void luaC_linkupval (lua_State *L, GCObject *o);
 lu_byte luaC_newmark (lua_State *L, lu_byte classic);
+lu_byte luaC_linkmark (lua_State *L, GCObject *o);  /* luaC_link's, in an incremental state */
 void luaC_incfree (lua_State *L);
 void luaC_incfull (lua_State *L);
 void luaC_incdue (lua_State *L);

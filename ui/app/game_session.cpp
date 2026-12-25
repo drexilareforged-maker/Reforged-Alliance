@@ -130,6 +130,11 @@ void WorldLooks(render::World& w, const LookSettings& looks, bool photoLook) {
     static const bool noMapLight = std::getenv("MOHO64UI_NO_MAP_LIGHT") != nullptr;
     w.mapLight = !noMapLight;
   }
+  {  // [fogglide] (the fog of war's lit area glides with the units, in the picture and on the minimap: render/sight.h;
+     // MOHO64UI_FOG_GLIDE=0: the newest beat's grid as it comes, a jump a beat, as before)
+    static const bool fogGlide = [] { const char* e = std::getenv("MOHO64UI_FOG_GLIDE"); return !(e && *e && std::strcmp(e, "0") == 0); }();
+    w.sight.glide = fogGlide;
+  }
   w.heat.softScorch = looks.softScorch;        // (Scorch Glow: soft or bright, render 5d77cf6)
   // (the renderer's looks from the big test, each with the earlier look as Off: LookSettings)
   w.water.ocean.glitter = looks.oceanGlitter ? 1 : 0;  // (Ocean Glitter)

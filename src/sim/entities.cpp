@@ -736,7 +736,14 @@ int l_GetFractionComplete(lua_State* L) {
 }
 int l_BeenDestroyed(lua_State* L) {
   ScriptObject* o = GetObject(L, 1);
-  Entity* e = dynamic_cast<Entity*>(o);
+  // The class by its type bit, as ToObject<Entity> everywhere else: Entity's constructor sets the bit for every
+  // entity and nothing else sets it, so this is dynamic_cast's answer. Per-call timers, measured here 2026-12-24 in
+  // the 10-LOUD game (Ryzen 7 7700X): the cast 280 to 300 ns a call, the bit 70 to 100; 1.5 million calls in 14,000
+  // ticks and 3.4 million in 20,000, so about 0.4% of the tick time (too little for the tick time of two whole games
+  // to show). This is also UnitWeapon:BeenDestroyed, where the cast searched the class tree to say no.
+  // MOHO64_NO_ECALL=1: the cast again, to compare one build with itself.
+  static const bool cast = std::getenv("MOHO64_NO_ECALL") != nullptr;
+  Entity* e = cast ? dynamic_cast<Entity*>(o) : AsObject<Entity>(o);
   lua_pushboolean(L, o == nullptr || (e && e->destroyQueued));
   return 1;
 }
@@ -1729,6 +1736,9 @@ void Sim::PushScriptClass(lua_State* L, const BlueprintInfo& bp, const char* def
   lua_pushnil(L);
 }
 
+// (sim/natives_gunit.cpp) Whether this call of an original's callback would do nothing.
+bool ScriptCallbackNative(lua_State* L, const char* method, int base);
+
 bool Sim::CallMethod(lua_State* L, ScriptObject* obj, const char* method, int nargs) {
   if (deferring_ && immediateInPhase_[method]++ == 0) {  // (parallel order: a call no site defers yet; its first caller)
     void* fr[12];
@@ -1744,6 +1754,10 @@ bool Sim::CallMethod(lua_State* L, ScriptObject* obj, const char* method, int na
   lua_pushstring(L, method);
   GetTableProtected(L, self);
   if (!lua_isfunction(L, -1)) {
+    lua_settop(L, base);
+    return true;
+  }
+  if (method[0] == 'O' && method[1] == 'n' && method[2] == 'I' && ScriptCallbackNative(L, method, base)) {
     lua_settop(L, base);
     return true;
   }

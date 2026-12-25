@@ -54,4 +54,10 @@ do
         end
         return OnIntelChangeBeforeFixes(self, blip, reconType, val)
     end
+    -- [step9] (2026-12-24) The engine makes about 45 of these calls a beat in a large game and nearly all do nothing: it
+    -- is told which function this is and which one it wraps, and no longer makes a call that would do nothing
+    -- (src/sim/natives_gunit.cpp, IntelChangeIdle: the wrapped function is the original's and the brain has no intel
+    -- trigger, and it is not the loss of LOSNow or Omni). Whoever changes the condition above changes it there too.
+    local Remastered = rawget(_G, 'Remastered')
+    if Remastered and Remastered.IntelChangeWrapper then Remastered.IntelChangeWrapper(AIBrain.OnIntelChange, OnIntelChangeBeforeFixes) end
 end

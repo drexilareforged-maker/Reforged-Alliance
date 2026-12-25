@@ -3,6 +3,7 @@
 #pragma once
 #include <cstdint>
 #include <list>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -12,6 +13,21 @@
 namespace moho {
 
 class ScriptObject;
+
+// A script's polling loop, `while <nothing to do> do WaitTicks(n) end`, whose test runs in C++: at each beat the thread is
+// due, in its place in the run order, Step looks first, and the script is resumed only when there is something for it
+// (its loop then tests again, by itself). Step runs no script and draws no Random. The Lua tables and strings it reads
+// by address stay on the waiting coroutine's stack for as long as the poll lives (sim/script_natives.cpp WaitOn yields
+// them; Step leaves them), so a caller need not hold them; a poll ends when its thread's script runs again.
+class ThreadPoll {
+ public:
+  virtual ~ThreadPoll() = default;
+  virtual bool Step(lua_State* L) = 0;  // true: nothing to do, wait on
+  // What it waits for and what Step has written, as text (MOHO64_VERIFY_POLLS=1: the script is resumed all the same, and must
+  // come back to the same wait with the same values).
+  virtual std::string State(lua_State* L) const = 0;
+  int ticks = 1;  // WaitTicks' n
+};
 
 class ThreadScheduler {
  public:
@@ -31,6 +47,8 @@ class ThreadScheduler {
   void SuspendCurrent() { if (current_) current_->suspended = true; }
   // WaitFor: the running thread waits until the event (registry ref) is signalled.
   void WaitCurrentOn(int ref, void** box);
+  // The running thread, about to yield WaitTicks(poll->ticks), waits on with that poll.
+  void PollCurrent(std::unique_ptr<ThreadPoll> poll) { if (current_) current_->poll = std::move(poll); }
   // The threads whose event has been signalled since the last call go to the END of the run order, where the
   // original's wake links them (0x409420). Called between the beat's stages, when a pass begins and before a
   // new thread joins the list (Fork).
@@ -62,7 +80,9 @@ class ThreadScheduler {
     void** waitBox = nullptr;  // the event's `_c_object` box, while ObjectRebinds() is waitEpoch (WaitObject)
     uint32_t waitEpoch = 0;
     bool inWaiters = false;   // listed in waiters_
+    Thread* ahead = nullptr;  // the thread kAhead places later in the last pass (RunTick): a hint, never read through
     bool woken = false;       // its event's signal has put it at the run order's end; it tests the event at its turn
+    std::unique_ptr<ThreadPoll> poll;  // PollCurrent
     int profSource = -1;      // MOHO64_PROFILE: the Lua timer's source for this thread (core/profile.h)
     const std::string* profLabel = nullptr;  // MOHO64_PROFILE_HITCH: its function's file:line, for the beat breakdown
     const void* traceZone = nullptr;  // the profiler build (core/trace.h): its resumes' zone, named by its function
@@ -84,6 +104,7 @@ class ThreadScheduler {
   uint32_t waitCount_ = 0;
 
   void Step(Thread& t);
+  void PrefetchDue(std::list<Thread>::const_iterator it) const;
   bool StillWaiting(Thread& t);
   ScriptObject* WaitObject(const Thread& t);  // GetObject of the event's table, through the kept box when it holds
   void Release(Thread& t);

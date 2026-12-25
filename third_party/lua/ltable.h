@@ -15,6 +15,25 @@
 #define gval(n)		(&(n)->i_val)
 
 
+/*
+** moho64: luaH_getstr in place, for the VM
+*/
+static inline const TObject *luaH_getstri (const Table *t, const TString *key) {
+  const Node *n = gnode(t, lmod(key->tsv.hash, sizenode(t)));
+  for (;;) {  /* check whether `key' is somewhere in the chain */
+    if (n->i_key.value.gc == cast(const GCObject *, key) && ttisstring(gkey(n)))
+      return gval(n);  /* that's it */
+    if (gnext(n) == 0) return &luaO_nilobject;
+    n += gnext(n);
+  }
+}
+
+/* moho64: Table::cobj is set (lobject.h) */
+void luaH_notecobj (Table *t, Udata *u);
+
+/* moho64: t gets TF_INST (lobject.h) */
+void luaH_markinst (Table *t);
+
 const TObject *luaH_getnum (Table *t, int key);
 TObject *luaH_setnum (lua_State *L, Table *t, int key);
 const TObject *luaH_getstr (Table *t, TString *key);

@@ -70,6 +70,8 @@
 namespace moho {
 void RegisterReforgedFast(lua_State* L);  // sim/reforged_ai.cpp
 void RegisterMarkerGen(lua_State* L);   // sim/marker_gen.cpp (loudmarkers: Remastered.GenerateMarkers)
+void RegisterScriptNatives(lua_State* L);  // sim/script_natives.cpp (the LOUD AI's hot helpers, in Remastered)
+void RegisterCallbackNatives(lua_State* L);  // sim/natives_gunit.cpp (calls of the original's callbacks that would do nothing)
 namespace {
 // The entity pass's prefetch (e1, 2026-10-31): the pass asks the memory system for the unit d turns ahead (its object's
 // hot lines) and for the next unit's pose and aim arrays. A prefetch is only a hint: it reads nothing the program sees
@@ -1743,6 +1745,8 @@ bool Sim::Start(const ReplayHeader& replay) {
     RegisterReforgedFast(L);  // (the Reforged AI's slow parts in C++: sim/reforged_ai.cpp)
     RegisterRemasteredLib(L);
     RegisterMarkerGen(L);  // (loudmarkers: Remastered.GenerateMarkers, the AI path-marker generator)
+    RegisterScriptNatives(L);
+    RegisterCallbackNatives(L);
     lua_pushstring(L, "Remastered");
     lua_rawget(L, LUA_GLOBALSINDEX);
     if (lua_istable(L, -1)) {  // (absent with MOHO64_NO_REMASTERED=1)

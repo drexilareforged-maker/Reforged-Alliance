@@ -123,7 +123,25 @@ typedef struct GCInc {
   lu_byte *wres;          /* per weak table: the mode the pool's check read, and whether its metatable's "no __mode"
                           ** cache bit is to be set (as long as weakv) */
   size_t capres;
+  /* the sweep's scouts (hints for the cache only, see sweeproot): */
+  int ahead;              /* MOHO64_NO_GCPREFETCH: 0, no scout is kept and nothing is asked for ahead */
+  int athead;             /* the sweep of rootgc has not left the list's head: a new object is still ahead of it */
+  GCObject **syoung;      /* every SCOUTGAP-th object linked since the sweep left the head, the oldest first */
+  GCObject **snext;       /* every SCOUTGAP-th survivor of the running sweep, in the list's order */
+  GCObject **spend;       /* this sweep's scouts, in the list's order: from ipend on the sweep has not reached them */
+  size_t nyoung, cyoung, nnext, cnext, npend, cpend, ipend, iscouted;
+  unsigned yskip, nskip;  /* objects since the last one noted */
+  int times;              /* MOHO64_GC_TIMES: the steps' wall time by kind, on stderr every 8 cycles (statistics) */
+  double tus[3];          /* (marking steps, steps with the atomic step, sweeping steps) */
 } GCInc;
+
+#if defined(__GNUC__) || defined(__clang__)
+#define ASKAHEAD(p)	__builtin_prefetch(p)
+#else
+#define ASKAHEAD(p)	((void)0)
+#endif
+#define SCOUTGAP	32	/* a scout at every 32nd object of rootgc */
+#define SCOUTS		16	/* stretches walked side by side (measured: 1: 62 ns an object, 8: 33, 16 and 32: 30) */
 
 #define G_(L)		G(L)
 #define INC(L)		(G(L)->inc)
@@ -600,6 +618,7 @@ static void clearone (Table *h, int (*marked) (const TObject *)) {
   int i;
   if (!(h->marked & (KEYWEAK | VALUEWEAK))) return;  /* (no longer weak: traversed again at the atomic step) */
   h->wstamp++;  /* (moho64: Table::wstamp; each weak table is cleared by one task) */
+  h->cobj = 0;  /* (moho64: Table::cobj) */
   if (h->marked & VALUEWEAK) {
     i = h->sizearray;
     while (i--) {
@@ -689,6 +708,29 @@ lu_byte luaC_newmark (lua_State *L, lu_byte udata) {
   return inc->currentwhite;
 }
 
+/* the scouts' arrays (sweeproot): outside Lua's byte count; without memory the object is not noted */
+static void scoutpush (GCInc *inc, GCObject ***v, size_t *n, size_t *cap, GCObject *o) {
+  if (*n == *cap) {
+    size_t c = *cap ? *cap * 2 : 1024;
+    GCObject **nv = (GCObject **)luaM_gcrealloc(inc->sim, *v, c * sizeof(GCObject *));
+    if (nv == NULL) return;
+    *v = nv;
+    *cap = c;
+  }
+  (*v)[(*n)++] = o;
+}
+
+/* the mark of an object that luaC_link has put at the head of rootgc. Every SCOUTGAP-th one that the running sweep
+** will not visit (it has left the head, or no sweep runs) is noted for the next sweep's scouts. */
+lu_byte luaC_linkmark (lua_State *L, GCObject *o) {
+  GCInc *inc = INC(L);
+  if (!inc->athead && inc->ahead && ++inc->yskip >= SCOUTGAP) {
+    inc->yskip = 0;
+    scoutpush(inc, &inc->syoung, &inc->nyoung, &inc->cyoung, o);
+  }
+  return luaC_newmark(L, 0);
+}
+
 
 /* ---- sweeping ---- */
 
@@ -727,6 +769,97 @@ static GCObject **sweeplist (lua_State *L, GCObject **p, lu_mem count, lu_mem *d
     }
   }
   return curr == NULL ? NULL : p;
+}
+
+/* The sweep of rootgc waits for memory: the list is in no order of addresses, every object is a cache miss, and the
+** next one's address is known only when this one has arrived (sweeplist: 1.1% of the simulation's thread in the bang
+** game). The scouts break that chain. `spend' holds objects at about every SCOUTGAP-th place of the list, in the
+** list's order; before the sweep enters stretches it has not asked for, SCOUTS of them are walked side by side,
+** reading only the `next' fields, so that their misses overlap, and the sweep then finds the headers in the cache.
+** The sweep itself is sweeplist's: the same objects in the same order with the same budget.
+** Why a scout never reads freed memory: only this sweep unlinks and frees an object of rootgc, in the list's order;
+** new objects enter at the head (luaC_link); the order of the others never changes. `spend' is in the list's order
+** (below), and the sweep takes an entry off (ipend) when it reaches that object, before it may free it. So every
+** entry from ipend on is an object the sweep has not reached, and so is all that a walk from it reaches.
+** The order of `spend' (scoutcycle): first the objects linked since the last sweep left the head (syoung, noted by
+** luaC_linkmark; the newest is first in the list), then that sweep's survivors as it passed them (snext). An object
+** linked while a sweep still stands at the head is visited by it and is one of its survivors. */
+static void scoutahead (GCInc *inc, GCObject *curr, lu_mem left) {
+  GCObject *c[SCOUTS];
+  size_t n = 1, more = inc->npend - inc->ipend, k;
+  int s;
+  if (more > SCOUTS - 1) more = SCOUTS - 1;
+  if (more > left / SCOUTGAP) more = (size_t)(left / SCOUTGAP);  /* (not past this step's budget) */
+  c[0] = curr;  /* (the stretch the sweep stands in) */
+  for (k = 0; k < more; k++) c[n++] = inc->spend[inc->ipend + k];
+  inc->iscouted = inc->ipend + more;
+  for (s = 0; s < SCOUTGAP; s++)
+    for (k = 0; k < n; k++)
+      if (c[k]) {
+        c[k] = c[k]->gch.next;
+        ASKAHEAD(c[k]);
+      }
+}
+
+static GCObject **sweeproot (lua_State *L, GCObject **p, lu_mem count, lu_mem *done) {
+  global_State *g = G(L);
+  GCInc *inc = g->inc;
+  GCObject *curr;
+  if (!inc->ahead) return sweeplist(L, p, count, done);
+  if (*p != NULL && *done < count) scoutahead(inc, *p, count - *done);  /* (a new step: the cache has forgotten) */
+  while ((curr = *p) != NULL && *done < count) {
+    (*done)++;
+    if (inc->ipend < inc->npend && curr == inc->spend[inc->ipend]) {  /* a scout is reached: off the list */
+      if (++inc->ipend > inc->iscouted) scoutahead(inc, curr, count - *done);
+    }
+    if (isdead(g, curr)) {
+      *p = curr->gch.next;
+      inc->nobjects--;
+      inc->freed++;
+      freeobj(L, curr);
+    }
+    else {
+      if (curr->gch.tt == LUA_TTABLE) curr->gch.marked &= cast(lu_byte, ~(KEYWEAK | VALUEWEAK | WEAKLISTED));
+      makewhite(g, curr);
+      p = &curr->gch.next;
+      inc->athead = 0;
+      if (++inc->nskip >= SCOUTGAP) {
+        inc->nskip = 0;
+        scoutpush(inc, &inc->snext, &inc->nnext, &inc->cnext, curr);
+      }
+    }
+  }
+  if (curr == NULL) {  /* the end of the list */
+    inc->athead = 0;
+    if (inc->ipend != inc->npend) {  /* (never: every scout lies on the sweep's way) */
+      fprintf(stderr, "moho64 gc scouts: %lu of %lu not reached by the sweep; scouts off\n",
+              (unsigned long)(inc->npend - inc->ipend), (unsigned long)inc->npend);
+      inc->ahead = 0;
+    }
+    inc->npend = inc->ipend = inc->iscouted = 0;
+    return NULL;
+  }
+  return p;
+}
+
+/* a sweep begins (the atomic step): its scouts in the list's order, and the notes start again */
+static void scoutcycle (GCInc *inc) {
+  size_t n = inc->nyoung + inc->nnext, k;
+  inc->npend = inc->ipend = inc->iscouted = 0;
+  if (inc->ahead && n) {
+    if (n > inc->cpend) {
+      GCObject **nv = (GCObject **)luaM_gcrealloc(inc->sim, inc->spend, n * sizeof(GCObject *));
+      if (nv) { inc->spend = nv; inc->cpend = n; }
+    }
+    if (n <= inc->cpend) {
+      for (k = 0; k < inc->nyoung; k++) inc->spend[k] = inc->syoung[inc->nyoung - 1 - k];
+      for (k = 0; k < inc->nnext; k++) inc->spend[inc->nyoung + k] = inc->snext[k];
+      inc->npend = n;
+    }
+  }
+  inc->nyoung = inc->nnext = 0;
+  inc->yskip = inc->nskip = 0;
+  inc->athead = 1;  /* (the sweep starts at the head: what is linked from now on it will visit) */
 }
 
 static void checksizes (lua_State *L) {  /* lgc.c checkSizes, without the threshold */
@@ -1144,6 +1277,7 @@ static lu_mem atomic (lua_State *L, global_State *g) {
   inc->sweepstr = 0;
   inc->sweepgc = &g->rootgc;
   inc->sweepud = &g->rootudata;
+  scoutcycle(inc);
   inc->state = GCSsweepstring;
   if (inc->phases)
     fprintf(stderr, "moho64 gc phases: cycle %lu objects %lu units %lu threads %lu written-tables %lu |"
@@ -1257,7 +1391,7 @@ static lu_mem singlestep (lua_State *L, global_State *g, lu_mem budget, int poin
     case GCSsweep: {
       lu_mem done = 0;
       if (inc->sweepud) inc->sweepud = sweeplist(L, inc->sweepud, budget, &done);
-      if (!inc->sweepud && inc->sweepgc) inc->sweepgc = sweeplist(L, inc->sweepgc, budget, &done);
+      if (!inc->sweepud && inc->sweepgc) inc->sweepgc = sweeproot(L, inc->sweepgc, budget, &done);
       if (!inc->sweepud && !inc->sweepgc) {  /* the cycle is over */
         checksizes(L);
         /* (not the count now: what was made during the sweep is not known to be alive, and counting it would raise
@@ -1322,6 +1456,8 @@ LUA_API int lua_gpg_setgcmode (lua_State *L, int mode) {
   inc->ceiling = (lu_mem)envint("MOHO64_GC_CEILING", 64 << 20);
   inc->verify = envint("MOHO64_GC_VERIFY", 0);
   inc->phases = envint("MOHO64_GC_PHASES", 0);
+  inc->ahead = !envint("MOHO64_NO_GCPREFETCH", 0);
+  inc->times = envint("MOHO64_GC_TIMES", 0);
   inc->verifyorder = envint("MOHO64_GC_VERIFYORDER", 0);
   inc->logon = envint("MOHO64_GC_WRITTENSLOTS", 1) != 0;
   inc->weaklateon = envint("MOHO64_GC_WEAKLATE", 1) != 0;  /* (heap fix: regraytables) */
@@ -1390,7 +1526,7 @@ LUA_API void lua_gpg_gcstep (lua_State *L, int point) {
   worked = 1;
   st0 = inc->state;
   cyc0 = inc->cycles;
-  if (inc->phases) t0 = nowus();
+  if (inc->phases || inc->times) t0 = nowus();
   hardbase = inc->estimate > inc->prevestimate ? inc->estimate : inc->prevestimate;
   urgent = inc->finishnow;
   behind = !urgent && inc->nobjects >= hardbase / 100 * (lu_mem)inc->hard;
@@ -1413,6 +1549,13 @@ LUA_API void lua_gpg_gcstep (lua_State *L, int point) {
   }
   inc->lastunits = done;
   if (done > inc->maxunits) inc->maxunits = done;
+  if (inc->times) {  /* (statistics: the steps' time by kind) */
+    inc->tus[st0 != GCSpropagate ? 2 : inc->state != GCSpropagate ? 1 : 0] += nowus() - t0;
+    if (inc->cycles != cyc0 && inc->cycles % 8 == 0)
+      fprintf(stderr, "moho64 gc times: cycle %lu objects %lu | marking %.0f ms, atomic steps %.0f ms, sweep %.0f ms\n",
+              (unsigned long)inc->cycles, (unsigned long)inc->nobjects, inc->tus[0] / 1e3, inc->tus[1] / 1e3,
+              inc->tus[2] / 1e3);
+  }
   if (inc->phases) {  /* (statistics: a step over 5 ms) */
     double us = nowus() - t0;
     if (us > 5000)
@@ -1468,6 +1611,7 @@ void luaC_incleave (lua_State *L) {
   luaM_gcfree(g->inc->wres);
   luaM_gcfree(g->inc->waiting);
   luaM_gcfree(g->inc->vlist);
+  luaM_gcfree(g->inc->syoung); luaM_gcfree(g->inc->snext); luaM_gcfree(g->inc->spend);
   luaM_gcfree(g->inc);
   g->inc = NULL;
 }
@@ -1481,7 +1625,9 @@ void luaC_incfree (lua_State *L) {
       for (k = 0; k < G(L)->inc->wlcap; k++) if (G(L)->inc->wl[k].t) luaM_gcfree(G(L)->inc->wl[k].idx);
     }
     luaM_gcfree(G(L)->inc->wl);
-    luaM_gcfree(G(L)->inc->weakv); luaM_gcfree(G(L)->inc->wres); luaM_gcfree(G(L)->inc->waiting); luaM_gcfree(G(L)->inc->vlist); luaM_gcfree(G(L)->inc);
+    luaM_gcfree(G(L)->inc->weakv); luaM_gcfree(G(L)->inc->wres); luaM_gcfree(G(L)->inc->waiting); luaM_gcfree(G(L)->inc->vlist);
+    luaM_gcfree(G(L)->inc->syoung); luaM_gcfree(G(L)->inc->snext); luaM_gcfree(G(L)->inc->spend);
+    luaM_gcfree(G(L)->inc);
   }
   G(L)->inc = NULL;
 }

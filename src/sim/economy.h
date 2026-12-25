@@ -109,6 +109,8 @@ void UnitEconomyInit(lua_State* L, Unit* u);
 // Add `delta` (fraction of the whole) to a unit being built (Unit::Materialize): health grows with
 // it; at 1 the unit is finished (OnStopBeingBuilt). Returns the fraction actually added.
 float Materialize(Sim& sim, lua_State* L, Unit* u, float delta);
+// SetProductionPerSecondMass and its like (not below 0; a consumption goes on to a request that is active).
+void SetUnitRate(Unit* u, int resource, bool production, float perSecond);
 void RegisterEconomyBindings(lua_State* L);
 
 }  // namespace moho
