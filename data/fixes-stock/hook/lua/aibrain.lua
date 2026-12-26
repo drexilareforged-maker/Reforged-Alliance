@@ -700,3 +700,18 @@ do
         return result
     end
 end
+
+-- [fixes] (2026-12-26; TODO 95) AIBrain becomes a class of its own that has the functions above in its definition. The game's
+-- Class gives a class made from another the other's definition (its __spec), not what was put in its fields later
+-- (/lua/system/class.lua; the same as in /lua/sim/Prop.lua's hook). A mod that makes its own AIBrain from this one (its
+-- aibrain.lua is joined after ours) lost all of them: the LOUD and Reforged AIs were played by the game's own AI, and
+-- no AI or teammate took over a player who left. Must stay the last part of this file.
+do
+    local Ours = AIBrain
+    AIBrain = Class(Ours) {
+        OnCreateAI = Ours.OnCreateAI,
+        OnDefeat = Ours.OnDefeat,
+        OnVictory = Ours.OnVictory,
+        AbandonedByPlayer = Ours.AbandonedByPlayer,
+    }
+end

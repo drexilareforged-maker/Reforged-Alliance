@@ -61,6 +61,8 @@ do
         return 0.15
     end
 
+    local function NoMark() end
+
     local function Spill(from, instigator, damage, vector, type)
         local pos = from:GetPosition()
         local r = from.ReforgedRadius or 0
@@ -80,7 +82,12 @@ do
         for _, s in ipairs(hit) do
             if not s.ReforgedGone then
                 s.ReforgedSpilled = true
+                -- [shieldmarks] (2026-12-26, TODO 129, a player: "hit marks in places nothing struck, out over open
+                -- ground") `vector` is the way of the hit from the struck shield: the neighbour drew a mark of its own
+                -- with it, off its own middle. Nothing struck the neighbour, so it shows none.
+                s.CreateImpactEffect = NoMark
                 s:OnDamage(instigator, damage, vector, type)
+                s.CreateImpactEffect = nil
                 s.ReforgedSpilled = nil
             end
         end

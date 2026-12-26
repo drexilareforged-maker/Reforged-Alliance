@@ -1634,7 +1634,7 @@ int main(int argc, char** argv) {
     game = std::move(starting);
     const bool up = startUp;
     Logf(up ? LogLevel::Info : LogLevel::Error, "moho64ui: the in-game interface %s", up ? "is up" : "did not come up");
-    if (!up) {
+    auto noInterface = [&](const std::string& error) {
       // (TODO 82, ours: a mod's script that asks for something this game does not have stops the interface's start. The
       // game then ran on behind a dead loading screen for ever. Now: back to the menu with the reason, as when a load fails.)
       std::string mods;
@@ -1652,7 +1652,9 @@ int main(int argc, char** argv) {
         lua_settop(L, top);
       }
       if (mods.size() > 200) mods = mods.substr(0, 200) + "...";
-      const std::string why = mods.empty() ? "its interface did not start" : "its interface did not start. A mod is the likely cause; turn it off and try again. Mods that were on: " + mods;
+      std::string why = "its interface did not start";
+      if (!error.empty()) why += " (" + (error.size() > 240 ? error.substr(0, 240) + "..." : error) + ")";  // [deadscreen]
+      if (!mods.empty()) why += ". A mod is the likely cause; turn it off and try again. Mods that were on: " + mods;
       Logf(LogLevel::Error, "moho64ui: the game did not start: %s; back to the front end", why.c_str());
       ui::AddMenuNotice("The game could not start: " + why + ".");
       if (!sessionIn.empty() || !commandLineMap.empty()) ok = false;  // (the run's own game: its exit code says so)
@@ -1662,8 +1664,8 @@ int main(int argc, char** argv) {
       sounds.StopAll();
       session.End();
       freshFrontEnd();
-      return;
-    }
+    };
+    if (!up) return noInterface("");
     shown = game.get();
     if (up) {
       // The simulation is already there when the interface's state comes up, so loading ends at
@@ -1676,7 +1678,8 @@ int main(int argc, char** argv) {
       // (the first beats ran behind the loading screen: the tick the screen comes at, for gamemain's StartupSequence,
       // ui/data/hook/lua/ui/game/gamemain.lua)
       if (session.AheadRanTo()) game->RunString("moho64ui_aheadTick = " + std::to_string(session.AheadRanTo()), "=host");
-      game->GameLoaded();
+      // [deadscreen] (before NetReady: the others are not told READY for a player who has no screen; they see him leave)
+      if (!game->GameLoaded()) return noInterface(game->providerError);
       lap("(start: CreateGameInterface)");
       game->DropPrecompiledScripts();
       for (const std::string& sync : session.TakePendingSync()) game->DeliverSync(sync);

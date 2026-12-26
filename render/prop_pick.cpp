@@ -62,7 +62,9 @@ bool World::PropAt(float x, float y, float tolerance, Vec3* place) const {
   // its props listed in the squares of the map within their reach of it, seen from above.
   Vec3 ground;
   float far = 0;
-  if (haveMap_ && HitGround(map, ray, true, &ground)) far = Length(ground - ray.origin);
+  // [sunkpick113] (2026-12-26, a player: units under water cannot be reclaimed) down to the sea's bottom, not to the water's
+  // surface: a sunken wreck was taken for hidden behind the ground
+  if (haveMap_ && HitGround(map, ray, false, &ground)) far = Length(ground - ray.origin);
   else if (HitPlaneY(ray, camera.target.y, &ground)) far = Length(ground - ray.origin);
   else return false;
   const float reach = propReach_ + tolerance * perPixel * far;

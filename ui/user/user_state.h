@@ -255,9 +255,14 @@ class UserState {
   bool StartGame();
   // The world is there (after the setup's beat): provider:StopLoadingDialog(), then
   // provider:CreateGameInterface(isReplay) (DoInitializing 0x88c577, 0x88c5cd).
-  void GameLoaded();
+  // [deadscreen] False: the script stopped with an error before the game's screen could be played on (GameLoaded in
+  // user_state.cpp); providerError then says what it was.
+  bool GameLoaded();
   // provider:<fn>(args) with the `nargs` values on top of the stack; nothing happens without a provider.
-  void CallProvider(const char* fn, int nargs = 0);
+  // False: it ended with a script error (the log has it; its first line stays in providerError).
+  bool CallProvider(const char* fn, int nargs = 0);
+  std::string providerError;
+  bool resumeAsked = false;  // [deadscreen] a script asked the session to go on (SessionResume: RequestSessionPause)
   // A beat's sync table from the simulation (bytes as Sim::TakeSync gives them).
   void DeliverSync(const std::string& blob);
   std::unique_ptr<ScriptObject> provider;  // the game script's world interface provider, once made

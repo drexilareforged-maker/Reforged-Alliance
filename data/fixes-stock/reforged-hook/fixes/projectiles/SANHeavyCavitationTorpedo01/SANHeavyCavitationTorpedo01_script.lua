@@ -25,7 +25,14 @@ do
             for i = 0, n - 1 do
                 local a = start + i * step + (Random() - 0.5) * 0.6 * step
                 local c = self:CreateChildProjectile(Child)
-                if c then
+                -- (2026-12-25) A child the engine ended as it made it is left alone. The balance makes this child
+                -- home from its making (Physics.TrackTarget), and the engine, as the original's, destroys a homing
+                -- shell that is made with no target in its constructor: its OnCreate never runs, so it has no
+                -- damage table, yet the script still gets the object. PassDamageData on it raised "Attempt to set
+                -- attribute 'DamageRadius' on nil" whenever the target had died while the torpedo fell: the split
+                -- ended there and the whole torpedo lived on with the whole damage. Now the three are made and
+                -- passed over (as the flight package's split passes over such a child), and the torpedo goes.
+                if c and not c:BeenDestroyed() then
                     local copy = {}
                     for k, v in data do copy[k] = v end
                     c:PassDamageData(copy)

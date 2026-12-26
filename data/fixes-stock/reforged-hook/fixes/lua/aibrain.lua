@@ -61,3 +61,10 @@ do
     local Remastered = rawget(_G, 'Remastered')
     if Remastered and Remastered.IntelChangeWrapper then Remastered.IntelChangeWrapper(AIBrain.OnIntelChange, OnIntelChangeBeforeFixes) end
 end
+
+-- (2026-12-26; TODO 95) in the class's definition too, so that a mod's class made from this one has it (hook/lua/aibrain.lua,
+-- its last part). Must stay the last part of this file.
+do
+    local Ours = AIBrain
+    AIBrain = Class(Ours) { OnIntelChange = Ours.OnIntelChange }
+end

@@ -8,6 +8,7 @@
 --      extractor, tech 3: storages on any assist; with Shift on the second assist in a row: fabricators (when on);
 --      extractor, tech 2, not upgrading: storages on any assist;
 --      extractor, tech 2, upgrading: with Shift on the second assist in a row storages, on the third fabricators;
+--      extractor, upgrading, a double click without Shift: storages (behind the help with the upgrade);
 --      extractor, tech 1, upgrading: with Shift on the second assist in a row storages; not upgrading: nothing;
 --      radar or omni: tech 2 not upgrading or tech 3: power on any assist; tech 1 or 2 upgrading: with Shift on the
 --      second assist in a row;
@@ -179,6 +180,10 @@ function Rule(u, n, shift)
     return nil, true
 end
 
+-- the last plain assist of an upgrading structure, for a double click
+local DoubleTime = 0.6
+local plain = { id = nil, time = -10 }
+
 -- commandmode.OnCommandIssued heard an order (our hook of /lua/ui/game/commandmode.lua)
 function OnAssist(command)
     if Vanilla() then return end
@@ -192,6 +197,18 @@ function OnAssist(command)
     local shift = not command.Clear
     if Upgrading(u) and not shift then
         Forget()
+        -- (TODO 107, 2026-12-26: a double click, two plain assists within DoubleTime, on an upgrading extractor asks for the
+        -- storages as the second assist with Shift does; the engineers help the upgrade first, then build them)
+        local now = GetSystemTimeSeconds()
+        local double = plain.id == id and now - plain.time <= DoubleTime and IsExtractor(u)
+        plain.id, plain.time = id, now
+        if double then
+            plain.id = nil
+            if Option(Options.storages) == 1 then
+                Send(u, 'storages', false)
+                return
+            end
+        end
         Last = 'an upgrade assisted without Shift'
         return
     end

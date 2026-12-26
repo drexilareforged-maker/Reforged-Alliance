@@ -48,6 +48,9 @@ class StrategicIcons {
     // LifeBarOffset): how wide, how high, and how far from the unit's middle toward the eye it
     // lies. Where the blueprint says none: by the selection's size.
     float lifeBarSize = 1, lifeBarHeight = 0.075f, lifeBarOffset = 0.5f;
+    // [nobar125] (2026-12-26, the players' "Cybran drones have HP again") LifeBarRender = false: it never shows bars, as the
+    // original (the Cybran build drone, the four beacons)
+    bool lifeBarNone = false;
     // A weapon of it shows its firing cycle (the blueprint's RenderFireClock: artillery, battleships,
     // missile launchers): its "work" is that cycle, which the original shows only on the unit under
     // the mouse or selected, not always as a build's.
@@ -74,7 +77,7 @@ class StrategicIcons {
   // simulation has). `icon` empty: none; `fadeIn`, `selectionX`, `selectionZ` 0: not said.
   void Define(const std::string& blueprintPath, const std::string& icon, int priority, float fadeIn, float selectionX, float selectionZ,
               float lifeBarSize = 0, float lifeBarHeight = 0, float lifeBarOffset = 0, float selectionThickness = 0,
-              const float* selectionOffset = nullptr);
+              const float* selectionOffset = nullptr, bool lifeBarNone = false);
 
   // Empties the list; `view` is what the frame is seen with.
   void Begin(const View& view);
@@ -277,6 +280,7 @@ class StrategicIcons {
     float fadeIn = 0, selectionX = 0, selectionZ = 0, lifeBarSize = 0, lifeBarHeight = 0, lifeBarOffset = 0;
     float selectionThickness = 0;
     float selectionOffset[3] = {0, 0, 0};
+    bool lifeBarNone = false;
   };
   std::unordered_map<std::string, Said> said_;
 

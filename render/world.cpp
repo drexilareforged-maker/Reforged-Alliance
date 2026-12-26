@@ -447,7 +447,7 @@ bool World::UnitList::ListApart(const World& w, uint32_t index, Chunk& out) cons
     const float away = Length(position - w.view.eye);
     const uint32_t army = (u.id >> 20) & 0xff;
     const bool friendly = own || (army < 64 && ((w.alliedArmies >> army) & 1) != 0);
-    const bool barsHidden = kind->drone && w.droneMode > 0;  // [ui8] (a drone's bars only while selected or pointed at: ListUnit's)
+    const bool barsHidden = kind->lifeBarNone || (kind->drone && w.droneMode > 0);  // [ui8] (a drone's bars only while selected or pointed at: ListUnit's)
     const bool life = !barsHidden && w.lifeBars && maxHealth > 0 && (friendly || w.lifeBarsOnEnemies) && (w.icons.Measure(position) < kind->fadeIn * 0.9f);
     const bool work = !barsHidden && w.workBars && own && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock);
     if (life || work) {
@@ -1678,7 +1678,7 @@ void World::SetLooks(const std::vector<BlueprintLook>& looks) {
     models.SetLook(look);
     if (look.kind != 0) continue;
     icons.Define(models.UnitBlueprintPath(look.id), look.icon, look.iconPriority, look.iconFadeIn, look.selectionX, look.selectionZ, look.lifeBarSize,
-                 look.lifeBarHeight, look.lifeBarOffset, look.selectionThickness, look.selectionOffset);
+                 look.lifeBarHeight, look.lifeBarOffset, look.selectionThickness, look.selectionOffset, look.lifeBarNone);
     ++units;
   }
   if (!looks.empty()) printf("render: %zu blueprints' looks from the simulation (%d of them units)\n", looks.size(), units);
@@ -3357,8 +3357,10 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
         // [depositmarks] (fix-ui2) the clear picture, and from near too while no building stands on the deposit (a building's own
         // mark covers it, the icon over the model would be wrong); drawn over the wrecks and trees lying on the deposit
         const bool covered = at < depositCovered_.size() && depositCovered_[at] != 0;
-        if (covered) icons.AddUnder(d.hydrocarbon ? hydrocarbonIcon_[k] : massIcon_[k], d.position, alpha);  // (a building stands there: the original's small mark, as it was)
-        else icons.AddUnder(d.hydrocarbon ? hydrocarbonClear_[k] : massClear_[k], d.position, 1.0f);
+        // (a building stands there: no mark. The original's small one lay on the extractor at the heights where the building is still
+        // drawn and not yet its icon. TODO 113)
+        if (covered) continue;
+        icons.AddUnder(d.hydrocarbon ? hydrocarbonClear_[k] : massClear_[k], d.position, 1.0f);
       } else {
         icons.AddUnder(d.hydrocarbon ? hydrocarbonIcon_[k] : massIcon_[k], d.position, alpha);
       }
@@ -4769,15 +4771,26 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
     const Model* bracketed = (isSelected || u.id == hover) && !blip
                                  ? Known(unitModels_, u.blueprint, frame.blueprints->size(), [&] { return models.Unit(blueprint); })
                                  : nullptr;
+    // [fogsize128] (ours, 2026-12-26, a player: "From this, you can immediately figure out what's coming your way based on the
+    // unit's size") a radar mark never seen has one frame for every kind, laid straight: it must not tell what stands there
+    static const StrategicIcons::Kind unidentified = [] {
+      StrategicIcons::Kind k;
+      k.selectionX = k.selectionZ = 1.0f;
+      k.selectionGiven = true;
+      return k;
+    }();
+    const bool frameOfMark = blip && !known;
+    const StrategicIcons::Kind& framed = frameOfMark ? unidentified : *kind;
+    const Quat turned = frameOfMark ? Quat{} : orientation;
     if (!selectionMarks) {
       // (none: a cinematic's)
     } else if (isSelected && haveBrackets_) {  // the original's brackets about it, turned as the unit is
-      AddBrackets(0, position, orientation, *kind, bracketed);
+      AddBrackets(0, position, turned, framed, bracketed);
     } else if (isSelected) {  // (the game's pictures are not there: a ring)
-      const Vec3 forward = Rotate(orientation, {0, 0, 1});
-      decals.AddMark(selectionRing_, position, kind->selectionX * 2.2f, kind->selectionZ * 2.2f, std::atan2(forward.x, forward.z));
+      const Vec3 forward = Rotate(turned, {0, 0, 1});
+      decals.AddMark(selectionRing_, position, framed.selectionX * 2.2f, framed.selectionZ * 2.2f, std::atan2(forward.x, forward.z));
     } else if (u.id == hover && hoverKind >= 1 && hoverKind <= 3 && haveBrackets_) {
-      AddBrackets(hoverKind, position, orientation, *kind, bracketed);
+      AddBrackets(hoverKind, position, turned, framed, bracketed);
     }
     // [cmdring] (ours, 2026-12-11) a commander seen now: a gold ring on the ground under it (Commander Highlight 2)
     if (icons.commanderHighlight >= 2 && kind->commander && !blip && u.Seen() && selectionMarks && commanderRing_) {
@@ -4831,7 +4844,7 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
     const bool isSelected = !selected.empty() && selected.count(u.id) != 0;
     const uint32_t army = (u.id >> 20) & 0xff;
     const bool friendly = own || (army < 64 && ((alliedArmies >> army) & 1) != 0);
-    const bool barsHidden = kind->drone && droneMode > 0 && !isSelected && u.id != hover;  // [ui8] (a drone's bars only while selected or pointed at)
+    const bool barsHidden = kind->lifeBarNone || (kind->drone && droneMode > 0 && !isSelected && u.id != hover);  // [ui8] (a drone's bars only while selected or pointed at)
     const bool life = !barsHidden && lifeBars && !photo && maxHealth > 0 && (friendly || lifeBarsOnEnemies) && (isSelected || u.id == hover || icons.Measure(position) < kind->fadeIn * 0.9f);  // ([iconzoom] as the icons)
     // (a firing cycle only on the unit under the mouse or selected: 2026-10-14, the Summit's
     // reload bar "should only show if I put my cursor over it instead of at all times")
@@ -6315,7 +6328,9 @@ void World::Render() {
   // (and the original look's own bloom, as the original makes it: the same options, the map's Bloom)
   post.originalBloom.on = bloom && look == Look::Original;
   post.originalBloom.blurScale = std::max(bloomIntensity, 0.0f);
-  post.originalBloom.copyAdd = haveMap_ ? map.lighting.bloom : 0.0f;
+  // (at most what the game's own maps ask for, 0.121 on SCMP_024: a player's map with 1.0 was a blinding white field here, where the
+  // original's glow is off unless asked for and nobody saw it. TODO 102)
+  post.originalBloom.copyAdd = haveMap_ ? std::clamp(map.lighting.bloom, 0.0f, 0.125f) : 0.0f;
   // (a stage of the frame: timed on the graphics card and on the processor, for --timings)
   auto Stage = [this](const char* name) {
     device_->Mark(name);
@@ -6788,7 +6803,9 @@ void World::Render() {
     sunMask.Compute(&view);
     terrain.sunMaskRows = sunMask.Rows();
   }
-  const float clear[4] = {0.05f, 0.06f, 0.08f, 1};
+  // (the original look: the picture's alpha is its glow and begins at 0, as the original's (render 28); begun at 1, what writes
+  // no alpha of its own, the sky first of all, glowed in full: plain white beyond the map's edge. TODO 102)
+  const float clear[4] = {0.05f, 0.06f, 0.08f, look == Look::Original ? 0.0f : 1.0f};
   post.BeginScene(view.width, view.height, clear);
   device_->SetTexture(kShadowMapSlot, shadows.Map());
   device_->SetTexture(kLampShadowSlot, lights.ShadowMap());

@@ -1214,6 +1214,9 @@ void BlueprintDisplays(const Sim& sim, std::vector<BlueprintDisplay>* out) {
       d.lifeBarSize = NumField(L, t, "LifeBarSize", 0.0f);
       d.lifeBarHeight = NumField(L, t, "LifeBarHeight", 0.0f);
       d.lifeBarOffset = NumField(L, t, "LifeBarOffset", 0.0f);
+      lua_gpg_rawgetstr(L, t, "LifeBarRender");
+      d.lifeBarNone = lua_isboolean(L, -1) && !lua_toboolean(L, -1);
+      lua_pop(L, 1);
       d.selectionThickness = NumField(L, t, "SelectionThickness", 0.0f);
       d.selectionCenterOffset[0] = NumField(L, t, "SelectionCenterOffsetX", 0.0f);
       d.selectionCenterOffset[1] = NumField(L, t, "SelectionCenterOffsetY", 0.0f);

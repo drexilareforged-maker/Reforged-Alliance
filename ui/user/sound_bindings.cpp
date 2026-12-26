@@ -282,13 +282,19 @@ int l_SoundVoices(lua_State* L) {
   lua_pushstring(L, s ? s->mixer().Describe().c_str() : "");
   return 1;
 }
-// moho64ui_SoundAt(bank, cue, x, y, z) -> true when the sound is heard from where the listener is
+// moho64ui_SoundAt(bank, cue, x, y, z) -> true when the sound is heard from where the listener is, then how it is set
+// among the ears (left, right: tests)
 int l_SoundAt(lua_State* L) {
   float position[3];
   for (int i = 0; i < 3; ++i) position[i] = static_cast<float>(luaL_checknumber(L, 3 + i));
   sound::SoundSystem* s = System(L);
-  lua_pushboolean(L, s && s->PlayAt(luaL_checkstring(L, 1), luaL_checkstring(L, 2), position) != 0);
-  return 1;
+  const int handle = s ? s->PlayAt(luaL_checkstring(L, 1), luaL_checkstring(L, 2), position) : 0;
+  lua_pushboolean(L, handle != 0);
+  float left = 0, right = 0;
+  if (!handle || !s->Placement(handle, &left, &right)) return 1;
+  lua_pushnumber(L, left);
+  lua_pushnumber(L, right);
+  return 3;
 }
 bool g_testFileWrites = false;
 

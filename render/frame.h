@@ -300,6 +300,7 @@ struct BlueprintLook {
   float selectionThickness = 0;               // SelectionThickness (0: not said)
   float selectionOffset[3] = {0, 0, 0};       // SelectionCenterOffsetX / Y / Z
   float lifeBarSize = 0, lifeBarHeight = 0, lifeBarOffset = 0;  // a unit's life bar, world units (0: not said)
+  bool lifeBarNone = false;                   // [nobar125] LifeBarRender = false: no bars at all
 };
 
 struct Frame {

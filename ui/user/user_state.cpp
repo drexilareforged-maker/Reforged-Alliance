@@ -511,7 +511,7 @@ bool UserState::StartGame() {
   return CallUiMain("StartGameUI");
 }
 
-void UserState::GameLoaded() {
+bool UserState::GameLoaded() {
   ++syncCount;
   RefreshUserUnits(state_->L());
   CopyFromSimulation();
@@ -526,9 +526,16 @@ void UserState::GameLoaded() {
   // (0x88c5cd), then OnStart; the game's beats run after that.
   CallProvider("StopLoadingDialog");
   lua_pushboolean(L, replay ? 1 : 0);
-  CallProvider("CreateGameInterface", 1);
+  // [deadscreen] (2026-12-26, a player's report: an online match "hangs in the loading for ten minutes"; its recording
+  // has not one order of that player, nor the SessionResume every screen sends as it is made) The game script's screen
+  // (gamemain.CreateUI) makes the world's view, then locks the input, which asks the session to go on (worldview.LockInput
+  // -> SessionResume). An error before that leaves no screen to play on: the game ran on behind it for good. After it,
+  // a panel is missing and the game can be played, as before.
+  resumeAsked = false;
+  const bool made = CallProvider("CreateGameInterface", 1);
   gameInterface = true;
   RetestScreenMade(L);  // (ours, only with --retest: the re-test panel made again over the game's screen if it was open)
+  return made || resumeAsked;
 }
 
 bool UserState::StartFrontEnd() {

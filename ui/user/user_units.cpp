@@ -1665,6 +1665,7 @@ void RequestSessionEnd(lua_State* L) {
 }
 
 void RequestSessionPause(lua_State* L, bool pause) {
+  if (!pause) UserState::From(L)->resumeAsked = true;  // [deadscreen]
   if (!UserState::From(L)->HasSim()) return;
   if (pause) Writer(L).RequestPause();
   else Writer(L).Resume();

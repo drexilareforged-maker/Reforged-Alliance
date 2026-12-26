@@ -228,8 +228,17 @@ bool NextIsMove(const Unit* u) { return u->commands.size() > 1 && MoveLike(u->co
 // otherwise it is removed (0x6ede70 at 0x598f67) and the next one dispatched. The count is the command's own, shared
 // with every unit that holds it. Returns true when the dispatcher goes on in this beat. (TaskTick's own cases for
 // Attack, Patrol and FormPatrol at 0x598f47 are not here: only BuildFactory and Upgrade orders come this way.)
-bool OrderTakenWithoutTask(Unit* u) {
+// [fixes] (2026-12-26, factory queue; TODO 100) handedOver: a Reforged game only. A factory whose upgrade is finished has given
+// its orders to the new factory (NotifyUpgrade: the same command objects) and is destroyed in that beat; its dispatcher
+// still goes on with them, is refused every unit of the next tier, and took one off the shared count each time: an
+// order for five was one when the new factory began it (without the repeat switch, which gives the count back). There
+// the order only leaves the old factory's queue. Vanilla keeps the original's count.
+bool OrderTakenWithoutTask(Unit* u, bool handedOver) {
   std::shared_ptr<UnitCommand> head = u->commands.front();
+  if (handedOver) {
+    PopHead(u);
+    return true;
+  }
   if (head->count > 1) {
     --head->count;
     return true;
@@ -1265,7 +1274,7 @@ void StartHead(Sim& sim, Unit* u) {
       }
       if (u->dead) return;
       if (!allowed) {
-        if (OrderTakenWithoutTask(u)) continue;
+        if (OrderTakenWithoutTask(u, sim.ReforgedRules() && u->destroyQueued && c.units.size() > 1)) continue;
         return;
       }
     }
@@ -1274,7 +1283,7 @@ void StartHead(Sim& sim, Unit* u) {
       // destroyed; NotifyUpgrade has handed 0x3b the next order, the upgrade to T3. In that beat the T1's dispatcher
       // goes on with its own copy of that order: the T3 does not upgrade from the T1, so no task, and the order is
       // dropped (only 0x3b starts the T3, 0x4b).
-      if (OrderTakenWithoutTask(u)) continue;
+      if (OrderTakenWithoutTask(u, false)) continue;
       return;
     }
     if (BuildTask* bt = StartBuildTask(sim, u, c)) {

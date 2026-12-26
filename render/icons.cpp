@@ -304,6 +304,7 @@ const StrategicIcons::Kind* StrategicIcons::ForBlueprint(const std::string& blue
     kind->lifeBarSize = s.lifeBarSize > 0 ? s.lifeBarSize : kind->selectionX * 2;
     if (s.lifeBarHeight > 0) kind->lifeBarHeight = s.lifeBarHeight;
     kind->lifeBarOffset = s.lifeBarOffset > 0 ? s.lifeBarOffset : kind->selectionZ;
+    kind->lifeBarNone = s.lifeBarNone;
     return kind;
   }
   if (!readable) return kind;  // the models report a blueprint that cannot be read
@@ -326,15 +327,17 @@ const StrategicIcons::Kind* StrategicIcons::ForBlueprint(const std::string& blue
   kind->lifeBarSize = static_cast<float>(bp["LifeBarSize"].NumberOr(kind->selectionX * 2));
   kind->lifeBarHeight = static_cast<float>(bp["LifeBarHeight"].NumberOr(0.075));
   kind->lifeBarOffset = static_cast<float>(bp["LifeBarOffset"].NumberOr(kind->selectionZ));
+  kind->lifeBarNone = bp["LifeBarRender"].kind == BpValue::Bool && !bp["LifeBarRender"].boolean;
   return kind;
 }
 
 void StrategicIcons::Define(const std::string& blueprintPath, const std::string& icon, int priority, float fadeIn, float selectionX, float selectionZ,
                             float lifeBarSize, float lifeBarHeight, float lifeBarOffset, float selectionThickness,
-                            const float* selectionOffset) {
+                            const float* selectionOffset, bool lifeBarNone) {
   Said& s = said_[blueprintPath];
   s = {icon, priority, fadeIn, selectionX, selectionZ, lifeBarSize, lifeBarHeight, lifeBarOffset};
   s.selectionThickness = selectionThickness;
+  s.lifeBarNone = lifeBarNone;
   for (int i = 0; selectionOffset && i < 3; ++i) s.selectionOffset[i] = selectionOffset[i];
   kinds_.erase(blueprintPath);  // read anew the next time a unit of that kind is shown
 }

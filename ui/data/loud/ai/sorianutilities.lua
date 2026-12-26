@@ -5,9 +5,17 @@
 -- the AI's chat lines: left out
 function AISendChat(channel, nickname, text, data) end
 
+-- In this game's Lua type() answers 'cfunction' for a function made in C++, and the engine's own methods of a unit
+-- (GetPosition, GetVelocity) are such functions. (Asked for 'function' alone, every unit passed for a position.)
+local function IsFunction(f)
+    local kind = type(f)
+    return kind == 'function' or kind == 'cfunction'
+end
+
 local function PositionOf(thing)
     if not thing then return nil end
-    if type(thing.GetPosition) == 'function' then return thing:GetPosition() end
+    if thing[1] then return thing end -- a position already (an engine vector raises when asked for any other key)
+    if IsFunction(thing.GetPosition) then return thing:GetPosition() end
     return thing
 end
 
@@ -36,14 +44,16 @@ function NumberofUnitsBetweenPoints(aiBrain, start, finish, cat, step, alliance)
 end
 
 -- Where to aim at a moving target so that a shot of the given speed (units per tick) meets it: the target's position
--- moved along its velocity by the flight time. `launcher` is a unit or a position.
-function LeadTarget(launcher, target, speed)
+-- moved along its velocity by the flight time. `launcher` is a unit or a position. For a unit the answer is a table of
+-- its own: GetPosition gives the unit's one position table, which goes on following the unit.
+local function LeadPoint(launcher, target, speed)
     local tpos = PositionOf(target)
     if not tpos then return nil end
-    if type(target) ~= 'table' or type(target.GetVelocity) ~= 'function' or target.Dead then return tpos end
+    if tpos == target then return tpos end -- a position was given: nothing to lead
+    if not IsFunction(target.GetVelocity) or target.Dead then return { tpos[1], tpos[2], tpos[3] } end
     local lpos = PositionOf(launcher) or tpos
     local vx, vy, vz = target:GetVelocity()
-    if not vx then return tpos end
+    if not vx then return { tpos[1], tpos[2], tpos[3] } end
     speed = speed or 3
     local dx, dz = tpos[1] - lpos[1], tpos[3] - lpos[3]
     local ticks = math.sqrt(dx * dx + dz * dz) / speed
@@ -51,8 +61,19 @@ function LeadTarget(launcher, target, speed)
     return { tpos[1] + vx * ticks, tpos[2], tpos[3] + vz * ticks }
 end
 
+-- The tactical missile launchers' thread (TMLThread in aibehaviors.lua) asks this one and gives the answer to
+-- IssueTactical, which takes a unit as well as a point. For a unit the answer has always been the unit itself (the
+-- tests here asked type() for 'function' alone), so the launcher is ordered onto the unit. Kept so: a lead point needs
+-- each tactical missile's own speed, and it would change every game with this AI from the first such shot. Not measured.
+function LeadTarget(launcher, target, speed)
+    return target or nil
+end
+
+-- The strategic missile launchers' thread (NukeAI in aibehaviors.lua) reads the answer as a point ([1] and [3]) and
+-- orders the launch onto it: where a missile of 4 units a tick (the 40 a second that thread reckons its flight time
+-- with) meets the target; for a building that is the building's own place.
 function UnitLeadTarget(launcher, target)
-    return LeadTarget(launcher, target, 4)
+    return LeadPoint(launcher, target, 4)
 end
 
 -- A shield of ours near the base `location` (a base name of the brain, or a position) that is down on health, from

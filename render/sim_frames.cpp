@@ -429,6 +429,7 @@ std::vector<BlueprintLook> SimFrames::LooksOf(const moho::Sim& sim, std::vector<
     look.lifeBarSize = d.lifeBarSize;
     look.lifeBarHeight = d.lifeBarHeight;
     look.lifeBarOffset = d.lifeBarOffset;
+    look.lifeBarNone = d.lifeBarNone;
     looks.push_back(std::move(look));
   }
   return looks;

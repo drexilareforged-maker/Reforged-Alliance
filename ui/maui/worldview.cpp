@@ -100,6 +100,7 @@ class Camera : public ScriptObject {
   // longer follows the zoom; `swingBack`: it is on its way back to north up (the original's bytes
   // +0x33d and +0x33e).
   bool turned = false, swingBack = false;
+  bool byHand = false;  // [turnsound] the turn is the player's (SpinCamera), not a script's
   float turnedPitch = 0;
   bool placed = false;  // false until the map's size or a script put it somewhere
   // The camera's LOD scale (GeomCamera3 +0x280 in the camera at +0x70): cam_DefaultLOD, 1, when the camera is made
@@ -242,7 +243,7 @@ void PlaceOn(Camera* c, float w, float h) {
   c->focus[0] = x0 + (x1 - x0 - 1) * 0.5f;
   c->focus[2] = z0 + (z1 - z0 - 1) * 0.5f;
   c->heading = kPi;
-  c->turned = c->swingBack = false;
+  c->turned = c->swingBack = c->byHand = false;
   c->zoom = c->targetZoom = MaxZoom(c);
   // (and as the original's Reset 0x7a80a0: the curve soft again, no spin, free; a timed move,
   // the clock and the event stay as they are)
@@ -282,7 +283,7 @@ void SpinCamera(lua_State* L, Camera* c, float dx, float dy, float viewWidth) {
   while (c->heading < -kPi) c->heading += 2 * kPi;
   while (c->heading > kPi) c->heading -= 2 * kPi;
   c->turnedPitch = std::max(kMinSpinPitch, std::min(c->turnedPitch + dy * k, kMaxSpinPitch));
-  c->turned = true, c->swingBack = false;
+  c->turned = c->byHand = true, c->swingBack = false;
 }
 void RevertCamera(Camera* c) {  // (RevertRotation, FA exe 0x7a6e40)
   if (!c->turned) return;
@@ -395,7 +396,7 @@ void TargetManual(Camera* c, const float focus[3], float heading, float pitch, f
   for (int i = 0; i < 3; ++i) c->focus[i] = focus[i];
   c->zoom = c->targetZoom = zoom;
   c->heading = c->toHeading;
-  c->turned = true, c->turnedPitch = pitch;
+  c->turned = true, c->turnedPitch = pitch, c->byHand = false;
   c->mode = 0;
   c->cut = true;
   ClampFocus(c);
@@ -483,7 +484,7 @@ void TakeView(Camera* c, const WorldCamera& w) {
   // The player's usual view over the same place and at the same distance: north up, the pitch by the zoom (the tester,
   // 2026-10-18: the camera glides back to the normal view; the renderer's Shown eases the picture there).
   c->heading = kPi;
-  c->turned = false, c->swingBack = false;
+  c->turned = false, c->swingBack = c->byHand = false;
   c->zoom = c->targetZoom = ZoomAtDistance(c, w.distance);
 }
 // Before the camera `c` is moved by the player or a script: when the cinematic camera has taken over from it, it is
@@ -3438,7 +3439,7 @@ void AdvanceCamera(lua_State* L, Camera* c, float seconds) {
     c->heading = std::max(c->heading - step, std::min(north, c->heading + step));
     if (c->heading == north && c->turnedPitch == wanted) {
       c->heading = kPi;
-      c->turned = c->swingBack = false;
+      c->turned = c->swingBack = c->byHand = false;
     }
   }
   // (each frame on the playable ground, unless cam_Free: CameraImpl::UpdateBasis 0x7a981b)
@@ -3727,7 +3728,12 @@ bool CameraListener(lua_State* L, float eye[3], float focus[3], float right[3], 
   focus[0] = c->focus[0], focus[2] = c->focus[2];
   focus[1] = ground ? FocusHeightAt(L, focus[0], focus[2]) : c->focus[1];  // [b5water]
   // (The eye by the picture's source's rule: back from the focus by heading and pitch.)
-  float turn = c->heading - kPi, pitch = PitchOf(c), distance = EyeDistance(c);
+  // [turnsound] OURS (TODO 126, a player: "sounds become quieter when the camera is rotated with the space key"): the
+  // game's curve by "Angle" takes up to 20 dB off a sound seen from the side, so a camera the player leans down made the
+  // whole battle fall silent. While the turn is the player's, the ear keeps the lean the zoom gives: turning the view
+  // changes no loudness. A script's cameras (cinematics, a unit's nose) are heard from where they are, as ever.
+  const bool leant = c->turned && c->byHand && c->mode < 3;
+  float turn = c->heading - kPi, pitch = leant ? ZoomPitchOf(c) : PitchOf(c), distance = EyeDistance(c);
   float sh = std::sin(turn), ch = std::cos(turn), sp = std::sin(pitch), cp = std::cos(pitch);
   eye[0] = focus[0] + sh * cp * distance, eye[1] = focus[1] + sp * distance, eye[2] = focus[2] + ch * cp * distance;
   right[0] = ch, right[1] = 0, right[2] = -sh;

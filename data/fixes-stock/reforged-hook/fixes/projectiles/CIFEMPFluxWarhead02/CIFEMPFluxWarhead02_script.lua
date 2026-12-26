@@ -11,6 +11,11 @@ do
 
     TypeClass = Class(Base) {
         PassData = function(self, Data)
+            -- [nukedrift] (2026-12-26, TODO 112, a player: "the mushroom cloud drifts away from the place of the blast")
+            -- The missile makes this blast without a direction and its blueprint names none and no speed, so it slid off
+            -- at 1 a second along a random slant, its cloud with it. It stands still, as the UEF's blast and the Seraphim
+            -- experimental's do (their blueprints say InitialSpeed = 0); the cloud climbs by itself.
+            self:SetVelocity(0, 0, 0)
             if not (type(Data) == 'table' and Data.ReforgedRings) then
                 self.ReforgedBlast = Shields.ReforgedNukeKind(self, Data)
             end

@@ -224,6 +224,7 @@ class GameSession {
     // [fatboychoice] The game is a Vanilla one (its option ReforgedMode 'vanilla'): every unit drawn as the game's own,
     // whatever the player's Fatboy Model says (DisplayModelsWanted).
     bool vanilla = false;
+    bool unexplored = false;  // [unexplored94] the lobby's Fog of War "unexplored": ground never seen is all but black
   };
   Sky sky;
   // What plays the world's sounds (the host's sound system); nullptr: the simulation is not asked

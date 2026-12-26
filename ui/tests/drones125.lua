@@ -1,0 +1,17 @@
+-- (ours, 2026-12-26; TODO 125) a picture of Cybran build drones at work with the life bars on and Drone Display at normal
+ForkThread(function()
+    WaitSeconds(5)
+    local home = GetArmyAvatars()[1]:GetPosition()
+    local at = { home[1] + 16, home[2], home[3] + 4 }
+    import('/lua/user/prefs.lua').SetOption('reforged_drone_display', 0)
+    ConExecute("remaster_drone_display 0")
+    ConExecute("UI_RenderUnitBars true")
+    SimCallback({ Func = 'Drones125', Args = { a = GetFocusArmy(), x = at[1], z = at[3] } }, false)
+    WaitSeconds(9)
+    GetCamera('WorldCamera'):SnapTo({ at[1] + 4, at[2], at[3] }, nil, 28)
+    WaitSeconds(2)
+    moho64ui_CaptureForTests("drones.png")
+    WaitSeconds(1)
+    LOG("TEST done: 0 failed")
+    ExitApplication()
+end)

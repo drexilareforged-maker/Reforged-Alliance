@@ -3019,6 +3019,7 @@ void GameSession::ReadLookOptions(lua_State* L, int options) {
   const std::string edge = option("RemasterMapEdge");
   if (edge == "frame" || edge == "beyond" || edge == "mirror") skyNow_.edge = edge;
   else if (edge == "surround") skyNow_.edge = "beyond";  // (the choice of 2026-11-09, the default since the 10th)
+  skyNow_.unexplored = option("FogOfWar") == "unexplored";  // [unexplored94] (2026-12-26: it reached the game, but never the picture)
   skyNow_.vanilla = option("ReforgedMode") == "vanilla";  // [fatboychoice] (the lobby's Reforged or Vanilla: /moho64ui/reforged/mode.lua)
 }
 
@@ -5765,6 +5766,7 @@ void GameSession::DressGamePicture(Picture& pic) {
   pic.picture.GameStarted(*sim_);
   // The picture is the player's: other armies' units show as the player's army knows them.
   pic.picture.SetFocusArmy(sim_->focusArmy + 1);
+  pic.picture.SetUnexplored(skyNow_.unexplored);
   pictureFocus_ = sim_->focusArmy;
   if (render::World* w = pic.picture.world()) {
     SkyOnWorld(*w, skyNow_.edge, skyNow_.startHour, skyNow_.weather);

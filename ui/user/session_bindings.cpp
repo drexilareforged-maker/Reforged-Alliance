@@ -991,13 +991,14 @@ void DeliverNetEvents(lua_State* L) {
   lua_settop(L, top);
 }
 
-void UserState::CallProvider(const char* fn, int nargs) {
+bool UserState::CallProvider(const char* fn, int nargs) {
   lua_State* L = state_->L();
   int base = lua_gettop(L) - nargs;
   if (!provider || !provider->HasLuaObject()) {
     lua_settop(L, base);
-    return;
+    return true;
   }
+  bool went = true;
   lua_pushcfunction(L, ScriptTraceback);
   lua_insert(L, base + 1);
   PushObject(L, provider.get());
@@ -1007,10 +1008,16 @@ void UserState::CallProvider(const char* fn, int nargs) {
     lua_insert(L, base + 2);  // function, then the arguments, with self to go before them
     lua_insert(L, base + 3);
     bool ok = lua_pcall(L, nargs + 1, 0, base + 1) == 0;
-    if (!ok) LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "(error object is not a string)");
+    if (!ok) {
+      const std::string error = lua_isstring(L, -1) ? lua_tostring(L, -1) : "(error object is not a string)";
+      LogScriptError(error);
+      providerError = error.substr(0, error.find('\n'));
+      went = false;
+    }
     Logf(LogLevel::Info, "moho64ui: provider:%s %s", fn, ok ? "ok" : "FAILED");
   }
   lua_settop(L, base);
+  return went;
 }
 
 // After a beat (the original's hand-over, as /lua/UserSync.lua expects it): the table the

@@ -275,3 +275,73 @@ do
     AntiArtilleryShield = Aboard(AntiArtilleryShield)
     UnitShield = Aboard(UnitShield)
 end
+
+-- The impact flash of a shield that is gone (step 9, the errors list, 2026-12-25). A hit on a shield starts the flash
+-- as a thread of its own (CreateImpactEffect, forked in the original's OnDamage); started by a shell's, a beam's or a
+-- blast's damage after the beat's threads have run, that thread first runs in the next beat. A shield destroyed in the
+-- beat of the hit is gone by then (its owner removed without being killed, as an upgrade's old shield generator is
+-- the moment the upgrade is finished: the unit's trash takes the shield with it at the end of that beat), and the
+-- original's first line, self:GetArmy(), logged "Game object has been destroyed" (shield.lua line 193: once in the
+-- 38,000 ticks of the ten-LOUD-AI game played back for step 9). Only that thread ended, and it draws the flash,
+-- nothing else. It now ends quietly: no flash for a shield that is no longer there, as before. IsDestroyed, not
+-- BeenDestroyed: a shield whose removal is only queued still gets the original's flash, so every case the original
+-- handled runs as it did.
+do
+    local function ImpactSafe(base)
+        return Class(base) {
+            CreateImpactEffect = function(self, vector)
+                if IsDestroyed(self) then return end
+                return base.CreateImpactEffect(self, vector)
+            end,
+        }
+    end
+
+    -- [shieldmarks] (2026-12-26, TODO 129, a player: "hit marks out over open ground", "they play on after the shield has
+    -- fallen") A bubble's mark: on its shell when what struck was a blast with its middle outside (the original set the
+    -- mark at the blast's middle), and gone with the bubble (the original kept it for its five seconds). Else as before.
+    local function Marked(base)
+        local function Clear(self)
+            local marks = self.ReforgedMarks
+            self.ReforgedMarks = nil
+            for _, m in ipairs(marks or {}) do  -- (in the order they were made: the same on every PC of a game)
+                if not m:BeenDestroyed() then m:Destroy() end
+            end
+        end
+        return Class(base) {
+            CreateImpactEffect = function(self, vector)
+                if IsDestroyed(self) or not self:IsOn() then return end
+                local mark = Entity { Owner = self.Owner }
+                Warp(mark, self:GetPosition())
+                if (self.ImpactMeshBp or '') ~= '' then
+                    mark:SetMesh(self.ImpactMeshBp)
+                    mark:SetDrawScale(self.Size)
+                    mark:SetOrientation(OrientFromDir(Vector(-vector.x, -vector.y, -vector.z)), true)
+                end
+                local out = math.sqrt(vector.x * vector.x + vector.y * vector.y + vector.z * vector.z)
+                out = math.min(out, (self.Size or 2 * out) / 2)
+                for _, fx in self.ImpactEffects or {} do
+                    CreateEmitterAtBone(mark, -1, self:GetArmy(), fx):OffsetEmitter(0, 0, out)
+                end
+                if not self.ReforgedMarks then self.ReforgedMarks = {} end
+                table.insert(self.ReforgedMarks, mark)
+                WaitSeconds(5)
+                if self.ReforgedMarks then table.removeByValue(self.ReforgedMarks, mark) end
+                if not mark:BeenDestroyed() then mark:Destroy() end
+            end,
+
+            RemoveShield = function(self)
+                base.RemoveShield(self)
+                Clear(self)
+            end,
+
+            OnDestroy = function(self)
+                Clear(self)
+                base.OnDestroy(self)
+            end,
+        }
+    end
+
+    Shield = Marked(Shield)
+    AntiArtilleryShield = Marked(AntiArtilleryShield)
+    UnitShield = ImpactSafe(UnitShield)
+end
