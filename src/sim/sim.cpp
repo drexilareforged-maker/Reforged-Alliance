@@ -2284,6 +2284,10 @@ void Sim::CreateMapProps() {
 }
 
 void Sim::PrimeViewAfterRestore() {
+  // [par2 PIC1] every prop's view fields are written below without a note: the list of touched props says nothing of
+  // them, so PropEvents walks every prop once more (it sets collectPropViews again after that walk)
+  collectPropViews = false;
+  viewPropsTouched.clear();
   propsGone.clear();
   std::vector<char> there(mapPropViews.size(), 0);
   for (Prop* p : props) {

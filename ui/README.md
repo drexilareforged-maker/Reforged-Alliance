@@ -1287,7 +1287,9 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   follows the zoom, which is then not bounded) until RevertRotation or Reset. Spin(rate, zoomRate):
   turns a second. TrackEntities follows the first living unit of its list (then the next);
   NoseCam sits behind a unit, looking its way, raised by its pitch and the adjustment. Ours: the
-  player's wheel or drag ends a timed move (and lets a waiting script go); a followed unit's place
+  player's drag ends a timed move and the following (and lets a waiting script go); the wheel ends a
+  timed move too, unless the camera follows units: then the following and a glide under way go on and
+  the wheel moves the zoom ([trackzoom], TODO 108); a followed unit's place
   and turn are the frame's (WorldPicture::UnitTransform, renderer request 28); the focus is not
   yet moved along the view onto the ground for markers above or below it. Test `ui/tests/camera.lua`.
   Inferred: which unit counts as "being upgraded" (unfinished, a structure, made by a

@@ -6431,7 +6431,7 @@ bool SameView(const UnitView& a, const UnitView& b) {
          a.scriptBits == b.scriptBits && a.layer == b.layer && a.attached == b.attached && a.attachedCount == b.attachedCount && a.parent == b.parent &&
          a.attachedUnits == b.attachedUnits && a.creator == b.creator && a.mesh == b.mesh && a.hasShield == b.hasShield && bits(a.shieldRatio, b.shieldRatio) &&
          bits(a.scrollPrev, b.scrollPrev) && bits(a.scroll, b.scroll) && bits(a.intel, b.intel) && a.categoryIndex == b.categoryIndex &&
-         a.autoSurfaceMode == b.autoSurfaceMode;
+         a.autoSurfaceMode == b.autoSurfaceMode && a.stealthOn == b.stealthOn;  // ([supcom-fork] draw4 U1: stealthOn, a field newer than the check)
 }
 }  // namespace
 
@@ -6512,8 +6512,29 @@ void RefreshUserUnits(lua_State* L) {
   bool goneKnown = false;  // (goneIds are the store's gone units, all of them)
   static std::vector<uint32_t> goneIds;
   goneIds.clear();
-  if (sim && !workersOff && views.size() >= workersFrom && sim->workers().Threads() > 1) {
-    WorkerPool& pool = sim->workers();
+  // ([supcom-fork] draw4 U1) The workers: the simulation's where it is read itself (idle: no beat runs), as before. With
+  // a beat's copy (a local game or a replay: the next beat may run on the simulation's workers already) the host's idle
+  // ones, where it has any (UserState::Config::refreshPool: the renderer's, which work only while a picture is made;
+  // this runs in the host's step, on the same thread, between two pictures). Before, that case had no workers, and
+  // every beat's views were walked on this one thread: 1.25 ms a beat at 5,196 units (measured 2026-12-25, ui-91, a
+  // 10-AI game played back in a hidden window beside other work). The steps on the workers (1 and 2 below) ask
+  // neither the simulation nor the scripts, and the pool is asked for only when it is used. A network game whose beats
+  // run on without waiting for a frame ([net1]) has a beat's copy too and goes the same way. The switches are the same
+  // two: MOHO64UI_NO_REFRESH_WORKERS=1 is the walk on this thread, MOHO64UI_CHECK_REFRESH=1 the check below.
+  WorkerPool* workers = nullptr;
+  if (!workersOff && views.size() >= workersFrom) {
+    if (sim) workers = &sim->workers();
+    else if (config.refreshPool) workers = config.refreshPool();
+  }
+  if (workers && workers->Threads() > 1) {
+    WorkerPool& pool = *workers;
+    if (!sim) {  // (said once: the log shows which way a run's refreshes went)
+      static bool said = false;
+      if (!said)
+        Logf(LogLevel::Info, "moho64ui: the unit store's refresh of a beat's copy runs on the host's idle workers (%d threads) from %zu units; this beat %zu",
+             pool.Threads(), workersFrom, views.size());
+      said = true;
+    }
     const size_t count = views.size();
     // (the units of the store in the last refresh's order; from the map where they are not kept)
     if (store.order.size() != store.units.size() || store.orderIds.size() != store.order.size()) {
@@ -6531,12 +6552,13 @@ void RefreshUserUnits(lua_State* L) {
       std::string blueprint;
       uint32_t creator;
       bool attached;
+      float health;  // ([supcom-fork] draw4 U1: for the hurt units' list, [battle-music])
     };
     static std::map<uint32_t, Before> checkBefore;
     static std::vector<UnitView> checkViews;
     if (refreshCheck) {
       checkBefore.clear();
-      for (const auto& [id, u] : store.units) checkBefore[id] = {u->view.blueprint, u->view.creator, u->view.attached};
+      for (const auto& [id, u] : store.units) checkBefore[id] = {u->view.blueprint, u->view.creator, u->view.attached, u->view.health};
       checkViews = views;
     }
     // 1. each view's unit found; and whether the views are in the ids' order
@@ -6601,7 +6623,9 @@ void RefreshUserUnits(lua_State* L) {
       store.orderIds.swap(viewIds);
       if (refreshCheck) {  // (MOHO64UI_CHECK_REFRESH: the store and the lists against the walk's rules)
         static uint64_t refreshes = 0, unitsChecked = 0, unitsWrong = 0, listsWrong = 0;
-        std::vector<uint32_t> wantNew, wantAttached, gotNew, gotAttached;
+        static uint64_t hostRefreshes = 0, hostUnits = 0;  // ([supcom-fork] draw4 U1: of those, the ones on the host's idle workers)
+        if (!sim) ++hostRefreshes, hostUnits += count;
+        std::vector<uint32_t> wantNew, wantAttached, wantDamaged, gotNew, gotAttached;
         size_t live = 0;
         for (const auto& [id, u] : store.units) live += u->gone ? 0 : 1;
         if (live != count) ++listsWrong;
@@ -6609,24 +6633,33 @@ void RefreshUserUnits(lua_State* L) {
           const UnitView& v = checkViews[i];
           auto u = store.units.find(v.id);
           ++unitsChecked;
-          if (u == store.units.end() || u->second->gone || u->second.get() != store.order[i] || !SameView(u->second->view, v)) ++unitsWrong;
+          // ([supcom-fork] draw4 U1: and the id kept for the next refresh; and the view left in the beat's place still
+          // under its id, which the copies from a beat go by after this - UnitCopiesFromBeat)
+          if (u == store.units.end() || u->second->gone || u->second.get() != store.order[i] || !SameView(u->second->view, v) ||
+              store.orderIds[i] != v.id || views[i].id != v.id)
+            ++unitsWrong;
           // (the walk's rules: a unit there before under the id, of the same kind: its creator and whether it was attached)
           uint32_t oldCreator = 0xffffffffu;
           auto was = checkBefore.find(v.id);
           if (was != checkBefore.end() && was->second.blueprint == v.blueprint) {
             oldCreator = was->second.creator;
             if (!was->second.attached && v.attached) wantAttached.push_back(v.id);
+            // ([supcom-fork] draw4 U1: the third list, the focus army's hurt units [battle-music], by the walk's rule)
+            if (v.army == damageArmy && was->second.health > v.health) wantDamaged.push_back(v.id);
           }
           if (v.creator != oldCreator && v.creator != 0xffffffffu) wantNew.push_back(v.id);
         }
         for (const UserUnit* u : newCreator) gotNew.push_back(u->view.id);
         for (const UserUnit* u : nowAttached) gotAttached.push_back(u->view.id);
-        if (gotNew != wantNew || gotAttached != wantAttached) ++listsWrong;
+        if (gotNew != wantNew || gotAttached != wantAttached || store.damaged != wantDamaged) ++listsWrong;
         if (++refreshes % 100 == 0)
           Logf(LogLevel::Info, "moho64ui: refresh check: %llu refreshes on the workers, %llu units' views, places and flags compared with the walk's, %llu "
-               "not the same; %llu refreshes whose lists or count were not the same (this one: %zu units, %zu with a new creator, %zu attached)",
+               "not the same; %llu refreshes whose lists or count were not the same (this one: %zu units, %zu with a new creator, %zu attached, %zu hurt, "
+               "on %s; of all, on the host's idle workers: %llu refreshes, %llu units)",
                static_cast<unsigned long long>(refreshes), static_cast<unsigned long long>(unitsChecked), static_cast<unsigned long long>(unitsWrong),
-               static_cast<unsigned long long>(listsWrong), count, wantNew.size(), wantAttached.size());
+               static_cast<unsigned long long>(listsWrong), count, wantNew.size(), wantAttached.size(), wantDamaged.size(),
+               sim ? "the simulation's workers" : "the host's idle workers", static_cast<unsigned long long>(hostRefreshes),
+               static_cast<unsigned long long>(hostUnits));
       }
     }
   }

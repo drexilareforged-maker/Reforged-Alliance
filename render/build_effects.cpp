@@ -5,11 +5,13 @@
 #include <cmath>
 #include <cstdio>
 #include <cstddef>
+#include <cstdlib>
 #include <cstring>
 #include <unordered_map>
 
 #include "effect_files.h"
 #include "frame.h"
+#include "jobs.h"  // [lightpool]
 #include "lights.h"
 #include "models.h"
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
@@ -569,12 +571,45 @@ void BuildEffects::AddLights(Lights* lights, float night) {
     const Site* site;
   };
   std::vector<End> ends;
+  // [lightpool] What each beam builds worked out on the Jobs pool first (SiteOf reads the sites alone), and an end that stands
+  // farther along x than any that can be the same passed over at once: 920 beams on 106 sites were 0.9 ms of a frame
+  // (2026-12-25). The first of the same ends is found as before.
+  static const bool noPool = std::getenv("MOHO64UI_NO_LIGHT_POOL") != nullptr;
+  std::vector<const Site*> siteOf(beams_.size(), nullptr);
+  const bool pooled = !noPool && beams_.size() >= 32 && beams_.size() * sites_.size() >= 4096;
+  if (pooled) {
+    constexpr size_t kPiece = 32;
+    Jobs::Shared().Run(static_cast<int>((beams_.size() + kPiece - 1) / kPiece), [&](int k) {
+      const size_t to = std::min(beams_.size(), static_cast<size_t>(k + 1) * kPiece);
+      for (size_t i = static_cast<size_t>(k) * kPiece; i < to; ++i) siteOf[i] = SiteOf(beams_[i]);
+    });
+  }
+  std::vector<float> startX;  // (each end's start.x, beside `ends`)
   for (const Beam& b : beams_) {
     const Vec3 along = b.end - b.start;
     const float length = Length(along);
     if (length < 0.05f) continue;
-    auto same = std::find_if(ends.begin(), ends.end(), [&](const End& e) { return Length(e.start - b.start) < 0.3f && Length(e.contact - b.end) < 0.6f; });
-    const Site* site = SiteOf(b);
+    auto same = ends.end();
+    for (size_t i = 0; i < ends.size(); ++i) {
+      if (std::fabs(startX[i] - b.start.x) > 0.301f) continue;  // (then its Length below is over 0.3 too)
+      const End& e = ends[i];
+      if (Length(e.start - b.start) < 0.3f && Length(e.contact - b.end) < 0.6f) {
+        same = ends.begin() + static_cast<std::ptrdiff_t>(i);
+        break;
+      }
+    }
+    const Site* site = pooled ? siteOf[static_cast<size_t>(&b - beams_.data())] : SiteOf(b);
+    // (MOHO64UI_CHECK_LIGHT_POOL=1, for tests: the site and the first of the same ends found again the plain way, compared)
+    static const bool check = std::getenv("MOHO64UI_CHECK_LIGHT_POOL") != nullptr;
+    if (check) {
+      static uint64_t looked = 0, fromPool = 0, wrong = 0;
+      const auto plain = std::find_if(ends.begin(), ends.end(), [&](const End& e) { return Length(e.start - b.start) < 0.3f && Length(e.contact - b.end) < 0.6f; });
+      if (pooled) ++fromPool;
+      if (site != SiteOf(b) || plain != same) ++wrong;
+      if (++looked % 100000 == 0)
+        printf("render: build beams check: %llu beams looked up again (%llu from the pool), %llu different\n", static_cast<unsigned long long>(looked),
+               static_cast<unsigned long long>(fromPool), static_cast<unsigned long long>(wrong));
+    }
     if (same != ends.end()) {
       if (b.glow.x + b.glow.y + b.glow.z > same->glow.x + same->glow.y + same->glow.z) same->glow = b.glow;
       continue;
@@ -589,6 +624,7 @@ void BuildEffects::AddLights(Lights* lights, float night) {
       if (t >= 0 && t < length + 1.0f) e.contact = b.start + dir * t;
     }
     ends.push_back(e);
+    startX.push_back(e.start.x);
   }
   // [nightlight] Many builders on one thing (the snapshot test of 2026-10-25, item 4: a dozen engineers assisting at
   // night, the commander pure white and a blinding bloom): their spots' light and sparks added up without limit, each

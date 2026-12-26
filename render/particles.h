@@ -382,6 +382,8 @@ class Particles {
   std::vector<float> heatRows_;
   int heatCount_ = 0;
   std::unordered_map<std::string, std::unique_ptr<EmitterBlueprint>> blueprints_;
+  const EmitterBlueprint* BlueprintOf(const std::string& path, const std::string& faction);  // [namekeep] (Blueprint's work)
+  std::unordered_map<std::string, const EmitterBlueprint*> askedKept_;                          // [namekeep] (by the names as asked)
   std::unordered_map<std::string, bool> factionFiles_;  // "<path>|remastered|<faction>" -> has the faction its own file
   std::unordered_map<const EmitterBlueprint*, std::unique_ptr<Set>> sets_;
   std::vector<Set*> order_;  // the sets in drawing order

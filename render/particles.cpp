@@ -774,7 +774,33 @@ float Particles::Random() {
   return static_cast<float>(seed_ >> 8) * (1.0f / 16777216.0f);
 }
 
+// [namekeep] The blueprint a name and a faction gave before, by the names as they were asked: BlueprintOf cleans the path,
+// looks through the aliases and puts a file's name together, some 1 us each time, and its answer never changes (the files
+// mounted are the same as long as this lives, and blueprints_ lets go of nothing). MOHO64UI_NO_NAME_KEEP: asked anew each
+// time. MOHO64UI_CHECK_NAME_KEEP: asked anew as well and compared, a count in the log.
 const EmitterBlueprint* Particles::Blueprint(const std::string& path, const std::string& faction) {
+  static const bool off = std::getenv("MOHO64UI_NO_NAME_KEEP") != nullptr, check = std::getenv("MOHO64UI_CHECK_NAME_KEEP") != nullptr;
+  if (off) return BlueprintOf(path, faction);
+  std::string asked;
+  asked.reserve(path.size() + faction.size() + 2);
+  asked.append(path).append(1, remastered ? '\1' : '\2').append(faction);
+  const auto kept = askedKept_.find(asked);
+  if (kept != askedKept_.end()) {
+    if (check) {
+      static uint64_t checked = 0, wrong = 0;
+      ++checked;
+      if (BlueprintOf(path, faction) != kept->second) ++wrong;
+      if (checked % 100000 == 0)
+        printf("render: emitter names kept check: %llu asked anew, %llu different\n", static_cast<unsigned long long>(checked), static_cast<unsigned long long>(wrong));
+    }
+    return kept->second;
+  }
+  const EmitterBlueprint* bp = BlueprintOf(path, faction);
+  askedKept_.emplace(std::move(asked), bp);
+  return bp;
+}
+
+const EmitterBlueprint* Particles::BlueprintOf(const std::string& path, const std::string& faction) {
   // (each look its own: the remastered one may take a remastered texture for the game's blueprint;
   // and in it a faction its own blueprint where the visuals track has made one - where it has not, the
   // faction plays the same blueprint as no faction)

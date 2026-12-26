@@ -1072,7 +1072,39 @@ const Model* ModelCache::ShotByUnit(const std::string& blueprintPath, const std:
   return m;
 }
 
+// [namekeep] What ShotEffectByUnit and EmitterByUnit said before, by the names as they were asked (each cleans the paths, puts
+// a file's name together and, where the unit has none, goes through the aliases: up to 1 us for every emitter made; the
+// answer never changes, byUnitFiles_). MOHO64UI_NO_NAME_KEEP and MOHO64UI_CHECK_NAME_KEEP as Particles::Blueprint's.
+template <typename Ask>
+const std::string& ModelCache::KeptName(std::initializer_list<const std::string*> names, char which, Ask ask) {
+  static const bool off = std::getenv("MOHO64UI_NO_NAME_KEEP") != nullptr, check = std::getenv("MOHO64UI_CHECK_NAME_KEEP") != nullptr;
+  if (off) return keptName_ = ask();
+  std::string asked(1, which);
+  for (const std::string* name : names) asked.append(*name).append(1, '\1');
+  const auto kept = namesKept_.find(asked);
+  if (kept != namesKept_.end()) {
+    if (check) {
+      static uint64_t checked = 0, wrong = 0;
+      ++checked;
+      if (ask() != kept->second) ++wrong;
+      if (checked % 100000 == 0)
+        printf("render: units' own effects' names kept check: %llu asked anew, %llu different\n", static_cast<unsigned long long>(checked), static_cast<unsigned long long>(wrong));
+    }
+    return kept->second;
+  }
+  std::string answer = ask();
+  return namesKept_.emplace(std::move(asked), std::move(answer)).first->second;
+}
+
 std::string ModelCache::ShotEffectByUnit(const std::string& blueprintPath, const std::string& effect, const std::string& unit) {
+  return KeptName({&blueprintPath, &effect, &unit}, 's', [&] { return ShotEffectByUnitOf(blueprintPath, effect, unit); });
+}
+
+std::string ModelCache::EmitterByUnit(const std::string& effect, const std::string& unit) {
+  return KeptName({&effect, &unit}, 'e', [&] { return EmitterByUnitOf(effect, unit); });
+}
+
+std::string ModelCache::ShotEffectByUnitOf(const std::string& blueprintPath, const std::string& effect, const std::string& unit) {
   if (unit.empty() || effect.empty()) return std::string();
   const std::string path = moho::Vfs::Normalize(blueprintPath), named = moho::Vfs::Normalize(effect);
   const std::string file = std::string(kRemasteredEffects) + path.substr(0, path.rfind('/') + 1) + "by_unit/" + Lower(unit) +
@@ -1085,7 +1117,7 @@ std::string ModelCache::ShotEffectByUnit(const std::string& blueprintPath, const
   return there->second ? file : std::string();
 }
 
-std::string ModelCache::EmitterByUnit(const std::string& effect, const std::string& unit) {  // [unitfx] (models.h)
+std::string ModelCache::EmitterByUnitOf(const std::string& effect, const std::string& unit) {  // [unitfx] (models.h)
   if (unit.empty() || effect.empty()) return std::string();
   const std::string named = moho::Vfs::Normalize(effect);
   const size_t slash = named.rfind('/');
@@ -1101,7 +1133,7 @@ std::string ModelCache::EmitterByUnit(const std::string& effect, const std::stri
   // file has several; the unit's version of the STOCK file serves them all where the alias has none of its own, so that
   // one file in effects/emitters/by_unit/<unit>/ is that unit's fire in a game and on the stand alike)
   for (const auto& [alias, stock] : moho::EffectAliases())
-    if (alias == named) return EmitterByUnit(stock, unit);
+    if (alias == named) return EmitterByUnitOf(stock, unit);
   return std::string();
 }
 

@@ -1,6 +1,7 @@
 // Models: a blueprint's meshes (.scm) and textures, loaded once and kept on the graphics card.
 // A model has one or more levels of detail; the blueprint says up to which distance each is used.
 #pragma once
+#include <initializer_list>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -499,6 +500,13 @@ class ModelCache {
   gfx::Device* device_;
   const moho::Vfs* vfs_;
   std::unordered_map<std::string, bool> byUnitFiles_;  // [byunit] (ShotEffectByUnit: whether the file is there)
+  // [namekeep] (models.cpp, KeptName)
+  std::string ShotEffectByUnitOf(const std::string& blueprintPath, const std::string& effect, const std::string& unit);
+  std::string EmitterByUnitOf(const std::string& effect, const std::string& unit);
+  template <typename Ask>
+  const std::string& KeptName(std::initializer_list<const std::string*> names, char which, Ask ask);
+  std::unordered_map<std::string, std::string> namesKept_;
+  std::string keptName_;
   TextureCache* textures_;
   std::unordered_map<std::string, std::unique_ptr<Model>> models_;
   std::unordered_map<std::string, PersonalShieldLook> personalShields_;  // by unit id

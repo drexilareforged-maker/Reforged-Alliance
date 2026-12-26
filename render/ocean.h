@@ -584,6 +584,14 @@ class Ocean {
     float rise = 0, slopeX = 0, slopeZ = 0;
   };
   bool BobAt(float x, float z, float size, Bob* out) const;
+  // [bobahead] BobAt's sums for many hulls worked out at once on the Jobs pool and kept where BobAt looks first, so that the
+  // frame's thread, asking hull by hull afterwards, finds each done (a sum is some 13 us; 255 ships at sea were 3.3 ms of a
+  // frame, measured 2026-12-25). The same sum by the same function: the same picture. Called from the frames' thread, which waits.
+  // MOHO64UI_NO_BOB_AHEAD: never. MOHO64UI_CHECK_BOB_AHEAD: every kept answer worked out again and compared, a count in the log.
+  struct BobAsk {
+    float x = 0, z = 0, size = 0;
+  };
+  void BobsAhead(const std::vector<BobAsk>& asks) const;
   // [hulls] A hull floating in the sea this frame (World: each ship riding the waves, World::RideWaves), for where the waves
   // meet it (the water's shader: the white water round it, the hull below the surface hidden by the sea): `x`, `z` the
   // middle of its waterline, `forwardX`, `forwardZ` its way (any length), its waterline's half length and half beam, its
@@ -798,6 +806,10 @@ class Ocean {
   };
   static constexpr size_t kBobKept = 4096;
   mutable std::vector<BobKept> bobKept_;
+  static size_t BobSlot(const uint32_t key[3]) { return (key[0] * 0x9E3779B1u ^ key[1] * 0x85EBCA77u ^ key[2] * 0xC2B2AE3Du) >> 20 & (kBobKept - 1); }
+  float BobShare(float x, float z) const;                                    // (0: over shallow water)
+  void BobSum(float x, float z, float size, float share, Bob* out) const;  // (reads the waves alone: any thread, the waves not being written)
+  mutable std::vector<BobKept> bobAhead_;  // [bobahead] (each ask's answer; serial 0: none)
   uint32_t bobSerial_ = 0;
   float keptRough_ = -1, keptWind_[2] = {0, 0}, keptHeight_ = -1;
 };

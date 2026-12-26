@@ -449,6 +449,7 @@ void UserState::LinkSession(const Config& links) {
   config_.beatRunning = links.beatRunning;
   config_.beatCopy = links.beatCopy;
   config_.beatWants = links.beatWants;
+  config_.refreshPool = links.refreshPool;  // [supcom-fork] (draw4 U1)
   config_.syncsOwed = links.syncsOwed;
   config_.orderEchoLead = links.orderEchoLead;
   config_.gameTime = links.gameTime;

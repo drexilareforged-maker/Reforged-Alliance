@@ -1590,6 +1590,7 @@ class World {
     bool known = false;
   };
   std::vector<KnownModel> unitModels_, shotModels_, entityModels_;
+  std::vector<Ocean::BobAsk> bobAsks_;  // [bobahead] (the frame's hulls that may ride the waves: Effects::drawnAhead)
   // [shoticons] each frame blueprint's projectile mark, read once from its file: a PROJECTILE at all, its picture (-1: the
   // square) and the square's size
   struct ShotIconKnown {

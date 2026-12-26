@@ -690,6 +690,12 @@ bool Decals::IsScar(const std::string& texture) {
   return name.find("scorch") != std::string::npos || name.find("crater") != std::string::npos;
 }
 
+float Decals::ScarFill(const std::string& texture) {  // [softmark] (decals.h)
+  std::string name = texture;
+  for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return name.find("scorch_012") != std::string::npos ? 0.35f : 1.0f;
+}
+
 static bool layingGiven_ = false;  // [scarvary] (LayGivenScars is laying: marks already made, not varied again)
 
 bool Decals::Add(const std::string& texture, Vec3 centre, float sizeX, float sizeZ, float heading, float cutoff, double born, float seconds) {

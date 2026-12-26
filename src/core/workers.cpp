@@ -382,6 +382,18 @@ void WorkerPool::Run(const char* stage, size_t count, size_t grain, Fn fn, void*
     }
     return;
   }
+  // [supcom-fork] (b1) One job at a time: the renderer's pool (render/unit_wear.h WearPool) has callers on more than one
+  // thread (the frame's, the unit store's refresh, a map loading beside). A second caller while a job is open does its
+  // items itself, as on one thread, in place of writing over the open job. Nothing of the pool's own is touched for it.
+  if (inRun_.exchange(true, std::memory_order_acquire)) {
+    TaskScope task(simHeap_);
+    fn(ctx, 0, count, 0);
+    return;
+  }
+  struct Leave {
+    std::atomic<bool>& in;
+    ~Leave() { in.store(false, std::memory_order_release); }
+  } leave{inRun_};
   const double poolFrom = Ms();  // (TakePoolMs)
   for (WorkerStats& w : stats_) w = WorkerStats{};
   job_ = Job{fn, ctx, count, grain, (count + grain - 1) / grain};

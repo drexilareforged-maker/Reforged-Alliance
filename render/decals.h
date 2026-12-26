@@ -204,6 +204,12 @@ class Decals {
   void KeepScars(double now, std::vector<KeptScar>* out) const;
   void GiveScars(const std::vector<KeptScar>& scars) { givenScars_ = scars; }
   static bool IsScar(const std::string& texture);
+  // [softmark] How much of a scar picture's size its mark fills, against the game's ordinary scorches (1). 0.35 for
+  // Scorch_012_albedo: its mark is the middle of its square only (the game's own picture: its alpha is under a quarter
+  // from 0.22 of the way out from the middle and under a tenth from 0.36; a nuke's scorch picture's from 0.89 and 0.95),
+  // and the scripts lay it far larger than what they scorch (40 across for the Seraphim strategic bomber's bomb, whose
+  // damage radius is 5). For what sizes an explosion by its scar (Effects, for Blasts::FromScar): drawn, it is as laid.
+  static float ScarFill(const std::string& texture);
   // Hot metal (World::hotMetal, hot_metal.h; set by the world each frame, with `heat` for its timing): a scorch or a
   // crater laid while it is on (IsScar) has its middle glowing and cooling, seconds to a minute by its size, from when
   // it was laid. ForEachHot: those glowing now, f(centre, size across, age, seconds, id).

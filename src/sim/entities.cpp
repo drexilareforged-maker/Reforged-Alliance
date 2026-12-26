@@ -847,6 +847,7 @@ int l_RequestRefreshUI(lua_State* L) {
 int l_SetMesh(lua_State* L) {
   Entity* e = E(L);
   e->mesh = lua_isstring(L, 2) ? lua_tostring(L, 2) : "";
+  if (Sim* sim = S(L)) sim->NotePropViewTouched(e);  // [par2 PIC1] (a prop's mesh is told to the picture: PropEvents)
   return 0;
 }
 // TryCopyPose(unitFrom, entityTo, bCopyWorldTransform) cfunc_TryCopyPoseL 0x75d0e0 (read 2026-11-15):
@@ -897,6 +898,7 @@ int l_TryCopyPose(lua_State* L) {
 int l_SetDrawScale(lua_State* L) {
   Entity* e = E(L);
   e->drawScale = static_cast<float>(luaL_checknumber(L, 2));
+  if (Sim* sim = S(L)) sim->NotePropViewTouched(e);  // [par2 PIC1] (a prop's draw scale is told to the picture: PropEvents)
   // (0x690b35: the same three fields as SetScale, all set to the one number)
   if (e->kind == Entity::Kind::Projectile)
     static_cast<Projectile*>(e)->drawSize = {e->drawScale, e->drawScale, e->drawScale};

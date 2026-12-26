@@ -503,6 +503,28 @@ class Sim {
   std::vector<uint32_t> snapUnitsMade;  // the units made since the last copy (their handles; AddUnitToLists)
   void NotePropTouched(const Entity* e) {
     if (keepSnapshots && e && e->kind == Entity::Kind::Prop) snapPropsTouched.push_back(e->handle);
+    if (collectPropViews) NotePropViewTouched(e);  // [par2 PIC1]
+  }
+  // [par2 PIC1] The picture's own list of the same notes (PropEvents, sim/sim_view.cpp; MOHO64UI_PROPS_TOUCHED): the
+  // props (their handles) of which something a host is told of may have changed since PropEvents was last taken: made,
+  // place, turn, scale, draw scale, mesh. It cannot be snapPropsTouched, which the copy empties. Filled only while
+  // collectPropViews is set: PropEvents sets it after a walk of every prop, and it is cleared whenever the list cannot
+  // be trusted (PrimeViewAfterRestore; the list full because nobody takes it), and PropEvents then walks every prop
+  // once more. viewPropsRoll: where the next beat's window over the props nothing noted begins (the net). All three
+  // lie with the simulation, so a block put back holds the list that belongs to its props' view fields. View-side
+  // only: nothing in the simulation reads them.
+  bool collectPropViews = false;
+  std::vector<uint32_t> viewPropsTouched;
+  uint32_t viewPropsRoll = 0;
+  static constexpr size_t kViewPropsTouchedMost = 1u << 16;
+  void NotePropViewTouched(const Entity* e) {  // (alone for what only a host is told of: SetMesh, SetDrawScale)
+    if (!collectPropViews || !e || e->kind != Entity::Kind::Prop) return;
+    if (viewPropsTouched.size() >= kViewPropsTouchedMost) {  // (nobody takes it: it must not grow without end)
+      collectPropViews = false;
+      viewPropsTouched.clear();
+      return;
+    }
+    viewPropsTouched.push_back(e->handle);
   }
   // The weapons' target category sets (TargetRestrictDisallow / TargetRestrictOnlyAllow as parsed), each distinct
   // non-empty set once, in the order first seen: UnitWeapon::disallowSet / onlyAllowSet index it, and so do the

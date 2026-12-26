@@ -21,6 +21,7 @@ before a change, to measure the change again (no suite job runs it unless the la
 | `BACKDROP_AT` | test | where along its path the front end's background camera starts (a number) | - |
 | `BACKDROP_HOLD` | test | that camera stands still (pictures that can be compared) | - |
 | `BEATS_HERE` | old way | a window's game runs its beats on the window's thread, not on a thread of their own | - (the measurements of October) |
+| `BEATS_ON_THREAD` | test | `1`, honoured only without a window and with `REAL_TIME`: the game's beats on a thread of their own as in a window, so a run without a window takes the paths a player's game takes (beats one after another on their thread, a network game's too); the run's end waits for the beats granted. Without `REAL_TIME` the log says it is not honoured; a window ignores it (`BEATS_HERE` is the window's) | the network runs of docs/ui-net-game.md ("Beats one after another in a network game") |
 | `BEAT_FREEZE_TEST` | test | `<beat>:<seconds>`: that beat of the simulation sleeps that long before it runs, for the beats' part of the freeze watch (`user/events.h`: "freeze: the simulation's beat N has not finished for 10 s", the dump) | freeze_dump (its case "beat") |
 | `BEAT_LOG` | look | each beat's times, our maxSP, and each wait of the interface on a running beat with the function that waited | measuring scripts |
 | `BINDING_PROFILE` | look | every engine function the scripts call is timed (calls and time) | - |
@@ -54,8 +55,11 @@ before a change, to measure the change again (no suite job runs it unless the la
 | `MENUFLIGHT_SEED` | test | another seed for the flight's battle (1108 unless given) | - |
 | `MENUFLIGHT_THREADS` | test | the threads of the flight's simulation | suite (the flight jobs) |
 | `NET_BEAT_LOG` | look | a network game's beats: who was waited for and how long | suite/netlat_tools |
+| `NET_BEAT_RUN` | old way | `0`: a network game's beats each begun by a frame's step, as in ui-91; `1`: granted when the lockstep has released their orders and run one after another on the beats' thread. Unset: the program's built-in default. Read once when a network game is launched (the log says what was read). A rejoined or continued game is on the old path whatever it says | the network runs of docs/ui-net-game.md |
 | `NET_EJECT_RULE` | test | `original`: the original's rule for a client that stops mid-beat, to show the desync ours avoids | net_game_run.sh |
+| `NET_GRANT_MAX` | test | `1`..`6` (4 unless given): how many beats of a network game may be begun or granted at once; `1`: single beats, each still with the interface's copy. Read once when a network game is launched | the network runs of docs/ui-net-game.md |
 | `NOTICE_CAPTURE` | test | the recovery notice's frame, read back from the screen and saved (`<file.png>`) | - |
+| `NO_BEAT_RUN` | old way | no beats granted ahead in any game, local or network: each beat is begun by a frame's step, as before ui-90 (`GameSession::BeatsRunOn`) | - (the measure's other half) |
 | `OVERLAY_LOG` | look | the statistics overlay's lines in the log too (runs without a screen) | tests/dualhead.lua's runs |
 | `PAINT_THREADS` | old way | at most n threads paint a big repaint (`1`: the frame's thread alone) | - |
 | `REAL_TIME` | test | a run without a window is paced by the PC's clock, as a window is | suite/netlat_tools, the network runs |

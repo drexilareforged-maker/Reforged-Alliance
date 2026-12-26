@@ -690,6 +690,9 @@ class GameSession {
   void StartBeatOnThread();
   void FinishBeat();
   // [supcom-fork] (step 9, 2026-12-24) Beats one after another on their thread, in a local game or a replay: RunBeats.
+  // (net1: in a network game too, netRun_)
+  struct NetPulse;
+  struct NetBeat;
   struct FinishedBeat;
   struct BeatRun;
   std::unique_ptr<BeatRun> run_;
@@ -697,6 +700,7 @@ class GameSession {
   bool BeatsRunOn() const;       // (this game's beats go that way)
   bool MayGrantBeats() const;    // (and more than the one running may be begun ahead)
   void GrantBeats();
+  void GrantNetBeats();          // ([net1] a network game's: the lockstep asked for each beat's orders)
   void RunBeats(bool applied);               // (the job on the beats' thread)
   void RunOneBeat(FinishedBeat* finished, std::chrono::steady_clock::time_point ordersAt);
   bool FinishBeats();            // the finished ones' news given here; true when there were any
@@ -968,10 +972,28 @@ class GameSession {
   bool lastWasNetwork_ = false;
   bool LaunchWith(lua_State* L, int config, net::LobbyCore* lobby, std::string* why);
   bool NetEveryoneReady();                  // (false: the beats wait for the others' READY, the waiting dialog shown)
-  bool NetBeatOrders(std::string* merged);  // (the next beat's merged orders, or false: wait)
+  // [net1] (step 9, 2026-12-24) A network game's beats back to back on their thread, as a local game's (RunBeats): the
+  // lockstep's beats are granted ahead on the interface's thread, each with its number, and what a beat hands back
+  // comes by copy with that number (NetBeat). Every lockstep and network call stays on the interface's thread.
+  // Set where net_ is, from the switches read once (NetRunSwitches): MOHO64UI_NET_BEAT_RUN=0 / 1 (unset: kNetBeatRun)
+  // and MOHO64UI_NET_GRANT_MAX=1..6 (the beats begun or granted at most; 1: single beats with the copy). Never in a
+  // session launched as a rejoin or from a save: those stay on the path of one beat begun by a frame.
+  static constexpr bool kNetBeatRun = true;
+  bool netRun_ = false;
+  int netGrantMax_ = 4;
+  void NetRunSwitches(const char* launchedAs);
+  // (the next beat's merged orders and its number, or false: wait. idle: the beats' thread has nothing to run, so a
+  // refusal is a wait for the others; else it is a grant ahead, refused)
+  bool NetBeatOrders(std::string* merged, uint32_t* beat, bool idle);
   void NetPaceNote(uint32_t beat);          // [netpace] (a network game's beats counted, a line of the log each minute)
-  void NetDigest();                         // (right after that beat, on its thread: the digest of a 50th beat)
-  void NetAfterBeat();                      // (then here: the digest to the lockstep, desyncs to the dialog)
+  void NetGuardsNote();                     // ([net1] the guards' counts, as the game ends)
+  void NetBeatInOrder(uint32_t beat);       // (the order guard: each beat run is the last one's number + 1)
+  // (right after that beat, on the thread that ran it: its pulse, and the digest of a 50th beat; writes only *out)
+  void NetDigestOf(uint32_t beat, NetBeat* out);
+  // (then here, on the interface's thread: pulse and line kept, the digest to the lockstep, desyncs to the dialog)
+  void NetAfterBeat(NetBeat&& ran);
+  void NetDigest();                         // (the two for the one beat in flight of the other paths: Net::pending)
+  void NetAfterBeat();
   // This program's maxSP, in every game (the original's sim driver after each dispatch, CSimDriver+0x1b8..+0x228): each
   // beat's time not paused, from its orders taken (BeatOrdersTaken) to the end of its tick (NoteBeatTime, on the
   // thread that ran it; -1: paused, or none), the last 24 kept (RollingFloat<25>, +0x1b8, its first / next at +0x220

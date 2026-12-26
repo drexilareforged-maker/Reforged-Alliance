@@ -294,7 +294,7 @@ struct NetGame {
         Logf(LogLevel::Info, "net: beat %u: our digest is changed on purpose (MOHO64_NET_CORRUPT_DIGEST)", beat);
       }
     }
-    lockstep->AfterBeat(digest);
+    lockstep->AfterBeat(beat, digest);
     for (const LockstepDesync& d : lockstep->desyncs()) {
       ++desyncs;
       Logf(LogLevel::Warning, "net: desync: beat %u, client %d's checksum differs from ours", d.beat, d.client);
@@ -309,9 +309,281 @@ struct NetGame {
       ex->ReceivedBeats(peer);
       std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
+    // ([net1] the lockstep's two guards last: 0 and 0 in a correct program)
     Logf(LogLevel::Info, "net: client %d: %u beats, %u messages rejected, input delay checks %u ok %u wrong, %u desync "
-         "report(s), %.2f s waiting for the other copy", local, beats, lockstep->rejected(), delayOk, delayWrong,
-         desyncs, waitSeconds);
+         "report(s), %.2f s waiting for the other copy, guards: %u AfterBeat out of order, %u calls on a wrong thread",
+         local, beats, lockstep->rejected(), delayOk, delayWrong, desyncs, waitSeconds, lockstep->afterMisses(),
+         lockstep->wrongThread());
+  }
+};
+
+// --lockstep-selftest (net1's test U): sim/lockstep.h over a transport that is a list in memory. One game of three
+// clients (this one in the middle of the order), 300 beats, is played several times with the same orders and the
+// same checksums from the two peers, which come before our beat has run, with it, after it and too late, four of
+// them wrong: once in the strict order (Ready, then AfterBeat, beat by beat: all there was until net1), then with
+// Ready up to six beats ahead of AfterBeat, as the interface's beats' thread takes them since net1, also with the
+// peers' orders short so that a Ready in a row is refused. Every play must merge the same orders, send the same
+// batches and checksums and find the same desyncs, the four planted. Then the two guards, case by case: every call
+// out of order, and every call on another thread, must be counted, and a correct order must count nothing.
+struct LockstepSelfTest {
+  static constexpr uint32_t kBeats = 300, kDelay = 5;
+
+  static std::string Msg(uint8_t type, const std::string& payload) {
+    const size_t len = payload.size() + 3;
+    return std::string{static_cast<char>(type), static_cast<char>(len & 0xff), static_cast<char>(len >> 8)} + payload;
+  }
+  // A client's orders written for a beat: its source, then an order of no type the lockstep knows (two beats of
+  // three); client 1 once claims client 2's source (dropped, and counted in rejected()).
+  static std::string Orders(uint8_t client, uint32_t beat) {
+    if (beat % 3 == 0) return std::string();
+    std::string o = Msg(1, std::string(1, static_cast<char>(client)));
+    o += Msg(12, std::string{static_cast<char>(client), static_cast<char>(beat & 0xff), static_cast<char>(beat >> 8)});
+    if (client == 1 && beat == 77) o += Msg(1, std::string(1, '\2')) + Msg(12, "claimed") + Msg(1, std::string(1, '\1'));
+    return o;
+  }
+  static BeatChecksum Sum(uint32_t beat, bool wrong) {
+    BeatChecksum s;
+    s.beat = beat;
+    for (int i = 0; i < 16; ++i) s.digest[i] = static_cast<uint8_t>(beat * 31 + i * 7 + (wrong && i == 3 ? 1 : 0));
+    return s;
+  }
+  static std::string Digest(uint32_t beat) {
+    const BeatChecksum s = Sum(beat, false);
+    return std::string(reinterpret_cast<const char*>(s.digest), 16);
+  }
+
+  struct Exchange : BeatExchange {
+    uint8_t local = 1;
+    uint32_t peersIn = kBeats;  // the peers' batches are in up to this beat
+    uint32_t released = 0;      // the newest beat Ready has released (the play sets it): what has "arrived" goes by it
+    uint32_t leftOut = 0;       // client 2 is left out from this beat on (0: never)
+    std::vector<std::pair<uint32_t, std::string>> sent, sums;  // SendLocal's, SendChecksum's (beat, bytes)
+    struct Arrival {
+      uint32_t at;  // it is in once Ready has released this beat
+      uint8_t client;
+      BeatChecksum sum;
+    };
+    std::vector<Arrival> arrivals;
+    void SendLocal(uint32_t beat, const std::string& bytes) override { sent.emplace_back(beat, bytes); }
+    bool Collect(uint32_t beat, std::vector<ClientBatch>* out) override {
+      if (beat > peersIn) return false;
+      out->clear();
+      for (uint8_t c = 0; c < 3; ++c) {
+        if (c == 2 && leftOut && beat >= leftOut) continue;
+        ClientBatch b;
+        b.client = c;
+        if (c != local) b.bytes = Orders(c, beat);
+        for (const auto& s : sent)  // (ours: what the lockstep sent for this beat, as the real transport gives it back)
+          if (c == local && s.first == beat) b.bytes = s.second;
+        out->push_back(b);
+      }
+      return true;
+    }
+    void SendChecksum(const BeatChecksum& mine) override {
+      sums.emplace_back(mine.beat, std::string(reinterpret_cast<const char*>(mine.digest), 16));
+    }
+    void TakePeerChecksums(std::vector<std::pair<uint8_t, BeatChecksum>>* out) override {
+      for (size_t i = 0; i < arrivals.size();) {
+        if (arrivals[i].at > released) {
+          ++i;
+          continue;
+        }
+        out->emplace_back(arrivals[i].client, arrivals[i].sum);
+        arrivals.erase(arrivals.begin() + static_cast<std::ptrdiff_t>(i));
+      }
+    }
+  };
+
+  struct Play {
+    std::vector<std::string> merged;                   // each beat's
+    std::vector<std::pair<uint32_t, std::string>> sent, sums;
+    std::vector<std::pair<uint32_t, int>> desyncs;     // (beat, client), sorted
+    uint32_t rejected = 0, afterMisses = 0, wrongThread = 0, refused = 0, mostAhead = 0;
+  };
+
+  // ahead: how many beats Ready releases before their AfterBeats, turn by turn ({1}: the strict order). starve: every
+  // third turn the peers' batches end three beats short, so a Ready is refused and asked again the turn after.
+  // oldRule: AfterBeat is given nextBeat() - 1, the beat the one-argument form took (wrong once Ready is ahead).
+  static Play Run(const std::vector<int>& ahead, bool starve, bool oldRule) {
+    Exchange ex;
+    // (checksum beat, client, in once this beat is released, wrong)
+    const struct { uint32_t beat; uint8_t client; uint32_t at; bool wrong; } plan[] = {
+        {50, 0, 10, false},  {50, 2, 50, false},  {100, 0, 99, false}, {100, 2, 60, true},  {150, 0, 153, false},
+        {150, 2, 148, false}, {200, 0, 207, true}, {200, 2, 200, false}, {250, 0, 252, true}, {250, 2, 240, true},
+        {300, 0, 300, false}, {300, 2, 300, false},
+        {50, 2, 290, true}};  // (too late: our digest of beat 50 is kept 128 beats, so this one is passed over)
+    for (const auto& p : plan) ex.arrivals.push_back({p.at, p.client, Sum(p.beat, p.wrong)});
+    ex.leftOut = 280;
+    Lockstep ls(&ex, 1, {LockstepClient{0, {0}}, LockstepClient{1, {1}}, LockstepClient{2, {2}}}, kDelay);
+    ls.Start();
+    Play out;
+    uint32_t done = 0, queuedFor = 0;
+    for (size_t turn = 0; done < kBeats; ++turn) {
+      const int want = ahead[turn % ahead.size()];
+      ex.peersIn = starve && turn % 3 == 2 ? ls.nextBeat() + static_cast<uint32_t>(std::max(0, want - 3)) : kBeats;
+      std::vector<uint32_t> block;
+      for (int i = 0; i < want && ls.nextBeat() <= kBeats; ++i) {
+        const uint32_t beat = ls.nextBeat();
+        if (queuedFor < beat) ls.Queue(Orders(1, beat + kDelay)), queuedFor = beat;  // (once a beat, also when refused)
+        std::string merged;
+        if (!ls.Ready(&merged)) {
+          ++out.refused;
+          break;
+        }
+        ex.released = beat;
+        out.merged.push_back(merged);
+        block.push_back(beat);
+      }
+      out.mostAhead = std::max(out.mostAhead, static_cast<uint32_t>(block.size()));
+      for (uint32_t beat : block) {  // (the beats "run", then each is reported)
+        ls.AfterBeat(oldRule ? ls.nextBeat() - 1 : beat, beat % kLockstepChecksumPeriod == 0 ? Digest(beat) : std::string());
+        for (const LockstepDesync& d : ls.desyncs()) out.desyncs.emplace_back(d.beat, d.client);
+        ls.desyncs().clear();
+        ++done;
+      }
+    }
+    std::sort(out.desyncs.begin(), out.desyncs.end());
+    out.sent = ex.sent, out.sums = ex.sums;
+    out.rejected = ls.rejected(), out.afterMisses = ls.afterMisses(), out.wrongThread = ls.wrongThread();
+    return out;
+  }
+
+  static int Main() {
+    int failed = 0;
+    auto check = [&](bool ok, const char* what) {
+      std::printf("lockstep self-test: %-6s %s\n", ok ? "ok" : "FAILED", what);
+      if (!ok) ++failed;
+      return ok;
+    };
+    LogSetEcho(false);  // (the plays' own lines: 300 beats each)
+    const Play strict = Run({1}, false, false);
+    const std::vector<std::pair<uint32_t, int>> planted{{100, 2}, {200, 0}, {250, 0}, {250, 2}};
+    std::string list;
+    for (const auto& d : strict.desyncs) list += " " + std::to_string(d.first) + ":" + std::to_string(d.second);
+    std::printf("lockstep self-test: strict order: %zu beats, %zu batches sent, %zu checksums sent, %u rejected, desyncs "
+                "(beat:client)%s\n", strict.merged.size(), strict.sent.size(), strict.sums.size(), strict.rejected, list.c_str());
+    check(strict.merged.size() == kBeats && strict.sent.size() == kBeats + kDelay && strict.sums.size() == 6 &&
+              strict.rejected == 2, "strict order: 300 beats, 305 batches, 6 checksums, 2 messages rejected (the claim)");
+    check(strict.desyncs == planted, "strict order: the four planted desyncs found, no other");
+    check(strict.afterMisses == 0 && strict.wrongThread == 0, "strict order: no guard error");
+    const struct { const char* name; std::vector<int> ahead; bool starve; } plays[] = {
+        {"six ahead", {6}, false},
+        {"six ahead, the peers' orders short every third turn", {6}, true},
+        {"1 6 3 6 2 5 4 ahead", {1, 6, 3, 6, 2, 5, 4}, false},
+        {"1 6 3 6 2 5 4 ahead, the peers' orders short every third turn", {1, 6, 3, 6, 2, 5, 4}, true}};
+    for (const auto& p : plays) {
+      const Play got = Run(p.ahead, p.starve, false);
+      const bool same = got.merged == strict.merged && got.sent == strict.sent && got.sums == strict.sums &&
+                        got.desyncs == strict.desyncs && got.rejected == strict.rejected;
+      std::printf("lockstep self-test: %s: at most %u beats released before their AfterBeat, %u Ready refused, %zu "
+                  "desyncs, guards %u + %u\n", p.name, got.mostAhead, got.refused, got.desyncs.size(), got.afterMisses, got.wrongThread);
+      check(same, "  the same merged orders, batches, checksums and desync list as the strict order");
+      check(got.afterMisses == 0 && got.wrongThread == 0 && got.mostAhead == 6 && (got.refused > 0) == p.starve,
+            "  no guard error; six beats were ahead; a Ready was refused only where the orders were short");
+    }
+    {  // (that the test bites: the one-argument form's beat under six ahead)
+      const Play old = Run({6}, false, true);
+      std::printf("lockstep self-test: six ahead with the old form's beat (nextBeat() - 1): %u AfterBeat out of order, "
+                  "%zu of 6 checksums sent, %zu desyncs\n", old.afterMisses, old.sums.size(), old.desyncs.size());
+      check(old.afterMisses > 0, "  reported by the order guard");
+      check(old.merged == strict.merged && old.sent == strict.sent, "  the orders are not touched by it");
+    }
+    LogSetEcho(true);  // (the guards' own error lines are part of the proof)
+    auto fresh = [](Exchange* ex, uint32_t ready) {  // a lockstep with `ready` beats released, none reported
+      auto ls = std::make_unique<Lockstep>(ex, uint8_t{1}, std::vector<LockstepClient>{LockstepClient{0, {0}}, LockstepClient{1, {1}}, LockstepClient{2, {2}}}, kDelay);
+      ls->Start();
+      std::string merged;
+      for (uint32_t b = 1; b <= ready; ++b) ls->Ready(&merged);
+      return ls;
+    };
+    {
+      Exchange ex;
+      auto ls = fresh(&ex, 3);
+      ls->AfterBeat(1, "");
+      ls->AfterBeat(1, "");
+      const uint32_t once = ls->afterMisses();
+      ls->AfterBeat(2, "");
+      ls->AfterBeat(3, "");
+      check(once == 1 && ls->afterMisses() == 1, "order guard: a beat reported twice is 1 miss; the order goes on after it");
+    }
+    {
+      Exchange ex;
+      auto ls = fresh(&ex, 60);
+      for (uint32_t b = 1; b <= 49; ++b) ls->AfterBeat(b, "");
+      ls->AfterBeat(51, "");  // (50 left out)
+      const uint32_t skipped = ls->afterMisses();
+      ls->AfterBeat(50, Digest(50));  // (too late: handled before)
+      const uint32_t late = ls->afterMisses();
+      ls->AfterBeat(52, "");
+      check(skipped == 1 && late == 2 && ls->afterMisses() == 2 && ex.sums.empty(),
+            "order guard: a beat left out is 1 miss, its late report another, and no checksum goes out under a passed beat");
+    }
+    {
+      Exchange ex;
+      auto ls = fresh(&ex, 49);
+      for (uint32_t b = 1; b <= 49; ++b) ls->AfterBeat(b, "");
+      ls->AfterBeat(50, Digest(50));  // (Ready has not released beat 50)
+      ls->AfterBeat(0, "");
+      const uint32_t misses = ls->afterMisses();
+      std::string merged;
+      ls->Ready(&merged);
+      ls->AfterBeat(50, Digest(50));
+      check(misses == 2 && ls->afterMisses() == 2 && ex.sums.size() == 1,
+            "order guard: a beat not released (and beat 0) is a miss and sends nothing; released, it is taken");
+    }
+    {
+      Exchange ex;
+      auto ls = fresh(&ex, 6);
+      ls->AfterBeat(2, "");  // (the first call sets the beat expected next: the plan's rule)
+      ls->AfterBeat(1, "");
+      check(ls->afterMisses() == 1, "order guard: the first report sets the order; a beat before it is a miss");
+    }
+    {
+      Exchange ex;
+      ex.peersIn = 1000;
+      auto ls = fresh(&ex, 2);
+      ls->AfterBeat(1, "");
+      ls->StartAt(700);  // (a rejoining client's start: the order begins anew)
+      std::string merged;
+      const bool r1 = ls->Ready(&merged), r2 = ls->Ready(&merged);
+      ls->AfterBeat(700, Digest(700));
+      ls->AfterBeat(701, "");
+      check(r1 && r2 && ls->afterMisses() == 0 && ex.sums.size() == 1 && ex.sums[0].first == 700,
+            "order guard: after StartAt(700) the reports of beats 700 and 701 are in order");
+    }
+    {
+      Exchange ex;
+      auto ls = std::make_unique<Lockstep>(&ex, uint8_t{1}, std::vector<LockstepClient>{LockstepClient{0, {0}}, LockstepClient{1, {1}}, LockstepClient{2, {2}}}, kDelay);
+      ls->Start();
+      std::thread([&] { ls->Queue(Orders(1, 6)); }).join();  // (before the first Ready the lockstep has no thread yet)
+      std::string merged;
+      ls->Ready(&merged);
+      ls->Queue(Orders(1, 7));
+      ls->AfterBeat(1, "");
+      const uint32_t own = ls->wrongThread();
+      bool ready = false;
+      std::thread([&] {
+        ls->Queue(Orders(1, 8));
+        ready = ls->Ready(&merged);
+        ls->AfterBeat(2, "");
+      }).join();
+      const uint32_t other = ls->wrongThread();
+      ls->Ready(&merged);
+      ls->AfterBeat(3, "");
+      check(own == 0 && other == 3 && ls->wrongThread() == 3, "thread guard: Queue, Ready and AfterBeat on another thread are 3 errors; the first Ready's thread none");
+      check(ready && ls->nextBeat() == 4 && ls->afterMisses() == 0 && ex.sent.size() == kDelay + 3,
+            "thread guard: the calls were still carried out (the guard tells, it does not mend)");
+    }
+    {  // the error lines stop at kGuardLines, the counters do not
+      Exchange ex;
+      auto ls = fresh(&ex, 3);
+      LogSetEcho(false);
+      for (int i = 0; i < 40; ++i) ls->AfterBeat(9, "");
+      LogSetEcho(true);
+      check(ls->afterMisses() == 40, "order guard: 40 misses counted (16 lines written)");
+    }
+    std::printf("lockstep self-test: %s\n", failed ? "FAILED" : "ok");
+    return failed ? 1 : 0;
   }
 };
 
@@ -2057,6 +2329,7 @@ int main(int argc, char** argv) {
       std::printf("workers self-test: %d thread(s): %s\n", pool.Threads(), ok ? "ok" : "FAILED");
       return ok ? 0 : 1;
     }
+    else if (a == "--lockstep-selftest") return LockstepSelfTest::Main();  // sim/lockstep.h's own check (net1's test U)
     else if (a == "--files-selftest") {  // core/hostfs.h's write + rename-over, in the folder given (it leaves selftest.txt)
       const std::string dir = next(), tmp = dir + "/selftest.tmp", file = dir + "/selftest.txt";
       bool ok = hostfs::WriteFile(file, "old") && hostfs::WriteFile(tmp, "new") && hostfs::RenameOver(tmp, file);

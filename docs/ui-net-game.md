@@ -242,6 +242,57 @@ due (0x73c03a..0x73c10d, at most min(2000 / ms per beat, 99) beats past the last
 due. So the original too sends a beat's orders net_Lag ahead and runs it only when everyone has ACKed it; INFERRED (not
 measured): it waits likewise once the round trip nears net_Lag. Nothing is changed in the game's code for this.
 
+## Beats one after another in a network game (step 9's net1, 2026-12-24; ours)
+
+Since ui-90 a local game's beats run one after another on their own thread: the interface's thread grants the beats
+that are due, the beats' thread runs them back to back, and the interface reads a copy of each finished beat
+(`ui/user/beat_copy.*`), not the running simulation. A network game kept the way before that, one beat begun by each
+frame's step, so a PC that could not hold the speed asked lost the rest of every frame. A network game's beats are
+granted now too:
+
+- A beat is granted when the lockstep has released its orders (`Lockstep::Ready`, asked by `GameSession::GrantBeats`
+  on the interface's thread). Refused: nothing is granted and the game's clock is not touched (a refused `Ready` has
+  only sent this PC's own orders early, as every waiting beat always did). Given: the merged orders are recorded and
+  the beat is queued with its number. A granted network beat is never taken back.
+- The beats' thread runs the granted beats in order. A checksum beat's digest is taken there, right after the beat,
+  into a value that travels with the finished beat; the interface's thread hands it to the lockstep
+  (`Lockstep::AfterBeat(beat, digest)`) in the beats' order, and a desync is reported with that beat's number.
+- Nothing on the wire changes: the same messages, the same order delay of 5 beats, the same eject, rejoin and speed
+  rules. Every call of the lockstep and of the network stays on the interface's thread.
+- On the old path for their whole length: a session launched as a rejoin, and one continued from a save. Paused beats
+  and the beats after the game's end run on the interface's thread, as before (those granted before the first paused
+  one was through still run on the beats' thread; nothing is granted after it).
+- Guards, each an error line and a counter, all 0 in a sound run: a beat's checksum handed over out of order, a
+  lockstep call from another thread than its own (`src/sim/lockstep.h`), a beat run, on whichever thread and path,
+  that is not the one after the last (`GameSession::NetBeatInOrder`).
+- Every PC in a match has this code: the lobby lets only equal program files into one match (`ui/user/identity.cpp`).
+  The switches below may differ from PC to PC, and the match must be the same game when they do.
+
+What it gains: nothing while every PC holds the speed asked. The gain comes where the slowest PC cannot (late in a
+big game, a weak PC, a raised speed): then its beats no longer wait for the next frame. No measured number stands
+here yet; they go to docs/ui-benchmarks.md with the version, the game and the PC.
+
+The switches, the first three read once when the game is launched (docs/ui-switches.md):
+
+- `MOHO64UI_NET_BEAT_RUN=0` / `1`: a network game's beats the old way / granted. Unset: the program's built-in default.
+- `MOHO64UI_NET_GRANT_MAX=1..6` (4 unless given): how many beats may be begun or granted at once. `1`: single beats,
+  each still with the interface's copy.
+- `MOHO64UI_NO_BEAT_RUN=1`: no beats granted in any game, local or network.
+- `MOHO64UI_BEATS_ON_THREAD=1` together with `MOHO64UI_REAL_TIME=1` (main.cpp; tests): a run without a window puts
+  its beats on their own thread, as a window does. Without it such a run begins and finishes every beat inside a
+  frame's step, and nothing of this section is exercised: a test of two programs without windows sets both on every
+  role it wants on this path. The run's end waits for the beats granted (`GameSession::WaitForBeat`), as a window's
+  does. Without `MOHO64UI_REAL_TIME` the switch is not honoured and the log says so (a frame would count 1/60 s of
+  the game however short it was, beside a running beat); a window ignores it (`MOHO64UI_BEATS_HERE` is the window's).
+
+Reading a test: the launch writes one line, "network game: beats back to back on their thread: on|off (why; the
+switches as read)"; "on" with "but this program runs every beat in its frame" is a program without a window and
+without `MOHO64UI_BEATS_ON_THREAD`, which grants nothing. The log's "net pace" line (beat 100, then every 600) counts
+the beats granted ahead (1, 2, 3 or more waiting), the grants refused, the holds, the guards' errors (since the game
+began) and the most bytes a second sent on a link; "network game ends after beat N: guard errors ..." gives the
+guards' counts once more at the end. A run meant to exercise this path has not done so when its slow role shows few
+beats granted ahead, whatever its fingerprints say.
+
 ## A desync's parts (ours, not the original's; the tester approved, 2026-10-30)
 
 The original's desync dialog says only that the copies differ, and at which beat. Ours also says WHICH PART of the game's

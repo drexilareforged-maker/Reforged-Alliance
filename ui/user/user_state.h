@@ -24,6 +24,7 @@ struct ReclaimableView;
 class Vfs;
 class ScriptState;
 class ThreadScheduler;
+class WorkerPool;  // [supcom-fork] (core/workers.h: Config::refreshPool)
 }  // namespace moho
 namespace moho::net {
 class LobbyCore;
@@ -179,6 +180,12 @@ class UserState {
     // the simulation is idle and is read itself; and where the interface says what the next copies are to hold.
     std::function<struct BeatCopy*()> beatCopy;
     std::function<void(struct BeatWants&&)> beatWants;
+    // [supcom-fork] (draw4 U1) Worker threads of the host's that are idle while a beat's sync is given, or nullptr: none
+    // (unset: none). RefreshUserUnits walks its store on them where the views are a beat's copy (there is no simulation
+    // to ask for workers then: the next beat may run on them already). The host's side of it, which the pool needs
+    // (it takes one caller at a time and has no guard): asked and used only on the thread that gives the sync, never
+    // while anything else uses the pool.
+    std::function<WorkerPool*()> refreshPool;
     // How many beats' syncs are still to come before the one an order written now goes with (the host's
     // GameSession::SyncsOwed; unset: none).
     std::function<int()> syncsOwed;
@@ -439,6 +446,7 @@ std::string WriteReport(lua_State* L, const std::string& note, std::string* why)
 std::string AutoCrashReport(lua_State* L, std::string* why);
 void RegisterReportBindings(lua_State* L);
 void LoadPrefs(lua_State* L, const std::string& file);
+void ReloadPrefs(lua_State* L, const std::string& file);  // ([prefsleave] again, into a state that has them: prefs.cpp)
 // Take over the original game's profiles once, when our preferences file does not exist yet
 // (the decision, 2026-10-12: take over the player's existing profile once, on first start; read
 // his Game.prefs, never write it): `source` (the original's Game.prefs) is read, never written, and of each
@@ -454,7 +462,7 @@ int ImportPreferences(lua_State* L, const std::string& source, std::string* why)
 // (CScApp::Destroy 0x8d0f20); our states each keep a copy, so the host writes at those moments
 // and when a game's state goes (what it changed would be lost with it).
 // The write is never in place: <file>.tmp, read back, then the file before becomes <file>.bak (prefs.cpp).
-void SavePreferencesOf(lua_State* L);
+bool SavePreferencesOf(lua_State* L);  // ([prefsleave] true: the file now holds this state's preferences, every byte)
 // Once at the program's start, before anything reads the preferences: a file that is empty or cannot be read as
 // preferences is set aside as <file>.broken_<date>_<time> (never written over, never deleted) and the backup or the
 // save that was under way takes its place. Returns what it did, for the player (empty: nothing); the same text is

@@ -11,6 +11,7 @@
 
 #include "core/vfs.h"
 #include "dds.h"
+#include "jobs.h"  // [lightpool]
 #include "scmap.h"  // [lightshade] (the map's heights)
 #include "volfx_log.h"  // (MOHO64_DEBUG_VOLFX)
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
@@ -666,15 +667,18 @@ void Lights::Build(View* view) {
             for (uint32_t k = hullFirst_[sq]; k < hullFirst_[sq + 1]; ++k) f(hulls_[hullItems_[k]]);
           }
       };
-      for (Shaded& now : shadedNow) {
-        Shade& s = shades_[now.table];
-        const Light& l = lights_[now.light];
-        const int n = now.cells, half = n / 2;
-        const float cell = 2 * s.radius / static_cast<float>(n);
-        const float low = std::max(s.position.y, ground->Height(s.position.x, s.position.z));
+      // [lightpool] Each light's boxes and their sum worked out on the Jobs pool first (26 lights in a battle of 5,000 units,
+      // some 37 us each: 1 ms of a frame, 2026-12-25); the tables are then made here in the lights' order, as before. A piece
+      // reads the boxes, the lights, the kept tables' places and the ground, and writes its own light's sum alone.
+      struct Keyed {
         uint64_t key = 0;
         bool any = false;
-        auto counts = [&](const Hull& b) {
+      };
+      std::vector<Keyed> keyed(shadedNow.size());
+      auto countsFor = [&](const Shaded& now, const Hull& b, float low) {
+          const Shade& s = shades_[now.table];
+          const Light& l = lights_[now.light];
+          const float cell = 2 * s.radius / static_cast<float>(now.cells);
           if (std::min(b.halfLength, b.halfWidth) < hullLeast * cell) return false;
           const float dx = b.x - s.position.x, dz = b.z - s.position.z, r = b.halfLength + b.halfWidth;
           if (std::fabs(dx) - r > s.radius || std::fabs(dz) - r > s.radius) return false;
@@ -686,9 +690,16 @@ void Lights::Build(View* view) {
           if (inside(s.position.x, s.position.z) && b.top > low - 1) return false;
           if (l.hasOrigin && inside(l.origin.x, l.origin.z)) return false;
           return true;
-        };
+      };
+      auto keyOf = [&](int at) {
+        const Shaded& now = shadedNow[static_cast<size_t>(at)];
+        const Shade& s = shades_[now.table];
+        const float cell = 2 * s.radius / static_cast<float>(now.cells);
+        const float low = std::max(s.position.y, ground->Height(s.position.x, s.position.z));
+        uint64_t key = 0;
+        bool any = false;
         near(s.position, s.radius, [&](const Hull& b) {
-          if (!counts(b)) return;
+          if (!countsFor(now, b, low)) return;
           any = true;
           // (the boxes' sum, each by its place to an eighth of a square, its turn, size and top: whatever their order)
           const float q = 8 / cell;
@@ -698,7 +709,39 @@ void Lights::Build(View* view) {
           for (int64_t part : v) h = (h ^ static_cast<uint64_t>(part)) * 1099511628211ull;
           key += h | 1;
         });
-        if (!any) {
+        keyed[static_cast<size_t>(at)] = {key, any};
+      };
+      static const bool noPool = std::getenv("MOHO64UI_NO_LIGHT_POOL") != nullptr;
+      if (noPool || shadedNow.size() < 4) {
+        for (size_t at = 0; at < shadedNow.size(); ++at) keyOf(static_cast<int>(at));
+      } else {
+        Jobs::Shared().Run(static_cast<int>(shadedNow.size()), keyOf);
+        // (MOHO64UI_CHECK_LIGHT_POOL=1, for tests: every sum again on this thread alone, compared)
+        static const bool check = std::getenv("MOHO64UI_CHECK_LIGHT_POOL") != nullptr;
+        if (check) {
+          static uint64_t sums = 0, wrong = 0, said = 0;
+          const std::vector<Keyed> first = keyed;
+          for (size_t at = 0; at < shadedNow.size(); ++at) {
+            keyOf(static_cast<int>(at));
+            ++sums;
+            if (first[at].key != keyed[at].key || first[at].any != keyed[at].any) ++wrong;
+          }
+          if (sums >= said + 10000) {
+            said = sums;
+            printf("render: light pool check: %llu lights' sums worked out again, %llu different\n", static_cast<unsigned long long>(sums),
+                   static_cast<unsigned long long>(wrong));
+          }
+        }
+      }
+      for (size_t at = 0; at < shadedNow.size(); ++at) {
+        Shaded& now = shadedNow[at];
+        Shade& s = shades_[now.table];
+        const int n = now.cells, half = n / 2;
+        const float cell = 2 * s.radius / static_cast<float>(n);
+        const float low = std::max(s.position.y, ground->Height(s.position.x, s.position.z));
+        auto counts = [&](const Hull& b) { return countsFor(now, b, low); };
+        uint64_t key = keyed[at].key;
+        if (!keyed[at].any) {
           s.hullKey = 0;
           continue;
         }

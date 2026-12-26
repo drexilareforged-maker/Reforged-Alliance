@@ -8,7 +8,11 @@
 //     if (!lockstep.Ready(&merged)) wait;          // a peer's batch is missing: the beat waits (disconnect dialog)
 //     Record(merged); ApplyCommands(sim, merged);  // every client's orders, in client order
 //     run the beat; Record(Advance);
-//     lockstep.AfterBeat(fingerprintDigest);       // the checksum every 50 beats, the peers' compared
+//     lockstep.AfterBeat(beat, fingerprintDigest); // the checksum every 50 beats, the peers' compared
+//
+// [net1] (2026-12-24) Ready may release several beats before the first of them has run (the interface grants them
+// to the beats' thread ahead, ui/app/game_session.cpp), so AfterBeat is told which beat it is for: once for every
+// released beat, in the beats' order.
 //
 // The original: CClientManagerImpl::UpdateStates 0x53f010 runs, for each beat, every client's UpdateState 0x53c550
 // in client order and applies the merged messages before the beat (engine-ref command_stream.md 1.1); a client's
@@ -18,10 +22,13 @@
 // model), so the checksum is our own state digest; the merge, the delay and the order rules follow the original.
 //
 // v1, 2026-10-30. The transport (ui/net/beat_exchange_net.h) is the ui's; this file and lockstep.cpp are the
-// engine's. Not thread-safe: the game loop's thread calls everything.
+// engine's. Not thread-safe: the game loop's thread calls everything (since net1 two guards say so in the log when
+// a caller breaks that, or AfterBeat's order: wrongThread(), afterMisses()).
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -64,10 +71,16 @@ class Lockstep {
   // False: wait and call again (more Queue calls in between are fine).
   bool Ready(std::string* merged);
 
-  // After the beat Ready() released has run (paused beats too). digest: this client's state digest of that beat
-  // (16 bytes: LockstepDigest below); used on beats that are a multiple of kLockstepChecksumPeriod (empty otherwise
-  // is fine).
-  void AfterBeat(const std::string& digest);
+  // After a beat Ready() released has run (paused beats too). beat: its number (nextBeat() as it was before the
+  // Ready that released it). digest: this client's state digest of that beat (16 bytes: LockstepDigest below); used
+  // on beats that are a multiple of kLockstepChecksumPeriod (empty otherwise is fine).
+  // [net1] Once for every released beat, in the beats' order; more beats may be released meanwhile (the old form
+  // took the beat from nextBeat() - 1, which is another beat once Ready has run ahead). The order guard: the first
+  // call after Start or StartAt sets the beat expected next; a call for another beat is a miss (an error line, the
+  // first kGuardLines of them, and afterMisses()). A beat left out is over: the call's own beat is handled and the
+  // count goes on from it. A beat handled before, and a beat Ready has not released, are not handled again or at
+  // all: no checksum is sent, none compared.
+  void AfterBeat(uint32_t beat, const std::string& digest);
 
   // [supcom-fork] Rejoining a battle under way (ours, 2026-12-02). A client that was left out asks the others to let it
   // back in (the transport's rejoin request); each of them puts a mark in its own next batch (RejoinMark). The first
@@ -88,6 +101,13 @@ class Lockstep {
   uint32_t inputDelay() const { return delay_; }  // [net1] (the beats an order written now waits for, GameSession::OrderEchoLead)
   uint32_t nextBeat() const { return next_; }   // the beat Ready() is waiting for (1-based)
   uint32_t rejected() const { return rejected_; }
+  // [net1] The guards' counters: 0 in a correct program (every network test reads them; any thread may).
+  // afterMisses: AfterBeat calls out of order (above). wrongThread: the thread of the first Ready owns the lockstep;
+  // a Ready, Queue or AfterBeat from another thread after that is counted here and logged (an error line, the first
+  // kGuardLines of them). The call is still carried out, as before: the guard tells, it does not mend.
+  uint32_t afterMisses() const { return afterMisses_.load(std::memory_order_relaxed); }
+  uint32_t wrongThread() const { return wrongThread_.load(std::memory_order_relaxed); }
+  static constexpr uint32_t kGuardLines = 16;  // (error lines of each guard; the counters count on)
   // Checksum differences found so far (the desync dialog's list); cleared by the caller as it shows them.
   std::vector<LockstepDesync>& desyncs() { return desyncs_; }
 
@@ -110,6 +130,11 @@ class Lockstep {
   std::vector<uint32_t> rejoinAt_;             // (ours) the beat a gone client comes back at (0: none)
   // peers' checksums of beats we have not run yet (they travel beside the orders, not after them as the original's)
   std::vector<std::pair<uint8_t, BeatChecksum>> early_;
+  // [net1] the guards
+  void OwnThread(const char* call);  // (counts and logs a call from another thread than the first Ready's)
+  uint32_t afterNext_ = 0;           // the beat the next AfterBeat is for (0: the next call sets it)
+  std::atomic<uint32_t> afterMisses_{0}, wrongThread_{0};
+  std::atomic<std::thread::id> owner_{};  // the first Ready's thread (none before it)
 };
 
 // The digest AfterBeat wants: 16 bytes of our own hash of the beat's state line (the line MOHO64_FINGERPRINT writes,

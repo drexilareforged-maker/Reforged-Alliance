@@ -46,6 +46,7 @@
 #include "maui/texture_info.h"
 #ifdef MOHO64UI_WORLD_PICTURE
 #include "render/remasters.h"
+#include "render/unit_wear.h"  // [supcom-fork] (draw4 U1: WearPool, the renderer's workers)
 #include "render/view.h"
 #include "render/world_picture.h"
 // (the renderer's log header, only for LogFlush: without its printf / fprintf macros, which would send this file's own
@@ -1405,8 +1406,9 @@ int main(int argc, char** argv) {
     if (session.LoadDue()) {
       if (backdrop) backdrop->Stop();  // (nothing else draws a world while one loads)
       // (A jump back held, GameSession::Rewind: the same replay again behind the picture held. The front end is the
-      // one from before the game, neither stepped nor drawn: no loading screen in it, and its preferences, older than
-      // the game's, are not written (the game's were, by rewind); the size is the game's (rewind's cfg); the
+      // one from before the game, neither stepped nor drawn: no loading screen in it, and its preferences are not
+      // written (the game's were, by rewind, and the front end read them again there: gameSavedPrefs); the size is the
+      // game's (rewind's cfg); the
       // PreGameData file stays the replay's own.)
       const bool held = session.Rewinding();
       if (!held) {
@@ -1538,6 +1540,18 @@ int main(int argc, char** argv) {
     gameCfg.beatRunning = [&session]() { return session.BeatRunning(); };
     gameCfg.beatCopy = [&session]() { return session.BeatCopyNow(); };  // [supcom-fork] (user/beat_copy.h)
     gameCfg.beatWants = [&session](ui::BeatWants&& wants) { session.SetBeatWants(std::move(wants)); };
+#ifdef MOHO64UI_WORLD_PICTURE
+    // [supcom-fork] (draw4 U1) The renderer's workers for the unit store's refresh of a beat's copy (user_state.h
+    // refreshPool; user_units.cpp RefreshUserUnits). In a game at play they work only while a picture is made, on the
+    // frame's thread (a map loading calls them from its own: WorkerPool::Run then lets the second caller work alone), and a beat's sync is given in the host's step, on that same thread,
+    // between two pictures: so they are idle then. Handed out only on this thread (the one the window's loop and the
+    // host's step run on: a sync given from any other thread gets none, and the store is walked as before); a network game
+    // with a beat's copy ([net1], GameSession::BeatsRunOn) gives its syncs in the host's step too. A picture recorded beside the host's step would need a pool of its own here.
+    gameCfg.refreshPool = [hostThread = std::this_thread::get_id()]() -> moho::WorkerPool* {
+      if (std::this_thread::get_id() != hostThread) return nullptr;
+      return &render::WearPool();
+    };
+#endif
     gameCfg.syncsOwed = [&session]() { return session.SyncsOwed(); };
     gameCfg.orderEchoLead = [&session]() { return session.OrderEchoLead(); };  // [net1]
     gameCfg.gameTime = [&session]() { return session.PictureTick() * 0.1; };
@@ -1709,10 +1723,25 @@ int main(int argc, char** argv) {
     heldUiSeconds = 0;
     session.EndRewind();
   };
+  // [prefsleave] (TODO 101, a player's report of 2026-12-24: options and key bindings changed in a game were lost when
+  // it was left with the game menu's "Exit Game", and kept with "Exit to Windows") The game's state goes: its
+  // preferences are written, and the front end, which is the shown state from here on, takes the file as the game
+  // left it. The front end stood still through the game and holds the preferences as they were when the game was
+  // launched (its write in startGameInterface), or as an earlier jump back left them;
+  // whatever writes the SHOWN state's preferences after this (the window's place when the program ends,
+  // run_window.cpp; the last write after the loops; a window closed while a replay starts over; a front end that
+  // could not be made anew) would put those old ones back over the game's. Where a front end is made anew a few
+  // lines on, it reads the same file once more: no harm. Only after a save that took (the file read back whole):
+  // after one that did not, the front end keeps what it has, as before the fix.
+  auto gameSavedPrefs = [&]() {
+    if (!game) return;
+    if (ui::SavePreferencesOf(game->L()) && front && !front->config().prefsFile.empty())
+      ui::ReloadPrefs(front->L(), front->config().prefsFile);
+  };
   auto rewind = [&]() {
     session.WaitForWorker();
     takeHeadSizes();  // (the heads' sizes now: the new state's)
-    if (game) ui::SavePreferencesOf(game->L());
+    gameSavedPrefs();
     shown = front.get();
     game.reset();
     sounds.StopAll();
@@ -1746,7 +1775,7 @@ int main(int argc, char** argv) {
     session.WaitForWorker();  // (the game's state goes and a new one may come: not while a beat runs)
     session.WaitForBeat();  // (beats granted ahead are in the replay already: they run before the game goes)
     takeHeadSizes();  // (the heads' sizes now)
-    if (game) ui::SavePreferencesOf(game->L());  // (what the game changed: the next front end reads the file)
+    gameSavedPrefs();  // (what the game changed: the front end has it now, and a front end made anew reads the file)
     shown = front.get();
     game.reset();
     sounds.StopAll();
@@ -1808,6 +1837,7 @@ int main(int argc, char** argv) {
     const bool leaveProgram = std::getenv("MOHO64UI_EXIT_AFTER_GAME") != nullptr ||
                               (launchedAtOnce && o.luaFile.empty() && gameLuaFile.empty() && std::getenv("MOHO64UI_MENU_AFTER_GAME") == nullptr);
     if (leaveProgram) {
+      // ([prefsleave] the front end holds the preferences as the game left them: gameSavedPrefs above)
       Logf(LogLevel::Info, "moho64ui: the game is left: the program ends (it was started into the game, there is no menu to go back to)");
       ui::RequestExit();
       return;
@@ -1992,6 +2022,19 @@ int main(int argc, char** argv) {
 #endif
       Logf(LogLevel::Info, "moho64ui: without a window, at the PC's clock (MOHO64UI_REAL_TIME)");
     }
+    // MOHO64UI_BEATS_ON_THREAD=1 (tests, honoured only with MOHO64UI_REAL_TIME): the game's beats on a thread of their
+    // own as in a window (a window's is its own way, MOHO64UI_BEATS_HERE above), the frames here going on meanwhile:
+    // so a run without a window takes the session's paths a player's game takes (beats one after another on their
+    // thread; a network game's too). Not without the clock: a frame is then 1/60 s of the game however short it was,
+    // and frames turning beside a running beat would count game time that never passed.
+    const char* const onThreadAsked = std::getenv("MOHO64UI_BEATS_ON_THREAD");
+    const bool beatsOnThread = realTime && onThreadAsked && std::string(onThreadAsked) != "0";
+    if (beatsOnThread) {
+      session.beatsOnThread = true;
+      Logf(LogLevel::Info, "moho64ui: without a window, the beats on a thread of their own (MOHO64UI_BEATS_ON_THREAD)");
+    } else if (onThreadAsked && std::string(onThreadAsked) != "0") {
+      Logf(LogLevel::Warning, "moho64ui: MOHO64UI_BEATS_ON_THREAD is honoured only with MOHO64UI_REAL_TIME: the beats run on this thread");
+    }
     // The frame watchdog (2026-11-12, the review of 2026-11-09, section 6: "a frame over 100 ms goes unnoticed in
     // tests"): each frame's own work is timed by the PC's clock, the interface's frame (its scripts, the program's
     // per-frame work, the world's picture where one is made) and what is done for the interface round a beat (the
@@ -2064,12 +2107,17 @@ int main(int argc, char** argv) {
       session.ServeDevice();  // (the frame's end: a picture drawn in it found the graphics device lost, GameSession::ServeDevice)
       if (realTime) std::this_thread::sleep_until(last + std::chrono::microseconds(16667));
     }
+    if (beatsOnThread) {  // (as the window's end above: a load dropped, then the beats begun or granted run and finished)
+      if (session.Loading()) session.End();
+      session.WaitForBeat();
+    }
     Logf(LogLevel::Info, "moho64ui: long frames (over 100 ms of the interface's work): %d, the longest %.0f ms", longFrames, longestFrameMs);
   }
   ui::EndFrames();  // (the freeze watch: what follows is the program's end, not a frame)
   if (o.frames) Logf(LogLevel::Info, "moho64ui: ran %d frames", done);
   // (the program closes: CScApp::Destroy writes the preferences; in a jump back held before the new interface is there,
-  // the game's were written when it went, and the front end shown holds older ones)
+  // the game's were written when it went and the front end shown read them again then (gameSavedPrefs): no write is
+  // needed here)
   if (!(session.Rewinding() && !game)) ui::SavePreferencesOf(shown->L());
   for (const auto& line : session.Status()) Logf(LogLevel::Info, "moho64ui: session: %s", line.c_str());
   if (dumpUi) shown->ui().Dump();

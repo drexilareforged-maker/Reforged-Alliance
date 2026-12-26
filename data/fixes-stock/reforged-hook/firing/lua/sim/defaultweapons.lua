@@ -298,6 +298,21 @@ do
         }
 
         if not beam then
+            -- (TODO 119) An idle, packed launcher has nothing to pack. A launch weapon keeps the target of its last launch;
+            -- IssueClearCommands (the launch rule's click without Shift, ReforgedLaunch) takes it away, and the original's
+            -- answer, a repack, swallowed the new launch order's fire event. Only while idle: a target lost while the
+            -- launcher unpacks (Stop) still packs it, without a launch. At the class's level, where the original has its
+            -- handler: a handler in IdleState makes the name ambiguous for weapon classes derived from this one.
+            spec.OnLostTarget = function(self)
+                local bp = self:GetBlueprint()
+                if Counted(bp) and bp.WeaponUnpacks == true and not self.ReforgedUnpacked
+                    and getmetatable(self) == self.IdleState then
+                    WeaponBase.OnLostTarget(self)
+                    return
+                end
+                Base.OnLostTarget(self)
+            end
+
             -- (the beam class keeps its own ready and packing states: they call this class's, the module's
             -- DefaultProjectileWeapon, by name)
             spec.RackSalvoFireReadyState = StateFrom(Base, 'RackSalvoFireReadyState', {
@@ -347,7 +362,8 @@ do
                     self.unit:SetBusy(true)
                     local bp = self:GetBlueprint()
                     self.ReforgedPacking = false
-                    self.ReforgedLaunchWaiting = false
+                    -- (TODO 119: ReforgedLaunchWaiting is not wiped here: a launch order's fire event can come before this
+                    -- thread's first turn. It is taken and cleared below, when the repack ends.)
                     WaitSeconds(bp.WeaponRepackTimeout)
                     self.ReforgedPacking = true
                     self:AimManipulatorSetEnabled(false)

@@ -1024,6 +1024,23 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     const bool building = blueprint.size() > 2 && (blueprint[2] == 'b' || blueprint[2] == 'B');
     return !building && !u.dead && model && model->ok && water.ocean.Riding() && haveMap_ && std::fabs(u.position[1] - map.water.elevation) < 0.5f;
   };
+  // [bobahead] (every unit drawnAt or the units' listing may ask the waves about: RideWaves' own first tests and size; a unit
+  // whose kind has no model made yet is left to them)
+  effects.drawnAhead = [this](const Frame& frame) {
+    if (!water.ocean.Riding() || !haveMap_ || !frame.blueprints) return;
+    bobAsks_.clear();
+    for (const FrameUnit& u : frame.units) {
+      if (u.dead || std::fabs(u.position[1] - map.water.elevation) >= 0.5f) continue;
+      if (u.blueprint >= unitModels_.size() || u.blueprint >= frame.blueprints->size()) continue;
+      const Model* model = unitModels_[u.blueprint].model;
+      if (!model || !model->ok) continue;
+      const std::string& blueprint = (*frame.blueprints)[u.blueprint];
+      if (blueprint.size() > 2 && (blueprint[2] == 'b' || blueprint[2] == 'B')) continue;
+      const Vec3 size = (model->boundsMax - model->boundsMin) * model->scale;
+      bobAsks_.push_back({u.position[0], u.position[2], std::max({size.x, size.z, 0.5f})});
+    }
+    water.ocean.BobsAhead(bobAsks_);
+  };
   effects.SetBuild(&build);
   effects.SetExhausts(&exhausts);  // (unitsfx)
   tracks.deep = &trackField;  // (deep tracks: the prints go there while they are on)

@@ -411,14 +411,16 @@ int ImportPreferences(lua_State* L, const std::string& source, std::string* why)
   return count;
 }
 
-void SavePreferencesOf(lua_State* L) {
+// [prefsleave] True when the file holds this state's preferences afterwards, every byte of them (read back); false when
+// there is no file or the write did not take.
+bool SavePreferencesOf(lua_State* L) {
   UserState* us = UserState::From(L);
   const std::string& file = us->config().prefsFile;
   if (file.empty()) {
     static bool said = false;
     if (!said) Logf(LogLevel::Debug, "moho64ui: SavePreferences: no preferences file, kept in memory");
     said = true;
-    return;
+    return false;
   }
   std::string out;
   PushPrefs(L);
@@ -433,7 +435,7 @@ void SavePreferencesOf(lua_State* L) {
   const auto back = hostfs::WriteFile(tmp, out) ? hostfs::ReadFile(tmp) : std::nullopt;
   if (!back || *back != out) {
     Logf(LogLevel::Warning, "moho64ui: preferences NOT saved: %s could not be written whole (the file before is kept)", tmp.c_str());
-    return;
+    return false;
   }
   // (the renames are hostfs's own since the engine's answer to ui request 57: one spelling of the path for the
   // write, the read back and the renames, on every system)
@@ -442,7 +444,7 @@ void SavePreferencesOf(lua_State* L) {
   const std::string bak = file + ".bak";
   const char* stuck = "the file before could not become the backup";
   if (!was || hostfs::RenameOver(file, bak)) {  // (takes the place of the backup before)
-    if (hostfs::RenameOver(tmp, file)) return;
+    if (hostfs::RenameOver(tmp, file)) return true;
     stuck = "the new file could not take the name";
     if (was) hostfs::RenameOver(bak, file);  // (the file before back under its name)
   }
@@ -451,7 +453,12 @@ void SavePreferencesOf(lua_State* L) {
   static bool said = false;
   if (!said) Logf(LogLevel::Warning, "moho64ui: preferences: %s (%s); written in place", stuck, tmp.c_str());
   said = true;
-  if (!hostfs::WriteFile(file, out)) Logf(LogLevel::Warning, "moho64ui: cannot write preferences to %s", file.c_str());
+  if (!hostfs::WriteFile(file, out)) {
+    Logf(LogLevel::Warning, "moho64ui: cannot write preferences to %s", file.c_str());
+    return false;
+  }
+  const auto now = hostfs::ReadFile(file);  // ([prefsleave] written in place: whole only if it reads back the same)
+  return now && *now == out;
 }
 
 namespace {
@@ -575,15 +582,10 @@ std::string PreGameDataText(lua_State* L, const std::string& mapDir) {
 
 // The file is a chunk of top-level assignments: run it with a new table as its environment, and
 // that table is the preferences. The chunk can reach nothing else (no globals).
-void LoadPrefs(lua_State* L, const std::string& file) {
-  auto src = hostfs::ReadFile(file);
-  if (!src) {
-    Logf(LogLevel::Info, "moho64ui: no preferences file yet (%s)", file.c_str());
-    return;
-  }
+static void TakePrefsText(lua_State* L, const std::string& src, const std::string& file) {
   int top = lua_gettop(L);
   std::string why;
-  if (!RunPrefsChunk(L, *src, "@" + file, &why)) {
+  if (!RunPrefsChunk(L, src, "@" + file, &why)) {
     Logf(LogLevel::Warning, "moho64ui: preferences not read: %s", why.c_str());
     return;
   }
@@ -591,6 +593,32 @@ void LoadPrefs(lua_State* L, const std::string& file) {
   lua_insert(L, -2);
   lua_rawset(L, LUA_REGISTRYINDEX);
   lua_settop(L, top);
+}
+void LoadPrefs(lua_State* L, const std::string& file) {
+  auto src = hostfs::ReadFile(file);
+  if (!src) {
+    Logf(LogLevel::Info, "moho64ui: no preferences file yet (%s)", file.c_str());
+    return;
+  }
+  TakePrefsText(L, *src, file);
+}
+
+// [prefsleave] The file read again into a state that has its preferences already: the front end's, when the game
+// that ran beside it has just written the file whole (main.cpp gameSavedPrefs calls this only after a save that
+// took). A file that cannot be read is not taken, nor a text that is empty (an empty text runs as a chunk: the
+// state would lose everything it holds), nor one that does not run. The state then keeps what it has. The text
+// tested is the text taken: the file is read once.
+void ReloadPrefs(lua_State* L, const std::string& file) {
+  const auto src = hostfs::ReadFile(file);
+  if (!src) {
+    Logf(LogLevel::Warning, "moho64ui: preferences not read again: %s cannot be read", file.c_str());
+    return;
+  }
+  if (src->find_first_not_of(" \t\r\n") == std::string::npos) {
+    Logf(LogLevel::Info, "moho64ui: preferences not read again: %s is empty", file.c_str());
+    return;
+  }
+  TakePrefsText(L, *src, file);
 }
 
 // moho64ui_OriginalKeyBindings() (ours; the third test, 2026-11-05: "import my FAF hotkeys"): the key bindings of

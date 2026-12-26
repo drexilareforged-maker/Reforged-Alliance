@@ -19,6 +19,7 @@
 #include <mutex>
 #include <set>
 #include <thread>
+#include <utility>
 #if defined(__APPLE__)
 #include <pthread.h>
 #endif
@@ -48,6 +49,7 @@
 #include "sim/terrain.h"
 
 #ifdef MOHO64UI_WORLD_PICTURE
+#include "render/beat_digest.h"  // [par2 S0] (MOHO64UI_SCREEN_DIGEST)
 #include "render/cpu_times.h"  // [supcom-fork] (MOHO64UI_RENDER_PARTS)
 #include "render/json.h"
 #include "render/remasters.h"
@@ -1954,6 +1956,7 @@ struct GameSession::SpTest {  // replayseek2: MOHO64UI_SPTEST=<tick>[,<tick>...]
 GameSession::~GameSession() {
   StopLoadAhead();
   if (worker_) worker_->Wait();
+  NetGuardsNote();  // [net1] (a program that ends in its game: End was not called)
   StopMomentScan();
 }
 
@@ -1968,9 +1971,27 @@ WorldSource* GameSession::world() const { return picture_.get(); }
 // granted. So every beat's orders are known before it begins, SyncsOwed counts it, and nothing runs that is not due. The
 // news of the finished beats is given in the frame's step, in order (FinishBeats).
 // BeatRunning() stays true from the first to the last of a run, so whoever tests it, or waits (WaitForWorker, which lets no
-// further beat begin), finds the simulation idle, as before. Not in a network game (the lockstep takes each beat's orders at
-// its start), nor while a jump, a save point, a pause or a load wants the simulation between beats (MayGrantBeats).
+// further beat begin), finds the simulation idle, as before. Not while a jump, a save point, a pause or a load wants the
+// simulation between beats (MayGrantBeats).
 // MOHO64UI_NO_BEAT_RUN=1: each beat begun by a frame, as before.
+// [net1] (step 9, 2026-12-24) A network game too (netRun_; until ui-91 it began one beat a frame): a beat is granted when
+// the lockstep has released its orders (GrantBeats asks it, on the interface's thread, as RunDueBeats does), with the
+// lockstep's number of that beat. The number goes with the beat to its thread and comes back with what the beat hands
+// over (NetBeat: its pulse, a 50th beat's digest and state line), so that the lockstep hears of each beat by its own
+// number while later ones are granted already (NetAfterBeat). The beats' thread calls neither the lockstep nor the
+// network. Not in a rejoining or a resumed session, and not the paused beats: those run as before.
+struct GameSession::NetPulse {  // (a beat's pulse, for a desync's parts: NetSendParts)
+  uint32_t beat = 0;
+  uint64_t draws = 0;
+  uint32_t units = 0, projectiles = 0;
+};
+// What a network game's beat hands from the thread that ran it to the interface's, by copy (NetDigestOf, NetAfterBeat).
+struct GameSession::NetBeat {
+  uint32_t beat = 0;   // the lockstep's number of it (0: none, not a lockstep's beat)
+  NetPulse pulse;
+  std::string digest;  // its state's digest, every 50th beat
+  std::string line;    // and then its state line without the lua part (the line the digest is made of)
+};
 struct GameSession::FinishedBeat {
   bool over = false;  // (no beat: the replay's stream had ended)
   bool paused = false;
@@ -1990,11 +2011,16 @@ struct GameSession::FinishedBeat {
   uint64_t heightsChanges = 0;
   bool copied = false;
   BeatCopy copy;
+  NetBeat net;  // [net1] (a network game's: beat 0 otherwise)
 };
 struct GameSession::BeatRun {
   using Clock = std::chrono::steady_clock;
-  mutable std::mutex mutex;  // (over the next six)
-  std::deque<std::string> next;  // the beats granted and not begun: each one's orders
+  struct Grant {
+    std::string orders;
+    uint32_t netBeat = 0;  // [net1] a network game's: the lockstep's number of the beat (0 otherwise)
+  };
+  mutable std::mutex mutex;  // (over the next six; [net1] and over Net's detailPath and corruptPart while a run is there)
+  std::deque<Grant> next;  // the beats granted and not begun: each one's orders
   std::deque<std::unique_ptr<FinishedBeat>> done;
   std::vector<std::unique_ptr<FinishedBeat>> spare;  // (kept for their room)
   BeatWants wants;
@@ -2006,6 +2032,7 @@ struct GameSession::BeatRun {
   double expected = 0;   // a beat's seconds on the thread, lately
   // the beats' thread's (set here while it is idle)
   Clock::time_point ordersAt{};
+  uint32_t firstNetBeat = 0;  // [net1] the lockstep's number of the beat a run begins with (StartBeatOnThread)
   bool copies = false;
   uint64_t heightsChanges = ~0ull;
   BeatWants wanted;
@@ -2120,28 +2147,32 @@ struct GameSession::Net {
   bool waiting = false;
   std::chrono::steady_clock::time_point waitingSince{};
   bool waitTold = false;
-  uint32_t beat = 0;      // the beat whose orders were taken last
-  bool afterDue = false;  // (that beat has run, or runs on its thread: AfterBeat is due)
-  std::string digest;     // its state's digest, every 50th beat (made on the thread that ran it, read after it)
+  // [net1] The one beat in flight of the paths that run a beat at a time (in the frame, or the one a frame begins on
+  // the beats' thread): its number from its orders taken (beat 0: none, no AfterBeat is due), the rest made on the
+  // thread that ran it (NetDigest) and read here after it (NetAfterBeat). A run's beats carry their own (FinishedBeat).
+  NetBeat pending;
+  uint32_t afterBeat = 0;  // the beat the lockstep heard of last (NetAfterBeat)
+  size_t grantedNow = 0;   // the beats granted and not begun as the grant under way looked (GrantNetBeats)
+  // (the order guard, NetBeatInOrder: the beat run last, by whichever thread, and the beats found out of order)
+  std::atomic<uint32_t> ranBeat{0}, orderErrors{0};
   // (ours, after a desync: NetSendParts / NetCompareParts) this copy's state line of the last checksum beats (the
   // engine's Fingerprint::StateLine without its lua part: the line LockstepDigest hashes), and of each of the last
   // beats its pulse (the random draws so far, the units, the projectiles: a few numbers read, for the first beat a
-  // desync shows in). Both made in NetDigest on the thread that ran the beat and read here after it, as `digest`.
+  // desync shows in). Both made in NetDigestOf on the thread that ran the beat, and put here by the interface's thread
+  // when the beat is handed over (NetAfterBeat): only that thread reads or writes these two.
   std::vector<std::pair<uint32_t, std::string>> lines;
-  struct Pulse {
-    uint32_t beat = 0;
-    uint64_t draws = 0;
-    uint32_t units = 0, projectiles = 0;
-  };
+  using Pulse = NetPulse;
   std::array<Pulse, 128> pulses{};
   std::map<uint8_t, uint32_t> firstDesync;           // per client, the checksum beat it was first out of step at
   std::set<std::pair<uint8_t, uint32_t>> partsSent;  // (client, beat)
   bool desyncFileStarted = false;
+  // (written by the interface's thread, taken by the thread that runs beat detailAt: under BeatRun::mutex while a run
+  // is there, NetAskDetail; without one no beat runs while it is asked)
   std::string detailPath;  // where the full listing of beat detailAt goes (asked for at the game's first desync)
   uint32_t detailAt = 0;
   bool detailAsked = false;
   // the test switches that change this copy's state or its line (NetTestSwitch; set before the game's beats come)
-  std::string corruptPart;
+  std::string corruptPart;  // (as detailPath: under BeatRun::mutex while a run is there)
   std::atomic<uint32_t> moveAt{0}, drawAt{0};
   std::atomic<int> moveArmy{0};
   // MOHO64UI_NET_BEAT_LOG=1 (tests): a line per beat, when it began, how long it waited for its orders and how much
@@ -2160,6 +2191,12 @@ struct GameSession::Net {
     double lostSeconds = 0;    // real time this PC's own clock missed (frames longer than its limit)
     std::map<uint8_t, uint32_t> missing;  // client -> beats waited for until its orders came
     std::set<uint8_t> missingNow;         // (the clients whose orders this wait's beat lacked)
+    // [net1] beats back to back (GrantBeats): the beats granted ahead, by how many were then granted and not begun
+    // (1, 2, 3 or more); the frames whose grant the lockstep refused while the thread worked; the waits that held a
+    // run (WaitForWorker); the longest time a grant held BeatRun::mutex (the lockstep is asked outside it); the most a
+    // link sent, bytes a second
+    uint32_t ahead[3] = {0, 0, 0}, refused = 0, holds = 0;
+    double lockMs = 0, sentMost = 0;
   } counts;
 };
 
@@ -2366,6 +2403,7 @@ bool GameSession::LaunchNetworkResume(lua_State* L, int config, net::LobbyCore* 
   resume_ = std::make_unique<CommandStream>(resumeData_, offset);
   gameHost_ = !lobby || lobby->IsHost();  // [supcom-fork] (gameHost)
   net_ = std::move(net);
+  NetRunSwitches("a resumed save");  // [net1]
   last_ = std::make_unique<SessionDescription>(session);
   lastUids_ = uids;
   lastWasReplay_ = false;
@@ -2568,6 +2606,7 @@ bool GameSession::LaunchRejoin(lua_State* L, int config, std::string* why) {
   }
   gameHost_ = false;  // [supcom-fork] (gameHost: a player rejoining never hosts)
   net_ = std::move(net);
+  NetRunSwitches("a rejoin");  // [net1]
   rejoin_ = std::move(r);
   last_ = std::make_unique<SessionDescription>(session);
   lastUids_ = uids;
@@ -2875,6 +2914,7 @@ bool GameSession::LaunchWith(lua_State* L, int config, net::LobbyCore* lobby, st
   PrepareSession(session, uids);
   gameHost_ = !lobby || lobby->IsHost();  // [supcom-fork] (gameHost)
   net_ = std::move(net);
+  NetRunSwitches(nullptr);  // [net1]
   last_ = std::make_unique<SessionDescription>(session);
   lastUids_ = uids;
   lastWasReplay_ = false;
@@ -3500,6 +3540,7 @@ void GameSession::End() {
   }
   onSync = nullptr;
   takeOrders = nullptr;
+  NetGuardsNote();  // [net1]
   net_.reset();  // (its connections close: the other players hear us gone)
   picture_.reset();
 #ifdef MOHO64UI_WORLD_PICTURE
@@ -5994,6 +6035,7 @@ void GameSession::WaitForWorker() {
   }
   if (run_ && BeatRunning()) {  // [supcom-fork] (after the beat now running none begins until the frame's step: RunBeats)
     std::lock_guard<std::mutex> lock(run_->mutex);
+    if (net_ && run_->open && !run_->hold) ++net_->counts.holds;  // [net1] (the pace line)
     run_->hold = true;
   }
   if (worker_) worker_->Wait();
@@ -6147,6 +6189,7 @@ bool GameSession::RunDueBeats(bool catchingUp) {
     // player's go out to the others for a later beat), and a beat whose orders are not all in waits: the frame goes
     // on without it (the picture keeps drawing, the interface runs).
     std::string orders;
+    uint32_t netBeat = 0;  // [net1] (the lockstep's number of this beat, when the lockstep gave its orders)
     if (net_ && rejoin_ && !RejoinActive()) {  // [supcom-fork] rejoining: the game's replay so far, then the lockstep
       if (takeOrders) (void)takeOrders();
       if (!RejoinBeatOrders(&orders)) {
@@ -6169,7 +6212,7 @@ bool GameSession::RunDueBeats(bool catchingUp) {
         net_->lockstep->Queue(Lockstep::RejoinMark(back));
         Logf(LogLevel::Info, "moho64ui: client %d asks to come back into the game: marked in our orders", back);
       }
-      if (!NetBeatOrders(&orders)) {
+      if (!NetBeatOrders(&orders, &netBeat, true)) {
         due_ += 0.1;
         Times().netWaitSeconds += lastFrameSeconds_;
         // [netpace] (fix-online3, 2026-12-23, TODO 59: "sometimes a match is very choppy for everyone until it is started
@@ -6184,6 +6227,8 @@ bool GameSession::RunDueBeats(bool catchingUp) {
         if (!window) std::this_thread::sleep_for(std::chrono::milliseconds(1));  // (a run without a window: no spinning)
         break;
       }
+      net_->pending = NetBeat{};  // [net1] (the one beat in flight: its AfterBeat is due, NetAfterBeat)
+      net_->pending.beat = netBeat;
     } else if (resume_) {  // [supcom-fork] a continued save: the beat's orders are the save's; the player's dropped
       if (takeOrders) (void)takeOrders();
       ResumeBeatOrders(&orders);
@@ -6237,9 +6282,13 @@ bool GameSession::RunDueBeats(bool catchingUp) {
   return false;
 }
 
-// A network game's next beat's orders: true with every client's, merged (and the beat's AfterBeat then due); false:
-// wait (a client's are not in). A wait of more than two seconds is logged once, with the clients missing.
-bool GameSession::NetBeatOrders(std::string* merged) {
+// A network game's next beat's orders: true with every client's, merged, and the lockstep's number of that beat (its
+// AfterBeat is then due, with that number); false: wait (a client's are not in). A wait of more than two seconds is
+// logged once, with the clients missing.
+// [net1] `idle`: the beats' thread has nothing to run (RunDueBeats). Only then is a refusal a wait for the others, with
+// its bookkeeping here and the caller's (netWaitSeconds, due_'s cap). Asked ahead while the thread still works
+// (GrantBeats), a refusal costs no time yet: it is counted as refused, and the frame's next step asks again.
+bool GameSession::NetBeatOrders(std::string* merged, uint32_t* beatOut, bool idle) {
   Net& n = *net_;
   const uint32_t beat = n.lockstep->nextBeat();
   static const bool beatLog = std::getenv("MOHO64UI_NET_BEAT_LOG") != nullptr;
@@ -6248,6 +6297,10 @@ bool GameSession::NetBeatOrders(std::string* merged) {
   if (!n.lockstep->Ready(merged)) {
     const auto now = std::chrono::steady_clock::now();
     if (beatLog && !n.inSeen && n.exchange->OrdersIn(beat)) n.inSeen = true, n.inAt = now;
+    if (!idle) {
+      ++n.counts.refused;
+      return false;
+    }
     if (!n.waiting) n.waiting = true, n.waitingSince = now, n.waitTold = false;
     for (const NetClient& c : n.clients)  // [netpace]
       if (!c.local && n.exchange->ReceivedBeats(c.client) < beat) n.counts.missingNow.insert(c.client);
@@ -6273,11 +6326,11 @@ bool GameSession::NetBeatOrders(std::string* merged) {
     n.lastBegun = now;
   }
   if (n.waiting && n.waitTold) Logf(LogLevel::Info, "moho64ui: the network game goes on with beat %u", beat);
+  // [net1] (granted ahead: this one and those granted before it that had not begun when GrantNetBeats looked)
+  if (!idle) ++n.counts.ahead[std::min<size_t>(n.grantedNow, 2)];
   NetPaceNote(beat);
   n.waiting = false;
-  n.beat = beat;
-  n.digest.clear();
-  n.afterDue = true;
+  *beatOut = beat;
   return true;
 }
 
@@ -6294,6 +6347,8 @@ void GameSession::NetPaceNote(uint32_t beat) {
     for (uint8_t client : c.missingNow) ++c.missing[client];
     c.missingNow.clear();
   }
+  for (const NetClient& k : n.clients)  // [net1] (a link's rate is of its last whole second: looked at every beat)
+    if (!k.local) c.sentMost = std::max(c.sentMost, n.exchange->Link(k.client).traffic.rateOut);
   if (beat != 100 && beat % 600 != 0) return;
   std::string missing, pings;
   for (const auto& [client, beats] : c.missing) missing += (missing.empty() ? "" : ", ") + std::to_string(client) + " x" + std::to_string(beats);
@@ -6301,22 +6356,57 @@ void GameSession::NetPaceNote(uint32_t beat) {
     if (!k.local && k.connected) pings += " " + std::to_string(k.client) + ":" + std::to_string(static_cast<int>(k.ping));
   Logf(LogLevel::Info,
        "moho64ui: net pace: beats %u-%u in %.1f s; %u waited for the others, %.1f s in all, the longest %.0f ms (late orders, client x beats: %s); "
-       "%.1f s of it not caught up; this PC's clock lost %.1f s; ping%s ms; speed %d",
+       "%.1f s of it not caught up; this PC's clock lost %.1f s; ping%s ms; speed %d; "
+       // [net1] (beats back to back: every network test reads these)
+       "granted ahead %u of %u beats (%u/%u/%u with 1/2/3 or more waiting), %u grants refused, %u holds, guard errors %u "
+       "(beats out of order %u, AfterBeat %u, thread %u), the longest grant lock %.2f ms, the most sent on a link %.0f bytes/s",
        c.from, beat, std::chrono::duration<double>(now - c.since).count(), c.waited, c.waitMs / 1000.0, c.longestMs,
-       missing.empty() ? "none" : missing.c_str(), c.droppedSeconds, c.lostSeconds, pings.empty() ? " -" : pings.c_str(), pace.rate);
+       missing.empty() ? "none" : missing.c_str(), c.droppedSeconds, c.lostSeconds, pings.empty() ? " -" : pings.c_str(), pace.rate,
+       c.ahead[0] + c.ahead[1] + c.ahead[2], beat + 1 - c.from, c.ahead[0], c.ahead[1], c.ahead[2], c.refused, c.holds,
+       n.orderErrors.load() + n.lockstep->afterMisses() + n.lockstep->wrongThread(), n.orderErrors.load(), n.lockstep->afterMisses(),
+       n.lockstep->wrongThread(), c.lockMs, c.sentMost);
   const auto clockAt = c.clockAt;
   c = Net::Pace{};
   c.from = beat + 1, c.since = now, c.clockAt = clockAt;
+}
+
+// [net1] (the merge) The guards' counts once more as a network game ends: the pace line comes at beat 100 and then
+// every 600 only, so a test's last beats had no count of their own (each error writes its own line besides).
+void GameSession::NetGuardsNote() {
+  if (!net_ || !net_->lockstep) return;
+  const Net& n = *net_;
+  Logf(LogLevel::Info, "moho64ui: network game ends after beat %u: guard errors %u (beats out of order %u, AfterBeat %u, thread %u)",
+       n.lockstep->nextBeat() - 1, n.orderErrors.load() + n.lockstep->afterMisses() + n.lockstep->wrongThread(), n.orderErrors.load(),
+       n.lockstep->afterMisses(), n.lockstep->wrongThread());
+}
+
+// [net1] The order guard. A network game's beats run in the lockstep's order, whichever thread runs them and on
+// whichever path: each one's number is the last one's + 1 (the first sets it). Anything else is an error line (the
+// first 16) and a count for the pace line: the copies would no longer play the same game.
+void GameSession::NetBeatInOrder(uint32_t beat) {
+  Net& n = *net_;
+  const uint32_t last = n.ranBeat.exchange(beat);
+  if (!last || beat == last + 1) return;
+  if (n.orderErrors++ < 16)
+    Logf(LogLevel::Error, "moho64ui: the network game's beat %u runs after beat %u: out of the lockstep's order", beat, last);
+}
+
+// (the one beat in flight of the paths that run a beat at a time: on the thread that ran it)
+void GameSession::NetDigest() {
+  if (!net_ || !net_->pending.beat) return;
+  NetBeatInOrder(net_->pending.beat);
+  NetDigestOf(net_->pending.beat, &net_->pending);
 }
 
 // After a network game's beat, on the thread that ran it (the engine's: on the beats' thread right after the beat):
 // its digest for the checksum, every 50th beat only (not free). Beside it, ours for a desync (NetSendParts): the
 // beat's pulse (a few numbers read, every beat) and, every 50th beat, the state line the digest is made of (handed out
 // by LockstepDigest: ui request 51).
-void GameSession::NetDigest() {
-  if (!net_ || !net_->afterDue) return;
+// [net1] `beat`: the lockstep's number of the beat just run. All of it goes into *out, which the interface's thread
+// takes when the beat is handed over (NetAfterBeat); nothing of the session's is written here, as the next beats'
+// orders may be asked for, and earlier beats handed over, on that thread meanwhile.
+void GameSession::NetDigestOf(uint32_t beat, NetBeat* out) {
   Net& n = *net_;
-  const uint32_t beat = n.beat;
   // the test switches that change this copy's state, right after the beat's tick: a true desync from this beat on
   if (beat == n.drawAt) {
     sim_->NextUInt32();
@@ -6332,41 +6422,46 @@ void GameSession::NetDigest() {
            pick->id, n.moveArmy.load());
     }
   }
-  Net::Pulse& p = n.pulses[beat % n.pulses.size()];
+  NetPulse& p = out->pulse;
   p.beat = beat;
   p.draws = sim_->rngDraws_;
   p.units = static_cast<uint32_t>(sim_->units().size());
   p.projectiles = static_cast<uint32_t>(sim_->projectiles.size());
+  out->digest.clear(), out->line.clear();
   if (beat % kLockstepChecksumPeriod != 0) return;
   std::string line;
-  n.digest = LockstepDigest(*sim_, beat, &line);
-  if (!n.detailPath.empty() && beat == n.detailAt) {  // (asked for at the game's first desync: NetAskDetail)
-    Fingerprint::WriteDetail(*sim_, beat, n.detailPath + ".detail." + std::to_string(beat),
+  out->digest = LockstepDigest(*sim_, beat, &line);
+  // (what the interface's thread left for this beat: taken under the run's lock, as it may write there while a run's
+  // beats go on; without a run it writes only between the beats)
+  std::string detailPath, corruptPart;
+  {
+    std::unique_lock<std::mutex> lock;
+    if (run_) lock = std::unique_lock<std::mutex>(run_->mutex);
+    if (beat == n.detailAt) detailPath.swap(n.detailPath);
+    if (beat == n.corruptAt) corruptPart = n.corruptPart;
+  }
+  if (!detailPath.empty()) {  // (asked for at the game's first desync: NetAskDetail)
+    Fingerprint::WriteDetail(*sim_, beat, detailPath + ".detail." + std::to_string(beat),
                              "the next checksum beat after the game's first desync");
-    if (FILE* f = std::fopen(n.detailPath.c_str(), "w")) {
+    if (FILE* f = std::fopen(detailPath.c_str(), "w")) {
       std::fprintf(f, "%s\n", line.c_str());
       std::fclose(f);
     }
-    n.detailPath.clear();
   }
   if (const size_t lua = line.rfind(" lua="); lua != std::string::npos) line.resize(lua);  // (as LockstepDigest hashes it)
-  if (beat == n.corruptAt && !n.digest.empty()) {  // (the test switch: a desync on purpose)
-    n.digest[0] = static_cast<char>(n.digest[0] ^ 0x5a);
+  if (beat == n.corruptAt && !out->digest.empty()) {  // (the test switch: a desync on purpose)
+    out->digest[0] = static_cast<char>(out->digest[0] ^ 0x5a);
     // (and, when named, that part of our line, as if the state's part differed: the state itself is left as it is)
-    const size_t at = n.corruptPart.empty() ? std::string::npos : line.find(" " + n.corruptPart + "=");
+    const size_t at = corruptPart.empty() ? std::string::npos : line.find(" " + corruptPart + "=");
     if (at != std::string::npos) {
       const size_t end = line.find(' ', at + 1);
       char& c = line[(end == std::string::npos ? line.size() : end) - 1];
       c = c == '0' ? '1' : '0';
     }
     Logf(LogLevel::Info, "moho64ui: beat %u: our checksum is changed on purpose (moho64ui_NetTestForTests)%s%s", beat,
-         at != std::string::npos ? ", and our line's part " : "", at != std::string::npos ? n.corruptPart.c_str() : "");
+         at != std::string::npos ? ", and our line's part " : "", at != std::string::npos ? corruptPart.c_str() : "");
   }
-  n.lines.emplace_back(beat, std::move(line));
-  // (kept 300 beats: a peer's parts come a round trip after it found the desync, itself up to its input delay and its
-  // network behind)
-  n.lines.erase(std::remove_if(n.lines.begin(), n.lines.end(), [&](const auto& l) { return l.first + 300 < beat; }),
-                n.lines.end());
+  out->line = std::move(line);
 }
 
 // Then, here: the lockstep hears of it (sends our checksum, compares the others'); a difference goes to the desync
@@ -6375,10 +6470,28 @@ void GameSession::NetDigest() {
 // each difference, the name of the client whose checksum differs (0x895364: its entry in the session's client list;
 // GPGNET_ReportDesync 0x7b9ac0 beside it is not ours). Then ours: our parts of that beat to that client, and the
 // parts other clients sent compared with ours.
-void GameSession::NetAfterBeat() {
-  if (!net_ || !net_->afterDue) return;
-  net_->afterDue = false;
-  net_->lockstep->AfterBeat(net_->digest);
+// [net1] On the interface's thread, once for each beat the lockstep released, in the beats' order, with what the beat's
+// thread made of it (`ran`, by copy: NetDigestOf): later beats may be granted, and one may be running, meanwhile.
+void GameSession::NetAfterBeat() {  // (the one beat in flight of the paths that run a beat at a time)
+  if (!net_ || !net_->pending.beat) return;
+  NetBeat ran = std::move(net_->pending);
+  net_->pending = NetBeat{};
+  NetAfterBeat(std::move(ran));
+}
+
+void GameSession::NetAfterBeat(NetBeat&& ran) {
+  Net& n = *net_;
+  const uint32_t beat = ran.beat;
+  n.afterBeat = beat;
+  n.pulses[beat % n.pulses.size()] = ran.pulse;
+  if (!ran.line.empty()) {  // (a checksum beat's)
+    n.lines.emplace_back(beat, std::move(ran.line));
+    // (kept 300 beats: a peer's parts come a round trip after it found the desync, itself up to its input delay and its
+    // network behind)
+    n.lines.erase(std::remove_if(n.lines.begin(), n.lines.end(), [&](const auto& l) { return l.first + 300 < beat; }),
+                  n.lines.end());
+  }
+  net_->lockstep->AfterBeat(beat, ran.digest);
   std::vector<LockstepDesync>& desyncs = net_->lockstep->desyncs();
   std::vector<std::string> names;
   for (const LockstepDesync& d : desyncs) {
@@ -6389,7 +6502,7 @@ void GameSession::NetAfterBeat() {
     names.push_back(name);
     NetSendParts(d.client, d.beat);
   }
-  if (!names.empty()) net_->events.desyncs.emplace_back(net_->beat, std::move(names));
+  if (!names.empty()) net_->events.desyncs.emplace_back(beat, std::move(names));
   desyncs.clear();
   for (const auto& [client, bytes] : net_->exchange->TakeDesyncParts()) NetCompareParts(client, bytes);
 }
@@ -6472,7 +6585,7 @@ void GameSession::MaxSimRate() {
   static const bool beatLog = std::getenv("MOHO64UI_BEAT_LOG") != nullptr;
   if (net_ ? netBeatLog : (beatLog || netBeatLog))
     Logf(LogLevel::Info, "moho64ui: beat %u: our maxSP %s: %d (the median beat %.2f ms of the last %zu)",
-         net_ ? net_->beat : sim_->tick(), net_ ? "sent" : "now", value, static_cast<double>(median), count);
+         net_ ? net_->afterBeat : sim_->tick(), net_ ? "sent" : "now", value, static_cast<double>(median), count);
 }
 
 namespace {
@@ -6551,8 +6664,11 @@ std::string GameSession::NetDesyncBase() const {
 // At the game's first desync: this copy's full listing of a beat both sides can still write, the next checksum beat
 // (the beat found out of step has run here already, and its state is gone; both copies find a desync within a few
 // beats of its checksum beat, so both list the same beat). The listing is the engine's (Fingerprint::WriteDetail: one
-// line per army, unit, projectile, prop and entity), written on the beats' thread at that beat (NetDigest):
+// line per army, unit, projectile, prop and entity), written on the beats' thread at that beat (NetDigestOf):
 // <base>.desync.fp (that beat's line) and <base>.desync.fp.detail.<beat>.
+// [net1] The next checksum beat after the newest beat granted (the lockstep's last released): with beats granted ahead
+// the newest one whose orders are taken is not the one last handed over, and a granted beat may be running now, or
+// through. The beats' thread takes the request under the run's lock (NetDigestOf).
 void GameSession::NetAskDetail() {
   Net& n = *net_;
   if (n.detailAsked) return;
@@ -6562,10 +6678,16 @@ void GameSession::NetAskDetail() {
     Logf(LogLevel::Info, "moho64ui: no record or replay of this game: the desync's listing is not written");
     return;
   }
-  n.detailAt = (n.beat / kLockstepChecksumPeriod + 1) * kLockstepChecksumPeriod;
-  n.detailPath = base + ".desync.fp";
-  Logf(LogLevel::Info, "moho64ui: the state of beat %u (the next checksum beat) will be listed in %s.detail.%u",
-       n.detailAt, n.detailPath.c_str(), n.detailAt);
+  const uint32_t newest = n.lockstep->nextBeat() - 1;
+  const uint32_t at = (newest / kLockstepChecksumPeriod + 1) * kLockstepChecksumPeriod;
+  const std::string path = base + ".desync.fp";
+  {
+    std::unique_lock<std::mutex> lock;
+    if (run_) lock = std::unique_lock<std::mutex>(run_->mutex);
+    n.detailAt = at;
+    n.detailPath = path;
+  }
+  Logf(LogLevel::Info, "moho64ui: the state of beat %u (the next checksum beat) will be listed in %s.detail.%u", at, path.c_str(), at);
 }
 
 // A desync with `client` at checksum beat `beat` (the lockstep found its checksum differs from ours): our parts of that
@@ -6629,6 +6751,7 @@ void GameSession::NetCompareParts(uint8_t client, const std::string& bytes) {
     if (c.client == client) name = c.name;
   n.firstDesync.emplace(client, beat);
   NetAskDetail();
+  WaitForWorker();  // [net1] (the armies' names below are the simulation's: not beside a run's beat; a desync is seldom)
   const bool first = n.firstDesync[client] == beat;
   // which parts differ (a part only one side has differs too)
   const StateParts a = SplitStateLine(mine->second), b = SplitStateLine(theirLine);
@@ -6817,7 +6940,11 @@ void GameSession::NetTestSwitch(const std::string& what, uint32_t beat, const st
     Logf(LogLevel::Info, "moho64ui: this program's network game is frozen (moho64ui_NetTestForTests)");
     net_->exchange->FreezeForTests();
   } else if (what == "corrupt") {
-    net_->corruptPart = arg;  // (before the beat: NetDigest reads it on the beats' thread once corruptAt is that beat)
+    {  // (before the beat: NetDigestOf reads it on the beats' thread once corruptAt is that beat; [net1] under the run's lock)
+      std::unique_lock<std::mutex> lock;
+      if (run_) lock = std::unique_lock<std::mutex>(run_->mutex);
+      net_->corruptPart = arg;
+    }
     net_->corruptAt = beat;
   } else if (what == "move") {
     net_->moveArmy = std::atoi(arg.c_str());
@@ -6987,6 +7114,8 @@ void GameSession::StartBeatOnThread() {
     ++run_->owed;
     run_->newest = beatFrom_ + 1;
     run_->ordersAt = measure_.ordersTakenAt;
+    // [net1] (a network game's: the beat's number goes with the run, and comes back with the beat's news: FinishRunBeat)
+    run_->firstNetBeat = net_ ? std::exchange(net_->pending.beat, 0u) : 0u;
     StartRun(true);
     return;
   }
@@ -7022,11 +7151,36 @@ void GameSession::StartBeatOnThread() {
 
 bool GameSession::BeatsRunOn() const {
   static const bool off = std::getenv("MOHO64UI_NO_BEAT_RUN") != nullptr;
-  return !off && !net_;
+  return !off && (!net_ || netRun_);  // ([net1] a network game's by its own switch, fixed at its launch)
+}
+
+// [net1] A network game's switches (game_session.h), read once as it is launched, and one line of the log saying what
+// was read. `launchedAs`: nullptr for a new game; a rejoin and a resumed save keep the old path for their whole session
+// (their first beats are a replay's, and the lockstep starts in the middle).
+void GameSession::NetRunSwitches(const char* launchedAs) {
+  netRun_ = false, netGrantMax_ = 4;
+  if (!net_) return;
+  const char* run = std::getenv("MOHO64UI_NET_BEAT_RUN");
+  const char* most = std::getenv("MOHO64UI_NET_GRANT_MAX");
+  const bool noRun = std::getenv("MOHO64UI_NO_BEAT_RUN") != nullptr;
+  const bool wanted = run && (run[0] == '0' || run[0] == '1') && !run[1] ? run[0] == '1' : kNetBeatRun;
+  if (const int n = most ? std::atoi(most) : 0; n >= 1 && n <= 6) netGrantMax_ = n;
+  netRun_ = wanted && !launchedAs;
+  Logf(LogLevel::Info,
+       "moho64ui: network game: beats back to back on their thread: %s (%s; MOHO64UI_NET_BEAT_RUN %s, MOHO64UI_NO_BEAT_RUN %s), "
+       "at most %d begun or granted (MOHO64UI_NET_GRANT_MAX %s)",
+       netRun_ && !noRun ? "on" : "off",
+       launchedAs ? (std::string(launchedAs) + ": the old path, one beat begun by a frame").c_str()
+       : !(netRun_ && !noRun) ? "switched off: the old path, one beat begun by a frame"
+       // (the merge: a window, or a run without one under MOHO64UI_BEATS_ON_THREAD; the switch alone grants nothing)
+       : beatsOnThread ? "a new game; this program's beats run on their thread"
+                       : "a new game; but this program runs every beat in its frame (no window without MOHO64UI_BEATS_ON_THREAD, or "
+                         "MOHO64UI_BEATS_HERE): none is granted ahead",
+       run ? run : "unset", noRun ? "set" : "unset", netGrantMax_, most ? most : "unset");
 }
 
 bool GameSession::MayGrantBeats() const {
-  if (!onSync || net_ || live_ || rejoin_ || resume_ || spTest_ || aheadTo_ || holdBeats_ || pausedBeats_ || pictureDue_ || seekTo_ || seekBack_ ||
+  if (!onSync || (net_ && !netRun_) || live_ || rejoin_ || resume_ || spTest_ || aheadTo_ || holdBeats_ || pausedBeats_ || pictureDue_ || seekTo_ || seekBack_ ||
       rewinding_ || run_->newest < fastForwardTo)
     return false;
   if (!play_) return true;
@@ -7045,6 +7199,7 @@ void GameSession::SetBeatWants(BeatWants&& wants) {
 // has work until then and no order waits longer than it must.
 void GameSession::GrantBeats() {
   BeatRun& r = *run_;
+  if (net_) return GrantNetBeats();  // [net1]
   if (play_ && takeOrders) ViewerControls(takeOrders());
   std::lock_guard<std::mutex> lock(r.mutex);
   if (play_ && (ReplayHeld() || replayEndAsked_) && !r.next.empty()) {  // (the viewer holds it: the ones not begun wait for him)
@@ -7057,16 +7212,66 @@ void GameSession::GrantBeats() {
   double work = std::max(0.0, r.expected - std::chrono::duration<double>(BeatRun::Clock::now() - r.begunAt).count()) + r.expected * static_cast<double>(r.next.size());
   while (due_ >= 0.1 - lead_ && work < lastFrameSeconds_ * 1.25 && r.owed < kOwedAtMost) {
     due_ -= 0.1;
-    std::string orders;
+    BeatRun::Grant g;
     if (!play_) {
-      if (takeOrders) orders = takeOrders();
-      Record(orders);
+      if (takeOrders) g.orders = takeOrders();
+      Record(g.orders);
       Record(CommandWriter::AdvanceMessage(1));
     }
-    r.next.push_back(std::move(orders));
+    r.next.push_back(std::move(g));
     ++r.owed, ++r.newest;
     beatToFinish_ = true;
     work += r.expected;
+  }
+}
+
+// [net1] The same for a network game, by the same rule (the beats that are due and will begin before the next frame's
+// step), with MOHO64UI_NET_GRANT_MAX in place of the six: the player's orders and the rejoin marks go to the lockstep,
+// as in RunDueBeats, and a beat is granted when the lockstep releases its orders, with the lockstep's number of it.
+// Refused (a client's orders are not in): no beat is owed for it yet, due_ stays as it is, and the frame's next step
+// asks again; when the thread has run out of beats by then, RunDueBeats asks, and counts the wait. A granted beat is
+// recorded and never taken back: its orders are the lockstep's, which has moved on.
+// The lockstep is asked outside the run's lock: it sends this player's orders, and the record and the log are written
+// (measured under the lock on 2026-12-24: 1.05 ms at the longest in 1,500 beats, over the plan's 1 ms, which the
+// beats' thread would wait at a beat's end). So the thread may run out of beats and close between the look and the
+// push: that grant is then a held one, which Advance starts again as after a wait (run_->Held()).
+void GameSession::GrantNetBeats() {
+  BeatRun& r = *run_;
+  Net& n = *net_;
+  struct LockTime {  // (the longest time a grant held the lock, for the pace line; looks at the clock once it is given back)
+    double& longest;
+    BeatRun::Clock::time_point from{};
+    ~LockTime() { longest = std::max(longest, std::chrono::duration<double, std::milli>(BeatRun::Clock::now() - from).count()); }
+  };
+  for (;;) {
+    {
+      LockTime held{n.counts.lockMs};
+      std::lock_guard<std::mutex> lock(r.mutex);
+      held.from = BeatRun::Clock::now();
+      if (!r.open || r.hold || !MayGrantBeats()) return;
+      const double work = std::max(0.0, r.expected - std::chrono::duration<double>(BeatRun::Clock::now() - r.begunAt).count()) +
+                          r.expected * static_cast<double>(r.next.size());
+      if (!(due_ >= 0.1 - lead_ && work < lastFrameSeconds_ * 1.25 && r.owed < netGrantMax_)) return;
+      n.grantedNow = r.next.size();
+    }
+    BeatRun::Grant g;
+    if (takeOrders) n.lockstep->Queue(takeOrders());
+    for (uint8_t back : n.exchange->TakeRejoinAsks()) {
+      n.lockstep->Queue(Lockstep::RejoinMark(back));
+      Logf(LogLevel::Info, "moho64ui: client %d asks to come back into the game: marked in our orders", back);
+    }
+    if (!NetBeatOrders(&g.orders, &g.netBeat, false)) return;
+    due_ -= 0.1;
+    Record(g.orders);
+    Record(CommandWriter::AdvanceMessage(1));
+    {
+      LockTime held{n.counts.lockMs};
+      std::lock_guard<std::mutex> lock(r.mutex);
+      held.from = BeatRun::Clock::now();
+      r.next.push_back(std::move(g));
+    }
+    ++r.owed, ++r.newest;
+    beatToFinish_ = true;
   }
 }
 
@@ -7087,6 +7292,7 @@ void GameSession::RunBeats(bool applied) {
   for (;;) {
     std::unique_ptr<FinishedBeat> f;
     std::string orders;
+    uint32_t netBeat = 0;  // [net1] (a network game's: the lockstep's number of this beat)
     {
       std::lock_guard<std::mutex> lock(r.mutex);
       if (!applied) {
@@ -7094,15 +7300,19 @@ void GameSession::RunBeats(bool applied) {
           r.open = false;
           return;
         }
-        orders = std::move(r.next.front());
+        orders = std::move(r.next.front().orders);
+        netBeat = r.next.front().netBeat;
         r.next.pop_front();
         r.begunAt = BeatRun::Clock::now();
       }
       r.wanted = r.wants;
       if (!r.spare.empty()) f = std::move(r.spare.back()), r.spare.pop_back();
     }
+    if (applied) netBeat = std::exchange(r.firstNetBeat, 0u);  // (the run's first: StartBeatOnThread)
     if (!f) f = std::make_unique<FinishedBeat>();
     f->over = false;
+    f->net.beat = netBeat;
+    if (netBeat) NetBeatInOrder(netBeat);  // [net1] (before its orders go in: the order guard)
     if (!applied) {  // (as RunDueBeats, for a replay and for a local game)
       r.ordersAt = BeatRun::Clock::now();
       if (play_) {
@@ -7124,6 +7334,19 @@ void GameSession::RunBeats(bool applied) {
   }
 }
 
+// [par2 S1] (MOHO64UI_VIEWS_ONCE) The unit views the picture's copy of a beat has made are handed to the interface's copy
+// of the same beat, in place of a second reading (RunOneBeat below). The two functions, declared here because neither's
+// header is this piece's to change: render/sim_frames.cpp (the offer of this thread's last SimFrames::Beat; forgotten by
+// the call) and user/beat_copy.cpp (TakeBeatCopy with a list given; nullptr: none, it reads its own as before).
+}  // namespace moho::ui
+#ifdef MOHO64UI_WORLD_PICTURE
+namespace render {
+std::vector<moho::UnitView>* TakeBeatViewsOffer(const moho::Sim* sim);
+}
+#endif
+namespace moho::ui {
+void TakeBeatCopyGiven(Sim& sim, const BeatWants& wants, BeatCopyKept* kept, BeatCopy* out, std::vector<UnitView>* given);
+
 // One beat, and all the interface's thread needs of it.
 void GameSession::RunOneBeat(FinishedBeat* finished, std::chrono::steady_clock::time_point ordersAt) {
   using Clock = std::chrono::steady_clock;
@@ -7144,10 +7367,22 @@ void GameSession::RunOneBeat(FinishedBeat* finished, std::chrono::steady_clock::
   const auto tp = Clock::now();
   f.beatMs = sim_->Paused() ? -1.0 : seconds(ordersAt, tp) * 1000.0;  // (NoteBeatTime)
   f.tick = sim_->tick();
+  // [net1] A network game's: the beat's pulse and, every 50th beat, its digest, right after the tick or the paused beat
+  // as on the other paths (StartBeatOnThread), and after the time maxSP takes; counted with the simulation's time, as
+  // there. All of it into the beat's own NetBeat, for the interface's thread (FinishRunBeat).
+  if (f.net.beat) NetDigestOf(f.net.beat, &f.net);
+  const auto tn = f.net.beat ? Clock::now() : tp;
+  std::vector<UnitView>* pictureViews = nullptr;  // [par2 S1] (this beat's unit views, if a picture made them just now)
+#ifdef MOHO64UI_WORLD_PICTURE
+  render::TakeBeatViewsOffer(nullptr);  // (an offer left from another beat is forgotten: what is found below is this beat's)
+#endif
   NotePictureBeat();
+#ifdef MOHO64UI_WORLD_PICTURE
+  pictureViews = render::TakeBeatViewsOffer(sim_.get());
+#endif
   const auto tf = Clock::now();
   FingerprintBeat();
-  f.simSeconds = seconds(ts, tp), f.pictureSeconds = seconds(tp, tf);
+  f.simSeconds = seconds(ts, tn), f.pictureSeconds = seconds(tn, tf);
   // the sounds (StartBeatOnThread), and the running ones as they are after them, for the next beat
   f.sounds.clear();
   f.soundsDecided = sounds != nullptr;
@@ -7182,10 +7417,13 @@ void GameSession::RunOneBeat(FinishedBeat* finished, std::chrono::steady_clock::
     f.heightsChanges = r.heightsChanges = map->changes();
   }
   f.copied = r.copies;
-  if (r.copies) TakeBeatCopy(*sim_, r.wanted, &r.kept, &f.copy);
+  if (r.copies) TakeBeatCopyGiven(*sim_, r.wanted, &r.kept, &f.copy, pictureViews);  // [par2 S1]
   else CopySessionFacts(*sim_, &f.copy);
   const auto end = Clock::now();
   f.copySeconds = seconds(tc, end), f.seconds = seconds(ts, end);
+#ifdef MOHO64UI_WORLD_PICTURE
+  render::beat_digest::Session(f, r.wanted);  // [par2 S0] (nothing unless MOHO64UI_SCREEN_DIGEST is set: the proof tool for what a beat hands to the screen)
+#endif
 }
 
 bool GameSession::FinishBeats() {
@@ -7215,6 +7453,8 @@ void GameSession::FinishRunBeat(FinishedBeat* finished) {
   using Clock = std::chrono::steady_clock;
   BeatRun& r = *run_;
   FinishedBeat& f = *finished;
+  // [net1] (a network game's: the lockstep hears of this beat, by its number, before our maxSP goes out, as FinishBeat)
+  if (f.net.beat) NetAfterBeat(std::move(f.net)), f.net = NetBeat{};
   measure_.beatMs = f.beatMs;
   MaxSimRate();
   beatFinishedAt_ = Clock::now();
@@ -7223,7 +7463,10 @@ void GameSession::FinishRunBeat(FinishedBeat* finished) {
   FrameTimes& times = Times();
   times.pictureBeats += f.pictureSeconds;
   if (f.paused) {
-    if (!play_) pausedBeats_ = true, due_ = std::min(due_, 0.0);  // (RunDueBeats: from here a paused beat a frame at most)
+    // (RunDueBeats: from here a paused beat a frame at most; [net1] a network game keeps the lockstep's pace, so its
+    // beats due stay due, and run in the frame from here on, as they did)
+    if (!play_) pausedBeats_ = true;
+    if (!play_ && !net_) due_ = std::min(due_, 0.0);
   } else {
     times.simBeats += f.simSeconds;
     ++times.beats;

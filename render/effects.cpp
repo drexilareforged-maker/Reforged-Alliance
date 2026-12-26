@@ -853,7 +853,13 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
     } original{decals_};
     decals_->addingOriginal = event.original;
     // ([devicelost] not one laid again in a world made anew: the explosion was long ago)
-    if (blasts_ && n.size() >= 5 && Decals::IsScar(event.blueprint) && !event.replayed) blasts_->FromScar(e.position, n[1], n[2], at);  // (a blast, blasts.h)
+    // ([softmark] as large as the mark one sees, which a picture with a small mark in a large square is not: the Seraphim
+    // strategic bomber's bomb lays Scorch_012 40 across for a damage radius of 5, and burnt the ground 57 across, as a
+    // nuke does)
+    if (blasts_ && n.size() >= 5 && Decals::IsScar(event.blueprint) && !event.replayed) {
+      const float fill = Decals::ScarFill(event.blueprint);
+      blasts_->FromScar(e.position, n[1] * fill, n[2] * fill, at);  // (a blast, blasts.h)
+    }
     if (n.size() >= 5 && (f == "CreateSplat" || kind == "albedo") && decals_->Add(event.blueprint, e.position, n[1], n[2], n[0], n[3], at, n[4])) return keep();
     // the campaign's objective areas ("Water Albedo": unlit, and over water on its surface)
     if (n.size() >= 5 && kind == "water albedo" && decals_->AddWater(event.blueprint, e.position, n[1], n[2], n[0], n[3], at, n[4])) return keep();
@@ -1065,6 +1071,10 @@ void Effects::Update(double tick, const Frame& frame) {
   if (build_ && build_->On()) build_->TakeSites(frame, models_);  // (buildfx: the units under construction)
 
   if (!held_.empty() || !heldLater_.empty()) ReleaseHeld();  // [heldworld] (the world is shown again)
+  if (drawnMoves && drawnAhead) {  // [bobahead] (the hulls on the waves, all at once on the pool: the events and the loop below ask for them)
+    if (parts) CpuTimes::Part("effects: the hulls on the waves, on the pool");
+    drawnAhead(frame);
+  }
   if (parts) CpuTimes::Part("effects: the beat's events applied");
   while (!pending_.empty() && static_cast<double>(pending_.front().tick) <= tick) {
     FrameEffectEvent& event = pending_.front();

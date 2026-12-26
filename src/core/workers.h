@@ -128,6 +128,7 @@ class WorkerPool {
   bool SelfTest();
 
  private:
+  std::atomic<bool> inRun_{false};  // [supcom-fork] (b1) a job is open (Run)
   struct Job {
     Fn fn = nullptr;
     void* ctx = nullptr;

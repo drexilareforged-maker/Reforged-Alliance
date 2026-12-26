@@ -437,8 +437,8 @@ void TargetLocation(Camera* c, const float place[3]) {
   c->targetZoom = c->zoom;
   ClampFocus(c);
 }
-// Ours: the player's hand (pan, wheel) ends a timed move (the original lets it run on); waiting
-// scripts are let go.
+// Ours: the player's hand ends a timed move (the original lets it run on); waiting scripts are let go. A pan
+// ends the following too; the wheel calls this only while the camera does not follow units ([trackzoom], ZoomByWheel).
 void EndTimedByHand(Camera* c) {
   c->focusFromScript = false;
   if (c->moveSeconds > 0) c->signalled = true;
@@ -602,8 +602,25 @@ void PanCamera(lua_State* L, Camera* c, float dx, float dy, float viewWidth) {
 // factor 2^-cam_ZoomAmount; the zoom itself glides after it (AdvanceCamera).
 void ZoomByWheel(lua_State* L, Camera* c, float notches, float x, float y) {
   TakeCameraBack(L, c);
-  c->anchorX = x, c->anchorY = y, c->anchored = true;
-  EndTimedByHand(c);
+  // [trackzoom] (TODO 108, a player's report of 2026-12-25: "following a unit ends when the mouse wheel is turned")
+  // While the camera follows units (TrackEntities, mode 2) the wheel changes the zoom and the following goes on, as in
+  // the original (INFERRED from the report and from our notes on its code: its pan calls TargetNothing, its wheel
+  // function does not; not compared with the original running). The zoom then goes about the
+  // followed unit, not towards the pointer (the focus is the unit's place every frame). A timed glide towards the unit
+  // that is still under way goes on to its end (ending it here would put the focus on the unit at once: a jump), and
+  // the wheel moves the zoom it glides to (the zoom then steps at once by the glide's progress times the notch: it
+  // is not eased; only a script starts a timed follow). How the focus is held to the ground (focusFromScript) stays as the last
+  // camera command left it: turning it off here would shift a followed aircraft in the view at the first notch.
+  if (c->mode == 2 && c->entityAt < c->entities.size()) {
+    c->anchored = false;
+    if (c->moveSeconds > 0) {  // (the glide goes on: its zoom's end is what the wheel moves)
+      c->toZoom = ClampZoom(c, c->toZoom * std::pow(2.0f, -CameraKeys().zoomAmount * notches));
+      return;
+    }
+  } else {
+    c->anchorX = x, c->anchorY = y, c->anchored = true;
+    EndTimedByHand(c);
+  }
   c->targetZoom = ClampZoom(c, c->targetZoom * std::pow(2.0f, -CameraKeys().zoomAmount * notches));
 }
 

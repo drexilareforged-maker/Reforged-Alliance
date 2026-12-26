@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <functional>
 
 #include "core/log.h"
 #include "sim/fingerprint.h"
@@ -104,17 +105,37 @@ void Lockstep::BeginRejoin(const std::vector<uint8_t>& gone, const std::vector<i
 void Lockstep::StartAt(uint32_t beat) {
   next_ = beat;
   sentForNext_ = false;
+  afterNext_ = 0;  // (the first AfterBeat from here sets it)
   for (uint32_t b = beat; b < beat + delay_; ++b) ex_->SendLocal(b, std::string());
 }
 
 void Lockstep::Start() {
+  afterNext_ = 0;
   // (the original: nothing is closed before the first sync, then beats 1 .. 1 + net_Lag / msPerBeat at once, empty)
   for (uint32_t b = 1; b <= delay_; ++b) ex_->SendLocal(b, std::string());
 }
 
-void Lockstep::Queue(const std::string& orders) { queued_ += orders; }
+// [net1] The thread guard. Since net1 the interface runs a network game's beats on a thread of their own while this
+// class stays on the interface's: a call that strays to the other thread would race with Ready's state without a
+// sign until two PCs differ. The first Ready's thread is the lockstep's; a call from another is told and counted.
+void Lockstep::OwnThread(const char* call) {
+  const std::thread::id here = std::this_thread::get_id(), owner = owner_.load(std::memory_order_relaxed);
+  if (owner == std::thread::id() || owner == here) return;
+  if (wrongThread_.fetch_add(1, std::memory_order_relaxed) < kGuardLines)
+    Logf(LogLevel::Error, "lockstep: %s called on thread %zx, not on the lockstep's own (%zx, the first Ready's): "
+         "wrong-thread call %u", call, std::hash<std::thread::id>()(here), std::hash<std::thread::id>()(owner),
+         wrongThread_.load(std::memory_order_relaxed));
+}
+
+void Lockstep::Queue(const std::string& orders) {
+  OwnThread("Queue");
+  queued_ += orders;
+}
 
 bool Lockstep::Ready(std::string* merged) {
+  std::thread::id none;
+  owner_.compare_exchange_strong(none, std::this_thread::get_id(), std::memory_order_relaxed);
+  OwnThread("Ready");
   if (!sentForNext_) {
     ex_->SendLocal(next_ + delay_, queued_);
     queued_.clear();
@@ -230,9 +251,23 @@ bool Lockstep::Ready(std::string* merged) {
   return true;
 }
 
-void Lockstep::AfterBeat(const std::string& digest) {
-  const uint32_t beat = next_ - 1;  // (Ready moved on when it released the beat)
-  if (beat > 0 && beat % kLockstepChecksumPeriod == 0) {
+void Lockstep::AfterBeat(uint32_t beat, const std::string& digest) {
+  OwnThread("AfterBeat");
+  // [net1] The order guard. Ready may be beats ahead by now, so the caller names the beat (until net1 it was
+  // next_ - 1), and a wrong name would send our digest under another beat's number: every PC would then report a
+  // desync that is none, or miss one. Once for every released beat, in order; anything else is told and counted.
+  const bool released = beat > 0 && beat < next_;
+  if (!released || (afterNext_ != 0 && beat != afterNext_)) {
+    const bool handled = released && beat > afterNext_;  // (beats were left out: this one still counts)
+    if (afterMisses_.fetch_add(1, std::memory_order_relaxed) < kGuardLines)
+      Logf(LogLevel::Error, "lockstep: AfterBeat for beat %u out of order (%s): beat %u was due, beats up to %u are "
+           "released; %s: miss %u", beat, !released ? "not released" : beat < afterNext_ ? "handled before" : "beats left out",
+           afterNext_, next_ - 1, handled ? "handled, the count goes on from it" : "not handled",
+           afterMisses_.load(std::memory_order_relaxed));
+    if (!handled) return;
+  }
+  afterNext_ = beat + 1;
+  if (beat % kLockstepChecksumPeriod == 0) {
     if (digest.size() == 16) {
       BeatChecksum mine;
       mine.beat = beat;

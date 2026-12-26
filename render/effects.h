@@ -124,6 +124,9 @@ class Effects {
   // needs, changing nothing, so that the pool's workers may ask it (drawnAt itself keeps an answer in the ocean, which one
   // thread alone may ask). The effects on such a unit are placed by Update's own loop, as before; every other one on the pool.
   std::function<bool(const std::string&, const FrameUnit&, const Model*)> drawnMayAt;
+  // [bobahead] Asked once a frame while drawnMoves, before the effects are placed: drawnAt's costly part for all the frame's
+  // hulls at once, on the pool (Ocean::BobsAhead). Changes no answer of drawnAt's.
+  std::function<void(const Frame&)> drawnAhead;
   // [snowkick] How much of the weather's snow lies (World::snowLying in the remastered look with the weather on, else 0; set
   // each frame): the ground's kick-up and footfall effects the game picks by the map's terrain type (dirt, sand, grass, rock)
   // are its snow's (the Snowy02 terrain type's) for that share of them, as the snow lies over that ground.

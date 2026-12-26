@@ -10,12 +10,14 @@
 #include <iterator>  // [session]
 #include <chrono>  // [spikes]
 
+#include "beat_digest.h"  // [par2 S0] (MOHO64UI_SCREEN_DIGEST: the proof tool for what a beat hands to the screen)
 #include "cpu_times.h"  // [supcom-fork] (measuring only: FrameAt's parts)
 #include "hitch_log.h"  // [spikes]
 #include "linalg.h"
 #include "unit_wear.h"  // [supcom-fork] (the renderer's worker threads, WearPool: the frame's units blended on them)
 
 #include "core/fpenv.h"    // [supcom-fork]
+#include "core/sim_heap.h"  // [par2] (P4a: the lines' pool tasks are the host's, not the simulation's)
 #include "core/vfs.h"
 #include "core/workers.h"  // [supcom-fork]
 #include "sim/sim.h"
@@ -70,6 +72,82 @@ struct BeatClock {
   }
 };
 BeatClock beatClock;
+
+// [par2] (step 9, job 2) A piece's switch, read once: unset or "1" the piece is on, "0" it is off (the program does what
+// it did before the piece), "check" the old result is made beside the new one and the program stops at the first
+// difference.
+enum PieceMode { kPieceOff = 0, kPieceOn = 1, kPieceCheck = 2 };
+PieceMode PieceSwitch(const char* name) {
+  const char* v = std::getenv(name);
+  if (!v || !*v) return kPieceOn;
+  if (std::strcmp(v, "0") == 0) return kPieceOff;
+  if (std::strcmp(v, "check") == 0) return kPieceCheck;
+  return kPieceOn;
+}
+
+// [par2 P4a] (MOHO64UI_PAR_LINES) A unit's bones that are away from rest and those its script has hidden, as one list in
+// rising bone order, a hidden bone said once, as hidden: the walk of Beat's serial loop, each bone handed to `put` with
+// its place in the unit's list (`pose` null: a hidden one). Returns how many there are. The count's stage and the fill's
+// stage both walk with this, so the fill writes exactly the places the count gave the unit.
+template <class Put>
+uint32_t MergedBones(const std::vector<moho::BonePose>* moved, const std::vector<int>* hidden, Put&& put) {
+  const size_t movedCount = moved ? moved->size() : 0, hiddenCount = hidden ? hidden->size() : 0;
+  size_t im = 0, ih = 0;
+  uint32_t count = 0;
+  for (;;) {
+    while (im < movedCount && (*moved)[im].bone < 0) ++im;
+    while (ih < hiddenCount && (*hidden)[ih] < 0) ++ih;
+    const bool haveMoved = im < movedCount, haveHidden = ih < hiddenCount;
+    if (!haveMoved && !haveHidden) break;
+    if (haveHidden && (!haveMoved || (*hidden)[ih] <= (*moved)[im].bone)) {
+      const int bone = (*hidden)[ih];
+      if (haveMoved && (*moved)[im].bone == bone) ++im;
+      ++ih;
+      put(count, bone, static_cast<const moho::BonePose*>(nullptr));
+    } else {
+      const moho::BonePose& b = (*moved)[im++];
+      put(count, b.bone, &b);
+    }
+    ++count;
+  }
+  return count;
+}
+
+// [par2 P4a] (the check) The first field in which two lines, or two bones, differ, bit for bit (floats too: a NaN equals
+// itself, 0 differs from -0); nullptr: none. Field by field and not the structs' bytes: the gaps between the fields hold
+// whatever the stack held. The two functions below them stop compiling when a struct gets a field: add it here, and to
+// both ways of making the lines (Beat's serial loop and Scratch::PoolLines).
+template <class T>
+bool SameBits(const T& a, const T& b) { return std::memcmp(&a, &b, sizeof(T)) == 0; }
+const char* LineDifference(const FrameUnit& a, const FrameUnit& b) {
+#define PAR2_FIELD(f) if (!SameBits(a.f, b.f)) return #f;
+  PAR2_FIELD(id) PAR2_FIELD(blueprint) PAR2_FIELD(position) PAR2_FIELD(orientation) PAR2_FIELD(health) PAR2_FIELD(maxHealth)
+  PAR2_FIELD(fractionComplete) PAR2_FIELD(layer) PAR2_FIELD(dead) PAR2_FIELD(beingBuilt) PAR2_FIELD(workProgress)
+  PAR2_FIELD(hasShield) PAR2_FIELD(shieldRatio) PAR2_FIELD(paused) PAR2_FIELD(toggleCaps) PAR2_FIELD(scriptBits)
+  PAR2_FIELD(intelOn) PAR2_FIELD(stealthField) PAR2_FIELD(scrollPrev) PAR2_FIELD(scroll) PAR2_FIELD(treads) PAR2_FIELD(recon)
+  PAR2_FIELD(mesh) PAR2_FIELD(firstBone) PAR2_FIELD(boneCount) PAR2_FIELD(nextFirstBone) PAR2_FIELD(nextBoneCount)
+  return nullptr;
+}
+const char* BoneDifference(const FrameBone& a, const FrameBone& b) {
+  PAR2_FIELD(bone) PAR2_FIELD(position) PAR2_FIELD(orientation) PAR2_FIELD(hidden)
+#undef PAR2_FIELD
+  return nullptr;
+}
+[[maybe_unused]] void LineFieldsCounted(const FrameUnit& u, const FrameBone& b) {  // (27 and 4 fields: see above)
+  [[maybe_unused]] const auto& [u1, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11, u12, u13, u14, u15, u16, u17, u18, u19, u20, u21, u22, u23, u24, u25, u26, u27] = u;
+  [[maybe_unused]] const auto& [b1, b2, b3, b4] = b;
+}
+
+// [par2 S1] (MOHO64UI_VIEWS_ONCE) The unit views SimFrames::Beat made of a beat, offered to whoever copies the same beat
+// for the interface on the same thread (TakeBeatViewsOffer below, GameSession::RunOneBeat): the list is the scratch's
+// own, not needed again before the next Beat fills it, and UnitViews fills whatever list it is given in place, so the
+// taker may swap it for its own.
+struct ViewsOffer {
+  const moho::Sim* sim = nullptr;
+  uint32_t tick = 0;
+  std::vector<moho::UnitView>* views = nullptr;
+};
+thread_local ViewsOffer viewsOffer;
 
 // A colour of the game's list: "ffRRGGBB".
 bool HexColor(const std::string& s, Vec3* out) {
@@ -142,6 +220,27 @@ struct SimFrames::Scratch {
     uint32_t blueprintIndex = 0, meshIndex = 0;
   };
   std::vector<SlotName> slotNames;
+  // [par2 P4a] (MOHO64UI_PAR_LINES; PoolLines below) beside `views`, this beat: how many bones each unit's line has, where
+  // its first one stands in the beat's bone list, and which of its two names its place does not know (1 its blueprint,
+  // 2 its mesh). Sized on the beats' thread before the stages; a task writes only its own units' entries.
+  std::vector<uint32_t> lineBones, lineFirst;
+  std::vector<uint8_t> lineAsk;
+  // (the check: the lines made the new way from the same start, beside the old loop's)
+  std::vector<SlotName> checkSlots;
+  std::unordered_map<std::string, uint32_t> checkIndex;
+  std::vector<std::string> checkFresh;
+  std::vector<FrameUnit> checkUnits;
+  std::vector<FrameBone> checkBones;
+  uint64_t checkBeats = 0, checkedLines = 0, checkedBones = 0, checkedNames = 0;
+  template <class NameOf>
+  void PoolLines(const moho::Sim& sim, moho::WorkerPool& pool, int focus, std::vector<SlotName>& slots, NameOf&& nameOf,
+                 std::vector<FrameUnit>& units, std::vector<FrameBone>& bones);
+  ~Scratch() {  // (the check's last word: its lines every 500 beats do not reach the end)
+    if (checkBeats)
+      printf("render: MOHO64UI_PAR_LINES=check: at the end: %llu beats, %llu lines, %llu bones, %llu new names made both ways, all the same\n",
+             static_cast<unsigned long long>(checkBeats), static_cast<unsigned long long>(checkedLines),
+             static_cast<unsigned long long>(checkedBones), static_cast<unsigned long long>(checkedNames));
+  }
   // [spikes] (AskBuildable, the simulation's thread only) every unit blueprint of the game; the kinds asked by a unit of
   // them, and by a finished one; the kinds named so far; the kinds that build something, in the order found, and the next
   // of them to ask again
@@ -154,6 +253,116 @@ struct SimFrames::Scratch {
   std::vector<moho::VisionCasterView> casters;
   std::vector<float> share;
 };
+
+// [par2 P4a] (MOHO64UI_PAR_LINES) Beat's part 7, the units' frame lines, on the simulation's pool, idle after its beat:
+// the same lines, bones, names and numbers as the serial loop there makes (the check makes both and compares them).
+// Two stages over the views, and the beats' thread between them:
+// 1. each unit counts its bones (MergedBones) and compares its place's two names with its view's (read only);
+// 2. on this thread, in the units' order: a name its place does not know gets its number (nameOf: a new name takes the
+//    next free number, so the order of the asking is the order of the numbers) and is kept as the place's, with the very
+//    statements of the serial loop; and each unit's first bone is the sum of the counts before it;
+// 3. each unit writes its whole line at its own place of `units` and its bones at theirs of `bones`.
+// What a task may do (core/workers.h; the plan's rules 3, 4 and 6): it reads the views, the poses, the hidden bones,
+// the places' names and, with a focus army, the simulation's recon (moho::ReconOf: a look-up by id, the armies'
+// alliance, the unit's recon byte; no Lua, no cache filled at first use), writes only its own units' entries, makes no
+// memory (every list is sized before the stage, here) and starts no stage. The lists are the host's: a task says so as
+// "views: units" does, should one ever grow something.
+// The three traps of the serial loop: the places' list grows before the stages, never in them; a unit without a pose
+// and without hidden bones keeps firstBone 0 as there (only the others get their sum); the places' name strings are
+// assigned on this thread, in the host's memory, as there.
+// `units` and `bones` come as they are (a beat's lists used again are NOT cleared first): they are sized here and every
+// entry is written whole by exactly one task.
+template <class NameOf>
+void SimFrames::Scratch::PoolLines(const moho::Sim& sim, moho::WorkerPool& pool, int focus, std::vector<SlotName>& slots,
+                                   NameOf&& nameOf, std::vector<FrameUnit>& units, std::vector<FrameBone>& bones) {
+  const size_t n = views.size();
+  if (slots.size() < n) slots.resize(n);
+  lineBones.resize(n);
+  lineFirst.resize(n);
+  lineAsk.resize(n);
+  auto bonesOf = [this](size_t i, const std::vector<moho::BonePose>** moved, const std::vector<int>** hidden) {
+    const int32_t posed = poseAt[i], hides = hiddenAt[i];
+    *moved = posed >= 0 ? &poses[static_cast<size_t>(posed)].bones : nullptr;
+    *hidden = hides >= 0 ? &this->hidden[static_cast<size_t>(hides)].bones : nullptr;
+    return posed >= 0 || hides >= 0;
+  };
+  pool.ParallelFor("picture: lines counted", n, 256, [&](size_t begin, size_t end, int) {
+    moho::simheap::Scope host(false);
+    for (size_t i = begin; i < end; ++i) {
+      const moho::UnitView& v = views[i];
+      const SlotName& s = slots[i];
+      uint8_t ask = 0;
+      if (s.blueprintIndex == 0 || s.blueprint != v.blueprint) ask |= 1;
+      if (!v.mesh.empty() && (s.meshIndex == 0 || s.mesh != v.mesh)) ask |= 2;
+      lineAsk[i] = ask;
+      const std::vector<moho::BonePose>* moved;
+      const std::vector<int>* hidden;
+      lineBones[i] = bonesOf(i, &moved, &hidden) ? MergedBones(moved, hidden, [](uint32_t, int, const moho::BonePose*) {}) : 0;
+    }
+  });
+  uint32_t boneCount = 0;
+  for (size_t i = 0; i < n; ++i) {
+    if (lineAsk[i]) {
+      const moho::UnitView& v = views[i];
+      SlotName& s = slots[i];
+      if (s.blueprintIndex == 0 || s.blueprint != v.blueprint) s.blueprintIndex = nameOf(v.blueprint), s.blueprint = v.blueprint;
+      if (!v.mesh.empty()) {
+        if (s.meshIndex == 0 || s.mesh != v.mesh) s.meshIndex = nameOf(v.mesh), s.mesh = v.mesh;
+      }
+    }
+    lineFirst[i] = boneCount;
+    boneCount += lineBones[i];
+  }
+  units.resize(n);
+  bones.resize(boneCount);
+  pool.ParallelFor("picture: lines filled", n, 256, [&](size_t begin, size_t end, int) {
+    moho::simheap::Scope host(false);
+    for (size_t i = begin; i < end; ++i) {
+      const moho::UnitView& v = views[i];
+      FrameUnit u;
+      u.id = v.id;
+      if (focus > 0) u.recon = static_cast<uint8_t>(moho::ReconOf(sim, focus, v.id) & 0x7f);
+      const SlotName& s = slots[i];
+      u.blueprint = s.blueprintIndex;
+      if (!v.mesh.empty()) u.mesh = s.meshIndex;
+      std::memcpy(u.position, v.position, sizeof u.position);
+      std::memcpy(u.orientation, v.orientation, sizeof u.orientation);
+      u.health = v.health;
+      u.maxHealth = v.maxHealth;
+      u.fractionComplete = v.fractionComplete;
+      u.dead = v.dead;
+      u.layer = static_cast<uint32_t>(v.layer);
+      u.beingBuilt = v.beingBuilt;
+      u.workProgress = v.workProgress;
+      u.paused = v.paused;
+      u.toggleCaps = v.toggleCaps, u.scriptBits = v.scriptBits;
+      u.intelOn = v.stealthOn;
+      u.stealthField = (v.intel[5] >> 31) ? static_cast<float>(v.intel[5] & 0x7fffffffu) : 0.0f;
+      u.hasShield = v.hasShield;
+      u.shieldRatio = v.shieldRatio;
+      std::memcpy(u.scrollPrev, v.scrollPrev, sizeof u.scrollPrev);
+      std::memcpy(u.scroll, v.scroll, sizeof u.scroll);
+      const std::vector<moho::BonePose>* moved;
+      const std::vector<int>* hidden;
+      if (bonesOf(i, &moved, &hidden)) {
+        u.firstBone = lineFirst[i];
+        FrameBone* const to = bones.data() + lineFirst[i];
+        u.boneCount = MergedBones(moved, hidden, [to](uint32_t at, int bone, const moho::BonePose* pose) {
+          FrameBone f;
+          f.bone = static_cast<uint32_t>(bone);
+          if (pose) {
+            std::memcpy(f.position, pose->position, sizeof f.position);
+            std::memcpy(f.orientation, pose->orientation, sizeof f.orientation);
+          } else {
+            f.hidden = true;
+          }
+          to[at] = f;
+        });
+      }
+      units[i] = u;
+    }
+  });
+}
 
 SimFrames::SimFrames() : scratch_(std::make_unique<Scratch>()) { names_.push_back(""); }
 SimFrames::~SimFrames() = default;
@@ -565,9 +774,15 @@ void SimFrames::Beat(const moho::Sim& sim) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (haveSpare_) beat = std::move(spare_), haveSpare_ = false;
   }
-  beat.units.clear(), beat.bones.clear(), beat.projectiles.clear(), beat.beams.clear(), beat.entities.clear();
+  // [par2 P4a] (MOHO64UI_PAR_LINES: 0 the serial loop below, as before; unset or 1 the pool's lines; check both, compared)
+  static const PieceMode linesMode = PieceSwitch("MOHO64UI_PAR_LINES");
+  if (linesMode == kPieceOn) {  // (the units' and bones' lists: PoolLines sizes them and writes every entry whole)
+    beat.projectiles.clear(), beat.beams.clear(), beat.entities.clear();
+  } else {
+    beat.units.clear(), beat.bones.clear(), beat.projectiles.clear(), beat.beams.clear(), beat.entities.clear();
+  }
   beat.tick = sim.tick();
-  beat.units.reserve(e.views.size());
+  if (linesMode != kPieceOn) beat.units.reserve(e.views.size());
   std::vector<std::string> fresh;
   auto nameOf = [&](const std::string& blueprint) {
     auto it = e.nameIndex.find(blueprint);
@@ -658,74 +873,128 @@ void SimFrames::Beat(const moho::Sim& sim) {
     }
   }
   bc.Mark(7, "the units' frame lines");
-  for (const moho::UnitView& v : e.views) {
-    FrameUnit u;
-    u.id = v.id;
-    if (focus > 0) u.recon = static_cast<uint8_t>(moho::ReconOf(sim, focus, v.id) & 0x7f);
-    {  // ([supcom-fork] the names its place had last beat, else looked up: Scratch::slotNames)
-      const size_t at = static_cast<size_t>(&v - e.views.data());
-      if (at >= e.slotNames.size()) e.slotNames.resize(e.views.size());
-      Scratch::SlotName& s = e.slotNames[at];
-      if (s.blueprintIndex == 0 || s.blueprint != v.blueprint) s.blueprintIndex = nameOf(v.blueprint), s.blueprint = v.blueprint;
-      u.blueprint = s.blueprintIndex;
-      if (!v.mesh.empty()) {
-        if (s.meshIndex == 0 || s.mesh != v.mesh) s.meshIndex = nameOf(v.mesh), s.mesh = v.mesh;
-        u.mesh = s.meshIndex;
-      }
-    }
-    std::memcpy(u.position, v.position, sizeof u.position);
-    std::memcpy(u.orientation, v.orientation, sizeof u.orientation);
-    u.health = v.health;
-    u.maxHealth = v.maxHealth;
-    u.fractionComplete = v.fractionComplete;
-    u.dead = v.dead;
-    u.layer = static_cast<uint32_t>(v.layer);  // (the same bits: a dying aircraft's or ship's debris, a submerged hull's wear)
-    u.beingBuilt = v.beingBuilt;
-    u.workProgress = v.workProgress;
-    u.paused = v.paused;
-    u.toggleCaps = v.toggleCaps, u.scriptBits = v.scriptBits;  // [pausemark]
-    // [stealthlook] (2026-12-08: from the unit's own stealth, UnitView::stealthOn; the words' top bits were set on every
-    // unit by the original game's scripts, so every unit of the player's side wore the veil)
-    u.intelOn = v.stealthOn;
-    u.stealthField = (v.intel[5] >> 31) ? static_cast<float>(v.intel[5] & 0x7fffffffu) : 0.0f;
-    u.hasShield = v.hasShield;
-    u.shieldRatio = v.shieldRatio;
-    std::memcpy(u.scrollPrev, v.scrollPrev, sizeof u.scrollPrev);
-    std::memcpy(u.scroll, v.scroll, sizeof u.scroll);
-    const size_t at = static_cast<size_t>(&v - e.views.data());  // ([supcom-fork] its place: Scratch::poseAt)
-    const int32_t posed = e.poseAt[at], hides = e.hiddenAt[at];
-    if (posed >= 0 || hides >= 0) {
-      // its bones that are away from rest, and those its script has hidden (a commander's
-      // upgrades not bought yet, a factory's folded arms): one list in rising bone order, a
-      // hidden bone said once, as hidden
-      u.firstBone = static_cast<uint32_t>(beat.bones.size());
-      static const std::vector<moho::BonePose> noneMoved;
-      static const std::vector<int> noneHidden;
-      const std::vector<moho::BonePose>& moved = posed >= 0 ? e.poses[static_cast<size_t>(posed)].bones : noneMoved;
-      const std::vector<int>& hidden = hides >= 0 ? e.hidden[static_cast<size_t>(hides)].bones : noneHidden;
-      size_t im = 0, ih = 0;
-      for (;;) {
-        while (im < moved.size() && moved[im].bone < 0) ++im;
-        while (ih < hidden.size() && hidden[ih] < 0) ++ih;
-        const bool haveMoved = im < moved.size(), haveHidden = ih < hidden.size();
-        if (!haveMoved && !haveHidden) break;
-        FrameBone f;
-        if (haveHidden && (!haveMoved || hidden[ih] <= moved[im].bone)) {
-          f.bone = static_cast<uint32_t>(hidden[ih]);
-          f.hidden = true;
-          if (haveMoved && moved[im].bone == hidden[ih]) ++im;
-          ++ih;
-        } else {
-          const moho::BonePose& b = moved[im++];
-          f.bone = static_cast<uint32_t>(b.bone);
-          std::memcpy(f.position, b.position, sizeof f.position);
-          std::memcpy(f.orientation, b.orientation, sizeof f.orientation);
+  if (linesMode == kPieceCheck) {  // [par2 P4a] (the check: the names as they stand before the lines are made)
+    e.checkSlots = e.slotNames;
+    e.checkIndex = e.nameIndex;
+    e.checkFresh.clear();
+  }
+  if (linesMode == kPieceOn) {
+    e.PoolLines(sim, pool, focus, e.slotNames, nameOf, beat.units, beat.bones);  // [par2 P4a]
+  } else {
+    for (const moho::UnitView& v : e.views) {
+      FrameUnit u;
+      u.id = v.id;
+      if (focus > 0) u.recon = static_cast<uint8_t>(moho::ReconOf(sim, focus, v.id) & 0x7f);
+      {  // ([supcom-fork] the names its place had last beat, else looked up: Scratch::slotNames)
+        const size_t at = static_cast<size_t>(&v - e.views.data());
+        if (at >= e.slotNames.size()) e.slotNames.resize(e.views.size());
+        Scratch::SlotName& s = e.slotNames[at];
+        if (s.blueprintIndex == 0 || s.blueprint != v.blueprint) s.blueprintIndex = nameOf(v.blueprint), s.blueprint = v.blueprint;
+        u.blueprint = s.blueprintIndex;
+        if (!v.mesh.empty()) {
+          if (s.meshIndex == 0 || s.mesh != v.mesh) s.meshIndex = nameOf(v.mesh), s.mesh = v.mesh;
+          u.mesh = s.meshIndex;
         }
-        beat.bones.push_back(f);
       }
-      u.boneCount = static_cast<uint32_t>(beat.bones.size()) - u.firstBone;
+      std::memcpy(u.position, v.position, sizeof u.position);
+      std::memcpy(u.orientation, v.orientation, sizeof u.orientation);
+      u.health = v.health;
+      u.maxHealth = v.maxHealth;
+      u.fractionComplete = v.fractionComplete;
+      u.dead = v.dead;
+      u.layer = static_cast<uint32_t>(v.layer);  // (the same bits: a dying aircraft's or ship's debris, a submerged hull's wear)
+      u.beingBuilt = v.beingBuilt;
+      u.workProgress = v.workProgress;
+      u.paused = v.paused;
+      u.toggleCaps = v.toggleCaps, u.scriptBits = v.scriptBits;  // [pausemark]
+      // [stealthlook] (2026-12-08: from the unit's own stealth, UnitView::stealthOn; the words' top bits were set on every
+      // unit by the original game's scripts, so every unit of the player's side wore the veil)
+      u.intelOn = v.stealthOn;
+      u.stealthField = (v.intel[5] >> 31) ? static_cast<float>(v.intel[5] & 0x7fffffffu) : 0.0f;
+      u.hasShield = v.hasShield;
+      u.shieldRatio = v.shieldRatio;
+      std::memcpy(u.scrollPrev, v.scrollPrev, sizeof u.scrollPrev);
+      std::memcpy(u.scroll, v.scroll, sizeof u.scroll);
+      const size_t at = static_cast<size_t>(&v - e.views.data());  // ([supcom-fork] its place: Scratch::poseAt)
+      const int32_t posed = e.poseAt[at], hides = e.hiddenAt[at];
+      if (posed >= 0 || hides >= 0) {
+        // its bones that are away from rest, and those its script has hidden (a commander's
+        // upgrades not bought yet, a factory's folded arms): one list in rising bone order, a
+        // hidden bone said once, as hidden
+        u.firstBone = static_cast<uint32_t>(beat.bones.size());
+        static const std::vector<moho::BonePose> noneMoved;
+        static const std::vector<int> noneHidden;
+        const std::vector<moho::BonePose>& moved = posed >= 0 ? e.poses[static_cast<size_t>(posed)].bones : noneMoved;
+        const std::vector<int>& hidden = hides >= 0 ? e.hidden[static_cast<size_t>(hides)].bones : noneHidden;
+        size_t im = 0, ih = 0;
+        for (;;) {
+          while (im < moved.size() && moved[im].bone < 0) ++im;
+          while (ih < hidden.size() && hidden[ih] < 0) ++ih;
+          const bool haveMoved = im < moved.size(), haveHidden = ih < hidden.size();
+          if (!haveMoved && !haveHidden) break;
+          FrameBone f;
+          if (haveHidden && (!haveMoved || hidden[ih] <= moved[im].bone)) {
+            f.bone = static_cast<uint32_t>(hidden[ih]);
+            f.hidden = true;
+            if (haveMoved && moved[im].bone == hidden[ih]) ++im;
+            ++ih;
+          } else {
+            const moho::BonePose& b = moved[im++];
+            f.bone = static_cast<uint32_t>(b.bone);
+            std::memcpy(f.position, b.position, sizeof f.position);
+            std::memcpy(f.orientation, b.orientation, sizeof f.orientation);
+          }
+          beat.bones.push_back(f);
+        }
+        u.boneCount = static_cast<uint32_t>(beat.bones.size()) - u.firstBone;
+      }
+      beat.units.push_back(u);
     }
-    beat.units.push_back(u);
+  }
+  if (linesMode == kPieceCheck) {
+    // [par2 P4a] The same lines once more, the pool's way, from the same names into lists of the check's own, which
+    // come as a beat's lists used again come to PoolLines when the piece is on: with the sizes of another beat, and
+    // here with a pattern over all they held (an entry or a field a task leaves out shows). Then everything the two
+    // ways made, compared: the lines and bones field by field, the places' names and numbers, the new names in order.
+    auto checkName = [&](const std::string& name) {
+      auto it = e.checkIndex.find(name);
+      if (it == e.checkIndex.end()) {
+        it = e.checkIndex.emplace(name, static_cast<uint32_t>(e.checkIndex.size() + 1)).first;
+        e.checkFresh.push_back(name);
+      }
+      return it->second;
+    };
+    if (!e.checkUnits.empty()) std::memset(static_cast<void*>(e.checkUnits.data()), 0xa5, e.checkUnits.size() * sizeof(FrameUnit));
+    if (!e.checkBones.empty()) std::memset(static_cast<void*>(e.checkBones.data()), 0xa5, e.checkBones.size() * sizeof(FrameBone));
+    e.PoolLines(sim, pool, focus, e.checkSlots, checkName, e.checkUnits, e.checkBones);
+    auto stop = [&](const char* what, size_t at, const char* field) {
+      const uint32_t id = at < e.views.size() ? e.views[at].id : 0;
+      printf("render: MOHO64UI_PAR_LINES=check: beat %u: %s %zu (unit %#x) differs in %s: the pool's lines are not the serial loop's (%zu / %zu lines, %zu / %zu bones)\n",
+             sim.tick(), what, at, id, field, e.checkUnits.size(), beat.units.size(), e.checkBones.size(), beat.bones.size());
+      fprintf(stderr, "moho64ui MOHO64UI_PAR_LINES=check: beat %u: %s %zu (unit %#x) differs in %s\n", sim.tick(), what, at, id, field);
+      LogFlush();
+      std::abort();
+    };
+    if (e.checkUnits.size() != beat.units.size()) stop("the lines' count", e.checkUnits.size(), "size");
+    if (e.checkBones.size() != beat.bones.size()) stop("the bones' count", e.checkBones.size(), "size");
+    for (size_t i = 0; i < beat.units.size(); ++i)
+      if (const char* field = LineDifference(e.checkUnits[i], beat.units[i])) stop("line", i, field);
+    for (size_t i = 0; i < beat.bones.size(); ++i)
+      if (const char* field = BoneDifference(e.checkBones[i], beat.bones[i])) stop("bone", i, field);
+    if (e.checkSlots.size() != e.slotNames.size()) stop("the places' count", e.checkSlots.size(), "size");
+    for (size_t i = 0; i < e.slotNames.size(); ++i) {
+      const Scratch::SlotName& a = e.checkSlots[i];
+      const Scratch::SlotName& b = e.slotNames[i];
+      if (a.blueprint != b.blueprint || a.blueprintIndex != b.blueprintIndex) stop("place", i, "its blueprint's name or number");
+      if (a.mesh != b.mesh || a.meshIndex != b.meshIndex) stop("place", i, "its mesh's name or number");
+    }
+    if (e.checkIndex.size() != e.nameIndex.size()) stop("the names' count", e.checkIndex.size(), "size");
+    if (e.checkFresh != fresh) stop("the new names", e.checkFresh.size(), "their order");
+    ++e.checkBeats, e.checkedLines += beat.units.size(), e.checkedBones += beat.bones.size(), e.checkedNames += fresh.size();
+    if (e.checkBeats % 500 == 0)
+      printf("render: MOHO64UI_PAR_LINES=check: %llu beats to beat %u: %llu lines, %llu bones, %llu new names made both ways, all the same (focus army %d)\n",
+             static_cast<unsigned long long>(e.checkBeats), sim.tick(), static_cast<unsigned long long>(e.checkedLines),
+             static_cast<unsigned long long>(e.checkedBones), static_cast<unsigned long long>(e.checkedNames), focus);
   }
   // Whom a script has hidden a thing from (SetVizToFocusPlayer / Allies / Enemies / Neutrals, 2 = 'Never'):
   // is a thing of `army` (from 1; 0: none) hidden from the army the picture is for? With no such army
@@ -961,6 +1230,7 @@ void SimFrames::Beat(const moho::Sim& sim) {
     }
   }
   bc.Mark(10, "handed over (the lock, the lists)");
+  beat_digest::Picture(sim, focus, beat, e, fresh, events, combat, propEvents, ground, mutex_, sightCircles_, sightJobNew_, sightTick_, sightNoFog_, sightFocus_, sightCells_, sightWidth_, sightHeight_, watchBuildable_);  // [par2 S0] (nothing unless MOHO64UI_SCREEN_DIGEST is set)
   std::lock_guard<std::mutex> lock(mutex_);
   for (std::string& n : fresh) names_.push_back(std::move(n));
   for (FrameEffectEvent& f : events) effectEvents_.push_back(std::move(f));
@@ -1031,6 +1301,17 @@ void SimFrames::Beat(const moho::Sim& sim) {
     beats_.pop_front();
   }
   bc.End(units);  // [supcom-fork]
+  viewsOffer = {&sim, sim.tick(), &e.views};  // [par2 S1] (nothing here reads them again before the next Beat fills them)
+}
+
+// [par2 S1] (MOHO64UI_VIEWS_ONCE) The offer of this thread's last Beat, if that was a beat of `sim` at the tick it stands
+// at now: its unit views, the caller's to swap for a list of its own. Forgets the offer either way; with no `sim` it
+// only forgets (GameSession::RunOneBeat calls it so before the picture's beat: an offer it then finds was made in
+// between, of this beat, by a picture that is alive).
+std::vector<moho::UnitView>* TakeBeatViewsOffer(const moho::Sim* sim) {
+  const ViewsOffer offer = viewsOffer;
+  viewsOffer = ViewsOffer{};
+  return sim && offer.sim == sim && offer.tick == sim->tick() ? offer.views : nullptr;
 }
 
 uint32_t SimFrames::FirstTick() const {

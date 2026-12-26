@@ -2,8 +2,10 @@
 #include "core/sim_heap.h"
 
 #include <algorithm>
+#include <atomic>   // [par2] (PropEvents' counts)
 #include <chrono>
 #include <cmath>
+#include <cstdio>   // [par2]
 #include <cstring>
 #include <cstdlib>        // [supcom-fork] (MOHO64_CHECK_POSES)
 #include <functional>     // [supcom-fork] (UnitPoses' rest poses)
@@ -281,6 +283,123 @@ void VisionCasters(const Sim& sim, std::vector<VisionCasterView>* out) {
   }
 }
 
+// [par2] A piece's switch, read once at its first use: "0" off (the code as it was), "check" the old result made beside
+// the new one and the program stopped at the first difference, anything else and unset: on.
+namespace {
+constexpr int kPieceOff = 0, kPieceOn = 1, kPieceCheck = 2;
+int PieceMode(const char* name) {
+  const char* v = std::getenv(name);
+  if (!v || !*v) return kPieceOn;
+  if (!std::strcmp(v, "0")) return kPieceOff;
+  if (!std::strcmp(v, "check")) return kPieceCheck;
+  return kPieceOn;
+}
+
+// PropEvents' look at one prop, in three parts (the loop's body as it was): is it as the host was last told; the event
+// that tells it; what was told kept in the prop.
+inline bool PropAsTold(const Prop* p) {
+  return p->viewSent && p->viewPos.x == p->position.x && p->viewPos.y == p->position.y &&
+         p->viewPos.z == p->position.z && p->viewOri.x == p->orientation.x &&
+         p->viewOri.y == p->orientation.y && p->viewOri.z == p->orientation.z &&
+         p->viewOri.w == p->orientation.w && p->viewScale[0] == p->scale[0] &&
+         p->viewScale[1] == p->scale[1] && p->viewScale[2] == p->scale[2] &&
+         p->viewScale[3] == p->drawScale && p->viewMesh == p->mesh;
+}
+inline void FillPropEvent(const Prop* p, PropEvent* ev) {
+  ev->kind = p->viewSent ? PropEvent::Change : PropEvent::Create;
+  ev->id = p->id;
+  ev->mapIndex = p->mapIndex;
+  if (p->blueprint) ev->blueprint = p->blueprint->id;
+  ev->mesh = p->mesh;
+  ev->position[0] = p->position.x;
+  ev->position[1] = p->position.y;
+  ev->position[2] = p->position.z;
+  ev->orientation[0] = p->orientation.x;
+  ev->orientation[1] = p->orientation.y;
+  ev->orientation[2] = p->orientation.z;
+  ev->orientation[3] = p->orientation.w;
+  for (int i = 0; i < 3; ++i) ev->scale[i] = p->scale[i];
+  ev->drawScale = p->drawScale;
+}
+inline void KeepPropTold(Prop* p) {
+  p->viewSent = true;
+  p->viewPos = p->position;
+  p->viewOri = p->orientation;
+  for (int i = 0; i < 3; ++i) p->viewScale[i] = p->scale[i];
+  p->viewScale[3] = p->drawScale;
+  {
+    simheap::Scope dom(simheap::Contains(p));  // (the prop's own memory: the host's call must not make a part of it outside the block)
+    p->viewMesh = p->mesh;
+  }
+}
+// One prop of the walk. True: it was not as told, its event is in `out`.
+inline bool TellProp(Prop* p, std::vector<PropEvent>* out) {
+  if (p->destroyQueued) return false;
+  if (PropAsTold(p)) return false;
+  PropEvent ev;
+  FillPropEvent(p, &ev);
+  out->push_back(std::move(ev));
+  KeepPropTold(p);
+  return true;
+}
+bool SamePropEvent(const PropEvent& a, const PropEvent& b) {
+  return a.kind == b.kind && a.id == b.id && a.mapIndex == b.mapIndex && a.blueprint == b.blueprint && a.mesh == b.mesh &&
+         std::memcmp(a.position, b.position, sizeof a.position) == 0 &&
+         std::memcmp(a.orientation, b.orientation, sizeof a.orientation) == 0 &&
+         std::memcmp(a.scale, b.scale, sizeof a.scale) == 0 && std::memcmp(&a.drawScale, &b.drawScale, sizeof a.drawScale) == 0;
+}
+
+// [par2 PIC1] what the touched list did, for the log (every simulation of the program together; counts only)
+struct PropsToldCounts {
+  std::atomic<uint64_t> beats{0}, fullWalks{0}, noted{0}, window{0}, events{0}, missed{0}, unordered{0};
+  std::atomic<uint64_t> checkedBeats{0}, checkedProps{0}, checkedEvents{0};
+  bool check = false;
+  void Line(const char* when) const {
+    char checked[160] = "";
+    if (check)
+      std::snprintf(checked, sizeof checked, "; MOHO64UI_PROPS_TOUCHED=check: %llu props compared in %llu beats, %llu events, all equal",
+                    static_cast<unsigned long long>(checkedProps.load()), static_cast<unsigned long long>(checkedBeats.load()),
+                    static_cast<unsigned long long>(checkedEvents.load()));
+    Logf(LogLevel::Info,
+         "moho64: props told when touched (%s): %llu beats by the list (%llu props noted, %llu in the window, %llu events), %llu walks of "
+         "every prop, %llu props missed, %llu beats with the props out of the handles' order%s",
+         when, static_cast<unsigned long long>(beats.load()), static_cast<unsigned long long>(noted.load()),
+         static_cast<unsigned long long>(window.load()), static_cast<unsigned long long>(events.load()),
+         static_cast<unsigned long long>(fullWalks.load()), static_cast<unsigned long long>(missed.load()),
+         static_cast<unsigned long long>(unordered.load()), checked);
+  }
+  ~PropsToldCounts() {
+    if (!beats.load() && !fullWalks.load()) return;
+    std::fprintf(stderr, "moho64 props told when touched: %llu beats by the list, %llu walks of every prop, %llu props missed",
+                 static_cast<unsigned long long>(beats.load()), static_cast<unsigned long long>(fullWalks.load()),
+                 static_cast<unsigned long long>(missed.load()));
+    if (check)
+      std::fprintf(stderr, "; MOHO64UI_PROPS_TOUCHED=check: %llu props compared in %llu beats, %llu events, all equal",
+                   static_cast<unsigned long long>(checkedProps.load()), static_cast<unsigned long long>(checkedBeats.load()),
+                   static_cast<unsigned long long>(checkedEvents.load()));
+    std::fputc('\n', stderr);
+  }
+};
+PropsToldCounts g_propsTold;
+
+void SayPropEvent(char* to, size_t room, const PropEvent& e) {
+  static const char* const kKind[3] = {"Create", "Change", "Destroy"};
+  std::snprintf(to, room, "%s of prop %#x (map index %d, %s, mesh '%s') at %.9g %.9g %.9g turned %.9g %.9g %.9g %.9g scale %.9g %.9g %.9g x %.9g",
+                kKind[e.kind], e.id, e.mapIndex, e.blueprint.c_str(), e.mesh.c_str(), e.position[0], e.position[1], e.position[2],
+                e.orientation[0], e.orientation[1], e.orientation[2], e.orientation[3], e.scale[0], e.scale[1], e.scale[2], e.drawScale);
+}
+}  // namespace
+
+// [par2 PIC1] MOHO64UI_PROPS_TOUCHED (0 | 1 | check; unset: 1). The walk of every prop told nearly nothing in nearly
+// every beat (props hardly change) and read every prop for it. On: only the props the simulation noted since the last
+// call are looked at (Sim::viewPropsTouched: every place that writes a prop's place, turn, scale, draw scale or mesh,
+// or makes one, notes it), in the order of sim.props as before, so the list is the one the walk of every prop makes:
+// a prop that nothing wrote is as told and has no event. Every prop is walked, as before, in the first call, after
+// PrimeViewAfterRestore, in a new simulation (a load), and after the list was dropped (Sim::collectPropViews not set).
+// The net: each call also looks at a window of 1/64 of the props as before; a change found there that no note named
+// is told then, counted and logged ("props missed": a writer without a note; it must be 0). check: the walk of every
+// prop is made first, reading only, and the two lists are compared: the program stops at the first difference; every
+// change no note named is counted as missed, in the window or not.
 void PropEvents(Sim& sim, std::vector<PropEvent>* out) {
   out->clear();
   for (const auto& g : sim.propsGone) {
@@ -291,41 +410,110 @@ void PropEvents(Sim& sim, std::vector<PropEvent>* out) {
     out->push_back(std::move(ev));
   }
   sim.propsGone.clear();
-  for (Prop* p : sim.props) {
-    if (p->destroyQueued) continue;
-    const bool same = p->viewSent && p->viewPos.x == p->position.x && p->viewPos.y == p->position.y &&
-                      p->viewPos.z == p->position.z && p->viewOri.x == p->orientation.x &&
-                      p->viewOri.y == p->orientation.y && p->viewOri.z == p->orientation.z &&
-                      p->viewOri.w == p->orientation.w && p->viewScale[0] == p->scale[0] &&
-                      p->viewScale[1] == p->scale[1] && p->viewScale[2] == p->scale[2] &&
-                      p->viewScale[3] == p->drawScale && p->viewMesh == p->mesh;
-    if (same) continue;
-    PropEvent ev;
-    ev.kind = p->viewSent ? PropEvent::Change : PropEvent::Create;
-    ev.id = p->id;
-    ev.mapIndex = p->mapIndex;
-    if (p->blueprint) ev.blueprint = p->blueprint->id;
-    ev.mesh = p->mesh;
-    ev.position[0] = p->position.x;
-    ev.position[1] = p->position.y;
-    ev.position[2] = p->position.z;
-    ev.orientation[0] = p->orientation.x;
-    ev.orientation[1] = p->orientation.y;
-    ev.orientation[2] = p->orientation.z;
-    ev.orientation[3] = p->orientation.w;
-    for (int i = 0; i < 3; ++i) ev.scale[i] = p->scale[i];
-    ev.drawScale = p->drawScale;
-    out->push_back(std::move(ev));
-    p->viewSent = true;
-    p->viewPos = p->position;
-    p->viewOri = p->orientation;
-    for (int i = 0; i < 3; ++i) p->viewScale[i] = p->scale[i];
-    p->viewScale[3] = p->drawScale;
-    {
-      simheap::Scope dom(simheap::Contains(p));  // (the prop's own memory: the host's call must not make a part of it outside the block)
-      p->viewMesh = p->mesh;
+  static const int mode = PieceMode("MOHO64UI_PROPS_TOUCHED");
+  if (mode == kPieceOff || !sim.collectPropViews) {
+    for (Prop* p : sim.props) TellProp(p, out);
+    if (mode != kPieceOff) {  // (from here on the notes name what changes)
+      sim.viewPropsTouched.clear();
+      sim.collectPropViews = true;
+      g_propsTold.check = mode == kPieceCheck;
+      if (g_propsTold.fullWalks.fetch_add(1) == 0)
+        Logf(LogLevel::Info, "moho64: props told when touched: on%s (MOHO64UI_PROPS_TOUCHED; %zu props walked now)",
+             mode == kPieceCheck ? ", every beat checked against the walk of every prop" : "", sim.props.size());
+    }
+    return;
+  }
+  const std::vector<Prop*>& props = sim.props;
+  const size_t n = props.size();
+  // the props noted, each once, in the order of their handles (the order they were made in: that of sim.props), and
+  // each one's place in sim.props
+  std::vector<uint32_t>& noted = sim.viewPropsTouched;
+  std::sort(noted.begin(), noted.end());
+  noted.erase(std::unique(noted.begin(), noted.end()), noted.end());
+  std::vector<const Prop*> listed;
+  std::vector<uint32_t> at;
+  {
+    simheap::Scope host(false);  // (this call's own lists: never in the block)
+    listed.reserve(noted.size());
+    for (uint32_t h : noted) {
+      const Entity* e = sim.FindEntity(h);  // (null: gone since; a handle is never given out again)
+      if (e && e->kind == Entity::Kind::Prop && !e->destroyQueued) listed.push_back(static_cast<const Prop*>(e));
+    }
+    at.resize(listed.size());
+  }
+  noted.clear();
+  size_t left = listed.size();
+  for (size_t i = n; i-- > 0 && left > 0;)
+    if (props[i] == listed[left - 1]) at[--left] = static_cast<uint32_t>(i);
+  if (left != 0) {  // (sim.props not in the handles' order: never seen. Each place looked up, then put in order.)
+    simheap::Scope host(false);
+    at.clear();
+    for (const Prop* p : listed) {
+      const auto it = std::find(props.begin(), props.end(), p);
+      if (it != props.end()) at.push_back(static_cast<uint32_t>(it - props.begin()));
+    }
+    std::sort(at.begin(), at.end());
+    at.erase(std::unique(at.begin(), at.end()), at.end());
+    if (g_propsTold.unordered.fetch_add(1) == 0)
+      Logf(LogLevel::Warning, "moho64: props told when touched: beat %u: sim.props is not in the order of the handles; each noted prop's place looked up",
+           sim.tick());
+  }
+  // the net's window: 1/64 of the props, from where the last call's ended
+  const size_t width = (n + 63) / 64;
+  const size_t w0 = sim.viewPropsRoll < n ? sim.viewPropsRoll : 0;
+  const size_t w1 = std::min(n, w0 + width);
+  sim.viewPropsRoll = static_cast<uint32_t>(w1);
+  auto sayMissed = [&](const Prop* p, const char* by) {
+    if (g_propsTold.missed.fetch_add(1) < 20)
+      Logf(LogLevel::Error, "moho64: props missed: beat %u: prop %#x (%s) is not as told and no note named it (found by %s)", sim.tick(), p->id,
+           p->blueprint ? p->blueprint->id.c_str() : "?", by);
+  };
+  std::vector<PropEvent> every;  // (check) the list the walk of every prop makes, made reading only
+  if (mode == kPieceCheck) {
+    simheap::Scope host(false);
+    std::vector<uint8_t> isNoted(n, 0);
+    for (uint32_t i : at) isNoted[i] = 1;
+    for (size_t i = 0; i < n; ++i) {
+      const Prop* p = props[i];
+      if (p->destroyQueued || PropAsTold(p)) continue;
+      every.emplace_back();
+      FillPropEvent(p, &every.back());
+      if (!isNoted[i]) sayMissed(p, "the check's walk of every prop");
     }
   }
+  const size_t first = out->size();
+  size_t a = 0;
+  for (; a < at.size() && at[a] < w0; ++a) TellProp(props[at[a]], out);
+  for (size_t i = w0; i < w1; ++i) {
+    const bool isNoted = a < at.size() && at[a] == i;
+    if (isNoted) ++a;
+    if (TellProp(props[i], out) && !isNoted && mode != kPieceCheck) sayMissed(props[i], "the window");
+  }
+  for (; a < at.size(); ++a) TellProp(props[at[a]], out);
+  const size_t made = out->size() - first;
+  if (mode == kPieceCheck) {
+    size_t k = 0;
+    while (k < made && k < every.size() && SamePropEvent((*out)[first + k], every[k])) ++k;
+    if (made != every.size() || k != made) {
+      char mine[600] = "nothing", theirs[600] = "nothing";
+      if (k < made) SayPropEvent(mine, sizeof mine, (*out)[first + k]);
+      if (k < every.size()) SayPropEvent(theirs, sizeof theirs, every[k]);
+      std::fprintf(stderr, "moho64 MOHO64UI_PROPS_TOUCHED=check: beat %u: the lists differ at entry %zu (%zu by the touched list, %zu by the walk of every prop)\n  touched list: %s\n  every prop:   %s\n",
+                   sim.tick(), k, made, every.size(), mine, theirs);
+      Logf(LogLevel::Error, "moho64 MOHO64UI_PROPS_TOUCHED=check: beat %u: the lists differ at entry %zu (%zu by the touched list, %zu by the walk of every prop)\n  touched list: %s\n  every prop:   %s",
+           sim.tick(), k, made, every.size(), mine, theirs);
+      LogFlush();
+      std::abort();
+    }
+    g_propsTold.checkedBeats.fetch_add(1);
+    g_propsTold.checkedProps.fetch_add(n);
+    g_propsTold.checkedEvents.fetch_add(made);
+  }
+  g_propsTold.noted.fetch_add(at.size());
+  g_propsTold.window.fetch_add(w1 - w0);
+  g_propsTold.events.fetch_add(made);
+  const uint64_t beats = g_propsTold.beats.fetch_add(1) + 1;
+  if (beats % (mode == kPieceCheck ? 500u : 6000u) == 0) g_propsTold.Line(mode == kPieceCheck ? "every 500 beats" : "every 6000 beats");
 }
 
 // ---- the wrecks' seen sets (Sim::collectPropsSeen) ------------------------------------------------------------------

@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
+#include "jobs.h"
 #include "scmap.h"
 #include "view.h"
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
@@ -1211,26 +1213,13 @@ void Ocean::AddHull(float x, float z, float forwardX, float forwardZ, float half
   hulls_.push_back({x, z, forwardX / l, forwardZ / l, halfLength, halfBeam, speed, level_ + bob.rise, bob.slopeX, bob.slopeZ, 0});
 }
 
-bool Ocean::BobAt(float x, float z, float size, Bob* out) const {
-  *out = Bob{};
-  if (!Riding() || !map_) return false;  // ([whitecaps] was Lifted(): never so where it was asked)
+float Ocean::BobShare(float x, float z) const {
   // (as OceanLiftShare: none over shallow water; lakes are not told apart here)
   const float depth = level_ - map_->Height(std::clamp(x, 0.0f, mapW_), std::clamp(z, 0.0f, mapH_));
-  const float share = std::clamp((depth - 0.6f) / 3.0f, 0.0f, 1.0f);
-  if (share <= 0) return true;
-  // [zoomhitch] (the sum already worked out at this place and size for the waves as they are now: the same answer)
-  uint32_t key[3];
-  std::memcpy(&key[0], &x, 4);
-  std::memcpy(&key[1], &z, 4);
-  std::memcpy(&key[2], &size, 4);
-  if (bobKept_.empty()) bobKept_.resize(kBobKept);
-  BobKept& kept = bobKept_[(key[0] * 0x9E3779B1u ^ key[1] * 0x85EBCA77u ^ key[2] * 0xC2B2AE3Du) >> 20 & (kBobKept - 1)];
-  if (kept.serial == bobSerial_ && kept.x == key[0] && kept.z == key[1] && kept.size == key[2]) {
-    out->rise = kept.rise;
-    out->slopeX = kept.slopeX;
-    out->slopeZ = kept.slopeZ;
-    return true;
-  }
+  return std::clamp((depth - 0.6f) / 3.0f, 0.0f, 1.0f);
+}
+
+void Ocean::BobSum(float x, float z, float size, float share, Bob* out) const {
   // the waves summed there, each the less the shorter it is against the hull (a Gaussian footprint of about a third of it)
   const float sigma2 = (size * 0.3f) * (size * 0.3f);
   float h = 0, sx = 0, sz = 0;
@@ -1247,10 +1236,74 @@ bool Ocean::BobAt(float x, float z, float size, Bob* out) const {
   out->rise = h * share;
   out->slopeX = sx * share;
   out->slopeZ = sz * share;
+}
+
+bool Ocean::BobAt(float x, float z, float size, Bob* out) const {
+  *out = Bob{};
+  if (!Riding() || !map_) return false;  // ([whitecaps] was Lifted(): never so where it was asked)
+  const float share = BobShare(x, z);
+  if (share <= 0) return true;
+  // [zoomhitch] (the sum already worked out at this place and size for the waves as they are now: the same answer)
+  uint32_t key[3];
+  std::memcpy(&key[0], &x, 4);
+  std::memcpy(&key[1], &z, 4);
+  std::memcpy(&key[2], &size, 4);
+  if (bobKept_.empty()) bobKept_.resize(kBobKept);
+  BobKept& kept = bobKept_[BobSlot(key)];
+  static const bool check = std::getenv("MOHO64UI_CHECK_BOB_AHEAD") != nullptr;
+  static uint64_t found = 0, summed = 0, wrong = 0;
+  if (check && (found + summed) % 100000 == 99999)
+    printf("render: bobs ahead check: %llu answers found kept and worked out again, %llu different; %llu not kept\n",
+           static_cast<unsigned long long>(found), static_cast<unsigned long long>(wrong), static_cast<unsigned long long>(summed));
+  if (kept.serial == bobSerial_ && kept.x == key[0] && kept.z == key[1] && kept.size == key[2]) {
+    out->rise = kept.rise;
+    out->slopeX = kept.slopeX;
+    out->slopeZ = kept.slopeZ;
+    if (check) {
+      Bob again;
+      BobSum(x, z, size, share, &again);
+      ++found;
+      if (std::memcmp(&again, out, sizeof again) != 0) ++wrong;
+    }
+    return true;
+  }
+  if (check) ++summed;
+  BobSum(x, z, size, share, out);
   kept = {key[0], key[1], key[2], bobSerial_, out->rise, out->slopeX, out->slopeZ};
   return true;
 }
 
+// [bobahead] (ocean.h) The pool's threads read the waves, the map and the answers kept before, and each writes its own asks'
+// places in bobAhead_; the kept answers are written afterwards, by this thread alone.
+void Ocean::BobsAhead(const std::vector<BobAsk>& asks) const {
+  static const bool off = std::getenv("MOHO64UI_NO_BOB_AHEAD") != nullptr;
+  constexpr size_t kLeast = 16, kPiece = 8;  // (a piece: some 100 us)
+  if (off || asks.size() < kLeast || !Riding() || !map_) return;
+  if (bobKept_.empty()) bobKept_.resize(kBobKept);
+  bobAhead_.assign(asks.size(), BobKept());
+  Jobs::Shared().Run(static_cast<int>((asks.size() + kPiece - 1) / kPiece), [&](int k) {
+    const size_t end = std::min(asks.size(), static_cast<size_t>(k + 1) * kPiece);
+    for (size_t i = static_cast<size_t>(k) * kPiece; i < end; ++i) {
+      const BobAsk& ask = asks[i];
+      const float share = BobShare(ask.x, ask.z);
+      if (share <= 0) continue;
+      uint32_t key[3];
+      std::memcpy(&key[0], &ask.x, 4);
+      std::memcpy(&key[1], &ask.z, 4);
+      std::memcpy(&key[2], &ask.size, 4);
+      const BobKept& kept = bobKept_[BobSlot(key)];
+      if (kept.serial == bobSerial_ && kept.x == key[0] && kept.z == key[1] && kept.size == key[2]) continue;
+      Bob bob;
+      BobSum(ask.x, ask.z, ask.size, share, &bob);
+      bobAhead_[i] = {key[0], key[1], key[2], bobSerial_, bob.rise, bob.slopeX, bob.slopeZ};
+    }
+  });
+  for (const BobKept& made : bobAhead_) {
+    if (made.serial == 0) continue;
+    const uint32_t key[3] = {made.x, made.z, made.size};
+    bobKept_[BobSlot(key)] = made;
+  }
+}
 
 void Ocean::Bind() {
   for (int c = 0; c < kCascades; ++c) {
