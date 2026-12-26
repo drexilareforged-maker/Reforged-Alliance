@@ -434,3 +434,19 @@ do
         for name, call in pairs(own) do rawset(_G, name, call) end
     end
 end
+
+-- [campcap] (TODO 114, 2026-12-26, players' wish) The player's own unit limit in a campaign operation, as chosen in Options >
+-- Gameplay ("Unit Limit in Campaign Operations"): the original gives every army 500 and an operation's script then sets some of
+-- the others', never the player's. Only the player's army; nothing when it stands on the original's 500. Both modes.
+do
+    local BeginSessionBeforeCampaignUnits = BeginSession
+    function BeginSession()
+        BeginSessionBeforeCampaignUnits()
+        local units = tonumber((ScenarioInfo.Options or {}).ReforgedCampaignUnits)
+        if not units or units <= 500 then return end
+        for index, name in ListArmies() do
+            local setup = (ScenarioInfo.ArmySetup or {})[name]
+            if setup and setup.Human then SetArmyUnitCap(setup.ArmyIndex or index, math.min(units, 8000)) end
+        end
+    end
+end

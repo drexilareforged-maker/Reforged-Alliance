@@ -546,6 +546,9 @@ bool IssueToSelection(lua_State* L, const std::string& order, float x, float y, 
 // the target) is the formation's facing.
 bool IssueFormationOrder(lua_State* L, const std::string& order, float x, float y, float z, uint32_t entity, bool clear,
                          bool ctrl, bool form, float heading);
+// [formview] (TODO 116) What that order will make of the selection while the button is still held: each unit's place in
+// the formation at (x, z) and its facing, added to `out` (nothing for fewer than two units). Asks the simulation nothing.
+void FormationPlacesForWorld(lua_State* L, float x, float z, bool clear, float heading, std::vector<WorldGhost>* out);
 // The same with a unit as the target ("Attack", "Guard", "Repair", "Reclaim", "Capture", "Move":
 // the unit's entity id); and what a right click orders by the unit under the cursor (0xffffffff:
 // none): "RULEUCC_Move", "RULEUCC_Attack", ..., empty for nothing. `coordWith` (an Attack): the order it is
@@ -1104,6 +1107,7 @@ bool& ReplayHeld();
 // key action "remaster_stats" (Ctrl-Alt-S at first). Drawn by the window's loop (run_window.cpp).
 struct StatsOverlay {
   bool on = false;
+  bool fps = false;  // [fpscounter] (TODO 123) the frames a second alone, small, at the top: remaster_fps_counter [0|1]
 };
 StatsOverlay& Overlay();
 // Where a live window's frame time goes (for the log at the end of a window run): the world's

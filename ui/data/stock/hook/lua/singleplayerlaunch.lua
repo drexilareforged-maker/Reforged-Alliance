@@ -7,6 +7,11 @@ if type(SetupCampaignSession) == "function" then
     function SetupCampaignSession(a, b, c, d, e, f)
         local info = SetupCampaignSessionBeforeReplay(a, b, c, d, e, f)
         if type(info) == 'table' then info.createReplay = true end
+        -- [campcap] (TODO 114, 2026-12-26) the player's unit limit chosen in Options > Gameplay (the original's 500 unless chosen)
+        if type(info) == 'table' and info.scenarioInfo and info.scenarioInfo.Options and not info.scenarioInfo.tutorial then
+            local ok, units = pcall(function() return tonumber(GetOptions('reforged_campaign_units')) end)
+            if ok and units and units > 500 then info.scenarioInfo.Options.ReforgedCampaignUnits = tostring(units) end
+        end
         return info
     end
 end

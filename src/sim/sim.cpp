@@ -1160,6 +1160,12 @@ void Sim::JoinReforgedHooks(ScriptState& st) const {
   if (n) Logf(LogLevel::Info, "moho64: a Reforged game: %zu Reforged hook file(s) from %zu package(s)", n, k);
 }
 
+void Sim::JoinReforgedHooksOf(ScriptState& st, const std::string& path) const {
+  if (!reforgedRules_) return;
+  for (const auto& pkg : ReforgedHookPackages(st.vfs()))
+    if (auto it = pkg.find(Vfs::Normalize(path)); it != pkg.end()) st.AddExtraHooks({*it});
+}
+
 namespace {
 // The remaster aliases of emitter files (sim/effect_aliases.h, docs/deviations.md 12), with the fixes only: each
 // alias becomes another id of its stock emitter's blueprint (the same kind and Lifetime; the sim reads nothing else

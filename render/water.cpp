@@ -557,6 +557,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   float unlifted = 1;
 #endif
   unlifted *= SheetRoom();  // [shorewall] (as high as the vertex shader raised it)
+  const float2 raisedAt = i.world.xz;
 #if SURF_WET
   // ([shore] with World::waterDetail higher again by kSurfWetRise, for WetBeach)
   i.world += normalize(i.world - cameraPosition) * (kSurfWetRise * unlifted / max(normalize(cameraPosition - i.world).y, 1e-3));
@@ -577,6 +578,12 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
 
 #if LIFT
   float2 xz = i.rest.xy;  // [lift] (what lies on the water rides it: read where the point rests on the still sheet)
+#if SURF
+  // [coastwall] (TODO 111, players' pictures of 2026-12-25: walls of water, as waterfalls, at steep coasts) moved with the
+  // place above: where a coast falls into deep water the sheet comes down from the surf's height (up to 2 world units) to
+  // the lifted water's within a cell or two, and the waves read where that slope's points rest were drawn out down it
+  xz += i.world.xz - raisedAt;
+#endif
 #else
   float2 xz = i.world.xz;
 #endif

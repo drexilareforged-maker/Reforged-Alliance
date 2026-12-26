@@ -1368,6 +1368,19 @@ class WorldView : public Control {
       if (hasSim) SiteOutline(L, dragged, dragged.free ? 0xd800d800u : 0xd8d80000u, &scene.lines);
       scene.ghosts.push_back(dragged);
     }
+    // [formview] (TODO 116) The right button held for a move: the places the units will take, turning with the mouse, as
+    // the original shows them (in whichever of the picture's world views the button is held; not on a minimap, whose
+    // order goes at the press).
+    if (hasSim) {
+      for (const WorldView* v : views) {
+        const bool moves = v->rightOrder_ == "Move" || v->rightOrder_ == "Guard";
+        if (!v->rightHeld_ || v->rightEndsMode_ || v->miniMap || !moves || v->rightHovered_ != 0xffffffffu || !v->RightHeldLong(L)) continue;
+        const size_t before = scene.ghosts.size();
+        FormationPlacesForWorld(L, v->rightAt_[0], v->rightAt_[2], !v->rightShift_, v->rightTurned_ ? v->rightHeading_ : NAN, &scene.ghosts);
+        for (size_t i = before; i < scene.ghosts.size(); ++i)  // (ships and hovering units on the water)
+          scene.ghosts[i].position[1] = FocusHeightAt(L, scene.ghosts[i].position[0], scene.ghosts[i].position[2]);
+      }
+    }
     // The range rings (range_rings.cpp): of the building about to be placed (at the place under the
     // mouse, the original's session+0x4b4), of every unit of the player's in the view in a filter the
     // player has switched on, of the selected units, of the unit under the mouse (the session's rollover

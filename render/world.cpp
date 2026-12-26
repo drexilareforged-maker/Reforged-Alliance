@@ -2573,6 +2573,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   const float hazeAmount = look == Look::Modern ? std::clamp(hazeMist, 0.0f, 2.0f) : 1.0f;
   air.amount = sunlight.amount = distantLand.hazeAmount = hazeAmount;
   particles.remastered = ribbons.remastered = decals.remastered = effectsLook == EffectsLook::Remastered;
+  ribbons.modernLook = look == Look::Modern;  // [contrailold]
   effects.warpInColours = warpInColours && look == Look::Modern && effectsLook == EffectsLook::Remastered;  // [warpin]
   effects.keepLastingStale = effectsKeepLasting;  // [stalelast]
   effects.unitEmitters = unitEmitters;  // [unitfx]
@@ -6327,10 +6328,15 @@ void World::Render() {
   post.glow = bloom ? 0.5f * std::max(bloomIntensity, 0.0f) / 1.5f : 0.0f;  // (the player's bloom options)
   // (and the original look's own bloom, as the original makes it: the same options, the map's Bloom)
   post.originalBloom.on = bloom && look == Look::Original;
-  post.originalBloom.blurScale = std::max(bloomIntensity, 0.0f);
+  // (never over the Bloom Intensity row's own end, 1.7: the four blurs multiply it four times over, and a profile or a console line
+  // may hold any number)
+  post.originalBloom.blurScale = std::clamp(bloomIntensity, 0.0f, 1.7f);
   // (at most what the game's own maps ask for, 0.121 on SCMP_024: a player's map with 1.0 was a blinding white field here, where the
   // original's glow is off unless asked for and nobody saw it. TODO 102)
-  post.originalBloom.copyAdd = haveMap_ ? std::clamp(map.lighting.bloom, 0.0f, 0.125f) : 0.0f;
+  // (and what it adds to every pixel comes out of the blurs times the strength to the fourth: with 1.5 the 0.121 was 61 % on top of
+  // the whole picture, with 1.7 it doubled it. At most a quarter on top now at any strength; what glows by itself keeps its glow)
+  const float throughBlurs = std::pow(std::max(post.originalBloom.blurScale, 0.1f), 2.0f * static_cast<float>(post.originalBloom.blurCount));
+  post.originalBloom.copyAdd = haveMap_ ? std::clamp(map.lighting.bloom, 0.0f, std::min(0.125f, 0.25f / throughBlurs)) : 0.0f;
   // (a stage of the frame: timed on the graphics card and on the processor, for --timings)
   auto Stage = [this](const char* name) {
     device_->Mark(name);
@@ -7235,10 +7241,10 @@ void World::Render() {
     cloudZoomDraw.Lay(view, clouds.Picture(), post.Depth());
   }
   Stage("fog of war");
+  sight.waterLevel = haveMap_ && map.water.present ? map.water.elevation : -1e9f;  // [seasight] (the boundary's step reads it too)
   if (haveMap_ && sight.On() && sightShown) {  // the fog of war: what is not seen, darkened
     post.BeginColorOnly();
     sight.neverSeen = unexplored ? 0.04f : sight.darkness;
-    sight.waterLevel = map.water.present ? map.water.elevation : -1e9f;
     sight.Draw(view, camera, post.Depth(), static_cast<float>(map.width), static_cast<float>(map.height));
     // (the same over the picture the temporal upscaler's reactive mask compares with: the fog of war stands still)
     if (temporalNow_ && post.BeginKept()) sight.Draw(view, camera, post.Depth(), static_cast<float>(map.width), static_cast<float>(map.height));

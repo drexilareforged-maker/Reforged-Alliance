@@ -234,6 +234,38 @@ int NewGameVersion() {
   return kNewGameVersion;
 }
 
+namespace {
+const std::string kBuildKey("\x01ReforgedBuild\0\x01", 16);  // (a string's type byte, the key, the value's type byte)
+
+bool PlainBuild(const std::string& build) {
+  if (build.empty() || build.size() > 24) return false;
+  for (char c : build)
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.')) return false;
+  return true;
+}
+
+// Takes the mark WithBuildMark set out of `scenario` and gives the build ("" when there is none).
+std::string TakeBuildMark(std::string* scenario) {
+  const size_t at = scenario->rfind(kBuildKey);
+  if (at == std::string::npos || scenario->back() != 5) return std::string();
+  const size_t from = at + kBuildKey.size(), end = scenario->find('\0', from);
+  if (end == std::string::npos || end + 2 != scenario->size()) return std::string();
+  std::string build = scenario->substr(from, end - from);
+  if (!PlainBuild(build)) return std::string();
+  scenario->erase(at, end + 1 - at);
+  return build;
+}
+}  // namespace
+
+std::string WithBuildMark(const std::string& scenario, const std::string& build) {
+  if (!PlainBuild(build) || scenario.size() < 2 || scenario.front() != 4 || scenario.back() != 5) return scenario;
+  std::string out = scenario.substr(0, scenario.size() - 1);
+  out += kBuildKey + build;
+  out.push_back('\0');
+  out.push_back(5);
+  return out;
+}
+
 std::optional<ReplayHeader> ReadReplayHeader(const std::string& data, std::string* error) {
   Reader r{data};
   ReplayHeader h;
@@ -254,6 +286,7 @@ std::optional<ReplayHeader> ReadReplayHeader(const std::string& data, std::strin
   h.mods = r.Bytes(n);
   n = r.U32();
   h.scenario = r.Bytes(n);
+  h.build = TakeBuildMark(&h.scenario);
   int ns = r.U8();
   for (int i = 0; i < ns && r.ok; ++i) {
     ReplayHeader::Source s;

@@ -284,12 +284,30 @@ local looks = {
                 { text = "Vertical Sync", key = 'vsync' },
                 { text = "Uncapped", key = 'uncapped' },
                 -- (2026-11-11, the review's 4.2 item 11: 90 for a quiet PC, 165 and 240 for the screens above 144 Hz)
+                -- (30 and 45: a player's wish for a quiet PC, TODO 86)
+                { text = "30", key = 30 },
+                { text = "45", key = 45 },
                 { text = "60", key = 60 },
                 { text = "90", key = 90 },
                 { text = "120", key = 120 },
                 { text = "144", key = 144 },
                 { text = "165", key = 165 },
                 { text = "240", key = 240 },
+            },
+        },
+    },
+    {
+        -- (ours, TODO 123: a player's question on where the frame rate can be seen)
+        title = "Show Frame Rate",
+        key = 'remaster_fps_counter',
+        tip = "Shows how many frames a second are drawn, as a small number at the top of the screen. For everything the game measures press Ctrl-Alt-S (Show performance statistics).",
+        type = 'toggle',
+        default = 0,
+        set = Look("remaster_fps_counter"),
+        custom = {
+            states = {
+                { text = "<LOC _Off>", key = 0 },
+                { text = "<LOC _On>", key = 1 },
             },
         },
     },
@@ -1190,7 +1208,7 @@ end
 -- section goes under a last header "More" (none today: ui/tests/lobby.lua keeps it so).
 local remasterSections = {
     { "Preset", { 'remaster_preset', 'remaster_look' } },
-    { "Display & Performance", { 'remaster_frame_rate', 'remaster_low_latency', 'remaster_graphics_api', 'remaster_upscale',
+    { "Display & Performance", { 'remaster_frame_rate', 'remaster_fps_counter', 'remaster_low_latency', 'remaster_graphics_api', 'remaster_upscale',
                                  'remaster_temporal_upscale', 'remaster_frame_generation', 'remaster_gpu_driven' } },
     { "Sky & Light", { 'remaster_atmosphere', 'remaster_cloud_layout', 'remaster_storm_clouds', 'remaster_night_sky',
                        'remaster_haze_mist', 'remaster_soft_shadows', 'remaster_outside_shadows', 'remaster_ray_tracing' } },
@@ -1524,6 +1542,25 @@ table.insert(options.gameplay.items, {
         states = {
             { text = "Remastered", key = 'parallel' },
             { text = "Original", key = 'original' },
+        },
+    },
+})
+-- [campcap] (TODO 114, 2026-12-26, players' wish) The player's own unit limit in a campaign operation; the original's is 500 and an
+-- operation's script sets only the other armies'. Read at the launch (singleplayerlaunch.lua's hook), applied by the simulation
+-- (data/fixes-stock/hook/lua/simInit.lua) to the player's army alone, and kept in the operation's saves and replay.
+table.insert(options.gameplay.items, {
+    title = "Unit Limit in Campaign Operations",
+    key = 'reforged_campaign_units',
+    tip = "How many units you may have at once in a new campaign operation. The original game's limit is 500. The enemies and allies keep theirs.",
+    type = 'toggle',
+    default = 500,
+    set = function(key, value, startup) end,
+    custom = {
+        states = {
+            { text = "500", key = 500 },
+            { text = "750", key = 750 },
+            { text = "1000", key = 1000 },
+            { text = "1500", key = 1500 },
         },
     },
 })

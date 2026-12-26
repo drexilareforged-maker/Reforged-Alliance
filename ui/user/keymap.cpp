@@ -317,7 +317,7 @@ const std::vector<const char*>& ConsoleNames() {
 #include "user/console_names.inc"
         // ours (the Video options', the statistics overlay's, the cinematic camera's, the photo's, the photo mode's,
         // the command palette's, the replay timeline's and the follow camera's)
-        "remaster_effects", "remaster_effects_quality", "remaster_frame_rate", "remaster_graphics_api", "remaster_look",
+        "remaster_effects", "remaster_effects_quality", "remaster_fps_counter", "remaster_frame_rate", "remaster_graphics_api", "remaster_look",
         "remaster_rich_ground", "remaster_snow_tracks", "remaster_stats", "remaster_temporal_upscale", "remaster_tracers", "remaster_upscale",
         "remaster_atmosphere", "remaster_soft_shadows", "remaster_ray_tracing", "remaster_weather_effects",
         "remaster_ground_detail", "remaster_frame_generation", "remaster_water_ripples", "remaster_lens", "remaster_cinecam",
@@ -1527,6 +1527,12 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
   // [wishes2, PR-69] Move Camera Up / Down / Left / Right (the key action "remaster_camera_move <way>"): the press itself does
   // nothing here; the world view's frame moves the camera while the bound key is held (CameraMoveKeys).
   if (Upper(name) == "REMASTER_CAMERA_MOVE") return;
+  if (Upper(name) == "REMASTER_FPS_COUNTER") {  // [fpscounter] (the option Show Frame Rate)
+    const size_t a = rest.find_first_not_of(" \t");
+    bool& on = Overlay().fps;
+    on = a == std::string::npos ? !on : rest[a] == '1' || Upper(rest.substr(a)).rfind("ON", 0) == 0;
+    return;
+  }
   if (Upper(name) == "REMASTER_STATS") {  // the performance statistics over the interface (StatsOverlay)
     const size_t a = rest.find_first_not_of(" \t");
     bool& on = Overlay().on;

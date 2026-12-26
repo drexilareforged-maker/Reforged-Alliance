@@ -40,6 +40,23 @@ class PerfStats {
   void NoteFrame(double frameMs) {
     ring_[at_++ % kRing] = static_cast<float>(frameMs);
     if (count_ < kRing) ++count_;
+    // [fpscounter] (the frames of each half second over the time they took: the number changes twice a second)
+    ++rateFrames_, rateMs_ += frameMs;
+    if (rateMs_ >= 500) rate_ = rateFrames_ * 1000.0 / rateMs_, rateFrames_ = 0, rateMs_ = 0;
+  }
+  // [fpscounter] The number alone, in the gap between the resource panel and the clock's panel at the top. With frame
+  // generation the screen shows about twice the frames drawn: both.
+  void DrawRate(SoftwareTarget& target, const WindowHooks& hooks) {
+    if (rate_ <= 0) return;
+    char text[48];
+    if (hooks.frameGenerationOn && hooks.frameGenerationOn()) std::snprintf(text, sizeof text, "%.0f FPS (%.0f shown)", rate_, 2 * rate_);
+    else std::snprintf(text, sizeof text, "%.0f FPS", rate_);
+    const char* font = "Arial";
+    const int size = std::max(14, target.Height() / 65);
+    const FontMetrics m = GetFontMetrics(font, size);
+    const float x = std::floor(static_cast<float>(target.Width()) * 0.345f), y = 6 + m.ascent;
+    DrawString(target, font, size, text, x + 1, y + 1, 0xff000000u);
+    DrawString(target, font, size, text, x, y, 0xffe8e8e8u);
   }
   // [head2] A frame shown with the renderer's second window on: whether the renderer drew that window in it (its swap
   // chain had a picture free: WorldPicture::SecondWindowDrawnLastFrame). The frame line says how often a second.
@@ -156,6 +173,8 @@ class PerfStats {
   static constexpr int kRing = 240;
   float ring_[kRing] = {};
   int at_ = 0, count_ = 0;
+  int rateFrames_ = 0;  // [fpscounter]
+  double rateMs_ = 0, rate_ = 0;
   double script_ = 0, draw_ = 0, host_ = 0, show_ = 0;
   Clock::time_point second_{};
   FrameTimes before_;
@@ -748,6 +767,7 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
         NoteFramePart("the host's frame (the game's picture, beats, sounds)");
         if (eachFrame) eachFrame(dt > 0.25 ? 0.25 : dt, *target);
         if (Overlay().on != layersShown) layersShown = Overlay().on, trace::SetLayers(layersShown);  // (the overlay's layer times)
+        if (Overlay().fps) stats.DrawRate(*target, hooks);  // [fpscounter]
         if (Overlay().on) stats.Draw(*target, hooks, current().L());  // (eachFrame may have replaced the state shown)
       }
       changed = changed.Union(target->Touched());

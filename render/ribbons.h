@@ -99,6 +99,10 @@ class Ribbons {
   // the clouds' shadow where they shade it, widening a little as it ages, never thinner than a pixel (what it lacks
   // in width it lacks in how much shows), and it lights nothing. false: as before (a tracer while `tracers` is on).
   bool contrailVapour = true;
+  // [contrailold] (2026-12-26, a player's picture: black contrails in the Original look) The vapour is the modern look's: its
+  // colour is made in the modern part of the shader. In the Original look the covering pipeline alone was taken, and the
+  // file's texture, black where it adds nothing (ser_contrail_01, the Seraphim bombers'), covered the ground with black.
+  bool modernLook = true;  // (World::Begin, each frame)
   // (photofix) A photo's frame: this many of its pixels make one of the window's (a tracer's least width is the
   // window's pixel, as the window shows it); 1 in the game's frames.
   float pixelScale = 1;
@@ -129,7 +133,7 @@ class Ribbons {
     bool vapour = false;           // [contrailvapour] trails: a contrail by its file's name (see `contrailVapour`)
     bool energy = false;           // [tracerkinds] trails: an energy shot's or a torpedo's by its file's name (see `tracersEnergy`)
   };
-  bool Vapour(const Kind& k) const { return contrailVapour && k.trail && k.vapour; }  // [contrailvapour]
+  bool Vapour(const Kind& k) const { return contrailVapour && modernLook && k.trail && k.vapour; }  // [contrailvapour]
   bool Hot(const Kind& k) const { return tracers && k.hot && (tracersEnergy || !k.energy); }  // [tracerkinds]
   struct Vertex {
     float position[3];

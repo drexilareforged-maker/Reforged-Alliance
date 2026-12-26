@@ -223,7 +223,7 @@ bool Ribbons::Glows(const std::string& blueprint, std::string* rampPath, Vec3* c
   // (what adds its light glows; so does a premultiplied beam, which covers what is behind it and adds its own
   // light over it: a mod's beam made so that red over grass stays red keeps its light on the ground)
   if (!kind->ok || (kind->blend != 2 && !(kind->blend == 3 && !kind->trail))) return false;
-  if (kind->vapour && contrailVapour) return false;  // [contrailvapour] (vapour lights nothing)
+  if (Vapour(*kind)) return false;  // [contrailvapour] (vapour lights nothing)
   rampPath->clear();
   if (kind->trail && Hot(*kind)) {  // (a tracer glows warm, whatever its white ramp says)
     *color = Vec3{1.0f, 0.62f, 0.28f};

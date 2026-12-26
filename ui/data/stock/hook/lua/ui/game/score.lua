@@ -186,9 +186,19 @@ local function ReforgedUnitCount()
     controls.units:SetText(string.format("%d", total))
 end
 
+-- [hidescores] (TODO 85) an army whose score this player is not told (the lobby's Scores of Enemies): a dash, not 0
+local function ReforgedHiddenScores()
+    if type(currentScores) ~= 'table' then return end
+    for _, line in controls.armyLines or {} do
+        local s = currentScores[line.armyID]
+        if s and s.ReforgedHidden and line.score then line.score:SetText('-') end
+    end
+end
+
 local ReforgedGameOnBeat = _OnBeat
 function _OnBeat()
     ReforgedGameOnBeat()
+    ReforgedHiddenScores()
     ReforgedClock()
     ReforgedSteadyLines()
     ReforgedUnitCount()

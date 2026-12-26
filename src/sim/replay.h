@@ -17,6 +17,7 @@ struct ReplayHeader {
   std::string map;      // "/maps/SCMP_009/SCMP_009.scmap"
   std::string mods;     // serialized Lua values (see PushSerializedLua)
   std::string scenario;
+  std::string build;    // [replaybuild] the Reforged build it was played on ("ui-95"); empty: not said (WithBuildMark)
   struct Source {
     std::string name;
     int32_t pausesAllowed = -1;  // source+0x20: pauses it may request (-1 = unlimited) (command_stream.md 2)
@@ -32,6 +33,14 @@ struct ReplayHeader {
   uint32_t seed = 0;
   size_t streamOffset = 0;
 };
+
+// [replaybuild] (ours, 2026-12-26; TODO 97, a player's wish: watch an old replay with the version it was played on) The build a
+// game was played on, kept in its replay: one more entry, ReforgedBuild = "ui-95", as the LAST one of the serialized scenario
+// table. ReadReplayHeader takes those very bytes out again and gives the build in ReplayHeader::build, so the simulation is
+// handed the same bytes as before, and an order of a table's keys can never depend on the mark. An older build of ours, the
+// original and the launcher read the file as ever: an entry of the table they do not know. A `build` that is no plain short
+// word, or a scenario that is no table: given back as it is.
+std::string WithBuildMark(const std::string& scenario, const std::string& build);
 
 std::optional<ReplayHeader> ReadReplayHeader(const std::string& data, std::string* error);
 

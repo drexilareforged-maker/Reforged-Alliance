@@ -8,6 +8,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <thread>
 
@@ -240,6 +243,32 @@ void LogMachineBlock() {
     Logf(LogLevel::Info, "moho64ui: the machine: memory: %.1f GB", double(pages) * double(page) / 1073741824.0);
   Logf(LogLevel::Info, "moho64ui: the machine: graphics and screens: in the renderer's lines (render: card:) below");
 #endif
+}
+
+// [replaybuild] The build this program is of, as the release says it: "build" in the VERSION.json beside the program's folder
+// (<game>/VERSION.json, <game>/build-ui/moho64ui.exe). "" for a program that is not in a release. Read once.
+const std::string& OwnBuild() {
+  static const std::string build = [] {
+    std::string text, value;
+#ifdef _WIN32
+    wchar_t path[2048];
+    const DWORD n = GetModuleFileNameW(nullptr, path, 2048);
+    if (!n || n >= 2048) return value;
+    const std::filesystem::path exe(path);
+#else
+    std::error_code ec;
+    const std::filesystem::path exe = std::filesystem::read_symlink("/proc/self/exe", ec);
+    if (ec) return value;
+#endif
+    std::ifstream f(exe.parent_path().parent_path() / "VERSION.json", std::ios::binary);
+    text.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    size_t at = text.find("\"build\"");
+    if (at == std::string::npos || (at = text.find(':', at)) == std::string::npos || (at = text.find('"', at)) == std::string::npos) return value;
+    const size_t end = text.find('"', at + 1);
+    if (end != std::string::npos) value = text.substr(at + 1, end - at - 1);
+    return value;
+  }();
+  return build;
 }
 
 }  // namespace moho::ui

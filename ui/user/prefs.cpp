@@ -7,12 +7,15 @@
 // file is read once, read-only, when ours does not exist yet: its profiles' names, options and key
 // bindings are taken over (ImportPreferences, below).
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "core/hostfs.h"
@@ -26,6 +29,38 @@ namespace moho::ui {
 namespace {
 
 const char* kPrefsKey = "moho64ui.prefs";
+// [prefs38] Beside a state's preferences: the file's text they came from, or the state's own text at its last save
+// (what "changed since" is measured against, MergePrefsText); and whether the file was there but could not be read.
+const char* kPrefsBaseKey = "moho64ui.prefs.base";
+const char* kPrefsUnreadKey = "moho64ui.prefs.unread";
+
+void SetPrefsBase(lua_State* L, const std::string& text) {
+  lua_pushstring(L, kPrefsBaseKey);
+  lua_pushlstring(L, text.data(), text.size());
+  lua_rawset(L, LUA_REGISTRYINDEX);
+}
+
+std::string PrefsBase(lua_State* L) {
+  lua_pushstring(L, kPrefsBaseKey);
+  lua_rawget(L, LUA_REGISTRYINDEX);
+  std::string text = lua_type(L, -1) == LUA_TSTRING ? std::string(lua_tostring(L, -1), lua_strlen(L, -1)) : std::string();
+  lua_pop(L, 1);
+  return text;
+}
+
+void SetPrefsUnread(lua_State* L, bool unread) {
+  lua_pushstring(L, kPrefsUnreadKey);
+  lua_pushboolean(L, unread);
+  lua_rawset(L, LUA_REGISTRYINDEX);
+}
+
+bool PrefsUnread(lua_State* L) {
+  lua_pushstring(L, kPrefsUnreadKey);
+  lua_rawget(L, LUA_REGISTRYINDEX);
+  const bool unread = lua_toboolean(L, -1) != 0;
+  lua_pop(L, 1);
+  return unread;
+}
 
 void PushPrefs(lua_State* L) {
   lua_pushstring(L, kPrefsKey);
@@ -312,6 +347,127 @@ const ProfileField kProfileFields[] = {{"Name", LUA_TSTRING},          {"options
                                        {"UserKeyMap", LUA_TTABLE},     {"UserDebugKeyMap", LUA_TTABLE},
                                        {"UserKeyMapName", LUA_TSTRING}, {"UserKeyActions", LUA_TTABLE}};
 
+// [prefs38] The file's text; when it is there but another program holds it (a virus scanner, a backup, a sync
+// folder), asked again for up to waitMs.
+std::optional<std::string> ReadHeldFile(const std::string& file, int waitMs) {
+  for (int waited = 0;; waited += 50) {
+    auto src = hostfs::ReadFile(file);
+    if (src) return src;
+    std::error_code ec;
+    if (waited >= waitMs || !std::filesystem::is_regular_file(FsPath(file), ec)) return std::nullopt;
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+}
+
+bool RenameHeldFile(const std::string& from, const std::string& to) {
+  for (int i = 0;; ++i) {
+    if (hostfs::RenameOver(from, to)) return true;
+    if (i == 5) return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+  }
+}
+
+// --- two programs, one file ([prefs38], TODO 38) ---
+// Each program holds all the preferences in memory and writes all of them, so the one that saved last put its older
+// copy over what the other had saved. Now a save looks at the file first. When its text is not the one this state
+// came from, the three are laid side by side: what this state changed since is its own, everything else is the file's.
+
+bool SameValue(lua_State* S, int a, int b) {
+  if (lua_type(S, a) != lua_type(S, b)) return false;
+  if (!lua_istable(S, a)) return lua_rawequal(S, a, b) != 0;
+  if (!lua_checkstack(S, 8)) return false;
+  const int top = lua_gettop(S);
+  int left = 0;
+  lua_pushnil(S);
+  while (lua_next(S, a)) {
+    ++left;
+    lua_pushvalue(S, -2);
+    lua_rawget(S, b);
+    if (!SameValue(S, top + 2, top + 3)) {
+      lua_settop(S, top);
+      return false;
+    }
+    lua_settop(S, top + 1);
+  }
+  lua_pushnil(S);
+  while (lua_next(S, b)) {
+    --left;
+    lua_settop(S, top + 1);
+  }
+  return left == 0;
+}
+
+// Two tables may be merged key by key when neither is a list, or both list named things in the same order (the
+// profiles). Any other list is one value: half of one and half of the other would be nobody's.
+bool KeyByKey(lua_State* S, int mine, int theirs) {
+  const int top = lua_gettop(S);
+  for (int i = 1;; ++i) {
+    lua_rawgeti(S, mine, i);
+    lua_rawgeti(S, theirs, i);
+    const bool a = !lua_isnil(S, top + 1), b = !lua_isnil(S, top + 2);
+    bool named = false;
+    if (lua_istable(S, top + 1) && lua_istable(S, top + 2)) {
+      lua_pushstring(S, "Name");
+      lua_rawget(S, top + 1);
+      lua_pushstring(S, "Name");
+      lua_rawget(S, top + 2);
+      named = lua_type(S, -1) == LUA_TSTRING && lua_rawequal(S, -1, -2);
+    }
+    lua_settop(S, top);
+    if (!a || !b) return i > 1 || (!a && !b);
+    if (!named) return false;
+  }
+}
+
+// Pushes the value to write (nil: none).
+void PushMerged(lua_State* S, int base, int mine, int theirs, int depth) {
+  if (depth > 32 || !lua_checkstack(S, 16)) return lua_pushvalue(S, mine);
+  if (SameValue(S, mine, base)) return lua_pushvalue(S, theirs);
+  if (SameValue(S, theirs, base) || !lua_istable(S, mine) || !lua_istable(S, theirs) || !KeyByKey(S, mine, theirs))
+    return lua_pushvalue(S, mine);
+  const int top = lua_gettop(S);
+  lua_newtable(S);
+  const int out = top + 1;
+  for (int pass = 0; pass < 2; ++pass) {
+    const int from = pass ? theirs : mine, other = pass ? mine : theirs;
+    lua_pushnil(S);
+    while (lua_next(S, from)) {
+      const int key = out + 1, value = out + 2;
+      lua_pushvalue(S, key);
+      lua_rawget(S, other);  // out + 3
+      if (pass == 0 || lua_isnil(S, out + 3)) {
+        if (lua_istable(S, base)) {
+          lua_pushvalue(S, key);
+          lua_rawget(S, base);
+        } else {
+          lua_pushnil(S);
+        }
+        PushMerged(S, out + 4, pass ? out + 3 : value, pass ? value : out + 3, depth + 1);
+        lua_pushvalue(S, key);
+        lua_insert(S, -2);
+        lua_rawset(S, out);
+      }
+      lua_settop(S, key);
+    }
+  }
+}
+
+// The text to write; nothing when the file's text does not run (then it is nothing to keep).
+std::optional<std::string> MergePrefsText(const std::string& base, const std::string& mine, const std::string& theirs) {
+  lua_State* S = lua_open();
+  std::string why;
+  std::optional<std::string> merged;
+  if (!RunPrefsChunk(S, base, "@base", &why)) lua_newtable(S);
+  if (RunPrefsChunk(S, mine, "@mine", &why) && RunPrefsChunk(S, theirs, "@theirs", &why)) {
+    PushMerged(S, 1, 2, 3, 0);
+    std::string out;
+    WriteFields(S, -1, 0, true, out);
+    merged = std::move(out);
+  }
+  lua_close(S);
+  return merged;
+}
+
 }  // namespace
 
 int ImportPreferences(lua_State* L, const std::string& source, std::string* why) {
@@ -411,8 +567,8 @@ int ImportPreferences(lua_State* L, const std::string& source, std::string* why)
   return count;
 }
 
-// [prefsleave] True when the file holds this state's preferences afterwards, every byte of them (read back); false when
-// there is no file or the write did not take.
+// [prefsleave] True when the file holds this state's preferences afterwards, every byte of them (read back), with what
+// another program changed in the file meanwhile ([prefs38]); false when there is no file or the write did not take.
 bool SavePreferencesOf(lua_State* L) {
   UserState* us = UserState::From(L);
   const std::string& file = us->config().prefsFile;
@@ -422,10 +578,25 @@ bool SavePreferencesOf(lua_State* L) {
     said = true;
     return false;
   }
-  std::string out;
+  // ([prefs38] the file was there and could not be read: this state began from nothing, and must not write that over it)
+  if (PrefsUnread(L)) {
+    static bool saidUnread = false;
+    if (!saidUnread) Logf(LogLevel::Warning, "moho64ui: preferences NOT saved: %s could not be read at the start (it is kept)", file.c_str());
+    saidUnread = true;
+    return false;
+  }
+  std::string own;
   PushPrefs(L);
-  WriteFields(L, -1, 0, true, out);
+  WriteFields(L, -1, 0, true, own);
   lua_pop(L, 1);
+  std::string out = own;
+  if (const auto disk = ReadHeldFile(file, 200); disk && *disk != own && disk->find_first_not_of(" \t\r\n") != std::string::npos) {
+    const std::string base = PrefsBase(L);
+    if (*disk != base) {
+      if (auto merged = MergePrefsText(base, own, *disk)) out = std::move(*merged);
+      if (out != own) Logf(LogLevel::Debug, "moho64ui: preferences: the file was changed meanwhile, its changes are kept");
+    }
+  }
   // Never in place (the review of 2026-11-09: a write cut by a crash, the power or a full disk left a file the next
   // start could not read; that start began from nothing and wrote nothing over it: options, key bindings and
   // profiles gone). The text goes to <file>.tmp and is read back; only when every byte is there does the file
@@ -443,8 +614,8 @@ bool SavePreferencesOf(lua_State* L) {
   const bool was = std::filesystem::is_regular_file(FsPath(file), ec);
   const std::string bak = file + ".bak";
   const char* stuck = "the file before could not become the backup";
-  if (!was || hostfs::RenameOver(file, bak)) {  // (takes the place of the backup before)
-    if (hostfs::RenameOver(tmp, file)) return true;
+  if (!was || RenameHeldFile(file, bak)) {  // (takes the place of the backup before)
+    if (RenameHeldFile(tmp, file)) return SetPrefsBase(L, own), true;
     stuck = "the new file could not take the name";
     if (was) hostfs::RenameOver(bak, file);  // (the file before back under its name)
   }
@@ -458,7 +629,9 @@ bool SavePreferencesOf(lua_State* L) {
     return false;
   }
   const auto now = hostfs::ReadFile(file);  // ([prefsleave] written in place: whole only if it reads back the same)
-  return now && *now == out;
+  if (!now || *now != out) return false;
+  SetPrefsBase(L, own);
+  return true;
 }
 
 namespace {
@@ -482,8 +655,9 @@ int l_PrefsNotice(lua_State* L) {
 }
 
 // Whether a preferences file is one a start can use: there, not empty, and its text runs as a preferences chunk.
-bool PrefsFileIsWhole(const std::string& file, std::string* why) {
-  const auto src = hostfs::ReadFile(file);
+bool PrefsFileIsWhole(const std::string& file, std::string* why, int waitMs = 0, bool* held = nullptr) {
+  const auto src = ReadHeldFile(file, waitMs);
+  if (held) *held = !src;
   if (!src) return *why = "it cannot be read", false;
   if (src->find_first_not_of(" \t\r\n") == std::string::npos) return *why = "it is empty", false;
   lua_State* S = lua_open();
@@ -500,6 +674,8 @@ bool PrefsFileIsWhole(const std::string& file, std::string* why) {
 // - The file is not there but <file>.tmp is (a save stopped between its two renames): the .tmp, written and read
 //   back whole before the first rename, takes the name; else the backup.
 // - The file is not there and no .tmp: a first start, or the player's own reset; the backup is NOT taken.
+// - ([prefs38]) The file is there and cannot be read after three seconds of asking (another program holds it): it is
+//   left alone, this start uses the defaults, and nothing is saved over it (LoadPrefs, SavePreferencesOf).
 // What it did is logged and kept for moho64ui_PrefsNotice. Returns that text (empty: nothing to do).
 std::string CheckPrefsFile(const std::string& file) {
   g_prefsNotice.clear();
@@ -510,7 +686,15 @@ std::string CheckPrefsFile(const std::string& file) {
   std::string why, kept;
   const bool there = fs::is_regular_file(self, ec);
   if (there) {
-    if (PrefsFileIsWhole(file, &why)) return {};
+    bool held = false;
+    if (PrefsFileIsWhole(file, &why, 3000, &held)) return {};
+    if (held) {
+      g_prefsNotice = "Your settings file is in use by another program and could not be read. Your settings are safe, but this "
+                      "start uses the defaults and saves no changes. Close the game and start it again: " + ShownPath(file);
+      Logf(LogLevel::Warning, "moho64ui: %s", g_prefsNotice.c_str());
+      AddMenuNotice(g_prefsNotice);
+      return g_prefsNotice;
+    }
     char stamp[32] = "";
     const std::time_t now = std::time(nullptr);
     if (const std::tm* t = std::localtime(&now)) std::strftime(stamp, sizeof stamp, "%Y%m%d_%H%M%S", t);
@@ -593,9 +777,17 @@ static void TakePrefsText(lua_State* L, const std::string& src, const std::strin
   lua_insert(L, -2);
   lua_rawset(L, LUA_REGISTRYINDEX);
   lua_settop(L, top);
+  SetPrefsBase(L, src);
+  SetPrefsUnread(L, false);
 }
 void LoadPrefs(lua_State* L, const std::string& file) {
-  auto src = hostfs::ReadFile(file);
+  auto src = ReadHeldFile(file, 500);
+  std::error_code ec;
+  if (!src && std::filesystem::is_regular_file(FsPath(file), ec)) {
+    Logf(LogLevel::Warning, "moho64ui: the preferences file %s cannot be read: this state saves nothing over it", file.c_str());
+    SetPrefsUnread(L, true);
+    return;
+  }
   if (!src) {
     Logf(LogLevel::Info, "moho64ui: no preferences file yet (%s)", file.c_str());
     return;

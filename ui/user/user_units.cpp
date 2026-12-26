@@ -34,6 +34,7 @@
 #include "sim/session.h"
 #include "sim/sim.h"
 #include "sim/sim_view.h"
+#include "sim/slot_sort.h"  // [formview]
 #include "user/beat_copy.h"
 #include "user/bindings.h"
 #include "user/events.h"
@@ -2021,6 +2022,199 @@ bool IssueToSelection(lua_State* L, const std::string& order, float x, float y, 
 bool IssueFormationOrder(lua_State* L, const std::string& order, float x, float y, float z, uint32_t entity, bool clear,
                          bool ctrl, bool form, float heading) {
   return IssueOrder(L, order, x, y, z, entity, clear, std::string(), ctrl, form, heading);
+}
+
+// --- the formation shown while the right button is held ([formview], TODO 116) ---
+// The original draws the units' places before the order is given (CFormation). Ours works them out as the simulation will
+// (src/sim/formation.cpp Rebuild and AssignGroup, whose notes hold the addresses): the layout script's slots for the
+// units that do not fly and for the flyers, turned to the facing, each slot to the nearest unit its filter allows. Not
+// taken over: the small shift of a unit whose place is blocked, which the simulation decides when the order runs.
+namespace {
+struct FormSlot {
+  float x = 0, z = 0;
+  std::vector<uint64_t> cats;  // (empty: any unit)
+};
+struct FormMember {
+  const UserUnit* unit;
+  int entityIndex;
+  float x, z;
+};
+// The layout script's answer for the units last asked about: it depends on the units alone, not on the place or facing.
+struct FormLayout {
+  std::vector<uint32_t> ids;
+  std::vector<FormSlot> slots;
+  bool rotate = false;
+};
+
+void AskLayout(lua_State* L, const char* family, const std::vector<UserUnit*>& units, const std::vector<uint32_t>& ids, FormLayout* out) {
+  out->ids = ids, out->slots.clear(), out->rotate = false;
+  const int top = lua_gettop(L);
+  if (!lua_checkstack(L, 16)) return;
+  lua_pushcfunction(L, ScriptTraceback);
+  const int trace = top + 1;
+  lua_getglobal(L, "import");
+  lua_pushstring(L, "/lua/formations.lua");
+  if (lua_pcall(L, 1, 1, trace) != 0 || !lua_istable(L, -1)) return lua_settop(L, top);
+  const int module = lua_gettop(L);
+  lua_pushstring(L, family);  // (the first layout of the family: the order's formation 0)
+  lua_rawget(L, module);
+  if (lua_istable(L, -1)) lua_rawgeti(L, -1, 1);
+  if (!lua_isstring(L, -1)) return lua_settop(L, top);
+  lua_pushvalue(L, -1);
+  lua_rawget(L, module);
+  if (!lua_isfunction(L, -1)) return lua_settop(L, top);
+  lua_newtable(L);  // (from 0, its size set: as the simulation hands them over)
+  for (size_t i = 0; i < units.size(); ++i) {
+    PushObject(L, units[i]);
+    lua_rawseti(L, -2, static_cast<int>(i));
+  }
+  luaL_setn(L, lua_gettop(L), static_cast<int>(units.size()));
+  if (lua_pcall(L, 1, 1, trace) != 0 || !lua_istable(L, -1)) {
+    static bool said = false;
+    if (!said) Logf(LogLevel::Warning, "moho64ui: the formation's preview: %s", lua_isstring(L, -1) ? lua_tostring(L, -1) : "no layout");
+    said = true;
+    return lua_settop(L, top);
+  }
+  const int result = lua_gettop(L);
+  const int words = CategoryWordCount(L);
+  lua_pushnil(L);
+  while (lua_next(L, result)) {
+    const int e = lua_gettop(L);
+    if (lua_istable(L, e) && ObjectCount(L, e) == 5) {
+      for (int i = 1; i <= 5; ++i) lua_rawgeti(L, e, i);
+      FormSlot s;
+      s.x = static_cast<float>(lua_tonumber(L, e + 1)), s.z = static_cast<float>(lua_tonumber(L, e + 2));
+      if (const uint64_t* bits = ToCategory(L, e + 3)) s.cats.assign(bits, bits + words);
+      out->rotate = lua_toboolean(L, e + 5) != 0;
+      out->slots.push_back(std::move(s));
+    }
+    lua_settop(L, result + 1);
+  }
+  lua_settop(L, top);
+}
+
+double NumberField(lua_State* L, int table, const char* name, double none) {
+  lua_pushstring(L, name);
+  lua_rawget(L, table);
+  const double v = lua_isnumber(L, -1) ? lua_tonumber(L, -1) : none;
+  lua_pop(L, 1);
+  return v;
+}
+// Whether the unit moves at all, whether it flies, and its size as formations count it (FormFootprint).
+bool FormationBody(lua_State* L, const std::string& blueprint, bool* flies, int* size) {
+  const int top = lua_gettop(L);
+  PushBlueprint(L, blueprint);
+  const int bp = lua_gettop(L);
+  std::string motion;
+  if (lua_istable(L, bp)) {
+    lua_pushstring(L, "Physics");
+    lua_rawget(L, bp);
+    if (lua_istable(L, -1)) {
+      lua_pushstring(L, "MotionType");
+      lua_rawget(L, -2);
+      if (lua_isstring(L, -1)) motion = lua_tostring(L, -1);
+    }
+    lua_settop(L, bp);
+    double sx = 0, sz = 0;
+    lua_pushstring(L, "Footprint");
+    lua_rawget(L, bp);
+    if (lua_istable(L, -1)) sx = NumberField(L, bp + 1, "SizeX", 0), sz = NumberField(L, bp + 1, "SizeZ", 0);
+    if (sx <= 0) sx = std::ceil(NumberField(L, bp, "SizeX", 1));
+    if (sz <= 0) sz = std::ceil(NumberField(L, bp, "SizeZ", 1));
+    *flies = motion == "RULEUMT_Air";
+    *size = *flies ? static_cast<int>(sx + sz) / 2 : static_cast<int>(std::max(sx, sz));
+  }
+  lua_settop(L, top);
+  return !motion.empty() && motion != "RULEUMT_None";
+}
+}  // namespace
+
+void FormationPlacesForWorld(lua_State* L, float x, float z, bool clear, float heading, std::vector<WorldGhost>* out) {
+  SimBlueprints* bps = SimBlueprints::From(L);
+  if (!bps || !UserState::From(L)->HasSim()) return;
+  const int focusArmy = FocusArmyNow(L);
+  std::vector<UserUnit*> units[2];
+  std::vector<uint32_t> ids[2];
+  int count = 0, largest = 0;
+  float mean[2] = {0, 0}, facing[2] = {0, 0};
+  for (UserUnit* u : Store(L).selection) {
+    if (u->gone || u->view.dead || u->view.army != focusArmy + 1 || InCategory(L, u, "RALLYPOINT")) continue;
+    // (the order's own facing: from the mean of the places, with Shift the ends of the queues, IssueOrder)
+    float at[2] = {u->view.position[0], u->view.position[2]};
+    UnitStateView st;
+    if (!clear && StateOf(L, u, &st) && !st.queue.empty() && st.queue.back().hasPosition)
+      at[0] = st.queue.back().position[0], at[1] = st.queue.back().position[2];
+    mean[0] += at[0], mean[1] += at[1], ++count;
+    bool flies = false;
+    int size = 1;
+    if (!FormationBody(L, u->view.blueprint, &flies, &size) || u->view.beingBuilt || u->view.attached) continue;
+    largest = std::max(largest, size);
+    units[flies].push_back(u), ids[flies].push_back(u->view.id);
+    const float* q = u->view.orientation;
+    facing[0] += 2 * (q[0] * q[2] + q[3] * q[1]), facing[1] += 1 - 2 * (q[0] * q[0] + q[1] * q[1]);
+  }
+  if (count < 2 || units[0].size() + units[1].size() < 2) return;
+  if (std::isnan(heading)) heading = std::atan2(x - mean[0] / static_cast<float>(count), z - mean[1] / static_cast<float>(count));
+  const char* family = units[1].empty() ? "SurfaceFormations" : units[0].empty() ? "AirFormations" : "ComboFormations";
+  static FormLayout layouts[2];
+  const float s = std::sin(heading), c = std::cos(heading), unit = static_cast<float>(largest + 2);
+  float turn = std::remainder(heading - std::atan2(facing[0], facing[1]), 6.2831853f);
+  if (std::fabs(turn) >= 1.8849558f) turn = 0;
+  const float ts = std::sin(turn), tc = std::cos(turn);
+  const auto& ground = UserState::From(L)->config().groundHeight;
+  for (int k = 0; k < 2; ++k) {
+    if (units[k].empty()) continue;
+    FormLayout& layout = layouts[k];
+    if (layout.ids != ids[k]) AskLayout(L, family, units[k], ids[k], &layout);
+    if (layout.slots.empty()) continue;
+    float cx = 0, cz = 0;
+    for (const UserUnit* u : units[k]) cx += u->view.position[0], cz += u->view.position[2];
+    cx /= static_cast<float>(units[k].size()), cz /= static_cast<float>(units[k].size());
+    std::vector<FormMember> left;
+    for (const UserUnit* u : units[k]) {
+      const float dx = u->view.position[0] - cx, dz = u->view.position[2] - cz;
+      const BlueprintInfo* bp = BlueprintOf(bps, u);
+      left.push_back({u, bp ? bp->entityIndex : -1, layout.rotate ? dx * tc + dz * ts : dx, layout.rotate ? dz * tc - dx * ts : dz});
+    }
+    struct Place {
+      float x, z, key;
+      const std::vector<uint64_t>* cats;
+    };
+    std::vector<Place> places;
+    float mx = 0, mz = 0, lowX = 1e30f, highX = -1e30f, lowZ = 1e30f, highZ = -1e30f;
+    for (const FormSlot& f : layout.slots) {
+      const Place p{(f.x * c + f.z * s) * unit, (f.z * c - f.x * s) * unit, 0, &f.cats};
+      mx += p.x, mz += p.z;
+      lowX = std::min(lowX, p.x), highX = std::max(highX, p.x), lowZ = std::min(lowZ, p.z), highZ = std::max(highZ, p.z);
+      places.push_back(p);
+    }
+    mx /= static_cast<float>(places.size()), mz /= static_cast<float>(places.size());
+    const float extent = std::max(highX - lowX, highZ - lowZ);
+    for (size_t i = 0; i < places.size(); ++i) {
+      const float dx = layout.slots[i].x - layout.slots[0].x, dz = layout.slots[i].z - (layout.slots[0].z + extent);
+      places[i].key = dx * dx + dz * dz;
+    }
+    slotsort::Sort(places, [](const Place& a, const Place& b) { return a.key > b.key; });
+    for (const Place& p : places) {
+      size_t best = left.size();
+      float bestD = 1e30f;
+      for (size_t j = 0; j < left.size(); ++j) {
+        if (!p.cats->empty() && (left[j].entityIndex < 0 || !CategoryHas(p.cats->data(), left[j].entityIndex))) continue;
+        const float dx = p.x - mx - left[j].x, dz = p.z - mz - left[j].z, d = dx * dx + dz * dz;
+        if (d < bestD) bestD = d, best = j;
+      }
+      if (best == left.size()) continue;
+      WorldGhost g;
+      g.blueprint = left[best].unit->view.blueprint;
+      g.position[0] = x + p.x, g.position[2] = z + p.z;
+      g.position[1] = ground ? ground(g.position[0], g.position[2]) : left[best].unit->view.position[1];
+      g.heading = heading;
+      g.placing = true;
+      out->push_back(std::move(g));
+      left.erase(left.begin() + static_cast<std::ptrdiff_t>(best));
+      if (left.empty()) break;
+    }
+  }
 }
 
 // A Script order at a place: what a left click does while the script's order mode is

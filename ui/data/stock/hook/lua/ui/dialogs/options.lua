@@ -160,6 +160,141 @@ do
         end
     end
 
+    -- [optsearch] (TODO 114, 2026-12-26, players' wish) A search box at the top of the dialog: from two letters on the list shows
+    -- every option of all tabs whose name holds them, then the ones whose description does, each under its tab's name; an empty
+    -- box or a click on a tab goes back. The rows are the dialog's own (its SetNewPage is given a page of the found ones), so
+    -- what is changed there is kept, applied and cancelled as on the tabs.
+    -- lower case, the Russian letters too (string.lower knows only the Latin ones; UTF-8)
+    function RemasterOptionsFold(text)  -- (also for the tests)
+        text = string.lower(tostring(text or ''))
+        text = string.gsub(text, '\208([\144-\175])', function(c)
+            local b = string.byte(c)
+            if b < 160 then return '\208' .. string.char(b + 32) end
+            return '\209' .. string.char(b - 32)
+        end)
+        text = string.gsub(text, '\208\129', '\208\181')   -- (the two forms of ye are one)
+        text = string.gsub(text, '\209\145', '\208\181')
+        text = string.gsub(text, '%s+', ' ')
+        return text
+    end
+    function RemasterOptionsFound(text)  -- (also for the tests) -> the rows, how many of them are options
+        local O = import('/lua/options/options.lua')
+        local tips = import('/lua/ui/help/tooltips.lua').Tooltips or {}
+        local want = string.gsub(RemasterOptionsFold(text), '^ *(.-) *$', '%1')
+        local out, n = {}, 0
+        for pass = 1, 2 do
+            for _, key in O.optionsOrder do
+                local tab = O.options[key]
+                local first = true
+                for _, item in (tab and tab.items) or {} do
+                    if item.type ~= 'header' and item.type ~= 'button' and not item.remasterNotSearched and item.title then
+                        local named = string.find(RemasterOptionsFold(LOC(item.title)), want, 1, true)
+                        local hit = named
+                        if pass == 2 then
+                            local tip = tips['options_' .. tostring(item.key)]
+                            tip = tip and tip.description or item.tip
+                            hit = not named and type(tip) == 'string' and string.find(RemasterOptionsFold(LOC(tip)), want, 1, true)
+                        end
+                        if hit then
+                            if first then table.insert(out, { title = pass == 1 and tab.title or LOC(tab.title) .. ': ' .. LOC("in the description"), type = 'header', default = '', key = '' }) end
+                            first = false
+                            n = n + 1
+                            table.insert(out, item)
+                        end
+                    end
+                end
+            end
+        end
+        if n == 0 then table.insert(out, { title = "No option has that in its name or description.", type = 'header', default = '', key = '' }) end
+        return out, n
+    end
+    local function AddSearch(dialog, currentTab, buttons)
+        local UIUtil = import('/lua/ui/uiutil.lua')
+        local LayoutHelpers = import('/lua/maui/layouthelpers.lua')
+        local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
+        local field = Bitmap(dialog)
+        field:SetSolidColor('ff0a1014')
+        LayoutHelpers.AtRightTopIn(field, dialog, 28, 34)
+        LayoutHelpers.SetDimensions(field, 190, 22)
+        local edit = import('/lua/maui/edit.lua').Edit(dialog)
+        LayoutHelpers.AtLeftIn(edit, field, 6)
+        LayoutHelpers.AtRightIn(edit, field, 6)
+        LayoutHelpers.AtVerticalCenterIn(edit, field)
+        LayoutHelpers.SetHeight(edit, 18)
+        UIUtil.SetupEditStd(edit, 'ffffffff', nil, 'ff000000', UIUtil.highlightColor, UIUtil.bodyFont, 14, 30)
+        edit:ShowBackground(false)
+        edit.Depth:Set(function() return field.Depth() + 2 end)
+        local hint = UIUtil.CreateText(dialog, "Search the options", 13, UIUtil.bodyFont)
+        hint:SetColor('ff74848c')
+        hint:DisableHitTest()
+        LayoutHelpers.AtLeftIn(hint, field, 8)
+        LayoutHelpers.AtVerticalCenterIn(hint, field)
+        hint.Depth:Set(function() return field.Depth() + 1 end)
+        -- the found rows' own "tab": a control nobody sees, over the box, which the dialog treats as the button of a tab
+        local tab = Bitmap(dialog)
+        tab:SetSolidColor('00000000')
+        tab:DisableHitTest()
+        LayoutHelpers.FillParent(tab, field)
+        tab.remasterFound = true
+        local from, shown = false, ''   -- the tab to go back to, and what the list shows now
+        local typing = false
+        local function Show(text)
+            text = text or ''
+            if text == '' then hint:Show() else hint:Hide() end
+            local want = string.gsub(text, '^%s*(.-)%s*$', '%1')
+            if STR_Utf8Len(want) < 2 then
+                if shown ~= '' then
+                    shown = ''
+                    if from and not IsDestroyed(from) then SetNewPage(from) end
+                end
+                return
+            end
+            if want == shown then return end
+            local now = currentTab()
+            if now and now ~= tab then from = now end
+            shown = want
+            tab.tabData = { title = '', key = 'remaster_found', items = RemasterOptionsFound(want) }
+            SetNewPage(tab)
+            if dialog.remasterLitTab and not IsDestroyed(dialog.remasterLitTab) then dialog.remasterLitTab:Hide() end
+            if from and not IsDestroyed(from) then from:Show() end
+        end
+        function dialog.remasterSearch(text)  -- (also for the tests)
+            typing = true
+            if edit:GetText() ~= text then edit:SetText(text) end
+            typing = false
+            Show(text)
+            return tab.tabData
+        end
+        edit.OnTextChanged = function(self, newText, oldText)
+            if not typing then Show(newText) end
+        end
+        edit.OnEnterPressed = function(self, text) return true end
+        edit.OnEscPressed = function(self, text)
+            if text and text ~= '' then
+                dialog.remasterSearch('')
+            else
+                self:AbandonFocus()
+                dialog.cancelBtn.OnClick(dialog.cancelBtn)
+            end
+            return true
+        end
+        -- a click on a tab leaves the search
+        for _, button in buttons do
+            local own = button.OnClick
+            button.OnClick = function(self, modifiers)
+                if shown ~= '' or edit:GetText() ~= '' then
+                    shown = ''
+                    typing = true
+                    edit:SetText('')
+                    typing = false
+                    hint:Show()
+                end
+                return own(self, modifiers)
+            end
+        end
+        dialog.remasterSearchEdit = edit
+    end
+
     function CreateDialog(over, exitBehavior)
         -- (the sliders that showed their effect while dragged are given the kept values when the dialog closes, by
         -- OK or by Cancel: options.lua's RemasterEndPreview, before the caller's own exit)
@@ -196,6 +331,8 @@ do
             gameSetNewPage(tabControl)
             FitLit()
         end
+        local found, whyNot = pcall(AddSearch, dialog, function() return Upvalue(gameSetNewPage, 'currentTabButton') end, buttons)
+        if not found then WARN("FA Remastered: the Options' search box: " .. tostring(whyNot)) end
         -- The graphics-memory strip under the dialog, on its Video and Remastered tabs (ours; the wish of 2026-11-14,
         -- /moho64ui/lua/memory_strip.lua): it reads the tab shown and the dialog's working set, both locals of the
         -- game's module, through the functions that use them.

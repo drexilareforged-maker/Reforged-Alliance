@@ -177,6 +177,63 @@ table.insert(globalOpts, {
     },
 })
 
+-- [hidescores] (TODO 85, 2026-12-26) Whether the score panel shows the enemies' scores while the game goes on. The
+-- simulation holds them back (data/fixes-stock/hook/lua/aibrain.lua part 6); the launcher offers the same option.
+table.insert(globalOpts, {
+    default = 1,
+    label = "Scores of Enemies",
+    help = "Whether the score panel shows the enemies' scores during the game",
+    key = 'ReforgedScores',
+    pref = 'Lobby_Reforged_Scores',
+    values = {
+        { text = "Shown", help = "As in the original game: everyone sees every army's score", key = 'all' },
+        { text = "Hidden", help = "Players see only their own team's scores until the game is over; watchers and replays show all", key = 'team' },
+    },
+})
+
+-- [mapsettings] (TODO 72, 2026-12-26) What every map holds: the simulation is data/fixes-stock/reforged-hook/mapsettings; the
+-- launcher offers the same options. The first value of each is the map as it is.
+table.insert(globalOpts, {
+    default = 1,
+    label = "Mass Points of Empty Starts",
+    help = "Whether the mass points and hydrocarbons at starts nobody plays are there",
+    key = 'ReforgedEmptyStarts',
+    pref = 'Lobby_Reforged_Empty_Starts',
+    values = {
+        { text = "Stay", help = "The map as it is", key = 'map' },
+        { text = "Removed", help = "No mass points or hydrocarbons at starts nobody plays", key = 'none' },
+    },
+})
+table.insert(globalOpts, {
+    default = 1,
+    label = "Reclaim in Rocks and Trees",
+    help = "How much mass and energy rocks, trees and other props give",
+    key = 'ReforgedMapReclaim',
+    pref = 'Lobby_Reforged_Map_Reclaim',
+    values = {
+        { text = "100%", help = "The map as it is", key = '100' },
+        { text = "0%", help = "Rocks and trees give nothing", key = '0' },
+        { text = "50%", help = "Half", key = '50' },
+        { text = "150%", help = "Half as much again", key = '150' },
+        { text = "200%", help = "Twice as much", key = '200' },
+        { text = "300%", help = "Three times as much", key = '300' },
+    },
+})
+table.insert(globalOpts, {
+    default = 1,
+    label = "Wrecks on the Map",
+    help = "How much the wrecks that lie on the map from the start give",
+    key = 'ReforgedMapWrecks',
+    pref = 'Lobby_Reforged_Map_Wrecks',
+    values = {
+        { text = "100%", help = "The map as it is", key = '100' },
+        { text = "None", help = "No wrecks at the start", key = '0' },
+        { text = "50%", help = "Half", key = '50' },
+        { text = "150%", help = "Half as much again", key = '150' },
+        { text = "200%", help = "Twice as much", key = '200' },
+    },
+})
+
 -- Engineering drones (Reforged, ours, 2026-12-01; requested: the UEF commander's helper drones as
 -- a lobby option for every faction): the UEF only, as in the original game, or every faction's commander
 -- may have two (data/fixes-stock/hook/lua/SimCallbacks.lua ReforgedDrone; the orders panel's drone button). The launcher

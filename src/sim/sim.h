@@ -210,6 +210,9 @@ class Sim {
   // The Reforged hook packages (data/fixes-stock/reforged-hook/<package>/...) joined to a state's hooks after the fix
   // files' own, in package name order: the sim state's and every rules state's of a Reforged game (nothing otherwise).
   void JoinReforgedHooks(ScriptState& st) const;
+  // [formview] The same for one script of the game alone (nothing in a Vanilla game): the interface's state lays out the
+  // formation it shows with the /lua/formations.lua the sim uses.
+  void JoinReforgedHooksOf(ScriptState& st, const std::string& path) const;
   // The rules state for a host's own state (ui REQUESTS 46). The original makes one RRuleGameRules per session
   // (func_WorldSessionUserLoad 0x885de0, at 0x885e53) and exports it to the sim's state and to the interface's
   // (0x885fe6). Set keepRules before Start: Start then leaves the rules state alive after copying the blueprints

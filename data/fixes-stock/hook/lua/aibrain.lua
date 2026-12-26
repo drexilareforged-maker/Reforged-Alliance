@@ -476,6 +476,9 @@ end
 --    scoreaccum.lua keeps only the last), so the score screen at the end is whole. GetFocusArmy is each player's own,
 --    and the check that the games stay the same leaves out the scripts' memory, so what each game is told may differ.
 --    A Vanilla game: the game's own.
+--    [hidescores] (2026-12-26, TODO 85, a player's wish) With the lobby's ReforgedScores = 'team' the rest goes the same way:
+--    the score and every count of an enemy army are not told at all, and the interface's panel shows a dash for it
+--    (ReforgedHidden; ui/data/stock/hook/lua/ui/game/score.lua).
 do
     local SyncScoresBeforeKept = SyncScores
     local function Zeroed(t)
@@ -488,8 +491,12 @@ do
         if (ScenarioInfo.Options or {}).ReforgedMode == 'vanilla' then return end
         local focus = GetFocusArmy()
         if focus == -1 or SessionIsReplay() or IsGameOver() or import('/lua/victory.lua').gameOver then return end
+        local hide = (ScenarioInfo.Options or {}).ReforgedScores == 'team' and not ScenarioInfo.campaignInfo
         for index, s in Sync.Score or {} do
-            if index ~= focus and not IsAlly(focus, index) then
+            if hide and index ~= focus and not IsAlly(focus, index) then
+                for _, part in s do if type(part) == 'table' then Zeroed(part) end end
+                s.ReforgedHidden = true
+            elseif index ~= focus and not IsAlly(focus, index) then
                 if type(s.resources) == 'table' then Zeroed(s.resources) end
                 if type(s.general) == 'table' then s.general.mass, s.general.energy = 0, 0 end
             end

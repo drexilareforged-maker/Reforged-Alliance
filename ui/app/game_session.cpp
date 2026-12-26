@@ -72,6 +72,7 @@
 #include "sound/sound_system.h"
 
 namespace moho::ui {
+const std::string& OwnBuild();  // [replaybuild] (machine_info.cpp: "ui-95"; "" for a program that is in no release)
 
 // The commit this program was built from (build_ui.py writes it into the build folder's build_commit.cpp).
 extern const char kBuildCommit[];
@@ -3479,7 +3480,7 @@ void GameSession::StartReplayFile(const SessionDescription& session, const Sim& 
     }
     lua_close(S);
   }
-  blob(scenario);
+  blob(WithBuildMark(scenario, OwnBuild()));  // [replaybuild]
   out.push_back(static_cast<char>(h.sources.size()));
   for (const ReplayHeader::Source& s : h.sources) cstr(s.name), u32(static_cast<uint32_t>(s.pausesAllowed));
   out.push_back(h.cheats ? 1 : 0);
@@ -5977,6 +5978,7 @@ bool GameSession::LoadInterfaceRules(lua_State* userState, Sim* sim, const std::
   lua_pushcclosure(userState, l_BlueprintFactsForTests, 1);
   lua_setglobal(userState, "moho64ui_BlueprintFacts");
   NoteRealGlobals(userState);
+  if (sim) sim->JoinReforgedHooksOf(*ScriptState::From(userState), "/lua/formations.lua");  // [formview]
   rules.reset();  // (the copy needs nothing of it afterwards)
   const auto t2 = std::chrono::steady_clock::now();
   if (shared)

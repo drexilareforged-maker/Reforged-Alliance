@@ -77,12 +77,26 @@ float3 SightKeeps(float2 uv, float3 world) {
   return lerp(float3(0.85, 0.95, 1.2) * keeps, 1, seen);
 }
 
+// [seasight] (TODO 111, players' pictures: hard-edged pale and dark patches in the sea beside cliffs) How far along `ray` what the
+// eye sees lies (0: the sky). The water writes no depth, so over the sea `depth` is the bed's: seen low, many times as far off as
+// the water before it, often past the map's edge, and the water was dimmed as what lies outside, up to the outline of the cliffs'
+// feet under it; and the fog of war lay on the sea where the bed was. Where the line of sight meets the water first, it is there.
+float SeenAway(float depth, float3 ray) {
+  float away = depth > 0 ? cameraBack.w / depth : 0;
+  if (cover.y > -1e8 && ray.y < -1e-5 && cameraPosition.y > cover.y) {  // (-1e9: no water)
+    float toWater = (cover.y - cameraPosition.y) / ray.y;
+    if (away <= 0 || toWater < away) away = toWater;
+  }
+  return away;
+}
+
 float4 PS(float4 position : SV_Position) : SV_Target {
   float depth = DepthAt(int2(position.xy));
-  if (depth <= 0) return 1;  // the sky
-  float away = cameraBack.w / depth;
   float2 ndc = float2(position.x * viewport.z * 2 - 1, 1 - position.y * viewport.w * 2);
-  float3 world = cameraPosition + (cameraRight.xyz * (ndc.x * cameraRight.w * cameraUp.w) + cameraUp.xyz * (ndc.y * cameraRight.w) - cameraBack.xyz) * away;
+  float3 ray = cameraRight.xyz * (ndc.x * cameraRight.w * cameraUp.w) + cameraUp.xyz * (ndc.y * cameraRight.w) - cameraBack.xyz;
+  float away = SeenAway(depth, ray);
+  if (away <= 0) return 1;  // the sky
+  float3 world = cameraPosition + ray * away;
   float2 uv = world.xz * mapInfo.xy;
   if (any(uv < 0) || any(uv > 1)) {
     if (boundary.z > 0.5) return float4(0, 0, 0, 1);  // [rsurv1] (the dark world: nothing is seen out there)
@@ -169,10 +183,11 @@ float4 DomeRingPS(float4 position : SV_Position) : SV_Target {
 // What lies outside the part of the map that can be played now.
 float4 BoundaryPS(float4 position : SV_Position) : SV_Target {
   float depth = DepthAt(int2(position.xy));
-  if (depth <= 0) return 1;  // the sky
-  float away = cameraBack.w / depth;
   float2 ndc = float2(position.x * viewport.z * 2 - 1, 1 - position.y * viewport.w * 2);
-  float3 world = cameraPosition + (cameraRight.xyz * (ndc.x * cameraRight.w * cameraUp.w) + cameraUp.xyz * (ndc.y * cameraRight.w) - cameraBack.xyz) * away;
+  float3 ray = cameraRight.xyz * (ndc.x * cameraRight.w * cameraUp.w) + cameraUp.xyz * (ndc.y * cameraRight.w) - cameraBack.xyz;
+  float away = SeenAway(depth, ray);
+  if (away <= 0) return 1;  // the sky
+  float3 world = cameraPosition + ray * away;
   float outside = length(max(max(playable.xy - world.xz, world.xz - playable.zw), 0));
   if (outside <= 0) return 1;
   float2 uv = world.xz * mapInfo.xy;
@@ -383,7 +398,7 @@ void SightShade::DrawBoundary(const View& view, const Camera& camera, gfx::Textu
                                up.x, up.y, up.z, static_cast<float>(view.width) / static_cast<float>(view.height),
                                back.x, back.y, back.z, camera.zNear,
                                1 / mapWidth, 1 / mapHeight, 0, 0,
-                               0, 0, 0, 0,
+                               0, waterLevel, 0, 0,  // [seasight]
                                rect[0], rect[1], rect[2], rect[3],
                                dimmed ? outsideKeeps : 0.0f, dimmed ? 0.0f : 1.0f, 0, 0};
   device_->SetPipeline(boundary_);

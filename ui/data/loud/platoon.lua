@@ -866,7 +866,9 @@ Platoon = Class(PlatoonMethods) {
 
 						-- this will fire up the engineer seeking a job to do
 						-- or move him to another base if his current base is dead
-						if EM.Active then
+						if not EM then
+							-- (his base is gone already: the army is being beaten)
+						elseif EM.Active then
 						
 							EM:ForkThread( EM.DelayAssignEngineerTask, v, aiBrain)
 						else
