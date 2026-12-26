@@ -92,6 +92,8 @@ struct ShaderJob {
 // and CompileDxil keep them; they then find them. (What fails here they compile again, and give its messages.)
 void PrewarmSpirv(const std::vector<ShaderJob>& jobs, const std::string& cacheDir);
 void PrewarmDxil(const std::vector<ShaderJob>& jobs, const std::string& cacheDir);
+// [sm65] Said by the Direct3D 12 device before its first shader: this PC takes no shader model 6.5, so nothing is compiled for it
+void SetDxilNoModel65(bool no);
 // [snowhitch] A shader as CompileDxil would give it, taken from the cache alone, never compiled (false: the cache lacks it):
 // for a thread of the device's own (Device::BeginBackgroundPipelines), which compiles what the cache lacks by PrewarmDxil
 // (a compiler of its own) and must not use the one CompileDxil shares with the frames' thread.

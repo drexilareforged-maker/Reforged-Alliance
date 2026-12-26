@@ -487,11 +487,16 @@ bool CompileSpirv(const std::string& source, const char* entry, const char* stag
 
 namespace {
 
+// [sm65] (TODO 104) Whether this PC's Direct3D takes shader model 6.5 (SetDxilNoModel65). A lit shader's source names
+// RayQuery even where nothing traces rays (inside #if RAYS), and was compiled for 6.5 all the same: a Windows 10 before
+// version 2004, or an old driver, refuses such a pipeline (E_INVALIDARG): no ground, no units, then a hung card.
+std::atomic<bool> gNoModel65{false};
+
 std::vector<std::wstring> DxilArguments(const std::string& source, const char* entry, const char* stage) {
   std::vector<std::wstring> args = {L"-O3", L"-HV", L"2018", L"-E"};  // (HLSL 2018's rules, as for Vulkan)
   args.push_back(std::wstring(entry, entry + std::strlen(entry)));
   args.push_back(L"-T");
-  args.push_back(ShaderProfile(stage, source.find("RayQuery") != std::string::npos));
+  args.push_back(ShaderProfile(stage, !gNoModel65 && source.find("RayQuery") != std::string::npos));
   return args;
 }
 
@@ -698,6 +703,7 @@ std::string DxcPlace(bool* loaded) {
 #endif
 }
 
+void SetDxilNoModel65(bool no) { gNoModel65 = no; }
 void PrewarmSpirv(const std::vector<ShaderJob>& jobs, const std::string& cacheDir) { Prewarm(jobs, cacheDir, true); }
 void PrewarmDxil(const std::vector<ShaderJob>& jobs, const std::string& cacheDir) { Prewarm(jobs, cacheDir, false); }
 

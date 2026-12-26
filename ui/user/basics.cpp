@@ -286,7 +286,11 @@ void OpenWithSystem(const std::string& url) {
   const int n = MultiByteToWideChar(CP_UTF8, 0, url.c_str(), -1, nullptr, 0);
   std::wstring wide(static_cast<size_t>(n > 0 ? n : 1), L'\0');
   if (n > 0) MultiByteToWideChar(CP_UTF8, 0, url.c_str(), -1, wide.data(), n);
-  ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+  // (TODO 99) in Windows' own folder: a browser started from here kept the game's working folder, build-ui, as its own,
+  // and Windows then let nobody move that folder: the next update of the game could not be installed until it was closed
+  wchar_t dir[MAX_PATH + 1] = L"";
+  const UINT got = GetWindowsDirectoryW(dir, MAX_PATH);
+  ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, got > 0 && got < MAX_PATH ? dir : nullptr, SW_SHOWNORMAL);
 #elif defined(MOHO64UI_SDL)
   SDL_OpenURL(url.c_str());
 #else

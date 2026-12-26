@@ -1279,7 +1279,10 @@ bool D3D12Device::Init(const DeviceDesc& desc, std::string* error) {
     // ([cardlog] what the card has, read for the report whether or not it is used; [gtx1080] with noRayTracing nothing of ray
     // tracing is asked of the driver beyond these two questions, as on a card without it)
     const bool tierRead = SUCCEEDED(device_->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &o5, sizeof o5));
-    const bool modelRead = SUCCEEDED(device_->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &m65, sizeof m65));
+    // ([sm65] MOHO64_SHADER_MODEL_60=1, a test's: as on a Windows or a driver that knows nothing newer)
+    const char* only60 = std::getenv("MOHO64_SHADER_MODEL_60");
+    const bool modelRead = !(only60 && *only60 && *only60 != '0') && SUCCEEDED(device_->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &m65, sizeof m65));
+    SetDxilNoModel65(!modelRead || m65.HighestShaderModel < D3D_SHADER_MODEL_6_5);
     rayTier_ = tierRead ? static_cast<int>(o5.RaytracingTier) : -1;
     rayTracing_ = !desc.noRayTracing && dxil_ && tierRead && o5.RaytracingTier >= D3D12_RAYTRACING_TIER_1_1 && modelRead &&
                   m65.HighestShaderModel >= D3D_SHADER_MODEL_6_5 && SUCCEEDED(device_->QueryInterface(IID_PPV_ARGS(device5_.Put()))) &&
