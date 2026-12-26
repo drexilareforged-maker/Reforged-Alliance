@@ -1566,7 +1566,90 @@ Army* Sim::GetArmy(lua_State* L, int idx) {
   return nullptr;
 }
 
-bool Sim::LoadRules() { return LoadRulesState(false); }
+// [supcom-fork] (TODO 138) The rules' script error as the player reads it: its first line with the script's path cut to the
+// game's own (lua/system/blueprints.lua), then the mod it is in: a path in the message ("/mods/<folder>/"), or, as a mod's
+// hooks are joined to the game's script and the message names only that one, the part its line number falls in
+// (LoadScriptWithHooks' order: the script, the hook folders, the engine's fixes, each mod); with no line, the mods that
+// hook it.
+static std::string RulesError(ScriptState& st, const Vfs* vfs) {
+  auto plain = [](std::string t) {
+    for (char& c : t) c = c == '\\' ? '/' : c;
+    return hostfs::ToLower(t);
+  };
+  const std::string low = plain(st.scriptError);
+  std::string line = st.scriptError.substr(0, st.scriptError.find('\n'));
+  while (!line.empty() && static_cast<unsigned char>(line.back()) <= ' ') line.pop_back();
+  // the script the message begins with, and the line in it: "<path>.lua:12: ..." or "<path>.lua(12): ..."
+  std::string script;
+  long at = 0;
+  const std::string head = plain(line);
+  if (const size_t e = head.find(".lua"); e != std::string::npos && e + 4 < head.size() && (head[e + 4] == ':' || head[e + 4] == '(')) {
+    at = std::strtol(head.c_str() + e + 5, nullptr, 10);
+    const size_t scd = head.rfind(".scd/", e), lua = head.rfind("/lua/", e);
+    const size_t from = scd != std::string::npos ? scd + 4 : lua;
+    if (from != std::string::npos && head.find("/mods/") == std::string::npos) {
+      script = head.substr(from, e + 4 - from);
+      line = line.substr(from + 1);
+    }
+  }
+  long before = 0;  // (the lines of the joined script before the mods' parts)
+  auto lines = [](const std::string& t) { return static_cast<long>(std::count(t.begin(), t.end(), '\n')) + (!t.empty() && t.back() != '\n' ? 1 : 0); };
+  auto fileLines = [&](const std::string& path) {
+    const std::optional<std::string> t = vfs->ReadFile(path);
+    return t ? lines(*t) : 0L;
+  };
+  if (!script.empty() && at > 0) {
+    before = fileLines(script);
+    for (const auto& dir : st.HookDirs()) before += fileLines(dir + script);
+    if (auto it = st.ExtraHooks().find(Vfs::Normalize(script)); it != st.ExtraHooks().end()) before += lines(it->second.source);
+  }
+  std::string named, hooking, part;
+  lua_State* L = st.L();
+  const int top = lua_gettop(L);
+  lua_pushstring(L, "__active_mods");
+  lua_rawget(L, LUA_GLOBALSINDEX);
+  for (int i = 1; lua_istable(L, top + 1); ++i) {
+    lua_rawgeti(L, top + 1, i);
+    if (!lua_istable(L, -1)) break;
+    auto field = [&](const char* k) {
+      lua_pushstring(L, k);
+      lua_rawget(L, -2);
+      std::string v = lua_isstring(L, -1) ? lua_tostring(L, -1) : "";
+      lua_pop(L, 1);
+      return v;
+    };
+    const std::string location = field("location");
+    std::string name = field("name");
+    if (name.empty()) name = location;
+    lua_settop(L, top + 1);
+    if (location.empty()) continue;
+    auto add = [&](std::string& to) { to += (to.empty() ? "" : ", ") + name; };
+    if (low.find(plain(location) + "/") != std::string::npos) add(named);
+    const std::string hook = location + "/hook" + script;
+    if (script.empty() || !vfs->Exists(hook)) continue;
+    add(hooking);
+    const long n = fileLines(hook);
+    if (at > before && at <= before + n) part = name + ", line " + std::to_string(at - before) + " of its " + script.substr(script.rfind('/') + 1);
+    before += n;
+  }
+  lua_settop(L, top);
+  if (line.size() > 220) {
+    size_t n = 217;
+    while (n > 0 && (static_cast<unsigned char>(line[n]) & 0xC0) == 0x80) --n;  // (no letter cut in two)
+    line = line.substr(0, n) + "...";
+  }
+  if (!named.empty()) return line + " (in the mod " + named + ")";
+  if (!part.empty()) return line + " (in the mod " + part + ")";
+  if (at == 0 && !hooking.empty()) return line + " (a script changed by the mod " + hooking + ")";
+  return line;
+}
+
+bool Sim::LoadRules() {
+  rulesRefusal.clear();
+  if (LoadRulesState(false)) return true;
+  rulesRefusal = RulesError(*rules_, vfs_);
+  return false;
+}
 
 bool Sim::LoadRulesState(bool withFixes) {
   SimFpScope fp;  // (core/fpenv.h: the blueprints' scripts compute values the sim keeps)

@@ -13,6 +13,28 @@ local GetListOfUnits        = moho.aibrain_methods.GetListOfUnits
 
 local UnitsGreaterAtLocation                        = import(UCBC).UnitsGreaterAtLocation
 
+-- [Reforged, 2026-12-26, TODO 131] Has this base a gateway of its own? LOUD asks UnitsGreaterAtLocation, which counts the allies' units
+-- too: with an ally's gateway within the base's radius an AI never built one, so it had no support commander and no experimental.
+local function OwnGateAtBase( aiBrain, manager )
+
+    local BM = aiBrain.BuilderManagers[manager.LocationType]
+
+    if BM.EngineerManager then
+        for _, v in aiBrain:GetUnitsAroundPoint( categories.TECH3 * categories.GATE, BM.Position, BM.EngineerManager.Radius, 'Ally' ) or {} do
+            if not v.Dead and v:GetAIBrain() == aiBrain then
+                return true
+            end
+        end
+    end
+
+    return false
+end
+
+-- [Reforged, 2026-12-26, TODO 131] no place was found for one a moment ago (platoon.lua, EngineerBuildAI): the task rests
+local function GateRests( aiBrain, manager )
+    return aiBrain.GateRest and (aiBrain.GateRest[manager.LocationType] or 0) > GetGameTick()
+end
+
 local FACTORY   = categories.FACTORY
 local GATE      = categories.GATE
 local AIR       = categories.AIR
@@ -534,10 +556,16 @@ LoudBuilderGroup {BuilderGroupName = 'Engineer Factory Construction - Expansions
                 return 10, true
             end
             
-            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 0, TECH3 * GATE ) then
+            if OwnGateAtBase( aiBrain, manager ) then
             
                 return 12, true
                 
+            end
+
+            if GateRests( aiBrain, manager ) then
+
+                return 11, true
+
             end
 
             return (builder.OldPriority or builder.Priority), true
@@ -758,10 +786,16 @@ LoudBuilderGroup {BuilderGroupName = 'Engineer Quantum Gate Construction', Build
                 return 10, true
             end
             
-            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 0, TECH3 * GATE ) then
+            if OwnGateAtBase( aiBrain, manager ) then
             
                 return 12, true
                 
+            end
+
+            if GateRests( aiBrain, manager ) then
+
+                return 11, true
+
             end
 
             return (builder.OldPriority or builder.Priority), true
@@ -881,10 +915,16 @@ LoudBuilderGroup {BuilderGroupName = 'Engineer Quantum Gate Construction - Small
                 return 10, true
             end
             
-            if UnitsGreaterAtLocation( aiBrain, manager.LocationType, 0, TECH3 * GATE ) then
+            if OwnGateAtBase( aiBrain, manager ) then
             
                 return 12, true
                 
+            end
+
+            if GateRests( aiBrain, manager ) then
+
+                return 11, true
+
             end
 
             return (builder.OldPriority or builder.Priority), true

@@ -902,6 +902,9 @@ class Sim {
   // [flowfield] Why Start refused the game, in a few plain words for the player (step S0c; empty: no refusal said). The
   // hosts show it in place of "the simulation did not start" (ui/app/game_session.cpp: "The game could not start: <it>.").
   std::string startRefusal;
+  // [supcom-fork] Why LoadRules failed, for the player: the script's own error in one line, and the mod it is in or the
+  // mods that change the script it is in (TODO 138); set by a LoadRules that returned false.
+  std::string rulesRefusal;
   bool ParallelOrder() const { return order == SimOrder::kParallel; }
   // The FAF game version whose rules the session plays by (replay.h kGameVersion3839 / 3840; engine-ref/specs/
   // faf3840.md), decided by Start(SessionDescription) from the header's version line: a replay plays by its own

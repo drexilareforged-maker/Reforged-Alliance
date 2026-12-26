@@ -251,7 +251,8 @@ bool ScriptState::DoScript(const std::string& vpath) {
   int rc = LoadScriptWithHooks(L_, vpath);
   if (rc == 0) rc = lua_pcall(L_, 0, 0, top + 1);
   bool ok = rc == 0;
-  if (!ok) LogScriptError(lua_isstring(L_, -1) ? lua_tostring(L_, -1) : "(error object is not a string)");
+  scriptError = ok ? "" : lua_isstring(L_, -1) ? lua_tostring(L_, -1) : "(error object is not a string)";  // [supcom-fork]
+  if (!ok) LogScriptError(scriptError);
   lua_settop(L_, top);
   return ok;
 }

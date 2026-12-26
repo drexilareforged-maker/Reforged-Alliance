@@ -34,6 +34,14 @@ do
         end
     end
 
+    -- (TODO 113) the player's screen is told which fabricators wait for energy: the unit panel says so
+    local function Tell(u, waiting)
+        if u.Sync and (u.ReforgedFabTold or false) ~= waiting then
+            u.ReforgedFabTold = waiting
+            u.Sync.ReforgedFabWaiting = waiting
+        end
+    end
+
     local function Unlist(u)
         local book = u.ReforgedFabArmy and books[u.ReforgedFabArmy]
         if book then
@@ -41,6 +49,7 @@ do
             Drop(book.off, u)
         end
         u.ReforgedFabState = nil
+        if Live(u) then Tell(u, false) end
     end
 
     local function Check(army, book)
@@ -65,6 +74,7 @@ do
                     table.insert(book.off, u)
                     u.ReforgedFabState = 'off'
                     u:OnProductionPaused()
+                    Tell(u, true)
                     return
                 end
             end
@@ -75,6 +85,7 @@ do
                     table.insert(book.on, u)
                     u.ReforgedFabState = 'on'
                     u:OnProductionUnpaused()
+                    Tell(u, false)
                     return
                 end
             end
@@ -130,6 +141,7 @@ do
                 Unlist(self)
                 table.insert(Book(self.ReforgedFabArmy).off, self)
                 self.ReforgedFabState = 'off'
+                Tell(self, true)
                 return
             end
             return FabricatorBeforeEconomy.OnScriptBitClear(self, bit)

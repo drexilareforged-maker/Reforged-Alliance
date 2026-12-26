@@ -44,6 +44,14 @@ function Keep()
     SavePreferences()
 end
 
+-- (2026-12-26) the panel's first place: right of the menu buttons in the middle of the top edge, which hid half of it where it
+-- was put before (500 pixels from the left at every size of window). A place the player gave it stays.
+local function FirstPlace()
+    local ok, right = pcall(function() return import('/lua/ui/game/tabs.lua').controls.bgTop.Right() end)
+    if not ok or type(right) ~= 'number' or right <= 0 then right = GetFrame(0).Width() / 2 + 90 end
+    return math.floor(right + 8)
+end
+
 local function Clamp(x)
     local frame = GetFrame(0)
     local most = math.max(0, frame.Width() - Width)
@@ -53,7 +61,7 @@ local function Clamp(x)
 end
 
 function Text(c)
-    return string.format("Fabricators   %d on   %d off   needs %d energy/s   using %d   making %.1f mass/s",
+    return string.format(LOC("<LOC reforged_fab_line>Fabricators   %d on   %d off   needs %d energy/s   using %d   making %.1f mass/s"),
         c.on or 0, c.off or 0, math.floor((c.need or 0) + 0.5), math.floor((c.use or 0) + 0.5), c.mass or 0)
 end
 
@@ -84,12 +92,12 @@ local FabDragger = Class(Dragger) {
 
 local function Make()
     local saved = Saved()
-    State.left = Clamp(type(saved.left) == 'number' and saved.left or DefaultLeft)
+    State.left = Clamp(type(saved.left) == 'number' and saved.left ~= DefaultLeft and saved.left or FirstPlace())
     State.collapsed = saved.collapsed and true or false
     local frame = GetFrame(0)
     local g = Group(frame)
     g.Depth:Set(function() return frame.Depth() + 60 end)
-    g.Width:Set(Width)
+    g.Width:Set(function() return g.text and math.max(300, g.text.Width() + 18) or Width end)
     g.Height:Set(Height)
     g.Left:Set(State.left)
     g.slide = State.collapsed and -Height or 0

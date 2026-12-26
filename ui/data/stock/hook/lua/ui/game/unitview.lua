@@ -133,3 +133,24 @@ do
         if not ok then WARN("Reforged shield strength: " .. tostring(why)) end
     end
 end
+
+-- (ours, 2026-12-26; TODO 113, a player: "the mass bar jumps although the fabricator shows as working") In a Reforged game mass
+-- fabricators switch themselves off while energy is short; the panel of one that waits says so in its status line. The simulation's
+-- half: the economy package's defaultunits.lua (Sync.ReforgedFabWaiting).
+do
+    local UpdateWindowBeforeFab = UpdateWindow
+    function UpdateWindow(info)
+        UpdateWindowBeforeFab(info)
+        local ok, why = pcall(function()
+            if not info or not info.userUnit or not info.entityId then return end
+            local data = UnitData[info.entityId]
+            if not data or not data.ReforgedFabWaiting then return end
+            controls.actionIcon:SetTexture(UIUtil.UIFile('/game/unit_view_icons/idle.dds'))
+            controls.actionText:SetFont(UIUtil.bodyFont, 10)
+            controls.actionText:SetText(LOC('<LOC reforged_fab_waiting>Low power'))
+            controls.actionIcon:Show()
+            controls.actionText:Show()
+        end)
+        if not ok then WARN("Reforged fabricator status: " .. tostring(why)) end
+    end
+end

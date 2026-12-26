@@ -72,6 +72,8 @@ class ScriptState {
   bool DoScript(const std::string& vpath);
   // Run a chunk of source, protected; errors are logged.
   bool DoString(const std::string& source, const std::string& chunkName);
+  // [supcom-fork] What the last DoScript that failed said (the message and its traceback, as logged); empty when it ran.
+  std::string scriptError;
 
   static ScriptState* From(lua_State* L);
 

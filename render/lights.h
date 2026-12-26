@@ -121,6 +121,12 @@ class Lights {
   // wash for two seconds and falling back). Explosions keep their reach (a nuke lights the land round it).
   float calmFlashReach = 24.0f;
   float night = 1;            // what flashes are multiplied by this frame (the night's dimming of the game's effects)
+  // [shotday] (players: "projectiles glow far too brightly, also by day, while the shot itself is hard to see") how much of
+  // the day it is this frame, 0 night to 1 full day; and what is left by full day of a flash that is no explosion's (a
+  // barrel's): sunlight drowns it. The night keeps all of it.
+  float day = 0;
+  float calmFlashByDay = 0.3f;
+  float ByDay(float share) const { return 1 + (share - 1) * day; }
   // [nightlight] (World::steadyLamps) A beam that had a shadow map the frame before keeps it while no other is clearly nearer
   // to what the camera looks at (a quarter nearer), so that two lamps about as near do not take it in turns, the one
   // without its shadow map shadowed by rays or not at all.

@@ -125,6 +125,16 @@ bool Vfs::MountMemoryFile(std::string_view vpath, std::string text) {
   return true;
 }
 
+bool Vfs::Share(std::string_view from, std::string_view to) {
+  const std::string f = Normalize(from), t = Normalize(to);
+  std::unique_lock<std::shared_mutex> lock(mutex_);
+  auto it = files_.find(f);
+  if (it == files_.end() || files_.count(t)) return false;
+  FileRef ref = it->second;
+  AddFile(t, std::move(ref));
+  return true;
+}
+
 bool Vfs::SetMemoryFile(std::string_view vpath, std::string text) {
   const std::string p = Normalize(vpath);
   std::unique_lock<std::shared_mutex> lock(mutex_);

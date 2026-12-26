@@ -105,6 +105,7 @@ struct EmitterBlueprint {
   // [hoverglow] Whether it is the Cybran gunships' hover exhaust (cybran_hover_01_emit: the movement effect Hover04 of
   // the Renegade, the Jester and the Wailer): Particles::hoverExhaust.
   bool hoverExhaust = false;
+  mutable bool shot = false;  // [shotday] seen on a shot in flight (Particles::shotCore)
   // [dustnight] Whether it is dust of the ground itself: what a unit's treads, feet, landing or take-off kick up and what a
   // shell throws up where it lands (the terrain types' emitters /effects/emitters/tt_* and tti_*, and dust_cloud_*; not
   // the water's): Particles::dustNight.
@@ -277,6 +278,7 @@ class Particles {
   // The world turns each into a small light, fading over its time; `color` it fills in from `ramp`
   // the first time (colored).
   struct Flash {
+    int small = 0;  // [shotday] 1 a barrel's (muzzle), 2 a shot's hit: sunlight drowns their light (World); 0 any other
     Vec3 position;
     double born = 0;
     float seconds = 0.3f, radius = 4, strength = 1;
@@ -300,6 +302,8 @@ class Particles {
   // times their texture they summed to a white-hot blob as big as the aircraft, by day and by night. Times this of
   // `glow` (1: as before, viewer --hover-exhaust old).
   float hoverExhaust = 0.3f;
+  float shotCore = 1.0f;  // [shotday] (Ribbons::shotCore) of `glow`, what flies on a shot
+  void OnShot(uint32_t emitter);
   // [dustnight] (found 2026-11-18 on a night look at the UEF's land units: every tracked vehicle drew a pale plume
   // behind it, three times as bright as the ground it came from; by day the same dust is as dark as that ground) the
   // share of the night's air light ([smoke air light], below) that the ground's dust takes. That light keeps smoke from

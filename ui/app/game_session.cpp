@@ -3782,7 +3782,7 @@ void GameSession::BeginLoad() {
     if (adopt_) rulesOk = true;  // (the restored simulation has them: replayseek2)
     else { simheap::Scope heap(simHeap_); rulesOk = sim->LoadRules(); }
     if (!rulesOk) {
-      loadWhy_ = "the game's rules (blueprints) did not load";
+      loadWhy_ = sim->rulesRefusal.empty() ? "the game's rules (blueprints) did not load" : "the game's rules did not load: " + sim->rulesRefusal;
       return;
     }
     const auto t1 = std::chrono::steady_clock::now();

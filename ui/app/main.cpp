@@ -658,6 +658,23 @@ int main(int argc, char** argv) {
     if (vfs.Exists(module)) continue;
     if (auto icon = vfs.ReadFile(dir + unit + "_icon.dds")) vfs.MountMemoryFile(module, std::move(*icon));
   }
+  // [supcom-fork] (2026-12-26, TODO 113) Unit mods keep the pictures of their units in their own folder, and each changes the
+  // interface to find them there; with several such mods on, one's change hides the other's and its units show no picture. A
+  // mod's unit picture or strategic icon that the game has nowhere else is therefore found at the game's own place too (the
+  // mods in name order; a picture that is there already stays).
+  {
+    size_t shared = 0;
+    for (const std::string& file : vfs.FindFiles("/mods", "*.dds")) {
+      const size_t folder = file.find('/', 6), name = file.rfind('/');
+      if (file.rfind("/mods/", 0) != 0 || folder == std::string::npos || name <= folder) continue;
+      const std::string in = file.substr(folder, name - folder);
+      const char* to = nullptr;
+      if (in == "/icons/units" || in == "/textures/ui/common/icons/units") to = "/textures/ui/common/icons/units";
+      else if (in == "/textures/ui/common/game/strategicicons") to = "/textures/ui/common/game/strategicicons";
+      if (to && vfs.Share(file, to + file.substr(name))) ++shared;
+    }
+    if (shared) Logf(LogLevel::Info, "moho64ui: %zu unit pictures and icons found in mods' own folders", shared);
+  }
   Logf(LogLevel::Info, "moho64ui: %zu search paths, %zu files", vfs.MountCount(), vfs.FileCount());
   // The game's and the mods' part of the report bundle's block (part (b), 2026-11-15: the machine's lines are at the
   // log's head, these come once the files are mounted): whose game files (FAF's, with the version its

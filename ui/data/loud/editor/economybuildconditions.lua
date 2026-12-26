@@ -340,10 +340,13 @@ function CanBuildOnHydroLessThanDistance(aiBrain, locationType, distance, tMin, 
     return false
 end
 
+-- [Reforged, 2026-12-26, TODO 131] A store that is full is enough, however little it holds. LOUD's units bring more storage than this
+-- game's: here a base without an energy storage building holds 3,900, most rules ask for 5,000 (the storage building's own rule too),
+-- and an AI that had none was locked out of gateways, new factories and experimentals for the whole game, its mass store full.
 function GreaterThanEconStorageCurrent(aiBrain, mStorage, eStorage)
 	
-    if GetEconomyStored( aiBrain, 'MASS') >= mStorage then
-		return GetEconomyStored( aiBrain, 'ENERGY') >= eStorage
+    if GetEconomyStored( aiBrain, 'MASS') >= mStorage or GetEconomyStoredRatio( aiBrain, 'MASS') >= .98 then
+		return GetEconomyStored( aiBrain, 'ENERGY') >= eStorage or GetEconomyStoredRatio( aiBrain, 'ENERGY') >= .98
 	end
     return false
 end

@@ -163,6 +163,7 @@ class Effects {
   int cutOnPicture = 0;                          // [gpudrive3] last frame: the ones on the picture that may be cut
   int shotLights = 0;  // lights given this frame to shots in flight and to weapons' beams
   float shotLight = 1.0f;  // how strong those are (0: none)
+  float shotLightByDay = 0.25f;  // [shotday] and what is left of it by full day (lights.h)
   int started = 0;     // since the beginning
   int curvesSet = 0;   // SetEmitterCurveParam calls acted on
   int notShown = 0;    // events for kinds of effect that are not drawn yet (decals of kinds other than albedo and normals, anything new)
@@ -209,6 +210,7 @@ class Effects {
     // the colour it lights a shot in flight with, looked up the first time it is needed (its
     // blueprint does not change): -1 not yet, 0 it does not glow, 1 it glows `glowColor`
     int8_t glows = -1;
+    bool shotAsked = false;    // [shotday] (its kind has been told that it flies on a shot)
     bool glowTracers = false;  // (a trail's: whether hot tracers were on when it was looked up)
     Vec3 glowColor;
     std::string faction;       // beams and trails: whose blueprint they play (FactionOf)

@@ -1216,6 +1216,7 @@ void Effects::Update(double tick, const Frame& frame) {
             particles_->MoveAt(place, e.position, e.orientation);
             particles_->HideAt(place, hidden);
           }
+          if (!e.shotAsked && projectileAt_.count(e.entity)) e.shotAsked = true, particles_->OnShot(e.handle);  // [shotday]
           // (a glow on a shot in flight: it lights what it passes)
           if (here && !hidden && shotLight > 0) {
             auto shot = projectileAt_.find(e.entity);
@@ -1241,6 +1242,7 @@ void Effects::Update(double tick, const Frame& frame) {
       case Kind::Trail:
         if (TrailsMeasuredForTests()) NoteTrailFrameForTests(e.handle, here, hidden);  // [trails] (tests)
         if (!hidden && !pr.moved) ribbons_->MoveTrail(e.handle, e.position);
+        if (!e.shotAsked && projectileAt_.count(e.entity)) e.shotAsked = true, ribbons_->OnShot(e.handle);  // [shotday]
         if (here && !hidden && shotLight > 0) {  // (a glowing trail's head lights as a glow does)
           auto shot = projectileAt_.find(e.entity);
           if (shot != projectileAt_.end()) {
@@ -1310,7 +1312,7 @@ void Effects::Update(double tick, const Frame& frame) {
           std::string unusedRamp;
           Vec3 color{1, 1, 1};
           if (ribbons_->Glows(e.blueprint, &unusedRamp, &color, e.faction)) {
-            const Vec3 light = color * (1.4f * shotLight * lights_->night);
+            const Vec3 light = color * (1.4f * shotLight * lights_->night * lights_->ByDay(shotLightByDay));  // [shotday]
             const float length = Length(end - e.position);
             const int steps = std::min(static_cast<int>(length / 5), 8);
             for (int k = 1; k <= steps; ++k)
@@ -1342,7 +1344,7 @@ void Effects::Update(double tick, const Frame& frame) {
     const Vec3 tint = g.second.color * (std::min(most * 3, 1.0f) / most);
     // (it reaches six paces: a shot skimming the ground lays a clear patch under it, one flying
     // four paces up a faint one, one high in its arc none)
-    lights_->Add(V(p.position), 6.0f * std::clamp(g.second.scale, 0.8f, 2.0f), tint * (1.1f * shotLight * lights_->night));
+    lights_->Add(V(p.position), 6.0f * std::clamp(g.second.scale, 0.8f, 2.0f), tint * (1.1f * shotLight * lights_->night * lights_->ByDay(shotLightByDay)));  // [shotday]
     ++shotLights;
   }
   live = static_cast<int>(effects_.size());

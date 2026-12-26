@@ -90,6 +90,10 @@ class Vfs {
   // 2026-12-11: another thread may now read it meanwhile: it reads the old bytes or the new.)
   bool SetMemoryFile(std::string_view vpath, std::string text);
 
+  // [supcom-fork] (2026-12-26, TODO 113) The file `from` seen under the path `to` too, its bytes where they are (nothing is
+  // read or copied). False when there is no `from`, or when `to` is a file already: that one stays.
+  bool Share(std::string_view from, std::string_view to);
+
   // [supcom-fork] (2026-12-11, maps added while the game runs) Look at the files under the virtual folder `dir`
   // ("/maps/") again: what each search path has there now, in the search paths' order, as if they had all been
   // mounted again (a folder's files read from the disk again; an archive's and a memory file's as they were). A file

@@ -840,7 +840,10 @@ Platoon = Class(PlatoonMethods) {
                                     LoudDebug("*AI DEBUG "..aiBrain.Nickname.." Eng "..v.EntityID.." "..BuilderName.." immediately disbands - assigning TIMEOUT to task - failedbuilds is "..v.failedbuilds.." on tick "..GetGameTick() )
                                 end
 								
-								ForkTo( EM.AssignTimeout, EM, BuilderName, 300 )
+								-- [Reforged, 2026-12-26] (no manager: his base was lost in this moment)
+								if EM.AssignTimeout then
+									ForkTo( EM.AssignTimeout, EM, BuilderName, 300 )
+								end
 							end
 						end
                         
@@ -1440,6 +1443,11 @@ Platoon = Class(PlatoonMethods) {
 		-- if the nodes are not in the bad path cache generate a path for them
 		-- Generate the safest path between the start and destination nodes
 		if not BadPath[startNodeName][endNodeName] then
+
+            -- [Reforged, 2026-12-26] the army was beaten while this platoon still ran: nobody answers requests any more
+            if not aiBrain.PathRequests[platoonLayer] then
+                return false, 'NoPath', 0, 0
+            end
 
             if PathFindingDialog then
                 LOG( dialog.." requests path from "..repr(startNodeName).." "..repr(startNode.position).." to "..repr(endNodeName).." "..repr(endNode.position).." on tick "..GetGameTick() )
@@ -3294,7 +3302,13 @@ Platoon = Class(PlatoonMethods) {
                                 if choice then
                                 
                                     position    = GetPlatoonPosition(self) or false
-                                    distance    = VDist3( position, marker )
+
+                                    -- [Reforged, 2026-12-26] the group may have been lost on the flight
+                                    if position then
+                                        distance = VDist3( position, marker )
+                                    else
+                                        marker = false
+                                    end
 
                                     if GuardpointDialog then
                                         LOG( body.." used transports for "..repr(PCat).." marker "..repr(marker))
@@ -7820,6 +7834,38 @@ Platoon = Class(PlatoonMethods) {
                     
                 end
             end
+        end
+
+        -- [Reforged, 2026-12-26, TODO 131] a gateway is given one single place, a point behind the base at a fixed distance (18 in a
+        -- small base). Where that is taken the AI never had a gateway, so no support commander and no experimental: two of ten AIs
+        -- in two long games, and there every point at that distance was taken. The other points behind the base are tried then,
+        -- after them those all round it, then the same further out.
+        if not did_a_build and not eng.Dead and buildpoint and cons.NearBasePerimeterPoints and BuildStructures[1] == 'T3QuantumGate' then
+            buildpoint = false
+            for _, distance in { Radius, 26, 34, 42, 50, 58 } do
+                for _, side in { 'REAR', 'ALL' } do
+                    if not did_a_build and distance >= Radius then
+                        baseTmplList = {}
+                        counter = 0
+                        reference, orient = GetBasePerimeterPoints(aiBrain, BuilderLocation, distance, side, false)
+                        if reference[1] then
+                            RotateBuildLayout()
+                            for _, baseListData in baseTmplList do
+                                if not eng.Dead and buildFunction(aiBrain, eng, 'T3QuantumGate', cons.BuildClose, relative, buildingTmpl, baseListData, reference, cons ) then
+                                    did_a_build = true
+                                    break
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        -- (an outpost's gateway too: with its four places taken it was asked for again every second or two for the rest of the game)
+        if not did_a_build and not eng.Dead and BuildStructures[1] == 'T3QuantumGate' then
+            aiBrain.GateRest = aiBrain.GateRest or {}
+            aiBrain.GateRest[BuilderLocation] = GetGameTick() + 300
         end
 
         --if EngineerDialog then

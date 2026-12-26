@@ -257,7 +257,7 @@ void MenuFlight::Begin() {
   worker_->Start([this, picture, sounds, t0] {
     Sim* sim = sim_.get();
     if (!sim->LoadRules()) {
-      loadWhy_ = "the game's rules (blueprints) did not load";
+      loadWhy_ = sim->rulesRefusal.empty() ? "the game's rules (blueprints) did not load" : "the game's rules did not load: " + sim->rulesRefusal;
       return;
     }
     // (what the picture takes of each beat, as a game's: GameSession::BeginLoad; nothing without a picture, or the lists

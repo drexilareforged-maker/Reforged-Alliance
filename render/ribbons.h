@@ -79,6 +79,10 @@ class Ribbons {
   bool MirrorReady();
   bool Any() const { return !beams_.empty() || !trails_.empty(); }  // (anything for Draw this frame)
 
+  // [shotday] How much brighter a shot's own light is drawn this frame (1 at night, World sets it): by day the ground is so
+  // bright that a thin bolt adding its light hardly showed. A shot's glowing trail is then never under a pixel and a half wide.
+  float shotCore = 1.0f;
+  void OnShot(uint32_t trail);  // that trail flies on a shot: its kind is a shot's
   float glow = 2.5f;  // as Particles::glow: the modern look's brightness of what adds its light
   // Tracers (modern look): a shell's trail that the game's files give as a plain white line (a trail
   // that adds its light and whose colour ramp is one of the "ramp_white" ones: tank shells, gauss
@@ -130,10 +134,12 @@ class Ribbons {
     std::string rampPath;          // trails: the colour ramp's file
     bool hot = false;              // trails: a plain white one that adds its light (see `tracers`)
     bool hair = false;             // [tracerhair] trails: such a one under 0.03 wide, never a tracer (ribbons.cpp ReadKind)
+    mutable bool shot = false;     // [shotday] trails: seen on a shot in flight
     bool vapour = false;           // [contrailvapour] trails: a contrail by its file's name (see `contrailVapour`)
     bool energy = false;           // [tracerkinds] trails: an energy shot's or a torpedo's by its file's name (see `tracersEnergy`)
   };
   bool Vapour(const Kind& k) const { return contrailVapour && modernLook && k.trail && k.vapour; }  // [contrailvapour]
+  bool Shot(const Kind& k) const { return modernLook && k.shot && k.trail && k.blend == 2 && !k.hair && !Vapour(k) && !Hot(k); }  // [shotday]
   bool Hot(const Kind& k) const { return tracers && k.hot && (tracersEnergy || !k.energy); }  // [tracerkinds]
   struct Vertex {
     float position[3];

@@ -121,7 +121,9 @@ float4 PS(VOut i) : SV_Target {
     float3 light = pow(max(sunColor, 0), 2.2) * (lightMultiplier * modern.x) * (0.75 * CloudShadow(i.world)) + sky * modern.y;
     c = float4(0.8 * light, vapour);
   } else
-  if (look > 0.5) c.rgb = pow(max(c.rgb, 0), 2.2) * (options.x > 1.5 && options.x < 2.5 ? options.y * (falling.w > 0 ? falling.w : 1) : 1);
+  if (look > 0.5) c.rgb = pow(max(c.rgb, 0), 2.2) * (options.x > 1.5 && options.x < 2.5 ? options.y * (falling.w > 0 ? falling.w : 1)
+                                                           // [shotday] a trail that covers is smoke: lit by the day, dark at night, as the particles' (particles.cpp)
+                                                           : options.x < 0.5 && options.z > 0.5 && options.z < 1.5 && skyZenith.w > 0.5 ? skyGlow.w : 1);
   if (look > 0.5 && options.z > 1.5 && options.z < 2.5) {
     // a tracer: its own brightness in the colours of something hot, by how old that part of the
     // trail is: white at the shell, yellow, orange, a dull red where it ends
@@ -374,6 +376,10 @@ Ribbons::Trail* Ribbons::Find(uint32_t id) {
   return it != trails_.end() && it->id == id ? &*it : nullptr;
 }
 
+void Ribbons::OnShot(uint32_t trail) {  // [shotday]
+  if (Trail* found = Find(trail)) found->kind->shot = true;
+}
+
 void Ribbons::MoveTrail(uint32_t trail, Vec3 position) {
   if (Trail* found = Find(trail); found && !found->stopped) {
     Trail& t = *found;
@@ -526,7 +532,7 @@ void Ribbons::DrawMirror(const View& mirrored, const FxMirror& mirror) {
     // ([trails] a hairline adds its file's light without the modern look's glow: ramp_white_19's alpha is up to 0.37, and
     // 2.5 times that over a pixel made gauss_cannon_polytrail_01, 0.032 wide, a bright white line from each barrel, the
     // pictures' doubled lines from the Pillars; the original's is a faint streak under a pixel wide)
-    const float options[4] = {static_cast<float>(blend), b.kind->hair ? 1.0f : glow, vapour ? 3.0f : b.kind->trail ? (Hot(*b.kind) ? 2.0f : 1.0f) : 0.0f,
+    const float options[4] = {static_cast<float>(blend), b.kind->hair ? 1.0f : Shot(*b.kind) ? glow * shotCore : glow, vapour ? 3.0f : b.kind->trail ? (Hot(*b.kind) ? 2.0f : 1.0f) : 0.0f,
                               !b.kind->trail && b.kind->blend == 2 ? 1.0f : !vapour && b.kind->trail && Hot(*b.kind) ? b.kind->life : 0.0f};  // [trails]
     device_->SetConstants(1, options, sizeof options);
     device_->SetTexture(0, b.kind->texture);
@@ -566,7 +572,7 @@ void Ribbons::Draw(const View& view) {
     // ([trails] a hairline adds its file's light without the modern look's glow: ramp_white_19's alpha is up to 0.37, and
     // 2.5 times that over a pixel made gauss_cannon_polytrail_01, 0.032 wide, a bright white line from each barrel, the
     // pictures' doubled lines from the Pillars; the original's is a faint streak under a pixel wide)
-    const float options[4] = {static_cast<float>(blend), b.kind->hair ? 1.0f : glow, vapour ? 3.0f : b.kind->trail ? (Hot(*b.kind) ? 2.0f : 1.0f) : 0.0f,
+    const float options[4] = {static_cast<float>(blend), b.kind->hair ? 1.0f : Shot(*b.kind) ? glow * shotCore : glow, vapour ? 3.0f : b.kind->trail ? (Hot(*b.kind) ? 2.0f : 1.0f) : 0.0f,
                               !b.kind->trail && b.kind->blend == 2 ? 1.0f : !vapour && b.kind->trail && Hot(*b.kind) ? b.kind->life : 0.0f};  // [trails]
     device_->SetConstants(1, options, sizeof options);
     device_->SetTexture(0, b.kind->texture);
@@ -705,8 +711,9 @@ void Ribbons::Lay(const View& view, int budget) {
           const float pixel = 2 * std::tan(view.fovY * 0.5f) / static_cast<float>(std::max(view.height, 1)) * Length(p - view.eye) * pixelScale;
           return std::max(k.halfWidth, 0.5f * pixel);
         }
-        if (!Hot(k)) return k.halfWidth;
+        if (!Hot(k) && !Shot(k)) return k.halfWidth;
         const float pixel = 2 * std::tan(view.fovY * 0.5f) / static_cast<float>(std::max(view.height, 1)) * Length(p - view.eye) * pixelScale;  // (photofix)
+        if (!Hot(k)) return std::max(k.halfWidth, 0.75f * pixel);  // [shotday]
         // (and a head: over the first twentieth of its length it swells to a bright bead at the shell)
         // [trails] (a player's pictures) The swell is the pixel floor's, not the file's width: a trail drawn wider than a
         // pixel is drawn as wide as its file says. It multiplied the file's width too, up to 4.3 times at the shell:

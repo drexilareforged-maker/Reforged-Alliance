@@ -2844,6 +2844,12 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   c.modern[3] = reflection;
   lampsOn_ = 0;
   lights.night = 1;
+  {  // [shotday] how much of the day it is: the hour's, or, in the map's own light, how strong its sun is
+    const Vec3 mapSun = haveMap_ ? map.lighting.sunColor * map.lighting.multiplier : Vec3{1, 1, 1};
+    const float own = std::clamp((0.3f * mapSun.x + 0.6f * mapSun.y + 0.1f * mapSun.z - 0.35f) / 0.65f, 0.0f, 1.0f);
+    lights.day = look != Look::Modern ? 0.0f : timeOfDay >= 0 ? std::clamp(skyLight.daylight, 0.0f, 1.0f) : own;
+    particles.shotCore = ribbons.shotCore = lights.ByDay(shotCoreByDay);
+  }
   shafts.Begin();
   wakes.Begin(wakesRemade && look == Look::Modern);  // [wakes]
   {  // ripples on the water (their pipelines made the first frame they are on, not at the game's first splash)
@@ -6372,7 +6378,8 @@ void World::Render() {
       f.colored = true;
     }
     const float fade = (1 - age) * (1 - age);
-    lights.Add(f.position + Vec3{0, 0.6f, 0}, f.radius, f.color * (1.6f * f.strength * fade * lights.night));
+    const float byDay = f.small == 1 ? lights.ByDay(lights.calmFlashByDay) : f.small == 2 ? lights.ByDay(hitFlashByDay) : 1.0f;  // [shotday]
+    lights.Add(f.position + Vec3{0, 0.6f, 0}, f.radius, f.color * (1.6f * f.strength * fade * lights.night * byDay));
   }
   // lit smoke (particles.h): what burns on and on (a fire on a damaged unit, a burning wreck) is a small light too,
   // flickering, so that the smoke over it glows (the remastered effects' look, as the flashes; not a missile's

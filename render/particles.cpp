@@ -958,6 +958,7 @@ uint32_t Particles::Start(const std::string& blueprint, Vec3 position, const Qua
     f.radius = bp->lightRadius > 0 ? bp->lightRadius * scale : std::clamp(bp->largestSize * scale * 3.0f, 1.5f, 14.0f);
     f.seconds = bp->lightSeconds > 0 ? bp->lightSeconds : std::clamp(bp->longestLife * kTick, 0.12f, 0.8f);
     f.strength = bp->lightStrength;
+    f.small = blueprint.find("muzzle") != std::string::npos ? 1 : blueprint.find("_hit") != std::string::npos ? 2 : 0;  // [shotday]
     f.ramp = EffectFile(*vfs_, bp->rampPath, remastered);
     if (heat && puffs_.size() < 256) puffs_.push_back({position, e.started, f.radius});  // (and hot air, a moment longer)
     flashes.push_back(std::move(f));
@@ -978,6 +979,10 @@ bool Particles::Glows(uint32_t emitter, std::string* rampPath, float* scale) con
   *rampPath = e.blueprint->rampPath;
   *scale = e.scale;
   return true;
+}
+
+void Particles::OnShot(uint32_t emitter) {  // [shotday]
+  if (Emitter* e = Find(emitter); e && e->blueprint) e->blueprint->shot = true;
 }
 
 float Particles::ScaleOf(uint32_t emitter) const {
@@ -1459,7 +1464,7 @@ void Particles::DrawSets(const View& view, int pass, gfx::Texture behind, gfx::T
                                  up.x, up.y, up.z, shape,
                                  static_cast<float>(spans[i].first), bp.frameCount > 1 || bp.stripCount > 1 ? 1.0f : 0.0f, static_cast<float>(kind),
                                  bp.status ? glow * std::max(statusLights, 0.0f)  // [statuslights]
-                                 : bp.hoverExhaust ? glow * std::max(hoverExhaust, 0.0f) : glow,  // [hoverglow]
+                                 : bp.hoverExhaust ? glow * std::max(hoverExhaust, 0.0f) : bp.shot ? glow * shotCore : glow,  // [hoverglow]
                                  1 / static_cast<float>(bp.frameCount), 1 / static_cast<float>(bp.stripCount), bp.resistance ? 1.0f : 0.0f, zNear,
                                  soften, 0, 0, 0,
                                  bp.gridAnimate ? 1.0f : 0.0f, bp.gridLoop ? 1.0f : 0.0f,
