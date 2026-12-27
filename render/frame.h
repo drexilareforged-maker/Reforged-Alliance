@@ -99,6 +99,11 @@ struct FrameProjectile {
   // the beat before. hasPrevious false: not told (a recording): its place less a beat of its speed stands in.
   float previous[3] = {0, 0, 0};
   bool hasPrevious = false;
+  // [instep] the way it is drawn over this beat (SimFrames::FrameAt): from where the beat's first moment shows it to where its
+  // last does, for what it trails (Particles::WayAt). way 0: not known (no next beat). 1: flying. 2: new in this beat, from its
+  // muzzle on, two steps long ([shellstart]). 3: it has hit: the step that brought it there, over before this beat.
+  float wayFrom[3] = {0, 0, 0}, wayTo[3] = {0, 0, 0};
+  uint8_t way = 0;
   bool seen = true;               // by the army the picture is for
   // The size its mesh is drawn at, per axis, as the simulation holds it (the engine's
   // ProjectileView::size, docs/engine-answers.md, render 16): the blueprint's UniformScale at
@@ -308,6 +313,7 @@ struct Frame {
   std::vector<FrameUnit> units;         // in entity-id order
   std::vector<FrameBone> bones;         // what the units' spans point into
   float blend = 0;                      // how far the moment shown is from this beat to the next, 0..1
+  float span = 0;                       // [instep] seconds from this beat to the next (0: no next)
   std::vector<FrameProjectile> projectiles;  // moved on to the moment shown
   std::vector<FrameBeam> beams;
   std::vector<FrameEntity> entities;         // moved on to the moment shown

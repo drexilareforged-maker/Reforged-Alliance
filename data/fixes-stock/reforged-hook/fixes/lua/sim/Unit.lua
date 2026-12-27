@@ -344,3 +344,21 @@ do
         end,
     }
 end
+
+-- [hoverglow] (2026-12-27, TODO 147, a player: "the glow under hovering units disappears after a while") A unit that crosses
+-- onto another type of ground gets its driving effects anew, and the original's script reads them from that type's own list
+-- alone: the glow under an Aeon or Seraphim hover unit, the same on every ground, stands only in the default type's, so it
+-- was gone until the unit next stopped. They are now read as when the unit starts to drive: this ground's effect, else the
+-- default's. Effects only.
+do
+    local Before = Unit
+
+    Unit = Class(Before) {
+        OnTerrainTypeChange = function(self, new, old)
+            if self.MovementEffectsExist then
+                self:DestroyMovementEffects()
+                self:CreateMovementEffects(self.MovementEffectsBag, nil)
+            end
+        end,
+    }
+end

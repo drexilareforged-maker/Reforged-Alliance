@@ -1059,8 +1059,8 @@ bool Particles::Running(uint32_t emitter) const {
 // (docs/engine-answers.md, render 9): the curves are read at the emitter's age modulo its repeat
 // time, each reading with its own random spread; so many particles a tick, the fraction carried on;
 // with InterpolateEmission the tick's particles are spread over the tick, in time and along the
-// emitter's way.
-void Particles::Emit(Emitter* emitter, int tick) {
+// emitter's way ([instep] from `from` to `to`, over the `seconds` from `start` on).
+void Particles::Emit(Emitter* emitter, int tick, Vec3 from, Vec3 to, double start, float seconds) {
   const EmitterBlueprint& bp = *emitter->blueprint;
   auto curveTime = [&](float age) {
     if (emitter->repeatTime <= 0) return age;
@@ -1083,7 +1083,6 @@ void Particles::Emit(Emitter* emitter, int tick) {
   const float wanted = std::max(0.0f, read(bp.emitRate)) * share + emitter->carry;
   const int count = static_cast<int>(wanted);
   emitter->carry = wanted - static_cast<float>(count);
-  const double tickStart = emitter->started + static_cast<double>(tick) * kTick;
   const float scale = emitter->scale;
   const Vec3 forward = Rotate(emitter->orientation, {0, 0, 1});
   const bool animated = bp.frameCount > 1 || bp.stripCount > 1;
@@ -1094,7 +1093,7 @@ void Particles::Emit(Emitter* emitter, int tick) {
     if (life <= 0) continue;
     // where it starts: its place in the emitter's own frame, then anywhere on the emitter's disc
     // (a level disc, denser toward the middle)
-    const Vec3 origin = bp.interpolateEmission ? Lerp(emitter->positionBefore, emitter->position, fraction) : emitter->position;
+    const Vec3 origin = bp.interpolateEmission ? Lerp(from, to, fraction) : emitter->position;
     Vec3 position = origin + Rotate(emitter->orientation, Vec3{read(bp.xPos), read(bp.yPos), read(bp.zPos)} * scale);
     const float disc = read(bp.size) * scale;
     if (disc != 0) {
@@ -1136,7 +1135,7 @@ void Particles::Emit(Emitter* emitter, int tick) {
     p.acceleration[0] = acceleration.x;
     p.acceleration[1] = acceleration.y;
     p.acceleration[2] = acceleration.z;
-    p.startTime = static_cast<float>(tickStart + static_cast<double>(fraction * kTick));
+    p.startTime = static_cast<float>(start + static_cast<double>(fraction * seconds));
     p.lifetime = life;
     p.size = size0;
     p.sizeRate = (size1 - size0) / life;
@@ -1147,7 +1146,6 @@ void Particles::Emit(Emitter* emitter, int tick) {
     p.unused = bp.collideGround ? (groundHeight_ ? groundHeight_(position.x, position.z) : emitter->position.y) : 0;
     emitter->set->particles.push_back(p);
   }
-  emitter->positionBefore = emitter->position;
 }
 
 float Particles::ShowsFor(const std::string& blueprint) {  // [heldworld] (particles.h)
@@ -1188,6 +1186,17 @@ void Particles::Hide(uint32_t emitter, bool hidden) {
   if (!e || e->hidden == hidden) return;
   e->hidden = hidden;
   e->positionBefore = e->position;  // (seen again: it starts where it is, not along the way it came unseen)
+  e->laid = false;                  // [instep]
+}
+
+void Particles::WayAt(int place, Vec3 from, Vec3 to, double start, float span, int way) {  // [instep] (particles.h)
+  if (place < 0) return;
+  Emitter* e = &emitters_[static_cast<size_t>(place)];
+  e->way = way;
+  e->wayFrom = from;
+  e->wayTo = to;
+  e->wayStart = start;
+  e->waySpan = span;
 }
 
 // [supcom-fork] (G3: 50,000 units; particles.h) Running, Move and Hide by the emitter's place, found once.
@@ -1208,6 +1217,7 @@ void Particles::HideAt(int place, bool hidden) {  // (Hide's)
   if (!e || e->hidden == hidden) return;
   e->hidden = hidden;
   e->positionBefore = e->position;
+  e->laid = false;  // [instep]
 }
 
 // [restart] (particles.h)
@@ -1238,7 +1248,17 @@ void Particles::Update(double now, const View* view) {
     const int last = e.lifetime < 0 ? due : std::min(due, std::max(1, static_cast<int>(std::ceil(e.lifetime))));
     // one that is behind makes up only its last ticks: at most 24, and no more than a particle lives
     const int makeUp = std::min(24, static_cast<int>(std::ceil(e.blueprint->longestLife)));
-    if (last - e.ticksDone > makeUp + 1) e.ticksDone = last - makeUp - 1;
+    if (last - e.ticksDone > makeUp + 1) e.ticksDone = last - makeUp - 1, e.laid = false;
+    // [instep] how it goes: told by its shell for this frame, or from where the frame before had it (one set elsewhere stands)
+    const int way = e.waySpan > 0 ? e.way : 0;
+    e.way = 0;
+    Vec3 speed{0, 0, 0};
+    if (e.attached) {
+      const double since = now - e.seenWhen;
+      if (!way && e.seenWhen >= 0 && since > 1e-6 && since < 0.5) speed = (e.position - e.seenAt) * static_cast<float>(1 / since);
+      if (Length(speed) > 40) speed = {0, 0, 0}, e.laid = false;
+      if (e.seenWhen < 0 || since != 0) e.seenAt = e.position, e.seenWhen = now;
+    }
     if (e.hidden) {  // what it hangs on is not seen: nothing now, and nothing made up later
       ++quietEmitters;
       e.ticksDone = last;
@@ -1271,7 +1291,31 @@ void Particles::Update(double now, const View* view) {
         continue;  // (its ticks wait; the last of them are made up when it is seen again)
       }
     }
-    while (!e.stopped && e.ticksDone < last) Emit(&e, e.ticksDone++);
+    while (!e.stopped && e.ticksDone < last) {  // [instep] (particles.h, WayAt)
+      const int n = e.ticksDone++;
+      const double start = e.started + static_cast<double>(n) * kTick;
+      if (!e.attached || !e.blueprint->interpolateEmission) {
+        Emit(&e, n, e.positionBefore, e.position, start, kTick);
+      } else if (way) {
+        auto at = [&](double when) {  // (before the beat: back along its line, but never into the gun)
+          const float f = static_cast<float>((when - e.wayStart) / static_cast<double>(e.waySpan));
+          return Lerp(e.wayFrom, e.wayTo, std::clamp(f, way == 2 ? 0.0f : -8.0f, 1.0f));
+        };
+        if (way == 3 && start > e.wayStart + 0.5 * e.waySpan) continue;  // (it has hit: nothing more)
+        if (way == 2) {  // (two steps in this beat: a beat's particles for each)
+          Emit(&e, n, at(start), at(start + 0.5 * kTick), start, 0.5f * kTick);
+          Emit(&e, n, at(start + 0.5 * kTick), at(start + kTick), start + 0.5 * kTick, 0.5f * kTick);
+        } else {
+          Emit(&e, n, at(start), at(start + kTick), start, kTick);
+        }
+      } else {
+        const Vec3 to = e.position + speed * static_cast<float>(start + kTick - now);
+        Emit(&e, n, e.laid ? e.laidTo : to - speed * kTick, to, start, kTick);
+        e.laidTo = to;
+        e.laid = true;
+      }
+      e.positionBefore = e.position;
+    }
     if (e.lifetime >= 0 && e.ticksDone >= last && due > last) e.stopped = true;
   }
   if (std::any_of(emitters_.begin(), emitters_.end(), [](const Emitter& e) { return e.stopped; })) {

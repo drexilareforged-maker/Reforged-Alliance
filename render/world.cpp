@@ -6379,6 +6379,8 @@ void World::Render() {
   // the whole picture, with 1.7 it doubled it. At most a quarter on top now at any strength; what glows by itself keeps its glow)
   const float throughBlurs = std::pow(std::max(post.originalBloom.blurScale, 0.1f), 2.0f * static_cast<float>(post.originalBloom.blurCount));
   post.originalBloom.copyAdd = haveMap_ ? std::clamp(map.lighting.bloom, 0.0f, std::min(0.125f, 0.25f / throughBlurs)) : 0.0f;
+  // ([wideglow] and a wide area that glows by itself, a shield's dome above all, at most this share on top of the picture. TODO 146)
+  post.originalBloom.widest = 0.35f / throughBlurs;
   // (a stage of the frame: timed on the graphics card and on the processor, for --timings)
   auto Stage = [this](const char* name) {
     device_->Mark(name);
@@ -6760,6 +6762,7 @@ void World::Render() {
   // the sun's shadow maps first, then the scene into its own picture, then that onto the window
   Stage("sun shadows");
   if (shadowed) {
+    terrain.PictureFrom(view);  // [shoresmooth]
     for (int i = 0; i < shadows.Count(); ++i) {
       if (!shadows.Draws(i)) continue;  // [cardcost] (a far cascade kept from a frame before: shadows.h, keepEvery)
       device_->BeginPass(shadows.Pass(i));

@@ -52,7 +52,9 @@ cbuffer TerrainConstants : register(b1) {
   float4 tracksInfo;     // x, y: 1 / the atlas's size; z: 1 = deep tracks are read (2: [churn] their holes dug one into another)
   float4 kindA[10];      // per layer, shares: snow, mud, sand, grass
   float4 kindB[10];      // dirt, hard ground (rock, concrete)
-  float4 mudInfo;        // deep tracks' mud (MudInRuts): x 1 = the map's mud is drawn in the ruts; y its repeats per world unit
+  float4 mudInfo;        // deep tracks' mud (MudInRuts): x 1 = the map's mud is drawn in the ruts; y its repeats per world unit;
+                         // [shoresmooth] z the water's level; w 1 = ground by the water's edge is smoothed (ShoreHeight),
+                         // 2 = the same in a sun's shadow map (PictureShore; specularColor: the picture's eye, and how far its finest level goes)
 #ifdef GROUND_PARALLAX
   float4 parallax;       // [parallax] x 1 = on; y the distance from the eye it is full within; z 1 / the length it fades out over;
                          // w how much the relief shades itself from the sun (albedoTile[n].z: each layer's depth)
@@ -74,7 +76,7 @@ cbuffer TerrainConstants : register(b1) {
 #endif
 };
 cbuffer Patches : register(b2) {
-  float4 patches[1024];  // x, z of the patch's corner, size of a quad, level
+  float4 patches[1024];  // x, z of the patch's corner, size of a quad, level ([shoresmooth] + 0.5: the water's edge is near)
 };
 
 Texture2D<float> heightMap : register(t0);
@@ -128,6 +130,30 @@ float HeightBilinear(float2 p) {
   return lerp(lerp(a, b, t.x), lerp(d, e, t.x), t.y);
 }
 
+// [shoresmooth] The ground's height at a corner of a mesh of `quad` cells. A steep shore between corners that far apart is at
+// the one the cliff's top and at the next its foot, and the water's edge ran in stairs of the mesh's size (TODO 148). So
+// where the water's level lies between the heights round a corner, the corner takes their mean, the nearer ones counting
+// more (over the mesh's size each way; an even slope stays as it is): the edge then runs smoothly between the corners.
+float ShoreHeight(float2 p, float quad) {
+  float h = HeightBilinear(p);
+  if (quad < 1.5) return h;  // (every point of the map is a corner: close by the ground is what it is)
+  float low = h, high = h, sum = 0;
+  for (int j = -2; j <= 2; ++j)
+    for (int i = -2; i <= 2; ++i) {
+      float a = HeightBilinear(p + float2(i, j) * (0.5 * quad));
+      low = min(low, a), high = max(high, a);
+      sum += a * ((3 - abs(i)) * (3 - abs(j)));
+    }
+  return lerp(h, sum / 81, saturate(4 * min(high - mudInfo.z, mudInfo.z - low)));
+}
+// The same in a shadow map: the height the picture's mesh has there, by the picture's level at that distance from its eye and
+// how far it has gone over into the next (Terrain::Draw's ranges; without this a smoothed cliff lay in its own old shadow).
+float PictureShore(float2 p) {
+  float away = distance(float3(p.x, HeightBilinear(p), p.y), specularColor.xyz) / specularColor.w;
+  float quad = exp2(max(ceil(log2(max(away, 0.001))), 0));
+  return lerp(ShoreHeight(p, quad), ShoreHeight(p, 2 * quad), saturate((away / quad - 0.7) / 0.28));
+}
+
 struct VOut {
   float4 position : SV_Position;
   float3 world : TEXCOORD0;
@@ -146,6 +172,9 @@ VOut VS(float2 grid : POSITION, uint instance : SV_InstanceID) {
   if (params.w < 0.5) p = min(p, mapSize.xy);
   VOut o;
   o.world = float3(p.x, HeightBilinear(p), p.y);
+  // ([shoresmooth] this level's height, going over into the next one's as the corners slide onto that one's)
+  [branch] if (mudInfo.w > 0.5 && frac(patch.w) > 0.25)
+    o.world.y = mudInfo.w > 1.5 ? PictureShore(p) : k <= 0 ? ShoreHeight(p, patch.z) : k >= 1 ? ShoreHeight(p, 2 * patch.z) : lerp(ShoreHeight(p, patch.z), ShoreHeight(p, 2 * patch.z), k);
   o.position = mul(viewProj, float4(o.world, 1));
   return o;
 }
@@ -2379,7 +2408,34 @@ void Terrain::AddPatch(const View& view, int level, float x, float z, float size
     InWorld(x, z, x + size, z + size, lo, hi, &a, &b);
   }
   patches_.push_back({a.x, a.z, size / kPatchQuads, static_cast<float>(level)});
+  // [shoresmooth] (as far round the patch as its corners' heights are read, at this level and the next; in a shadow map at the
+  // picture's levels there, by the patch's furthest corner)
+  if (smoothShore_) {
+    float reach = size / 8;
+    if (shoreByPicture_) {
+      const float dx = std::max(std::fabs(a.x - pictureEye_.x), std::fabs(b.x - pictureEye_.x)), dz = std::max(std::fabs(a.z - pictureEye_.z), std::fabs(b.z - pictureEye_.z));
+      const float dy = std::max(std::fabs(a.y - pictureEye_.y), std::fabs(b.y - pictureEye_.y));
+      reach = 2;
+      for (float end = pictureBase_; end * end < dx * dx + dy * dy + dz * dz && reach < 1024; end *= 2) reach *= 2;
+    }
+    if (ShoreNear(x - reach, z - reach, x + size + reach, z + size + reach)) patches_.back().level += 0.5f;
+  }
   if (markMud_) patchMud_.push_back(MudNear(x, z, size) ? 1 : 0);  // [ground mud]
+}
+
+bool Terrain::ShoreNear(float x0, float z0, float x1, float z1) const {
+  size_t k = 0;
+  while (k + 1 < levels_.size() && x1 - x0 > 4.0f * static_cast<float>(levels_[k].nodeCells)) ++k;
+  const Level& L = levels_[k];
+  const float cells = static_cast<float>(L.nodeCells), water = map_->water.elevation;
+  const int nx0 = std::max(static_cast<int>(x0 / cells), 0), nx1 = std::min(static_cast<int>(x1 / cells), L.nx - 1);
+  const int nz0 = std::max(static_cast<int>(z0 / cells), 0), nz1 = std::min(static_cast<int>(z1 / cells), L.nz - 1);
+  for (int nz = nz0; nz <= nz1; ++nz)
+    for (int nx = nx0; nx <= nx1; ++nx) {
+      const size_t at = static_cast<size_t>(nz) * static_cast<size_t>(L.nx) + static_cast<size_t>(nx);
+      if (L.lo[at] <= water && L.hi[at] >= water) return true;
+    }
+  return false;
 }
 
 void Terrain::AddNode(const View& view, int level, int ix, int iz) {
@@ -3209,15 +3265,27 @@ gfx::Pipeline Terrain::MattVariant(gfx::Pipeline of) {
   return mattPipeline_[k] ? mattPipeline_[k] : of;
 }
 
+// [shoresmooth] (how far the ground's finest level reaches in a picture; each next one twice as far)
+float Terrain::FinestReach(const View& view) const {
+  return static_cast<float>(view.height) / (2 * std::tan(view.fovY * 0.5f) * std::max(1.0f, quadPixels));
+}
+
+void Terrain::PictureFrom(const View& view) {
+  pictureEye_ = view.eye;
+  pictureBase_ = FinestReach(view);
+}
+
 void Terrain::Draw(const View& view, bool shadowPass, bool beyondToo) {
   if (!shadowPass) drawnPatches = drawnTriangles = 0;
   if (!map_ || levels_.empty()) return;
 
   // level k is used up to the distance where its quads (2^k cells) shrink to quadPixels on screen
-  const float base = static_cast<float>(view.height) / (2 * std::tan(view.fovY * 0.5f) * std::max(1.0f, quadPixels));
+  const float base = FinestReach(view);
   const int top = static_cast<int>(levels_.size()) - 1;
   ranges_.resize(levels_.size());
   for (int k = 0; k <= top; ++k) ranges_[static_cast<size_t>(k)] = k == top ? std::numeric_limits<float>::max() : base * static_cast<float>(1 << k);
+  shoreByPicture_ = shadowPass && !beyondToo;  // [shoresmooth]
+  smoothShore_ = smoothShore && map_->water.present && (!shoreByPicture_ || pictureBase_ > 0);
   patches_.clear();
   patchMud_.clear();  // [ground mud]
   // [ground mud] the mask's mud (the modern look; its textures read the first time): each patch marked as it is chosen,
@@ -3283,6 +3351,12 @@ void Terrain::Draw(const View& view, bool shadowPass, bool beyondToo) {
   const bool more = snowLaid || ((mudLaid || wetLaid) && MorePipeline(kind));
   const bool split = more && !wetLaid && !snowLaid && patchMud_.size() == patches_.size();
   c.mudInfo[0] = mud ? 1.0f : 0.0f;
+  c.mudInfo[2] = m.water.elevation;  // [shoresmooth]
+  c.mudInfo[3] = !smoothShore_ ? 0.0f : shadowPass && !beyondToo ? 2.0f : 1.0f;
+  if (c.mudInfo[3] > 1.5f) {  // (a shadow map reads no material: the place for the picture's eye)
+    c.specularColor[0] = pictureEye_.x, c.specularColor[1] = pictureEye_.y, c.specularColor[2] = pictureEye_.z;
+    c.specularColor[3] = pictureBase_;
+  }
   c.mudInfo[1] = mud ? 1 / mudSize_ : more && mudLaid ? 1 / mudSizeAny_ : 0.0f;
   if (more) {
     c.more[0] = mudLaid ? 1.0f : 0.0f;

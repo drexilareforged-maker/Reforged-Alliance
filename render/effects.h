@@ -231,6 +231,7 @@ class Effects {
   bool AttachPoint(const Frame& frame, uint32_t entity, int bone, Vec3* position, Quat* orientation, const Model** model = nullptr);
   // [gpudrive] (AttachPoint's part for what is not a unit: a shot, a script's entity, a weapon's beam; read-only)
   bool AttachOther(const Frame& frame, uint32_t entity, int bone, Vec3* position, Quat* orientation) const;
+  void GiveWay(const Frame& frame, const Effect& e, int place) const;  // [instep]
   // Is that entity one the army the picture is for does not see (a unit that is not seen now, a
   // shot where it does not see)? What hangs on such a one is not shown.
   // (by this frame's lists of shots and script entities: Update makes them first)

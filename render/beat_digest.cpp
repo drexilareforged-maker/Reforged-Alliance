@@ -45,7 +45,7 @@ namespace {
 #endif
 DIGEST_SIZE(FrameUnit, 136);
 DIGEST_SIZE(FrameBone, 36);
-DIGEST_SIZE(FrameProjectile, 104);
+DIGEST_SIZE(FrameProjectile, 132);
 DIGEST_SIZE(FrameEntity, 56);
 DIGEST_SIZE(FrameGroundChange, 40);
 DIGEST_SIZE(FramePropEvent, 168);
@@ -419,6 +419,10 @@ Value Shells(const std::vector<FrameProjectile>& shells) {
     h.Fs(p.velocity);
     h.Fs(p.previous);
     h.B(p.hasPrevious);
+    if (p.way) {  // ([instep] worked out by FrameAt for the frame shown, none in a beat: hashed where there should be none)
+      h.U(p.way);
+      for (int k = 0; k < 3; ++k) h.F(p.wayFrom[k]), h.F(p.wayTo[k]);
+    }
     h.B(p.seen);
     h.B(p.sized);
     h.B(p.stopped);

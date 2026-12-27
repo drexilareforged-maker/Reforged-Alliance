@@ -105,6 +105,7 @@ class Post {
     bool on = false;
     float blurScale = 1.5f, copyScale = 2.0f, copyAdd = 0.08f;
     int blurCount = 2;
+    float widest = 0;  // [wideglow] the most glow a wide area may give, before the blurs (0: no limit, as the original)
   } originalBloom;
 
   // [views] What it keeps for one view (its pictures at that view's size, what it keeps of the frames before) swapped

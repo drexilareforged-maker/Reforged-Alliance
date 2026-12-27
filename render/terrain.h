@@ -184,6 +184,14 @@ class Terrain {
 
   // On-screen size, in pixels, that one quad of the mesh should have: smaller means more triangles.
   float quadPixels = 6;
+  // [shoresmooth] Seen from far out a steep shore ran in stairs of the mesh's 6 to 12 pixels along the water (TODO 148). The
+  // whole mesh at 2 cured it, and cost a quarter of a frame far out (the paused 10-player game at 2560x1440, RTX 3080: 14.6
+  // ms for 11.7). So the mesh stays, and its corners by the water's edge take smoothed heights (ShoreHeight).
+  bool smoothShore = true;
+  // [shoresmooth] The picture the sun's shadow maps are about to be drawn for: said before them, so that the shore's ground in
+  // them is the picture's.
+  void PictureFrom(const View& view);
+  float FinestReach(const View& view) const;
   // The remastered ground (remasters.h, kRemasteredTerrain): the open map's path, set before Load, by which its
   // remap.json is looked up; `ultraGround`: its 8k materials in place of the 4k.
   std::string mapPath;
@@ -253,6 +261,11 @@ class Terrain {
 
   bool Select(const View& view, int level, int ix, int iz);
   void AddNode(const View& view, int level, int ix, int iz);
+  bool ShoreNear(float x0, float z0, float x1, float z1) const;  // [shoresmooth] whether the water's edge runs through that part of the map
+  bool smoothShore_ = false;                                    // (smoothShore, for the pass being drawn)
+  bool shoreByPicture_ = false;                                 // (a sun's shadow map: smoothed as the picture's mesh is there)
+  Vec3 pictureEye_ = {0, 0, 0};
+  float pictureBase_ = 0;
   void AddPatch(const View& view, int level, float x, float z, float size, float lo, float hi);
   void InWorld(float x0, float z0, float x1, float z1, float lo, float hi, Vec3* a, Vec3* b) const;
   int tileX_ = 0, tileZ_ = 0;  // which copy of the map is being gone through (Draw)

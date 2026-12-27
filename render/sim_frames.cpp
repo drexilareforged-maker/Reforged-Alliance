@@ -1548,6 +1548,7 @@ bool SimFrames::FrameAt(double tick, Frame* out) {
   out->projectiles = a.projectiles;
   const float span = b ? 0.1f * static_cast<float>(b->tick - a.tick) : 0;  // seconds from this beat to the next
   const float ahead = t * span;
+  out->span = span;  // [instep]
   // each of this beat's projectiles in the next beat, found once per pair of beats
   if (b && (shellPair_[0] != a.tick || shellPair_[1] != b->tick || shellNext_.size() != a.projectiles.size() ||
             shellPairCount_ != b->projectiles.size())) {
@@ -1569,6 +1570,15 @@ bool SimFrames::FrameAt(double tick, Frame* out) {
     if (b && !p.stopped) {
       const int32_t at = shellNext_[n];
       if (at >= 0 && static_cast<size_t>(at) < b->projectiles.size() && b->projectiles[at].id == p.id) next = &b->projectiles[at];
+    }
+    if (b) {  // [instep] (frame.h: its drawn way over this beat, the same rules as below)
+      const bool fresh = shellStart && p.age <= 0 && !p.stopped;
+      p.way = p.stopped ? 3 : fresh ? 2 : 1;
+      for (int k = 0; k < 3; ++k) {
+        const float came = p.hasPrevious ? p.previous[k] : p.position[k] - p.velocity[k] * 0.1f;
+        p.wayFrom[k] = p.way == 1 ? p.position[k] : came;
+        p.wayTo[k] = p.stopped ? p.position[k] : next ? next->position[k] : p.position[k] + p.velocity[k] * span;
+      }
     }
     if (shellStart && p.age <= 0 && !p.stopped) {
       // [shellstart] one new in this beat: the simulation makes a shell at its muzzle in the weapons' stage and moves it

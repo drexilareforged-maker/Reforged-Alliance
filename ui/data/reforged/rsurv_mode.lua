@@ -28,6 +28,7 @@
 
 local Rs = import('/moho64ui/reforged/rsurv_sim.lua')
 local Entity = import('/lua/sim/Entity.lua').Entity
+local Units = import('/moho64ui/reforged/survival_units.lua')
 
 Tuning = {
     FirstBuild = 240,   -- seconds of build in round 1
@@ -38,6 +39,7 @@ Tuning = {
     -- [surv-timer] the old removal (Remove, 600 s) is gone: the wave's timer (Balance.Timer) ends every round, and the lighting-up of the last
     -- units is folded into it (Balance.Timer.lead seconds before the end)
     Unarmed = 30,       -- seconds after the last armed enemy of the wave is dead: the wave's unarmed units (scouts) are removed and do not hold the round
+    Stand = { again = 20, gone = 45, last = 6, share = 0.08 },   -- [rsstand] the round's last enemies that stand still: see StandStill
     Arrow = 5,          -- seconds the arrows show
     Start = 40,         -- the first dome's radius (at most; just short of the next mass point)
     Pad = 6,            -- a dome grown to a mass point is this much wider than the point's distance
@@ -633,8 +635,13 @@ end
 -- ---- stragglers --------------------------------------------------------------------------------------------------------------
 
 -- (a unit of the wave that has no weapon, a scout: the player may not be able to hit it, so it must not hold the round)
+-- [rsstand] (TODO 153: and one that can only hit aircraft, a fighter or a flak: five fighters circling at the dome's edge held a round for minutes)
 local function IsUnarmed(u)
     local v = u.rsUnarmed
+    if v == nil then
+        local c = Units.Caps(u:GetUnitId())
+        if c.aa and not c.torpedo and next(c.ground) == nil then u.rsUnarmed = true; return true end
+    end
     if v == nil then
         v = true
         local bp = u:GetBlueprint()
@@ -657,6 +664,62 @@ local function CountWave(S, w)
         end
     end
     return armed, unarmed
+end
+
+-- [rsstand] (TODO 153, 2026-12-27) The last enemies of a round (at most Tuning.Stand.last of them, or that share of the wave) that stand still and shoot
+-- at nothing: after Stand.again seconds one gets an order of its own (attack-move to the nearest thing of the player's), after Stand.gone seconds it is
+-- taken away and its mass goes into the next wave, so the round ends and the player gains nothing by leaving it there. Before, two units stuck side by
+-- side took each other for their squad (survival_squads.lua Stuck), and the round went on to its timer's end.
+local function ShootsAt(u, p)
+    for i = 1, u:GetWeaponCount() do
+        local wep = u:GetWeapon(i)
+        if wep and wep:WeaponHasTarget() then
+            local t = wep:GetCurrentTargetPos()
+            local bp = wep:GetBlueprint()
+            local r = (bp.MaxRadius or 0) + 6
+            if t and bp.WeaponCategory ~= 'Death' and (t[1] - p[1]) * (t[1] - p[1]) + (t[3] - p[3]) * (t[3] - p[3]) <= r * r then return true end
+        end
+    end
+    return false
+end
+
+local function StandStill(S, w, armed, made)
+    local T = Tuning.Stand
+    if armed > math.max(T.last, (made or 0) * T.share) then return end
+    local now = GetGameTick()
+    for _, u in S.units do
+        if not u.Dead and not u:BeenDestroyed() and u.ReforgedWave == w and not IsUnarmed(u) then
+            local p = u:GetPosition()
+            local moved = not u.rsSx or (p[1] - u.rsSx) * (p[1] - u.rsSx) + (p[3] - u.rsSz) * (p[3] - u.rsSz) > 64
+            -- (one on a ledge with no way in walks up and down it: that is no moving either)
+            local cut = false
+            if moved and not EntityCategoryContains(categories.AIR + categories.NAVAL, u) then
+                local ok, can = pcall(function() return u:CanPathTo({ Rs.Dome.x, GetTerrainHeight(Rs.Dome.x, Rs.Dome.z), Rs.Dome.z }) end)
+                cut = u.rsSx and ok and can == false
+            end
+            if (moved and not cut) or u:IsStunned() or ShootsAt(u, p) then
+                u.rsSx, u.rsSz, u.rsStill, u.rsAsked = p[1], p[3], now, nil
+            elseif now - u.rsStill >= T.gone * 10 then
+                S.refund = S.refund + Units.Cost(u:GetUnitId())
+                S.rsStood = (S.rsStood or 0) + 1
+                Note(string.format("round %d: a unit that stood still for %d seconds with nothing to shoot at was taken into the next wave (%s at (%d, %d), tick %d)",
+                    w, T.gone, tostring(u:GetUnitId()), p[1], p[3], now))
+                u:Destroy()
+            elseif not u.rsAsked and now - u.rsStill >= T.again * 10 then
+                u.rsAsked = true
+                local best, bd
+                for _, t in S.targets or {} do
+                    if t.pos and (t.point or (t.u and not t.u.Dead and not t.u:BeenDestroyed())) then
+                        local d = (t.pos[1] - p[1]) * (t.pos[1] - p[1]) + (t.pos[3] - p[3]) * (t.pos[3] - p[3])
+                        if not bd or d < bd then best, bd = t.pos, d end
+                    end
+                end
+                best = best or { Rs.Dome.x, GetTerrainHeight(Rs.Dome.x, Rs.Dome.z), Rs.Dome.z }
+                IssueClearCommands({ u })
+                IssueAggressiveMove({ u }, best)
+            end
+        end
+    end
 end
 
 local function Straggle(S)
@@ -938,6 +1001,7 @@ function Main(S, Api)
             -- (every armed enemy is dead: the wave's unarmed units get Tuning.Unarmed seconds, then they are removed and the round ends)
             if not S.pending[1] and GetGameTick() - spawnTick >= 20 and math.mod(beat, 2) == 0 then
                 local armed, unarmed = CountWave(S, w)
+                if armed > 0 and math.mod(beat, 10) == 0 then StandStill(S, w, armed, rec.units) end   -- [rsstand] (every 5 seconds)
                 if armed == 0 and unarmed > 0 then
                     unarmedAt = unarmedAt or GetGameTick()
                     if (GetGameTick() - unarmedAt) / 10 >= Tuning.Unarmed then
@@ -945,7 +1009,7 @@ function Main(S, Api)
                         for _, u in S.units do
                             if not u.Dead and not u:BeenDestroyed() and u.ReforgedWave == w and IsUnarmed(u) then u:Kill(); n = n + 1 end
                         end
-                        Note(string.format("round %d: %d unarmed units (scouts) left %d seconds after the last armed enemy fell and were removed", w, n, Tuning.Unarmed))
+                        Note(string.format("round %d: %d units that cannot hurt the base (scouts, fighters, flak) left %d seconds after the last armed enemy fell and were removed", w, n, Tuning.Unarmed))
                         break
                     end
                 else
@@ -975,9 +1039,9 @@ function Main(S, Api)
         S.rsScore = S.rsScore + (budget or 0) * share
         S.survived = w
         if timedOut then
-            Note(string.format("round %d: the timer ran out at tick %d (%d seconds after the wave), %d of %d enemies still alive, score %d", w, GetGameTick(), math.floor((GetGameTick() - spawnTick) / 10), leftAlive, rec.units or 0, math.floor(S.rsScore)))
+            Note(string.format("round %d: the timer ran out at tick %d (%d seconds after the wave), %d of %d enemies still alive, score %.0f", w, GetGameTick(), math.floor((GetGameTick() - spawnTick) / 10), leftAlive, rec.units or 0, math.floor(S.rsScore)))
         else
-            Note(string.format("round %d cleared at tick %d (%d seconds after the wave, of %d), score %d", w, GetGameTick(), math.floor((GetGameTick() - spawnTick) / 10), timer, math.floor(S.rsScore)))
+            Note(string.format("round %d cleared at tick %d (%d seconds after the wave, of %d), score %.0f", w, GetGameTick(), math.floor((GetGameTick() - spawnTick) / 10), timer, math.floor(S.rsScore)))
         end
         -- CLOSING (the dome grows now: the red edge is the new one)
         if S.nextRadius then Rs.SetRadius(S.nextRadius) end
@@ -1009,7 +1073,7 @@ function Ended(S, seconds)
         radius = Rs.Dome.radius, recalled = S.recalled or 0, killed = S.killed, ended = 'dead',
     }
     S.phase = 'over'
-    Note(string.format("ended: %d rounds survived (died in round %d), %d seconds, score %d, mode %s", S.rsCleared, S.rsRound, seconds, math.floor(S.rsScore), S.rsMode))
+    Note(string.format("ended: %d rounds survived (died in round %d), %d seconds, score %.0f, mode %s", S.rsCleared, S.rsRound, seconds, math.floor(S.rsScore), S.rsMode))
     ForkThread(function()
         for i = 1, 40 do
             Publish(S)
@@ -1030,6 +1094,6 @@ function Quit(S)
         radius = Rs.Dome.radius, recalled = S.recalled or 0, killed = S.killed, ended = 'quit',
     }
     S.phase = 'over'
-    Note(string.format("ended: the player left the game in round %d: %d rounds cleared, %d seconds, score %d, mode %s", S.rsRound, S.rsCleared, seconds, math.floor(S.rsScore), S.rsMode))
+    Note(string.format("ended: the player left the game in round %d: %d rounds cleared, %d seconds, score %.0f, mode %s", S.rsRound, S.rsCleared, seconds, math.floor(S.rsScore), S.rsMode))
     Publish(S)
 end

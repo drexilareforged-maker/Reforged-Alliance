@@ -60,7 +60,7 @@ local Text = {
     noPause = { "No pausing in Ranked survival", "В рейтинговом режиме пауза недоступна" },
     noSlow = { "No slowing the game down in Ranked survival", "В рейтинговом режиме нельзя замедлять игру" },
     over = { "Reforged Survival is over", "Reforged Survival окончен" },
-    result = { "Rounds survived: %d.  Time: %s.  Score: %d.", "Раундов пережито: %d.  Время: %s.  Счёт: %d." },
+    result = { "Rounds survived: %d.  Time: %s.  Score: %.0f.", "Раундов пережито: %d.  Время: %s.  Счёт: %.0f." },
     best = { "A new best.", "Новый рекорд." },
     modeRanked = { "Ranked", "Рейтинговый" }, modeEasy = { "Practice, easy", "Тренировка, лёгкая" }, modeHard = { "Practice, hard", "Тренировка, тяжёлая" },
 }
@@ -394,7 +394,7 @@ end
 function Result(r)
     if State.result then return end
     State.result = r
-    local line = string.format("rounds=%d round=%d seconds=%d score=%d mode=%s seed=%s ended=%s", r.rounds or 0, r.round or 0, r.seconds or 0, r.score or 0, tostring(r.mode), tostring(r.seed or ''), tostring(r.ended or 'dead'))
+    local line = string.format("rounds=%d round=%d seconds=%d score=%.0f mode=%s seed=%s ended=%s", r.rounds or 0, r.round or 0, r.seconds or 0, r.score or 0, tostring(r.mode), tostring(r.seed or ''), tostring(r.ended or 'dead'))
     LOG("Reforged Survival result: " .. line)
     -- kept in the profile, where the launcher reads it
     local ok, why = pcall(function()
@@ -455,7 +455,7 @@ local function Checkpoint(t)
     local n = t.survived or 0
     if n <= (State.checkpoint or 0) or State.result then return end
     State.checkpoint = n
-    LOG(string.format("Reforged Survival result: rounds=%d round=%d seconds=%d score=%d mode=%s seed=%s ended=quit", n, t.r or n, t.sec or 0, t.score or 0, tostring(t.mode or 'ranked'), tostring(t.seed or '')))
+    LOG(string.format("Reforged Survival result: rounds=%d round=%d seconds=%d score=%.0f mode=%s seed=%s ended=quit", n, t.r or n, t.sec or 0, t.score or 0, tostring(t.mode or 'ranked'), tostring(t.seed or '')))
 end
 
 -- ---- no pausing, no slowing down in a Ranked run (surv-timer, 2026-12-21) ------------------------------------------------------------

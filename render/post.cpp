@@ -149,7 +149,7 @@ float4 Up(VOut i) : SV_Target {
 const char kOriginalBloomShader[] = R"hlsl(
 Texture2D source : register(t0);
 cbuffer Bloom : register(b1) {
-  float4 bloom;  // copy: x GlowCopyScale, y GlowCopyAdd (the map's Bloom); blur: xy one texel of the picture read, the way it runs; z BlurScale
+  float4 bloom;  // copy: x GlowCopyScale, y GlowCopyAdd (the map's Bloom), z [wideglow] the most a wide area may give; blur: xy one texel of the picture read, the way it runs; z BlurScale
 };
 
 struct VOut {
@@ -169,6 +169,21 @@ VOut VS(uint id : SV_VertexID) {
 float4 Copy(VOut i) : SV_Target {
   float4 c = saturate(source.SampleLevel(samplerLinearClamp, i.uv, 0));
   float a = saturate((c.a - 0.02) * bloom.x + bloom.y);
+  // [wideglow] What is wide (a shield's dome, shining ground) loses nothing to the blurs, whose strength then multiplies it whole:
+  // one Aeon shield was a blinding yellow-white disc, sixteen armies' shields a white map (TODO 146). So how much glows round
+  // about, on two rings beyond the blurs' reach, sets how much of it is kept; a lamp, a flash or a beam is small there and
+  // keeps all of its own.
+  if (bloom.z > 0) {
+    float2 size;
+    source.GetDimensions(size.x, size.y);
+    float round = 0;
+    [unroll] for (int k = 0; k < 16; ++k) {
+      float turn = 0.3927 * k;
+      float2 to = float2(cos(turn), sin(turn)) * (k & 1 ? 40 : 18);  // (in the picture's pixels; the blurs' are half as many)
+      round += saturate((saturate(source.SampleLevel(samplerLinearClamp, i.uv + to / size, 0).a) - 0.02) * bloom.x + bloom.y);
+    }
+    a *= min(1, bloom.z / max(round / 16, 1e-4));
+  }
   return float4(c.rgb * a, a * a);
 }
 
@@ -627,7 +642,7 @@ void Post::Present(const View& view, Upscaler* upscaler, int screenWidth, int sc
       device_->SetTexture(0, from);
       device_->Draw(3);
     };
-    const float copy[4] = {originalBloom.copyScale, originalBloom.copyAdd, 0, 0};
+    const float copy[4] = {originalBloom.copyScale, originalBloom.copyAdd, originalBloom.widest, 0};
     run(bloom_[0], bloomCopy_, picture, copy);
     const float along[4] = {1.0f / static_cast<float>(bloomWidth_), 0, originalBloom.blurScale, 0};
     const float across[4] = {0, 1.0f / static_cast<float>(bloomHeight_), originalBloom.blurScale, 0};

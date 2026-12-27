@@ -117,6 +117,18 @@ ForkThread(function()
         while moho64ui_SavedGameCatchingUp() do WaitSeconds(0.1) end
         LOG(string.format("CSLOAD caught up at tick %d after %.1f s (wall clock)", GameTick(), CurrentTime() - started))
         check("the save has caught up at its own end", GameTick() >= savedInfo.beats - 1, true)
+        if Arg('/csspeed', '0') ~= '0' then  -- ([speedsave] TODO 152: the speed keys in a continued operation)
+            check("the speed before a key", GetSimRate(), 0)
+            for i = 1, 3 do ConExecute("WLD_IncreaseSimRate") end
+            WaitSeconds(0.3)
+            check("three times faster: +3", GetSimRate(), 3)
+            ConExecute("WLD_DecreaseSimRate")
+            WaitSeconds(0.3)
+            check("one slower: +2", GetSimRate(), 2)
+            ConExecute("WLD_ResetSimRate")
+            WaitSeconds(0.3)
+            check("reset: 0", GetSimRate(), 0)
+        end
     end
     local forced = loaded and savedInfo.callbacks and (savedInfo.callbacks.CampTest ~= nil or savedInfo.callbacks.CampForce2 ~= nil)
     local factionDone = loaded and savedInfo.callbacks and savedInfo.callbacks.FactionSelection ~= nil

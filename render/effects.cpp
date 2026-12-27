@@ -356,6 +356,19 @@ bool Effects::AttachPoint(const Frame& frame, uint32_t entity, int bone, Vec3* p
   return AttachOther(frame, entity, bone, position, orientation);
 }
 
+// [instep] (Particles::WayAt) An emitter on a shell is told the shell's way over the beat shown.
+void Effects::GiveWay(const Frame& frame, const Effect& e, int place) const {
+  if (frame.span <= 0) return;
+  const auto shot = projectileAt_.find(e.entity);
+  if (shot == projectileAt_.end()) return;
+  const FrameProjectile& p = frame.projectiles[shot->second];
+  if (!p.way) return;
+  const Vec3 aside = Rotate(e.orientation, e.offset);
+  const double beat = static_cast<double>(frame.tick) * 0.1;
+  const float span = p.way == 3 ? 0.1f : frame.span;
+  particles_->WayAt(place, V(p.wayFrom) + aside, V(p.wayTo) + aside, p.way == 3 ? beat - 0.1 : beat, span, p.way);
+}
+
 // [gpudrive] AttachPoint's part for what is not a unit
 bool Effects::AttachOther(const Frame& frame, uint32_t entity, int bone, Vec3* position, Quat* orientation) const {
   auto projectile = projectileAt_.find(entity);
@@ -752,6 +765,12 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
       Vec3 drawn;
       Quat turn;
       if (AttachPoint(frame, e.entity, e.bone, &drawn, &turn, &e.model)) e.position = drawn + Rotate(turn, e.offset);
+      // [instep] a new shell's at its muzzle itself: the first frame that draws the shell has it up to a unit and more on
+      // its way already (two steps' way in its first beat, [shellstart]), and the band began there, a gap before the gun
+      if (auto shot = projectileAt_.find(e.entity); shot != projectileAt_.end()) {
+        const FrameProjectile& p = frame.projectiles[shot->second];
+        if (p.hasPrevious && p.age < 0.1001f && !p.stopped) e.position = V(p.previous);
+      }
     }
     e.handle = ribbons_->StartTrail(e.blueprint, e.position, e.faction);
     if (!e.handle) return;
@@ -983,6 +1002,7 @@ void Effects::PlaceOne(const Frame& frame, Effect& e, Probe* out) const {
   }
   if (emitter) {
     particles_->MoveAt(pr.place, e.position, e.orientation);
+    GiveWay(frame, e, pr.place);  // [instep]
     particles_->HideAt(pr.place, hidden);
   }
   pr.done = true;
@@ -1214,6 +1234,7 @@ void Effects::Update(double tick, const Frame& frame) {
         if (e.attached) {
           if (!pr.done) {
             particles_->MoveAt(place, e.position, e.orientation);
+            GiveWay(frame, e, place);  // [instep]
             particles_->HideAt(place, hidden);
           }
           if (!e.shotAsked && projectileAt_.count(e.entity)) e.shotAsked = true, particles_->OnShot(e.handle);  // [shotday]

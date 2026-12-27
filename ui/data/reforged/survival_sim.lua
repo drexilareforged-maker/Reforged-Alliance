@@ -218,6 +218,18 @@ local function GoodGround(x, z)
     return Land(x + r, z) and Land(x - r, z) and Land(x, z + r) and Land(x, z - r)
 end
 
+-- [rsstand] (TODO 153) open ground a unit can walk off again: dry and not steep (a walker's limit is a slope of 0.75)
+local function Flat(x, z)
+    if not Land(x, z) then return false end
+    local h = GetTerrainHeight(x, z)
+    for _, d in { 1.5, 3 } do
+        local most = 0.6 * d
+        if math.abs(GetTerrainHeight(x + d, z) - h) > most or math.abs(GetTerrainHeight(x - d, z) - h) > most
+            or math.abs(GetTerrainHeight(x, z + d) - h) > most or math.abs(GetTerrainHeight(x, z - d) - h) > most then return false end
+    end
+    return true
+end
+
 -- water a ship can float in: at least 5 deep
 local function Wet(x, z)
     return GetSurfaceHeight(x, z) - GetTerrainHeight(x, z) >= 5
@@ -881,8 +893,40 @@ local function Clamp(S, x, z)
     return x, z
 end
 
+-- [rsstand] (TODO 153, 2026-12-27) A walking unit's place beside the dome (Reforged Survival): rows of ten away from the dome, as before, but only on
+-- open ground: a big wave has ten and more rows, and its outer ones lay on the crater's slope, where a unit stands for ever (the player's report:
+-- two of them held a round for minutes). When the next 40 places outward are all steep or wet, the units are put round the squad's own place, which
+-- was asked for a way in (rsurv_mode.lua PlaceFor), the nearest open spots first, none nearer to the dome than 12 before it.
+local function SlotOut(S, g, size)
+    local big = (size or 1) >= 4
+    if not g.full then
+        for _ = 1, 40 do
+            local k = g.used
+            g.used = k + 1 + (big and 2 or 0)
+            local col = math.mod(k, 10) - 4.5
+            local depth = -math.floor(k / 10) * 6
+            local x, z = Clamp(S, g.x + g.ix * depth - g.iz * col * 6, g.z + g.iz * depth + g.ix * col * 6)
+            if Flat(x, z) then return x, z end
+        end
+        g.full = true
+        S.rsFull = (S.rsFull or 0) + 1
+    end
+    for _ = 1, 60 do
+        local j = (g.round or 0) + 1
+        g.round = j + (big and 2 or 0)
+        local r, a = 4 * math.sqrt(j), j * 2.39996
+        local dx, dz = math.cos(a) * r, math.sin(a) * r
+        if dx * g.ix + dz * g.iz < 12 then
+            local x, z = Clamp(S, g.x + dx, g.z + dz)
+            if Flat(x, z) then return x, z end
+        end
+    end
+    return g.x, g.z
+end
+
 -- a place for the next unit at `g` (a gate or a nest: x, z, ix, iz, used)
 local function Slot(S, g, mode, size)
+    if g.out and mode == 'land' then return SlotOut(S, g, size) end   -- [rsstand]
     local k = g.used
     -- (units made close together push each other about, and one pushed onto a ledge stays there: wider cells, and a big unit
     --  keeps a few cells to itself)
@@ -891,7 +935,7 @@ local function Slot(S, g, mode, size)
     local col = math.mod(k, cols) - (cols - 1) / 2
     local row = math.floor(k / cols)
     local depth = row * spacing + 4
-    if g.out then depth = -row * spacing end   -- [rsbal1] (a place beside the dome: the rows stack away from it, never into it)
+    if g.out then depth = -row * spacing end   -- [rsbal1] (a place beside the dome: the rows stack away from it, never into it; aircraft: SlotOut below has the rest)
     local x = g.x + g.ix * depth - g.iz * col * spacing
     local z = g.z + g.iz * depth + g.ix * col * spacing
     x, z = Clamp(S, x, z)
@@ -939,6 +983,16 @@ local function MakePending(S)
         if job.air then y = y + 6 end
         local ok, unit = pcall(CreateUnitHPR, job.id, army.Name, x, y, z, 0, 0, 0)
         if ok and unit then
+            -- [rsstand] (open ground, but cut off, as the top of a rim: the unit goes to its squad's own place)
+            if job.g.out and mode == 'land' and (x ~= job.g.x or z ~= job.g.z) then
+                local px, pz = S.playerCentre[1], S.playerCentre[2]
+                local okp, can = pcall(function() return unit:CanPathTo({ px, GetTerrainHeight(px, pz), pz }) end)
+                if okp and can == false then
+                    x, z = job.g.x, job.g.z
+                    Warp(unit, { x, GetTerrainHeight(x, z), z })
+                    S.rsCutOff = (S.rsCutOff or 0) + 1
+                end
+            end
             unit.ReforgedWave = sq.wave
             unit.SvRole = job.role
             unit.SvBorn = GetGameTick()

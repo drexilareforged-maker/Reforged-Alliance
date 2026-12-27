@@ -3254,6 +3254,7 @@ bool GameSession::PrepareContinue(lua_State* L, const std::string& file, std::st
   session->replay = false;  // (a live game: the player's own from the save's end)
   session->focusArmy = human;
   session->createReplay = true;
+  session->adjustableSpeed = !network;  // ([speedsave] a record without any options: no lobby's game either)
   const int top = lua_gettop(L);
   if (PushSerializedLua(L, h->scenario) && lua_istable(L, -1)) {
     lua_getfield(L, -1, "Options");
@@ -3263,7 +3264,10 @@ bool GameSession::PrepareContinue(lua_State* L, const std::string& file, std::st
       const std::string speed = lua_isstring(L, -1) ? lua_tostring(L, -1) : "";
       lua_pop(L, 1);
       session->gameSpeed = speed == "fast" ? 4 : 0;
-      session->adjustableSpeed = speed == "adjustable";
+      // ([speedsave] TODO 152, 2026-12-27: a game no lobby launched is always adjustable, session_bindings.cpp
+      // SetGameSpeedTo, whatever its options say: an operation's record has the scripts' GameSpeed 'normal'. Before, its
+      // saves went on with dead speed keys.)
+      session->adjustableSpeed = speed == "adjustable" || (!network && (speed.empty() || SinglePlayerHeader(*h)));
       lua_getfield(L, -1, "ReforgedReconnect");  // (ours: the lobby's reconnect window, SessionFromGameConfig's)
       const int reconnect = lua_isstring(L, -1) ? std::atoi(lua_tostring(L, -1)) : 0;
       lua_pop(L, 1);

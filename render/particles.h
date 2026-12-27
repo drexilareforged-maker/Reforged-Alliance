@@ -178,6 +178,15 @@ class Particles {
   // While hidden an emitter throws nothing out, and makes nothing up afterwards (what it hangs on
   // is not seen by whom the picture is for).
   void Hide(uint32_t emitter, bool hidden);
+  // [instep] (2026-12-27; players: "the Aeon ACU shot doesn't emerge from the weapon itself, but from a point further out", the
+  // Seraphim transports' engine glow "hangs in the air behind the tail", a hover engineer's jets lie on their side as it flies
+  // off) A beat's particles are thrown along the way the emitter goes WHILE they are thrown, as in the original, where the thing
+  // is drawn on the same step its emitters went that beat (docs/engine-answers.md, render 9: from where the emitter was at the
+  // tick's start to where it is, each with its own share of the tick). Before, they were thrown along the step that was over: a
+  // tenth of a second late, 3.5 units behind a commander's shell, 1.5 behind an aircraft; and a new shell's first ones from the
+  // beat's end back to the gun. On a shell the way is known (WayAt, asked each frame: FrameProjectile::way); on anything else
+  // it is told from how it moved since the last frame.
+  void WayAt(int place, Vec3 from, Vec3 to, double start, float span, int way);
   // [supcom-fork] (G3: 50,000 units) An emitter's place among the emitters now (-1: there is none), and Running, Move and
   // Hide by that place: for a caller that asks all three of one emitter in a row (Effects::Update, of each effect each
   // frame: three lookups by the emitter's number, 15,000 emitters in a battle of 50,000 units; now one). The same
@@ -343,6 +352,14 @@ class Particles {
     float carry = 0;     // the fraction of a particle left over from the last tick
     bool stopped = false;
     bool hidden = false;
+    // [instep] a shell's way (WayAt; for one frame), where it was drawn in the frame before, how far its particles are laid
+    int way = 0;
+    Vec3 wayFrom, wayTo;
+    double wayStart = 0;
+    float waySpan = 0;
+    Vec3 seenAt, laidTo;
+    double seenWhen = -1;
+    bool laid = false;
     // curves a script set on this emitter in place of its blueprint's (SetCurve)
     std::vector<std::pair<EmitterCurve EmitterBlueprint::*, EmitterCurve>> curves;
   };
@@ -355,7 +372,7 @@ class Particles {
   std::vector<Inside> inside_;
   const EmitterBlueprint* Blueprint(const std::string& path, const std::string& faction);
   Emitter* Find(uint32_t id);
-  void Emit(Emitter* emitter, int tick);
+  void Emit(Emitter* emitter, int tick, Vec3 from, Vec3 to, double start, float seconds);
   float Random();  // 0..1
 
   gfx::Device* device_;
