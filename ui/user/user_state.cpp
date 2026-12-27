@@ -16,6 +16,7 @@
 #include "user/identity.h"  // [supcom-fork]
 #include "user/retest.h"
 
+#include "core/hostfs.h"
 #include "core/log.h"
 #include "core/vfs.h"
 #include "maui/control.h"
@@ -73,6 +74,122 @@ void LongFrameGcHook(lua_State* L, int end) {
 
 // The chunks compiled ahead (UserState::PrecompileScripts): a registry table, file name -> its chunk.
 const char kPrecompiledKey = 0;
+
+// [brokenmod] (ours, 2026-12-26, TODO 142, bug post 1586589730391457842) A script of the interface that active mods hook.
+// A mod written for another client's scripts asks at the top of its hook for something this game does not have ("access to
+// nonexistent global variable IsToggleMode"); the original's engine, and ours until now, then had no orders panel, so no
+// world view, so no interface: the game did not start, and the player was told the names of all his mods. Now the mod whose
+// lines failed is left out of the interface for the rest of this game (ScriptState::leftOutMods), the file is run again
+// from the start without it, and the player is told which one and why (ui/data/reforged/brokenmods.lua).
+struct ScriptFailure {
+  std::string message, trace;
+  long line = 0;  // of the script itself, where it was when it failed (0: not known)
+  std::string chunk;
+};
+ScriptFailure* g_failure = nullptr;  // (the interface's scripts run on one thread at a time; a nested one keeps its own)
+
+int NoteFailure(lua_State* L) {  // (an error handler: the message goes on as it is)
+  if (g_failure) {
+    ScriptFailure& f = *g_failure;
+    f.message = lua_isstring(L, 1) ? lua_tostring(L, 1) : "(error object is not a string)";
+    lua_Debug ar;
+    for (int level = 0; lua_getstack(L, level, &ar); ++level) {
+      if (!lua_getinfo(L, "Sl", &ar) || !ar.source) continue;
+      if (f.line == 0 && ar.what && std::strcmp(ar.what, "main") == 0 && f.chunk == ar.source) f.line = ar.currentline;
+      if (level < 12 && ar.currentline > 0) f.trace += std::string("\n        ") + ar.short_src + "(" + std::to_string(ar.currentline) + ")";
+    }
+  }
+  return 1;
+}
+
+// False: it fails without the mods too; the message is on the stack (the caller raises it, once nothing here is alive).
+bool DoscriptWithMods(lua_State* L, ScriptState* st, const char* name, bool hasEnv) {
+  const int base = lua_gettop(L);
+  // the environment as it was, for a second run
+  lua_newtable(L);
+  const int before = base + 1;
+  if (hasEnv) {
+    lua_pushnil(L);
+    while (lua_next(L, 2) != 0) {
+      lua_pushvalue(L, -2);
+      lua_insert(L, -2);
+      lua_rawset(L, before);
+    }
+  }
+  std::set<std::string> added;
+  ScriptFailure first;
+  for (;;) {
+    ScriptFailure now;
+    now.chunk = st->vfs()->ChunkName(name);
+    lua_pushcfunction(L, NoteFailure);
+    int rc = LoadScriptWithHooks(L, name);
+    if (rc == 0) {
+      if (hasEnv) {
+        lua_pushvalue(L, 2);
+        lua_setfenv(L, -2);
+      }
+      ScriptFailure* const outer = g_failure;
+      g_failure = &now;
+      rc = lua_pcall(L, 0, 0, before + 1);
+      g_failure = outer;
+    } else {  // (it cannot be read: "<path>(12): ..." or "<path>:12: ...")
+      now.message = lua_isstring(L, -1) ? lua_tostring(L, -1) : "";
+      if (const size_t e = now.message.find(".lua"); e != std::string::npos && e + 5 < now.message.size())
+        now.line = std::strtol(now.message.c_str() + e + 5, nullptr, 10);
+    }
+    if (rc == 0) break;
+    lua_settop(L, before);
+    if (first.message.empty()) first = now;
+    // whose lines failed; with no such line (the end of the file, a script of the game's in between): all that hook it
+    const std::vector<ScriptState::ModPart> parts = st->ModParts(name);
+    std::vector<const ScriptState::ModPart*> out;
+    for (const auto& p : parts)
+      if (now.line >= p.from && now.line < p.from + p.lines) out.push_back(&p);
+    if (out.empty())
+      for (const auto& p : parts) out.push_back(&p);
+    if (parts.empty()) {  // without any mod it fails as well: not the mods' doing, so they stay and the error is the game's
+      for (const std::string& a : added) st->leftOutMods.erase(a);
+      if (UserState* u = UserState::From(L)) {
+        auto& list = u->brokenMods;
+        list.erase(std::remove_if(list.begin(), list.end(), [&](const auto& b) { return added.count(b.location) != 0; }), list.end());
+      }
+      Logf(LogLevel::Warning, "%s%s", first.message.c_str(), first.trace.c_str());
+      lua_pushstring(L, first.message.c_str());
+      return false;
+    }
+    for (const ScriptState::ModPart* p : out) {
+      const std::string location = hostfs::ToLower(p->location);
+      st->leftOutMods.insert(location);
+      added.insert(location);
+      const long own = now.line >= p->from && now.line < p->from + p->lines ? now.line - p->from + 1 : 0;
+      if (UserState* u = UserState::From(L)) u->brokenMods.push_back({location, p->name, name, own, now.message});
+      Logf(LogLevel::Warning, "moho64ui: the mod \"%s\" does not work with this game's %s (line %ld of its hook): left out of the interface for this game: %s%s",
+           p->name.c_str(), name, own, now.message.c_str(), now.trace.c_str());
+    }
+    // (the chunks compiled ahead may hold its hooks)
+    lua_pushlightuserdata(L, const_cast<char*>(&kPrecompiledKey));
+    lua_pushnil(L);
+    lua_rawset(L, LUA_REGISTRYINDEX);
+    if (hasEnv) {  // the environment as before the first run
+      lua_newtable(L);  // the names in it now (a table is not changed while it is walked, but for clearing)
+      lua_pushnil(L);
+      while (lua_next(L, 2) != 0) {
+        lua_pop(L, 1);
+        lua_pushvalue(L, -1);
+        lua_pushvalue(L, -1);
+        lua_rawget(L, before);
+        if (lua_isnil(L, -1)) {
+          lua_pop(L, 1);
+          lua_pushnil(L);
+        }
+        lua_rawset(L, 2);
+      }
+      lua_settop(L, before);
+    }
+  }
+  lua_settop(L, base);
+  return true;
+}
 // doscript(name [, env]) of the interface's states: the engine's own (src/script/core_bindings.cpp l_doscript: the
 // file and its hooks as one chunk, LoadScriptWithHooks, its environment set, run), except that a chunk compiled ahead
 // for that name is taken (once) instead of being compiled here. The same C function frame either way (a script's
@@ -98,6 +215,11 @@ int DoscriptAhead(lua_State* L) {
     }
   } else {
     lua_pop(L, 1);
+  }
+  // [brokenmod] (a chunk compiled ahead is let go: a file with mods' hooks may be read more than once)
+  if (ScriptState* st = ScriptState::From(L); st->kind() == ScriptState::Kind::User && !st->ModParts(name).empty()) {
+    if (kept) lua_pop(L, 1);
+    return DoscriptWithMods(L, st, name, hasEnv) ? 0 : lua_error(L);
   }
   if (!kept && LoadScriptWithHooks(L, name) != 0) return lua_error(L);
   if (hasEnv) {
@@ -407,6 +529,40 @@ void UserState::SetHeadSize(int width, int height) {
 void UserState::SetSecondHead(int heads, int width, int height) {
   config_.heads = heads, config_.head1Width = width, config_.head1Height = height;
   if (heads >= 2) ui_->Resize(1, width, height);
+}
+
+void UserState::TellBrokenMods() {
+  if (brokenMods.empty()) return;
+  lua_State* L = state_->L();
+  const int top = lua_gettop(L);
+  lua_newtable(L);
+  int n = 0;
+  std::set<std::string> told;
+  for (const BrokenMod& b : brokenMods) {
+    if (!told.insert(b.location).second) continue;
+    lua_pushstring(L, b.name.c_str());
+    lua_rawseti(L, -2, ++n);
+  }
+  lua_pushstring(L, "moho64ui_brokenMods");
+  lua_insert(L, -2);
+  lua_rawset(L, LUA_GLOBALSINDEX);
+  lua_settop(L, top);
+  RunString("import('/moho64ui/reforged/brokenmods.lua').Tell()", "=host");
+}
+
+std::string UserState::ModOfError(const std::string& error) const {
+  std::string t = error;
+  for (char& c : t) c = c == '\\' ? '/' : c;
+  t = hostfs::ToLower(t);
+  const size_t e = t.find(".lua");
+  if (e == std::string::npos || e + 5 >= t.size() || (t[e + 4] != '(' && t[e + 4] != ':')) return "";
+  const long line = std::strtol(t.c_str() + e + 5, nullptr, 10);
+  const size_t scd = t.rfind(".scd/", e), lua = t.rfind("/lua/", e);
+  const size_t from = scd != std::string::npos ? scd + 4 : lua;
+  if (from == std::string::npos) return "";
+  for (const auto& p : state_->ModParts(t.substr(from, e + 4 - from)))
+    if (line >= p.from && line < p.from + p.lines) return p.name;
+  return "";
 }
 
 int UserState::PrecompileScripts(const char* const* names, size_t count) {

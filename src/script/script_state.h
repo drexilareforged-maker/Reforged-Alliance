@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -74,6 +75,18 @@ class ScriptState {
   bool DoString(const std::string& source, const std::string& chunkName);
   // [supcom-fork] What the last DoScript that failed said (the message and its traceback, as logged); empty when it ran.
   std::string scriptError;
+
+  // [brokenmod] (ours, TODO 142) The mods whose hooks this state joins no more: their folders ("/mods/x", lower case).
+  // Only an interface's state fills it (user_state.cpp DoscriptAhead): a mod written for another client's scripts stopped
+  // the whole game's start. The simulation and the rules never leave one out: every player's must be the same.
+  std::set<std::string> leftOutMods;
+  // An active mod's hook in a script's joined text: whose it is and which lines are its own (1-based, `lines` of them).
+  struct ModPart {
+    std::string location, name;
+    long from = 0, lines = 0;
+  };
+  // The parts of the active mods that hook this script now, in the order they are joined.
+  std::vector<ModPart> ModParts(const std::string& script) const;
 
   static ScriptState* From(lua_State* L);
 

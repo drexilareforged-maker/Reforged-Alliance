@@ -56,7 +56,7 @@ DIGEST_SIZE(FrameImpact, 128);
 DIGEST_SIZE(FrameHealth, 20);
 DIGEST_SIZE(FrameCombat, 80);
 DIGEST_SIZE(moho::UnitView, 280);
-DIGEST_SIZE(moho::WeaponView, 20);
+DIGEST_SIZE(moho::WeaponView, 24);
 DIGEST_SIZE(moho::BonePose, 32);
 DIGEST_SIZE(moho::UnitPose, 32);
 DIGEST_SIZE(moho::UnitHiddenBones, 32);
@@ -684,6 +684,7 @@ Value Views(const char* name, const std::vector<moho::UnitView>& views) {
       h.F(w.maxRadius);
       h.I(w.disallow);
       h.I(w.onlyAllow);
+      h.B(w.enabled);
     }
     h.B(v.autoSurfaceMode);
     l.Add(v.id, h);

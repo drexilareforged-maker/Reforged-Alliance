@@ -24,6 +24,10 @@
 --   * Rebuilding: an engineer (ENGINEER, no FACTORY) that starts a unit exactly on a wreck of that unit's blueprint
 --     gives it a head start in health alone: max health x (the wreck's mass left / (BuildCostMass x Wreckage.MassMult))
 --     x 0.5. The engine then builds it from there (its build progress catches up with its health). The wreck goes.
+--     [rebuild141] (2026-12-26, bug post 1586554130011394151) So too on the wreck of a unit its blueprint names in
+--     Economy.RebuildBonusIds, as in the original game (a tech 1 factory on the wreck of a tech 2 or 3 one of its kind; a
+--     support factory on its HQ's): the engine keeps that wreck for the rebuild and removes it, so without this the wreck
+--     and its mass were gone for nothing. A wreck worth more than the new unit gives no more than the half.
 --     (The engine's own rebuild bonus is none, in both modes.)
 --   * A unit killed while being built (in a factory, say) is no longer destroyed at once when its build fails: its
 --     death goes on as any other, so it leaves its wreck when it was built enough, and its death destroys it.
@@ -61,6 +65,15 @@ do
         if Has(categories.TECH2, u) then return 0.8 end
         if Has(categories.TECH1, u) then return 0.9 end
         return 1
+    end
+
+    -- [rebuild141] may a unit of blueprint bp be rebuilt on the wreck of unit `was`?
+    local function RebuildsOn(bp, id, was)
+        if was == id then return true end
+        for _, other in (bp.Economy or {}).RebuildBonusIds or {} do
+            if type(other) == 'string' and string.lower(other) == was then return true end
+        end
+        return false
     end
 
     Unit = Class(Before) {
@@ -144,14 +157,15 @@ do
                 local p = self:GetPosition()
                 local id = self:GetUnitId()
                 for _, e in GetReclaimablesInRect(p[1] - 0.5, p[3] - 0.5, p[1] + 0.5, p[3] + 0.5) or {} do
-                    if IsProp(e) and not e:BeenDestroyed() and type(e.AssociatedBP) == 'string' and string.lower(e.AssociatedBP) == id then
+                    if IsProp(e) and not e:BeenDestroyed() and type(e.AssociatedBP) == 'string'
+                        and RebuildsOn(self:GetBlueprint(), id, string.lower(e.AssociatedBP)) then
                         local q = e:GetPosition()
                         if math.abs(q[1] - p[1]) < 0.01 and math.abs(q[3] - p[3]) < 0.01 then
                             local bp = self:GetBlueprint()
                             local whole = (bp.Economy.BuildCostMass or 0) * ((bp.Wreckage or {}).MassMult or 0)
                             if whole > 0 then
                                 local left = (e.MassReclaim or 0) * math.min(1, math.max(0, e:GetFractionComplete()))
-                                local head = math.min(1, left / whole * 0.5)
+                                local head = math.min(1, left / whole) * 0.5
                                 if head > 0 and self:GetHealth() < self:GetMaxHealth() * head then
                                     self:SetHealth(builder, self:GetMaxHealth() * head)
                                 end

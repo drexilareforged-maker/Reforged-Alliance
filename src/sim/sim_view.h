@@ -76,6 +76,7 @@ struct WeaponView {
   // the two sets, as indices into the simulation's table of category sets (CategorySetHas, CategorySets below);
   // -1 = the empty set (no restriction)
   int disallow = -1, onlyAllow = -1;
+  bool enabled = true;  // [rings141] (ours) as the scripts switched it (an upgrade's weapon: off until the upgrade is there)
 };
 
 struct UnitView {

@@ -44,7 +44,8 @@ local Text = {
     mod_armoured = { "Armoured: enemies have half as much health again", "Бронированные: у врагов здоровья в полтора раза больше" },
     mod_fast = { "Fast: enemies move a third faster", "Быстрые: враги быстрее на треть" },
     mod_double = { "Double swarm: nearly twice the enemies", "Двойной рой: врагов почти вдвое больше" },
-    mod_air = { "Air only: the whole wave flies", "Только воздух: вся волна летит" },
+    mod_air = { "Air raid: most of the wave flies", "Воздушный налёт: большая часть волны летит" },
+    noNukes = { "The enemy has no strategic missiles: you need no defence against them.", "У врага нет стратегических ракет: защита от них не нужна." },
     mod_night = { "Night: you see even less outside the dome", "Ночь: вне купола видно ещё меньше" },
     arrow = { "WAVE: %s", "ВОЛНА: %s" },
     n = { "north", "север" }, ne = { "north-east", "северо-восток" }, e = { "east", "восток" }, se = { "south-east", "юго-восток" },
@@ -228,6 +229,7 @@ function PanelText(t)
     if t.ph == 'build' and t.card then
         table.insert(lines, CardText(t.card))
         if (t.card.timer or 0) > 0 then table.insert(lines, Say('cardTimer', Clock(t.card.timer))) end   -- [surv-timer]
+        if (t.r or 1) == 1 then table.insert(lines, Say('noNukes')) end   -- [surv47] (TODO 48: said before the first wave)
         if (t.card.boss or 0) > 0 then table.insert(lines, Say('bossLine', t.card.boss)) end
         if t.card.mod and t.card.mod ~= '' then table.insert(lines, Say('mod_' .. t.card.mod)) end
     end
@@ -521,9 +523,23 @@ end
 
 -- ---- the beat ------------------------------------------------------------------------------------------------------------------
 
+-- [surv47] (TODO 105) the support commanders' resource upgrade is forbidden in this mode (rsurv_mode.lua NoResourceUpgrade): taken out
+-- of this state's copy of the units too, so that no button offers it
+local upgradeGone = false
+local function NoResourceUpgrade()
+    upgradeGone = true
+    for id, bp in __blueprints do
+        if type(id) == 'string' and type(bp) == 'table' and type(bp.Enhancements) == 'table' and bp.Enhancements.ResourceAllocation then
+            local base = string.sub(id, 1, 7)
+            if base == 'uel0301' or base == 'ual0301' or base == 'url0301' or base == 'xsl0301' then bp.Enhancements.ResourceAllocation = nil end
+        end
+    end
+end
+
 function OnSync(t)
     State.last = t
     if t.round then
+        if not upgradeGone then pcall(NoResourceUpgrade) end
         State.round = t.round
         if t.round.mode == 'ranked' then WatchSpeed() end
         State.night = t.round.night and true or false

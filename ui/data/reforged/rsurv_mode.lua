@@ -107,9 +107,15 @@ Balance = {
         modExtra = { armoured = 60, double = 60 },   -- more for a wave with half as much health again, or nearly twice the units
         lead = 90,         -- the last enemies are lit and charge the dome this many seconds before the timer's end (not in a shorter round than 2 x lead)
     },
+    -- [surv47] (2026-12-26, a player's long test, TODO 47) the pause before a wave gets shorter: from round `from` on this many seconds
+    -- less every round, never under `least` (x the mode's `timer`). The first boss came in round 5 of Ranked and Hard and ended five of
+    -- six of our reference games; now in round 7 (Modes, `boss`).
+    Shorter = { from = 5, step = 6, least = 30 },
+    -- the share of the "air raid" modifier's wave that flies (it was all of it: "air comes without ground")
+    AirRaid = 0.7,
     Modes = {
-        hard   = { bossHp = 0.9, time = 1.00, budget = 1.00, build = 60, bossExtra = 30, boss = 5, places = 2, timer = 1.00, econ = { k = 1.20, lo = 0.90, hi = 2.50 }, adaptMin = 1.0 },
-        ranked = { bossHp = 0.8, time = 1.06, budget = 0.90, build = 75, bossExtra = 30, boss = 5, places = 1, timer = 1.00 },
+        hard   = { bossHp = 0.9, time = 1.00, budget = 1.00, build = 60, bossExtra = 30, boss = 7, places = 2, timer = 1.00, econ = { k = 1.20, lo = 0.90, hi = 2.50 }, adaptMin = 1.0 },
+        ranked = { bossHp = 0.8, time = 1.06, budget = 0.90, build = 75, bossExtra = 30, boss = 7, places = 1, timer = 1.00 },
         easy   = { bossHp = 0.6, time = 1.40, budget = 0.80, build = 90, bossExtra = 30, boss = 8, places = 0, timer = 1.50, econ = { k = 1.00, lo = 0.70, hi = 1.40 } },
     },
 }
@@ -137,7 +143,7 @@ end
 
 -- ---- the wave table --------------------------------------------------------------------------------------------------------
 
--- boss rounds: the first at Mode.boss (5 in Hard and Ranked, 8 in Easy), then every fifth; one more boss each time (up to 5)
+-- boss rounds: the first at Mode.boss (7 in Hard and Ranked, 8 in Easy), then every fifth; one more boss each time (up to 5)
 local State0
 function ModeCfg(S) return Balance.Modes[S.rsMode] or Balance.Modes.ranked end
 
@@ -182,12 +188,16 @@ local function Extra(S, w)
     return list
 end
 
--- seconds of build before round w's wave
-function BuildOf(S, w)
+-- seconds of build before round w's wave. `planned`: without the later rounds' shortening ([surv47]: the waves' sizes stay on the
+-- old clock, so a shorter pause makes the later rounds harder, not the waves smaller)
+function BuildOf(S, w, planned)
     local cfg = ModeCfg(S)
     if w == 1 then return Tuning.FirstBuild end
     if S.rsTimesGiven then return Bosses(w) > 0 and Tuning.BossBuild or Tuning.Build end
-    return cfg.build + (Bosses(w) > 0 and cfg.bossExtra or 0)
+    local sh = Balance.Shorter   -- [surv47]
+    local b = cfg.build
+    if w >= sh.from and not planned then b = math.min(b, math.max(sh.least * (cfg.timer or 1), b - sh.step * (w - sh.from + 1))) end
+    return b + (Bosses(w) > 0 and cfg.bossExtra or 0)
 end
 
 -- [surv-timer] seconds a round's wave has before the dome closes on it (Balance.Timer); the same for everyone in Ranked
@@ -206,7 +216,7 @@ function MinuteOf(S, w)
     local k = table.getn(S.rsT)
     while k < w do
         k = k + 1
-        S.rsT[k] = S.rsT[k - 1] + Balance.Wave + BuildOf(S, k)
+        S.rsT[k] = S.rsT[k - 1] + Balance.Wave + BuildOf(S, k, true)
     end
     return S.rsT[w] / 60
 end
@@ -336,6 +346,22 @@ local Banned = {
     -- mass fabricators (tech 2 and 3 of every faction)
     'ueb1104', 'uab1104', 'urb1104', 'xsb1104', 'ueb1303', 'uab1303', 'urb1303', 'xsb1303',
 }
+-- [surv47] (TODO 105) a support commander's resource upgrade makes as much as a fabricator, under the dome and for ever: forbidden like
+-- them (the commander's own stays). The ready-made ones with it are refused as units; the upgrade itself is taken out of the units'
+-- blueprints for this game, here and in the interface (rsurv.lua calls this too).
+local BannedPresets = { 'uel0301_rf_eco', 'ual0301_rf_eco', 'url0301_rf_eco' }
+function NoResourceUpgrade()
+    local n = 0
+    for _, base in { 'uel0301', 'ual0301', 'url0301', 'xsl0301' } do
+        for id, bp in __blueprints do
+            if type(id) == 'string' and string.sub(id, 1, 7) == base and type(bp) == 'table' and type(bp.Enhancements) == 'table' and bp.Enhancements.ResourceAllocation then
+                bp.Enhancements.ResourceAllocation = nil
+                n = n + 1
+            end
+        end
+    end
+    return n
+end
 local BannedRanked = { 'ueb2305', 'uab2305', 'urb2305', 'xsb2305' }   -- strategic missile launchers (Ranked)
 
 local function Restrict(S)
@@ -350,6 +376,8 @@ local function Restrict(S)
         if c then Add(c) else Note("no such building to refuse: " .. id) end
     end
     for _, id in Banned do One(id) end
+    for _, id in BannedPresets do if __blueprints[id] then One(id) end end
+    Note(string.format("the resource upgrade is taken from %d support commanders", NoResourceUpgrade()))
     if S.rsMode == 'ranked' then for _, id in BannedRanked do One(id) end end
     if not cat then return end
     for _, b in S.players do
@@ -776,6 +804,7 @@ function Main(S, Api)
     S.rsTierWeights = function(w) return TierWeightsOf(S, w) end
     S.rsAirShare = function(w)
         local a = Balance.Air
+        if S.rsModKey == 'air' then return Balance.AirRaid end   -- [surv47]
         if w < a.from then return 0 end
         return math.min(a.max, a.first + a.step * (w - a.from))
     end
@@ -853,10 +882,8 @@ function Main(S, Api)
         -- the plan (what the card shows is what comes)
         local was = Random
         if seedState then SetRandom(SeededRandom) end
-        S.airOnly = S.rsModKey == 'air'
         S.rsEconW[w] = EconFactor(S, w)
         local ok, plan = pcall(Api.PlanWave, S, w)
-        S.airOnly = false
         if seedState then SetRandom(was) end
         if not ok then
             Note("round " .. w .. ": the plan failed: " .. tostring(plan))

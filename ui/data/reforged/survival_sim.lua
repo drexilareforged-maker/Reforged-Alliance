@@ -818,7 +818,13 @@ local function PlanWave(S, w)
                 S.carry.ex = S.carry.ex - Cost(exId)
                 local sq = Units.ExSquad(S, f, w, math.max(3500, Cost(exId) * 0.25))
                 if sq then sq.ex = exId; table.insert(plan.squads, sq) end
-                if times > 0 then exId = Pick(Units.Pools.land[f].ex) end
+                if times > 0 then
+                    if S.rsExShare then   -- [surv47] (Reforged Survival: each from a faction of its own, not all of one)
+                        local f2 = Units.RandomFaction('land', 'core', 3)
+                        if f2 and Units.Pools.land[f2].ex[1] then f = f2 end
+                    end
+                    exId = Pick(Units.Pools.land[f].ex)
+                end
             end
         end
     end

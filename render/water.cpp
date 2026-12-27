@@ -1083,7 +1083,9 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     }
   }
 #endif
-  color += lamps * 0.35;
+  // [seaflash] (2026-12-26, TODO 93's rest) by day less of it: deep water throws hardly any light back, and at this share a gun's
+  // flash or a hit turned the dark sea white far around it in full sunlight. By night (it was 0.35 at every hour) a softer glow on the waves stays.
+  color += lamps * lerp(0.18, 0.05, skyZenith.w > 0.5 ? saturate(skyGlow.w * 1.5) : 1);
   color += light * (rings * 0.04);
 
 #if OCEAN

@@ -995,6 +995,15 @@ Entity* FindSiteProp(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
   sim.entityGrid().GatherBox(mn.x, mn.z, mx.x, mx.z, 2, &cand);
   Entity* best = nullptr;
   float bestD = std::numeric_limits<float>::infinity();
+  // [clear141] (2026-12-26, measured on the original game with its own data, which holds OBSTRUCTSBUILDING nowhere) A
+  // Vanilla game clears every RECLAIMABLE prop of the footprint first: tree groups, rocks, logs, any wreck. Ours asked for
+  // OBSTRUCTSBUILDING alone, so nothing was cleared and structures stood in trees and wrecks. A Reforged game keeps its own
+  // category (its rules give it to what blocks).
+  const bool reforged = sim.ReforgedRules();
+  // [clear141] A Reforged game: the wreck to be rebuilt on does not end the search; what else lies on the footprint goes
+  // first. (The nearest prop was the kept wreck: the site was taken as clear, then refused in state 3 for the other prop,
+  // and the order was lost without a word. Campaign mission 1: small wrecks on the destroyed factories.)
+  Entity* keep = nullptr;
   // MOHO64_DEBUG_PREPMOVE=<unit id>: the site, every prop gathered and what became of it
   static const long dbg = getenv("MOHO64_DEBUG_PREPMOVE") ? atol(getenv("MOHO64_DEBUG_PREPMOVE")) : -1;
   const bool say = dbg == static_cast<long>(u->id);
@@ -1013,7 +1022,14 @@ Entity* FindSiteProp(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
            b.z, ShapeOverlapsAABox(ws, mn, mx) ? 1 : 0, BpInCategory(sim, p->blueprint, "OBSTRUCTSBUILDING") ? 1 : 0);
     if (a.x > mx.x || b.x < mn.x || a.y > mx.y || b.y < mn.y || a.z > mx.z || b.z < mn.z) continue;
     if (!ShapeOverlapsAABox(ws, mn, mx)) continue;
-    if (!BpInCategory(sim, p->blueprint, "OBSTRUCTSBUILDING")) continue;
+    if (!BpInCategory(sim, p->blueprint, "OBSTRUCTSBUILDING") &&
+        (reforged || !BpInCategory(sim, p->blueprint, "RECLAIMABLE")))
+      continue;
+    if (reforged && !p->destroyQueued && OnSiteCentre(p->position.x, p->position.z, t.site.x, t.site.z) &&
+        RebuildsOnWreck(GetUnitBpData(L, *t.bp).rebuildWrecks, WreckAssociatedBp(sim, p))) {
+      keep = p;
+      continue;
+    }
     float dx = p->position.x - u->position.x, dy = p->position.y - u->position.y, dz = p->position.z - u->position.z;
     float d2 = dx * dx + dy * dy + dz * dz;
     if (d2 < bestD) {
@@ -1021,18 +1037,14 @@ Entity* FindSiteProp(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       best = p;
     }
   }
-  if (!best) return nullptr;
   // [engine] (2026-12-12, builder engine, batch 2; E12) A Reforged game: the same rule as its placement test (a wreck of
   // the structure's own id or of its RebuildBonusIds, on the site's centre), so a site the test took for a rebuild keeps
   // its wreck (the wrecks package gives the head start and removes it).
-  if (sim.ReforgedRules()) {
-    if (OnSiteCentre(best->position.x, best->position.z, t.site.x, t.site.z) &&
-        RebuildsOnWreck(GetUnitBpData(L, *t.bp).rebuildWrecks, WreckAssociatedBp(sim, best))) {
-      t.rebuildWreck = EntityRef(best);
-      return nullptr;
-    }
+  if (reforged) {
+    if (!best && keep) t.rebuildWreck = EntityRef(keep);
     return best;
   }
+  if (!best) return nullptr;
   // a wreck the target rebuilds (Economy.RebuildBonusIds), centred on the site, is kept
   int top = lua_gettop(L);
   PushObject(L, best);
@@ -1063,8 +1075,35 @@ Entity* FindSiteProp(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
   if (!listed) return best;
   float dx = t.site.x - best->position.x, dz = t.site.z - best->position.z;
   if (!(dx * dx + dz * dz < 1e-6f)) return best;
-  t.rebuildWreck = EntityRef(best);  // FAF's GetRebuildBonus returns 0: no engine bonus
+  t.rebuildWreck = EntityRef(best);  // (the bonus: RebuildBonus below, asked when the structure is made)
   return nullptr;
+}
+
+// [clear141] (2026-12-26) builder:GetRebuildBonus(the structure's blueprint): the share of the structure that is there from
+// the start when it is built on a wreck it rebuilds (the original's script says 0.5, "50% complete to begin with"; its
+// engine asks it only then). Ours never asked: a Vanilla rebuild began at nothing. 0 without the script or a number.
+float RebuildBonus(Sim& sim, lua_State* L, Unit* u, const BlueprintInfo& bp) {
+  const int top = lua_gettop(L);
+  PushObject(L, u);
+  const int obj = lua_gettop(L);
+  lua_pushstring(L, "GetRebuildBonus");
+  lua_gettable(L, obj);
+  if (!lua_isfunction(L, -1)) {
+    lua_settop(L, top);
+    return 0;
+  }
+  lua_pushcfunction(L, ScriptTraceback);
+  lua_insert(L, -2);
+  lua_pushvalue(L, obj);
+  sim.blueprints().PushTable(L, bp);
+  if (lua_pcall(L, 2, 1, top + 2) != 0) {
+    LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "?");
+    lua_settop(L, top);
+    return 0;
+  }
+  const float r = lua_isnumber(L, -1) ? static_cast<float>(lua_tonumber(L, -1)) : 0.0f;
+  lua_settop(L, top);
+  return r > 0.0f ? std::min(r, 1.0f) : 0.0f;
 }
 
 // CUnitReclaimTask for a prop target (mobile_build.md 8.4), the child clearing a build site.
@@ -1822,10 +1861,17 @@ int TickMobileBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       const std::string& bl = u->layer;
       const uint8_t want = bl == "Land" ? 1 : bl == "Seabed" ? 2 : bl == "Sub" ? 4 : bl == "Water" ? 8 : bl == "Air" ? 0x10 : 0;
       Unit* nu = sim.CreateUnit(L, *t.bp, u->army, t.site, Quat{}, false, u, true, want);
+      bool rebuilt = false;
       if (Entity* w = t.rebuildWreck ? sim.FindEntity(t.rebuildWreck) : nullptr)  // the rebuilt wreck goes
-        if (!w->destroyQueued) sim.QueueDestroy(w);
+        if (!w->destroyQueued) {
+          sim.QueueDestroy(w);
+          rebuilt = true;
+        }
       t.rebuildWreck = 0;
       if (!nu || !Alive(nu)) return kTaskFailed;
+      // [clear141] Vanilla: the head start (a Reforged game's is the wrecks package's, in OnStartBeingBuilt)
+      if (rebuilt && !sim.ReforgedRules())
+        if (const float r = RebuildBonus(sim, L, u, *t.bp)) Materialize(sim, L, nu, r);
       nu->unitStates.Insert(US("NoReclaim"));
       SetFocus(sim, L, u, nu, t);
       t.state = 4;

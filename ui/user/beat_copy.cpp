@@ -57,16 +57,16 @@ const char* ViewDifference(const UnitView& a, const UnitView& b) {
     const WeaponView& x = a.weapons[i];
     const WeaponView& y = b.weapons[i];
     if (!SameBits(x.layerCaps, y.layerCaps) || !SameBits(x.minRadius, y.minRadius) || !SameBits(x.maxRadius, y.maxRadius) ||
-        !SameBits(x.disallow, y.disallow) || !SameBits(x.onlyAllow, y.onlyAllow))
+        !SameBits(x.disallow, y.disallow) || !SameBits(x.onlyAllow, y.onlyAllow) || !SameBits(x.enabled, y.enabled))
       return "weapons";
   }
 #undef PAR2_FIELD
 #undef PAR2_VALUE
   return nullptr;
 }
-[[maybe_unused]] void ViewFieldsCounted(const UnitView& v, const WeaponView& w) {  // (35 and 5 fields: see above)
+[[maybe_unused]] void ViewFieldsCounted(const UnitView& v, const WeaponView& w) {  // (35 and 6 fields: see above)
   [[maybe_unused]] const auto& [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31, v32, v33, v34, v35] = v;
-  [[maybe_unused]] const auto& [w1, w2, w3, w4, w5] = w;
+  [[maybe_unused]] const auto& [w1, w2, w3, w4, w5, w6] = w;
 }
 
 // [par2 S1] (measuring only: MOHO64UI_BEAT_PARTS=1, as the picture's own parts) the copy's unit views, and all of the

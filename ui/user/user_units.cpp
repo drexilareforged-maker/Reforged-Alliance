@@ -5979,6 +5979,8 @@ void MoveDraggedNode(lua_State* L, const float at[3], bool last) {
 
 }  // namespace
 
+bool PlayedVanilla(lua_State* L) { return VanillaGame(L); }
+
 uint32_t UpdateHoveredWaypoint(lua_State* L, bool active, float mx, float my, const WaypointScreen& screenOf) {
   if (!active && !UserState::From(L)->units) return 0xffffffffu;  // (a state without units: the front end's)
   OrderGraph& g = Store(L).graph;

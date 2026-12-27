@@ -637,6 +637,10 @@ int main(int argc, char** argv) {
 #else
   (void)fafData;
 #endif
+  // [bolt141] (ours, 2026-12-26) Pictures of our own for effects, read in the Reforged look only (render/effect_files.h), after
+  // any remasters the player has, which win: the Aeon quantum bolt, whose picture in the game is squares of noise that
+  // show on today's screens (bug post 1586554130011394151: "blue blocks").
+  if (ownMounted) vfs.Mount(ownFolder + "/remastered", "/remastered", true);
 #endif
   // [supcom-fork] (2026-12-11, builder fact) The support factories' build icons (Reforged mode's own units: <faction>0211
   // to 0213 and 0311 to 0313, data/fixes-stock/rules/20-factories.lua): each its HQ's icon, read from the player's own
@@ -1671,7 +1675,9 @@ int main(int argc, char** argv) {
       if (mods.size() > 200) mods = mods.substr(0, 200) + "...";
       std::string why = "its interface did not start";
       if (!error.empty()) why += " (" + (error.size() > 240 ? error.substr(0, 240) + "..." : error) + ")";  // [deadscreen]
-      if (!mods.empty()) why += ". A mod is the likely cause; turn it off and try again. Mods that were on: " + mods;
+      const std::string guilty = game ? game->ModOfError(error) : "";  // [brokenmod]
+      if (!guilty.empty()) why += ". The mod \"" + guilty + "\" does not work with this game; turn it off and try again";
+      else if (!mods.empty()) why += ". A mod is the likely cause; turn it off and try again. Mods that were on: " + mods;
       Logf(LogLevel::Error, "moho64ui: the game did not start: %s; back to the front end", why.c_str());
       ui::AddMenuNotice("The game could not start: " + why + ".");
       if (!sessionIn.empty() || !commandLineMap.empty()) ok = false;  // (the run's own game: its exit code says so)
@@ -1709,6 +1715,7 @@ int main(int argc, char** argv) {
         if (auto code = hostfs::ReadFile(gameLuaFile)) game->RunString(*code, "@" + gameLuaFile);
         else Logf(LogLevel::Error, "cannot read %s", gameLuaFile.c_str());
       }
+      game->TellBrokenMods();  // [brokenmod]
       // A network game: READY to the others now that the screen is up (the original's DoInitializing ends so,
       // 0x88c664); its beats wait for theirs. (After the test's Lua file, so that a test may stop it first.)
       session.NetReady();

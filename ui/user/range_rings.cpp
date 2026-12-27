@@ -118,6 +118,7 @@ struct RangeFilter {
 // What the extractors read of a unit blueprint (once per blueprint).
 struct BlueprintRanges {
   std::vector<int> weaponCategory;  // the RangeCategory (0..5) of each weapon the unit has (DummyWeapon left out)
+  std::vector<char> weaponUpgrade;  // [rings141] it comes with an upgrade (EnabledByEnhancement); empty in a Vanilla game
   bool overlayMisc = false;         // in OVERLAYMISC
   float shield = 0;                 // half of Defense.Shield.ShieldSize
   float misc = 0;                   // AI.StagingPlatformScanRadius, else AI.GuardScanRadius
@@ -269,6 +270,7 @@ const BlueprintRanges& RangesOf(lua_State* L, RangeStore& store, const std::stri
     return r;
   }
   int bp = lua_gettop(L);
+  const bool vanilla = PlayedVanilla(L);
   if (SubTable(L, bp, "Weapon")) {
     int list = lua_gettop(L);
     for (int i = 1;; ++i) {
@@ -283,6 +285,14 @@ const BlueprintRanges& RangesOf(lua_State* L, RangeStore& store, const std::stri
         lua_rawget(L, w);
         r.weaponCategory.push_back(RangeCategoryOf(lua_isstring(L, -1) ? lua_tostring(L, -1) : ""));
         lua_pop(L, 1);
+        // [rings141] (2026-12-26) The original draws the circle of a weapon the unit does not have yet: the UEF commander's
+        // tactical nuke, 1024. A Reforged game draws it once the upgrade is there.
+        if (!vanilla) {
+          lua_pushstring(L, "EnabledByEnhancement");
+          lua_rawget(L, w);
+          r.weaponUpgrade.push_back(lua_isstring(L, -1) && *lua_tostring(L, -1) ? 1 : 0);
+          lua_pop(L, 1);
+        }
       }
       lua_pop(L, 1);
     }
@@ -349,6 +359,7 @@ bool WeaponReach(const UnitView& u, const BlueprintRanges& k, int category, floa
   const size_t n = std::min(u.weapons.size(), k.weaponCategory.size());
   for (size_t i = 0; i < n; ++i) {
     if (category != 6 && k.weaponCategory[i] != category) continue;
+    if (i < k.weaponUpgrade.size() && k.weaponUpgrade[i] && !u.weapons[i].enabled) continue;  // [rings141]
     most = std::max(most, u.weapons[i].maxRadius);
     least = std::min(least, u.weapons[i].minRadius);
   }

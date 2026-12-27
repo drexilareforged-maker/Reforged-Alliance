@@ -2908,9 +2908,6 @@ void EndRefuel(Sim& sim, Unit* u, TransportTaskData& d) {
 
 enum { kCarrierLand = 7, kCarrierRetrieve = 8, kCarrierLaunch = 9 };
 
-// CUnitMotion::SetNewTargetLayer 0x6b8920 (surfacing). Diving is not carried out yet: the layer changes at once.
-void SetNewTargetLayer(Sim& sim, Unit* u, const char* layer) { SetUnitLayer(sim, u, layer); }
-
 bool HasAvailableStorage(const TransportObj& T) {
   return static_cast<int>(T.stored.size() + T.storageReserved.size()) < T.storageSlots;
 }
@@ -3079,7 +3076,10 @@ int TickCarrierRetrieve(Sim& sim, Unit* C, BuildTask& t, TransportTaskData& d) {
           return kTaskRunning;
       }
       if (C->motion.bp && C->motion.bp->motionType == kMotionSurfacingSub && C->layer == "Sub") {
-        SetNewTargetLayer(sim, C, "Water");
+        // [surface141] (2026-12-26) it surfaces as after a Dive order (sim/motion.cpp), and state 1 waits for the Water
+        // layer, as in the original (measured there: about 100 ticks for the Atlantis). A stand-in here changed the layer at
+        // once: the carrier let its planes out under water and stayed down, for good, on the Water layer.
+        SetNewTargetLayer(sim, C, kLayerWater);
         t.state = 1;
         return kTaskRunning;
       }

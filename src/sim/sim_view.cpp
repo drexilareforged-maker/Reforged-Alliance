@@ -205,6 +205,7 @@ void UnitViews(const Sim& sim, std::vector<UnitView>* out, WorkerPool* pool) {
         }
         wv.disallow = w->disallowSet;
         wv.onlyAllow = w->onlyAllowSet;
+        wv.enabled = w->enabled;
       }
     }
   };

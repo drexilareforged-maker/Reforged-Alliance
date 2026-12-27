@@ -207,7 +207,8 @@ int LoadScriptWithHooks(lua_State* L, const std::string& name) {
         lua_gettable(L, -2);
         if (lua_isstring(L, -1)) {
           std::string h = std::string(lua_tostring(L, -1)) + "/hook" + name;
-          if (vfs->Exists(h)) {
+          const bool out = !st->leftOutMods.empty() && st->leftOutMods.count(hostfs::ToLower(lua_tostring(L, -1)));  // [brokenmod]
+          if (!out && vfs->Exists(h)) {
             Logf(LogLevel::Info, "Hooked %s with %s", name.c_str(), h.c_str());
             parts.push_back(h);
           }
@@ -243,6 +244,53 @@ int LoadScriptWithHooks(lua_State* L, const std::string& name) {
   if (extraAt == parts.size() && extra) join(*extra);
   std::string chunk = own ? "@" + own->where : vfs->ChunkName(name);
   return luaL_loadbuffer(L, source.data(), source.size(), chunk.c_str());
+}
+
+// [brokenmod] (script_state.h) The same order and the same joining as LoadScriptWithHooks above.
+std::vector<ScriptState::ModPart> ScriptState::ModParts(const std::string& script) const {
+  std::vector<ModPart> parts;
+  long at = 0;  // the lines before
+  auto lines = [](const std::string& t) {
+    return static_cast<long>(std::count(t.begin(), t.end(), '\n')) + (!t.empty() && t.back() != '\n' ? 1 : 0);
+  };
+  auto file = [&](const std::string& path) {
+    const std::optional<std::string> t = vfs_->Exists(path) ? vfs_->ReadFile(path) : std::nullopt;
+    return t ? lines(*t) : 0L;
+  };
+  const int top = lua_gettop(L_);
+  lua_pushstring(L_, "__active_mods");
+  lua_rawget(L_, LUA_GLOBALSINDEX);
+  for (int i = 1; lua_istable(L_, top + 1); ++i) {
+    lua_rawgeti(L_, top + 1, i);
+    if (!lua_istable(L_, -1)) break;
+    auto field = [&](const char* k) {
+      lua_pushstring(L_, k);
+      lua_rawget(L_, -2);
+      std::string v = lua_isstring(L_, -1) ? lua_tostring(L_, -1) : "";
+      lua_pop(L_, 1);
+      return v;
+    };
+    ModPart p;
+    p.location = field("location");
+    p.name = field("name");
+    lua_settop(L_, top + 1);
+    if (p.location.empty() || leftOutMods.count(hostfs::ToLower(p.location)) || !vfs_->Exists(p.location + "/hook" + script)) continue;
+    if (p.name.empty()) p.name = p.location;
+    parts.push_back(p);
+  }
+  lua_settop(L_, top);
+  if (parts.empty()) return parts;  // (nearly every script: nothing is read for it)
+  at += file(script);
+  if (at == 0)
+    if (const ExtraHook* own = OwnFile(script)) at += lines(own->source);
+  for (const auto& dir : hookDirs_) at += file(dir + script);
+  if (auto it = extraHooks_.find(Vfs::Normalize(script)); it != extraHooks_.end()) at += lines(it->second.source);
+  for (ModPart& p : parts) {
+    p.from = at + 1;
+    p.lines = file(p.location + "/hook" + script);
+    at += p.lines;
+  }
+  return parts;
 }
 
 bool ScriptState::DoScript(const std::string& vpath) {

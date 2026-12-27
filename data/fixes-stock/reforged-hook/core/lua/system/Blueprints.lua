@@ -17,7 +17,8 @@
 --      order they were registered, each given the loader's table (bps.Unit[id], bps.Projectile[id], ...; unit ids
 --      lower case);
 --   3. the mods' .bp files (replacements and Merge = true), the mesh blueprints, ModBlueprints (mods' hooks), and
---      the registration, all as the original does them.
+--      the registration, all as the original does them. ([campaign141] The original's own campaign mod excepted: what
+--      a weapon may shoot at stays the Reforged rules', KeepTargets below.)
 -- So the Reforged rules are the base, and every mod's change lands on top of them.
 --
 -- Reforged changes to the game's scripts (the sim's units, weapons, shields...) are hooks of the same kind in
@@ -67,6 +68,43 @@ local function RunReforgedRules()
     ReforgedSteps = {}
 end
 
+-- [campaign141] (2026-12-26, bug post 1586554130011394151) A mission runs with the original's "Campaign Branch" mod, its unit
+-- numbers of 2007. Its weapon entries also carry what each weapon may not shoot at, as it was then: the Fatboy's, the
+-- Monkeylord's and the Czar's torpedoes went for hovercraft, which no torpedo can hit, and the Colossus' claws for commanders
+-- and buildings. In a Reforged game the numbers are the mission's, those rules are not: remembered before the mod's files
+-- and put back after them (by the weapon's label).
+local CampaignBranchUid = '6aafe20a-e851-11db-b8be-ecc755d89593'
+local TargetFields = { 'TargetRestrictDisallow', 'TargetRestrictOnlyAllow' }
+local function KeepTargets()
+    local kept = {}
+    for id, bp in original_blueprints.Unit do
+        local rows = {}
+        for _, w in bp.Weapon or {} do
+            if type(w) == 'table' and type(w.Label) == 'string' and not rows[w.Label] then
+                rows[w.Label] = { w.TargetRestrictDisallow or '', w.TargetRestrictOnlyAllow or '' }
+            end
+        end
+        kept[id] = rows
+    end
+    return function()
+        local n = 0
+        for id, rows in kept do
+            for _, w in (original_blueprints.Unit[id] or {}).Weapon or {} do
+                local row = type(w) == 'table' and rows[w.Label or '']
+                if row then
+                    for i, field in TargetFields do
+                        if (w[field] or '') ~= row[i] then
+                            w[field] = row[i]
+                            n = n + 1
+                        end
+                    end
+                end
+            end
+        end
+        LOG('Reforged rules: a mission: ', n, ' weapon target rule(s) kept')
+    end
+end
+
 -- The original's LoadBlueprints with step 2 between the game's own blueprints and the mods'.
 function LoadBlueprints()
     LOG('Loading blueprints...')
@@ -82,11 +120,13 @@ function LoadBlueprints()
     RunReforgedRules()
 
     for i, m in __active_mods do
+        local restore = type(m.uid) == 'string' and string.lower(m.uid) == CampaignBranchUid and KeepTargets()
         for k, file in DiskFindFiles(m.location, '*.bp') do
             BlueprintLoaderUpdateProgress()
             LOG("applying blueprint mod " .. file)
             safecall("loading mod blueprint " .. file, doscript, file)
         end
+        if restore then safecall('keeping the weapon target rules', restore) end
     end
 
     BlueprintLoaderUpdateProgress()

@@ -354,6 +354,15 @@ class UserState {
   // game's screen imports (CreateGameInterface: ~35 of its ~70 ms at 4K were the files' reading and compiling). A file
   // that cannot be made is left to doscript (its error comes where it came before). Returns how many are kept.
   int PrecompileScripts(const char* const* names, size_t count);
+  // [brokenmod] The mods left out of this state's interface since their hooks failed (DoscriptWithMods, user_state.cpp).
+  struct BrokenMod {
+    std::string location, name, script;
+    long line = 0;  // in its own hook file; 0: not known
+    std::string error;
+  };
+  std::vector<BrokenMod> brokenMods;
+  void TellBrokenMods();                                 // (the player, on the game's screen: ui/data/reforged/brokenmods.lua)
+  std::string ModOfError(const std::string& error) const;  // the mod whose hook the error's line is in; "" when none
   void DropPrecompiledScripts();  // (the kept chunks not taken go)
   // The running simulation, once no beat runs on its own thread (it waits for one that does; the
   // engine's rule: nothing of this state may look at the simulation while it ticks). Every look
@@ -1251,6 +1260,8 @@ void PhotoModeCommand(lua_State* L, const std::string& value);
 bool PhotoModeKey(lua_State* L, int vk, bool repeat);
 bool PhotoModeOpen(lua_State* L);
 bool UnitsOnScreen(lua_State* L, std::vector<uint32_t>* ids);
+// Whether the game being played is a Vanilla one (/moho64ui/reforged/mode.lua). user_units.cpp
+bool PlayedVanilla(lua_State* L);
 bool PlaceInCameraView(lua_State* L, const float place[3]);
 bool MouseWorldPlace(lua_State* L, float out[3]);
 // [cheats] The place of the world under a point of the screen, in the view MouseWorldPlace asks (worldview.cpp; ours,

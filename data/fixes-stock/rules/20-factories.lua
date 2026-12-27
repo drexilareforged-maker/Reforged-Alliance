@@ -125,7 +125,13 @@ local function MakeSupport(hq, fac, cat, tech, layer, layerCat)
         end
         bp.Economy.BuildableCategory = list
     end
-    if bp.Economy.RebuildBonusIds then bp.Economy.RebuildBonusIds = { id } end
+    -- [rebuild141] the wrecks it is rebuilt on: its own, its HQ's, and a tech 2 one those of tech 3, as the original's
+    -- tech 1 factory takes the wrecks of tech 2 and 3 (Apply below adds the support factories' to that one)
+    bp.Economy.RebuildBonusIds = { id, hqId }
+    if tech == 2 then
+        table.insert(bp.Economy.RebuildBonusIds, fac .. '031' .. layer)
+        table.insert(bp.Economy.RebuildBonusIds, fac .. '030' .. layer)
+    end
 
     bp.General = bp.General or {}
     if tech == 2 then
@@ -171,7 +177,11 @@ local function Apply(bps)
                     if cat == 'UEF' and layerCat ~= 'LAND' then
                         Add(support.Economy.BuildableCategory, 'BUILTBYLANDTIER' .. tech .. 'FACTORY UEF MOBILE CONSTRUCTION')
                     end
-                    if ReforgedNewUnit(support) then made = made + 1 end
+                    if ReforgedNewUnit(support) then
+                        made = made + 1
+                        local first = units[fac .. '010' .. layer]  -- [rebuild141]
+                        if first and first.Economy and first.Economy.RebuildBonusIds then Add(first.Economy.RebuildBonusIds, id) end
+                    end
 
                     -- the HQ
                     rows = rows + ApplyRows(hq, hqId)
