@@ -1,3 +1,4 @@
+categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
 -- [loudreal] LOUD's own formations.lua has BlockFormation, LOUDClusterFormation, ScatterFormation and DMSCircleFormation; this game's has
 -- not, and the game issues nothing for a formation order with a name it does not know. In this module those four names mean the
 -- game's AttackFormation / GrowthFormation (see NOTICE.md); any other name is passed on as it is.

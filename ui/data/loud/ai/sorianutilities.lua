@@ -1,3 +1,4 @@
+categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
 -- LOUD AI for Reforged: the few helpers the LOUD AI calls that LOUD takes from a Sorian AI file. Written for this project
 -- from how the AI calls them (name, arguments, what it does with the answer); nothing of the Sorian file is copied, and the
 -- AI's taunt chat is left out (AISendChat does nothing). LOUD AI by Sprouto and the LOUD team; see CREDITS.

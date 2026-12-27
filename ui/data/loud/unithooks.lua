@@ -1,3 +1,4 @@
+categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
 -- LOUD AI for Reforged: what the AI needs of the units (adapted from the LOUD project's unit scripts, credit in CREDITS).
 -- /moho64ui/loud/unithooks.lua
 --

@@ -1,3 +1,4 @@
+categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
 --  Loud_AI_Land_Attack_Builders.lua
 --- all platoon taskS for land combat units
 

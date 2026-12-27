@@ -824,7 +824,7 @@ class VulkanDevice final : public Device {
   void* window_ = nullptr;
   int width_ = 0, height_ = 0;
   bool vsync_ = true;
-  std::string adapterName_, shaderCache_;
+  std::string adapterName_, shaderCache_, cardsSeen_;  // (cardsSeen_: every card the system offered, with why one was left out)
   // [hitches] The driver's pipelines kept from run to run (pipelines-vulkan.bin beside the compiled shaders): measured on an
   // RTX 4090 (2026-10-20), a large pipeline took 2.5 to 3.5 s the first time a new build of the program made it (the
   // driver's own cache is kept by program) and 3 ms after; kept here, a new build finds them made. The file is the
@@ -1544,12 +1544,15 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
     vkGetPhysicalDeviceProperties(card, &p);
     if (p.apiVersion < VK_API_VERSION_1_3 &&
         (p.apiVersion < VK_API_VERSION_1_2 || !deviceOffers(card, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME) ||
-         !deviceOffers(card, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME)))
+         !deviceOffers(card, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME))) {
+      cardsSeen_ += std::string(cardsSeen_.empty() ? "" : "; ") + p.deviceName + " (its Vulkan is too old)";
       continue;
+    }
     uint32_t families = 0;
     vkGetPhysicalDeviceQueueFamilyProperties(card, &families, nullptr);
     std::vector<VkQueueFamilyProperties> fam(families);
     vkGetPhysicalDeviceQueueFamilyProperties(card, &families, fam.data());
+    bool draws = false;  // [cardsseen] (TODO 50: a laptop's strong card left out; the report names every card and why)
     for (uint32_t i = 0; i < families; ++i) {
       VkBool32 present = VK_FALSE;
       vkGetPhysicalDeviceSurfaceSupportKHR(card, i, surface_, &present);
@@ -1562,8 +1565,10 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
         props_ = p;
         adapterName_ = p.deviceName;
       }
+      draws = true;
       break;
     }
+    cardsSeen_ += std::string(cardsSeen_.empty() ? "" : "; ") + p.deviceName + (draws ? "" : " (cannot draw into this window)");
   }
   if (!physical_) {
     if (error) *error = "Vulkan: no card with Vulkan 1.3 (or 1.2 with dynamic rendering) that can draw into this window";
@@ -2319,6 +2324,7 @@ std::vector<std::string> VulkanDevice::Report() {
                       : vendor == 0x5143 ? "Qualcomm" : "another maker";
   snprintf(buf, sizeof buf, "adapter: %s, vendor 0x%04x (%s), device 0x%04x, %s", props_.deviceName, vendor, maker, props_.deviceID, kind);
   out.push_back(buf);
+  out.push_back("cards the system offers: " + cardsSeen_);
   // its memory: the heaps, its own (device-local) and the computer's; the budget and the use of each where the driver says
   VkPhysicalDeviceMemoryBudgetPropertiesEXT b{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
   VkPhysicalDeviceMemoryProperties2 p{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2};
@@ -3892,6 +3898,15 @@ bool VulkanDevice::MakePipeline(const PipelineDesc& desc, PipelineRec* out, std:
       bt.blendEnable = VK_TRUE;
       bt.srcAlphaBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
       bt.dstColorBlendFactor = bt.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+      break;
+    case Blend::AdditiveWhole:  // [beamglow] (the source's factors are One already)
+      bt.blendEnable = VK_TRUE;
+      bt.dstColorBlendFactor = bt.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+      break;
+    case Blend::AdditiveSquaredAlpha:  // [flashglow]
+      bt.blendEnable = VK_TRUE;
+      bt.srcColorBlendFactor = bt.srcAlphaBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+      bt.dstColorBlendFactor = bt.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
       break;
     case Blend::Additive:
       bt.blendEnable = VK_TRUE;

@@ -1,3 +1,4 @@
+categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
 --  /lua/loudutilities.lua
 --  LOUD specific things
 
@@ -2077,6 +2078,13 @@ function AirUnitRefitThread( unit, aiBrain )
 		if plats[1] then
 
             LOUDSORT( plats, function(a,b) local VDist3Sq = VDist3Sq return VDist3Sq(GetPosition(a),unitPos) < VDist3Sq(GetPosition(b),unitPos) end )
+
+            -- [loudrefit] the nearest finished pad that has room; when all are full, the nearest
+            for _, pad in plats do
+                if not pad.Dead and pad:GetFractionComplete() == 1 and pad:TransportHasSpaceFor(unit) then
+                    return pad
+                end
+            end
             
             return plats[1]
         end
@@ -2417,6 +2425,12 @@ function AirStagingThread( unit, airstage, aiBrain, RefitDialog )
         end
 
         waitcount = waitcount + 1
+
+        -- [loudrefit] LOUD's planes heal on the ground, this game's do not: one that found no room on a pad waited there
+        -- for good. So it asks for a pad again (AirUnitRefitThread calls this once more, with the nearest that has room).
+        if waitcount > 52 and not unit.Attached then
+            return
+        end
         
 	end
 
@@ -5464,10 +5478,10 @@ function ParseIntelThread( aiBrain )
 
                                 bp = ALLBPS[v.BlueprintID].Defense
 
-                                totalThreatAir      = totalThreatAir + bp.AirThreatLevel
-                                totalThreatSurface  = totalThreatSurface + bp.SurfaceThreatLevel
+                                totalThreatAir      = totalThreatAir + bp.LoudAirThreatLevel
+                                totalThreatSurface  = totalThreatSurface + bp.LoudSurfaceThreatLevel
 
-                                oldthreat = oldthreat + bp.AirThreatLevel + bp.SurfaceThreatLevel
+                                oldthreat = oldthreat + bp.LoudAirThreatLevel + bp.LoudSurfaceThreatLevel
                             end
 
                         end
@@ -5484,7 +5498,7 @@ function ParseIntelThread( aiBrain )
                             bp = ALLBPS[v.BlueprintID].Defense
 
                             -- note how the A2G value of my air units is discounted quite a bit
-                            totalThreat = totalThreat + bp.AirThreatLevel + (bp.SurfaceThreatLevel * .35)
+                            totalThreat = totalThreat + bp.LoudAirThreatLevel + (bp.LoudSurfaceThreatLevel * .35)
                         end
 
                     end
@@ -5567,7 +5581,7 @@ function ParseIntelThread( aiBrain )
 
                                 bp = ALLBPS[v.BlueprintID].Defense
 
-                                oldthreat = oldthreat + bp.SurfaceThreatLevel
+                                oldthreat = oldthreat + bp.LoudSurfaceThreatLevel
 
                             end
                             
@@ -5577,7 +5591,7 @@ function ParseIntelThread( aiBrain )
                             
                                 bp = ALLBPS[v.BlueprintID].Defense
                                 
-                                totalThreatStat = totalThreatStat + bp.SurfaceThreatLevel
+                                totalThreatStat = totalThreatStat + bp.LoudSurfaceThreatLevel
                                 
                             end
 
@@ -5593,7 +5607,7 @@ function ParseIntelThread( aiBrain )
                     
                             bp = ALLBPS[v.BlueprintID].Defense
                         
-                            totalThreat = totalThreat + bp.SurfaceThreatLevel
+                            totalThreat = totalThreat + bp.LoudSurfaceThreatLevel
                         end
 
                     end
@@ -5675,19 +5689,19 @@ function ParseIntelThread( aiBrain )
                     
                             bp = ALLBPS[v.BlueprintID].Defense
                             
-                            totalThreatSub      = totalThreatSub + bp.SubThreatLevel
-                            totalThreatSurface  = totalThreatSurface + bp.SurfaceThreatLevel
+                            totalThreatSub      = totalThreatSub + bp.LoudSubThreatLevel
+                            totalThreatSurface  = totalThreatSurface + bp.LoudSurfaceThreatLevel
                             
                             --- any vessel with high sub threat discounts surface threat 
-                            if bp.SubThreatLevel > bp.SurfaceThreatLevel then
-                                totalThreatSurface = totalThreatSurface - (bp.SurfaceThreatLevel * .5)
+                            if bp.LoudSubThreatLevel > bp.LoudSurfaceThreatLevel then
+                                totalThreatSurface = totalThreatSurface - (bp.LoudSurfaceThreatLevel * .5)
                             end
                             
-                            if bp.SurfaceThreatLevel >= bp.SubThreatLevel then
-                                totalThreatSub  = totalThreatSub - (bp.SubThreatLevel * .5)
+                            if bp.LoudSurfaceThreatLevel >= bp.LoudSubThreatLevel then
+                                totalThreatSub  = totalThreatSub - (bp.LoudSubThreatLevel * .5)
                             end
                         
-                            oldthreat = oldthreat + bp.SurfaceThreatLevel + bp.SubThreatLevel
+                            oldthreat = oldthreat + bp.LoudSurfaceThreatLevel + bp.LoudSubThreatLevel
 
                         end
                         
@@ -5701,7 +5715,7 @@ function ParseIntelThread( aiBrain )
                     
                             bp = ALLBPS[v.BlueprintID].Defense
                         
-                            totalThreat         = totalThreat + bp.SurfaceThreatLevel + bp.SubThreatLevel
+                            totalThreat         = totalThreat + bp.LoudSurfaceThreatLevel + bp.LoudSubThreatLevel
                         end                
 
                     end
@@ -7298,10 +7312,10 @@ function GetHiPriTargetList(aiBrain, location, threattypes, maxrange, EntityCont
 					
                         bp = ALLBPS[target.BlueprintID].Defense
 					
-                        airthreat = airthreat + bp.AirThreatLevel
-                        ecothreat = ecothreat + bp.EconomyThreatLevel
-                        subthreat = subthreat + bp.SubThreatLevel
-                        surthreat = surthreat + bp.SurfaceThreatLevel
+                        airthreat = airthreat + bp.LoudAirThreatLevel
+                        ecothreat = ecothreat + bp.LoudEconomyThreatLevel
+                        subthreat = subthreat + bp.LoudSubThreatLevel
+                        surthreat = surthreat + bp.LoudSurfaceThreatLevel
                     end
 				end
 			end

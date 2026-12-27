@@ -1,3 +1,4 @@
+categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
 -- File: /lua/ai/Loud_Air_Platoon_Templates.lua
 
 -- determines the composition of platoons built by the Platoon Manager

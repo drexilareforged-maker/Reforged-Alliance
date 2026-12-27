@@ -22,6 +22,7 @@
 #include "core/log.h"
 #include "script/script_state.h"
 #include "sim/ai_personality.h"
+#include "sim/ai_threat.h"
 #include "sim/blueprints.h"
 #include "sim/combat.h"
 #include "sim/commands.h"
@@ -171,9 +172,11 @@ void PushCommands(lua_State* L, const std::vector<std::shared_ptr<UnitCommand>>&
 struct ThreatLevels {
   float v[4] = {0, 0, 0, 0};
 };
-const ThreatLevels& BlueprintThreat(Sim& sim, const BlueprintInfo* bp) {
+// ([loudthreat] `loud`: as the LOUD AI's armies weigh the unit, sim/ai_threat.cpp BpOf)
+const ThreatLevels& BlueprintThreat(Sim& sim, const BlueprintInfo* bp, bool loud) {
   static const SimCache<std::map<const BlueprintInfo*, ThreatLevels>> cacheSlot;
-  auto& cache = cacheSlot.For(sim);
+  static const SimCache<std::map<const BlueprintInfo*, ThreatLevels>> cacheSlotLoud;
+  auto& cache = (loud ? cacheSlotLoud : cacheSlot).For(sim);
   auto it = cache.find(bp);
   if (it != cache.end()) return it->second;
   ThreatLevels t;
@@ -190,6 +193,12 @@ const ThreatLevels& BlueprintThreat(Sim& sim, const BlueprintInfo* bp) {
         lua_gettable(L, -2);
         if (lua_isnumber(L, -1)) t.v[i] = static_cast<float>(lua_tonumber(L, -1));
         lua_pop(L, 1);
+        if (loud) {
+          lua_pushstring(L, (std::string("Loud") + k[i]).c_str());
+          lua_gettable(L, -2);
+          if (lua_isnumber(L, -1)) t.v[i] = static_cast<float>(lua_tonumber(L, -1));
+          lua_pop(L, 1);
+        }
       }
     }
   }
@@ -404,6 +413,23 @@ Vec3 SquadCenter(const Squad* s) {
 std::vector<Unit*> SquadUnits(const Squad* s) { return s->units; }
 
 }  // namespace
+
+// [loudthreat] whether this army's brain weighs units by the LOUD AI's threat numbers: its script sets the brain's
+// LoudThreat field (ui/data/loud/brain.lua).
+bool UsesLoudThreat(Sim& sim, const Army* army) {
+  lua_State* L = sim.L();
+  if (!L || !army || !army->brain) return false;
+  const int top = lua_gettop(L);
+  PushObject(L, army->brain);
+  bool yes = false;
+  if (lua_istable(L, -1)) {
+    lua_pushstring(L, "LoudThreat");
+    lua_rawget(L, -2);
+    yes = lua_toboolean(L, -1) != 0;
+  }
+  lua_settop(L, top);
+  return yes;
+}
 
 Platoon* Sim::CreatePlatoon(lua_State* L, Army* army, const std::string& name, const std::string& plan) {
   // CArmyImpl::MakePlatoon 0x700410 = new CPlatoon (0x72a300 -> ctor 0x724cc0), then appended to the army's list.
@@ -1533,10 +1559,11 @@ int l_CalculatePlatoonThreat(lua_State* L) {
   const int type = ThreatType(ts);
   const uint64_t* cat = ToCategory(L, 3);
   Sim& sim = *S(L);
+  const bool loud = UsesLoudThreat(sim, p->army);
   float sum = 0;
   for (Unit* u : AllUnits(p)) {
     if (Gone(u) || !u->blueprint || !InCat(u, cat)) continue;
-    sum = AddThreat(sum, BlueprintThreat(sim, u->blueprint), type);
+    sum = AddThreat(sum, BlueprintThreat(sim, u->blueprint, loud), type);
   }
   lua_pushnumber(L, sum);
   return 1;
@@ -1558,13 +1585,14 @@ int l_CalculatePlatoonThreatAroundPosition(lua_State* L) {
   const float r = NumArg(L, 5);
   const float r2 = NumArg(L, 5) * r;
   Sim& sim = *S(L);
+  const bool loud = UsesLoudThreat(sim, p->army);
   float sum = 0;
   for (Unit* u : AllUnits(p)) {
     if (Gone(u)) continue;
     const float dz = pos.z - u->position.z, dx = pos.x - u->position.x;
     if (dz * dz + dx * dx > r2) continue;
     if (!u->blueprint || !InCat(u, cat)) continue;
-    sum = AddThreat(sum, BlueprintThreat(sim, u->blueprint), type);
+    sum = AddThreat(sum, BlueprintThreat(sim, u->blueprint, loud), type);
   }
   lua_pushnumber(L, sum);
   return 1;

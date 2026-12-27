@@ -1,3 +1,4 @@
+categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
 -- LOUD AI for Reforged: the buff calls the AI makes and the "cheat" buffs it hands its units (LOUD AI by Sprouto and the
 -- LOUD team; see CREDITS). Built on the original game's /lua/sim/Buff.lua, which stays as it is: that one knows no
 -- speed/acceleration/turn, storage, sonar, water-vision or shield effects, so those are left out of what is applied (the

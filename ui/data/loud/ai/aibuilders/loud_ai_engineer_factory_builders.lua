@@ -1,5 +1,9 @@
+categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
 --  Loud_AI_Engineer_Factory_Builders.lua
 --- tasks for building additional factories and gates
+-- [two factories] a base may have two factories in building or upgrade at a time ('BuildingLessAtLocation' 2; LOUD: 1): this game
+-- gives the AI about 1.7 times the mass, so with one at a time this rule said wait 64 % of the time late in the game; in LOUD's own
+-- game 36 %, with two here 23 % (8 games each, owner's OK 2026-12-26)
 
 local UCBC  = '/moho64ui/loud/editor/unitcountbuildconditions.lua'
 local MIBC  = '/moho64ui/loud/editor/miscbuildconditions.lua'
@@ -211,7 +215,7 @@ LoudBuilderGroup {BuilderGroupName = 'Engineer Factory Construction', BuildersTy
             
 			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.8, 15, 1.002, 1.002 }},
 
-			{ UCBC, 'BuildingLessAtLocation', { 'LocationType', 1, FACTORY }},
+			{ UCBC, 'BuildingLessAtLocation', { 'LocationType', 2, FACTORY }},
         },
 		
         BuilderType = { 'Commander','T1','T2','T3','SubCommander' },
@@ -257,7 +261,7 @@ LoudBuilderGroup {BuilderGroupName = 'Engineer Factory Construction', BuildersTy
 
 			{ EBC, 'GreaterThanEconStorageCurrent', { 300, 3600 }},
 
-			{ UCBC, 'BuildingLessAtLocation', { 'LocationType', 1, FACTORY }},
+			{ UCBC, 'BuildingLessAtLocation', { 'LocationType', 2, FACTORY }},
 
 			{ EBC, 'GreaterThanEconTrendEfficiencyOverTime', { 0.3, 3, 1.002, 1.002 }},
         },
@@ -301,7 +305,7 @@ LoudBuilderGroup {BuilderGroupName = 'Engineer Factory Construction', BuildersTy
             
 			{ UCBC, 'FactoryLessAtLocation',  { 'LocationType', 2, LAND * TECH1 }},
 
-			{ UCBC, 'BuildingLessAtLocation', { 'LocationType', 1, FACTORY }},
+			{ UCBC, 'BuildingLessAtLocation', { 'LocationType', 2, FACTORY }},
 
 			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
             
@@ -348,7 +352,7 @@ LoudBuilderGroup {BuilderGroupName = 'Engineer Factory Construction', BuildersTy
             
 			{ UCBC, 'FactoryLessAtLocation',  { 'LocationType', 2, AIR * TECH1 }},
 
-			{ UCBC, 'BuildingLessAtLocation', { 'LocationType', 1, FACTORY }},
+			{ UCBC, 'BuildingLessAtLocation', { 'LocationType', 2, FACTORY }},
 
 			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
             
@@ -426,7 +430,7 @@ LoudBuilderGroup {BuilderGroupName = 'Engineer Factory Construction - Expansions
             
 			{ UCBC, 'FactoryLessAtLocation',  { 'LocationType', 1, LAND * TECH1 }},
 
-			{ UCBC, 'BuildingLessAtLocation', { 'LocationType', 1, FACTORY }},
+			{ UCBC, 'BuildingLessAtLocation', { 'LocationType', 2, FACTORY }},
 
 			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
             
@@ -472,7 +476,7 @@ LoudBuilderGroup {BuilderGroupName = 'Engineer Factory Construction - Expansions
             
             { UCBC, 'FactoryRatioLessAtLocation', { 'LocationType', AIR, LAND } },
 
-			{ UCBC, 'BuildingLessAtLocation', { 'LocationType', 1, FACTORY }},
+			{ UCBC, 'BuildingLessAtLocation', { 'LocationType', 2, FACTORY }},
 
 			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
             
@@ -518,7 +522,7 @@ LoudBuilderGroup {BuilderGroupName = 'Engineer Factory Construction - Expansions
             
 			{ UCBC, 'FactoryLessAtLocation',  { 'LocationType', 2, LAND * TECH1 }},
 
-			{ UCBC, 'BuildingLessAtLocation', { 'LocationType', 1, FACTORY }},
+			{ UCBC, 'BuildingLessAtLocation', { 'LocationType', 2, FACTORY }},
 
 			{ EBC, 'GreaterThanEconStorageCurrent', { 400, 5000 }},
             

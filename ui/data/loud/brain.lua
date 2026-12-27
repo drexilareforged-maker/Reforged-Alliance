@@ -130,6 +130,7 @@ function Start(self, planName)
 
     self.BrainType = 'AI'
     self.SC64Loud = true
+    self.LoudThreat = true -- (the engine's threat maps and platoon sums take LOUD's numbers for this army: threat.lua)
     self.ArmyIndex = self:GetArmyIndex()
     self.FactionIndex = self:GetFactionIndex()
     self.FactionName = factions[self.FactionIndex]

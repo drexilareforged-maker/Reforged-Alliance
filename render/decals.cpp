@@ -603,8 +603,10 @@ bool Decals::Init(std::string* error) {
   pd.alphaWrite = false;
   pipeline_ = device_->CreatePipeline(pd, error);
   if (!pipeline_) return false;
+  // ([flashglow] a flash's glow for the original look's bloom is its alpha x its alpha, as the original's TLight_ADD
+  // blends it: written plain, the bloom, 25 times stronger after its blurs, made a white field of a few artillery hits)
   pd.name = "lights on the ground";
-  pd.blend = gfx::Blend::Additive;
+  pd.blend = gfx::Blend::AdditiveSquaredAlpha;
   pd.alphaWrite = true;
   lights_ = device_->CreatePipeline(pd, error);
   if (!lights_) return false;

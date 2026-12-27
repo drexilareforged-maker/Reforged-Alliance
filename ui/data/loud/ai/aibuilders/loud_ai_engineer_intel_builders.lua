@@ -1,3 +1,4 @@
+categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
 --  Loud_AI_Engineer_Intel_Builders.lua
 --- Builds all intelligence gathering units such
 --- as air and land scouts, radar, sonar & optics 

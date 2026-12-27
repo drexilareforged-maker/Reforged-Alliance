@@ -1,3 +1,4 @@
+categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
 -- [loudreal] LOUD's own formations.lua has BlockFormation, LOUDClusterFormation, ScatterFormation and DMSCircleFormation; this game's has
 -- not, and the game issues nothing for a formation order with a name it does not know. In this module those four names mean the
 -- game's AttackFormation / GrowthFormation (see NOTICE.md); any other name is passed on as it is.
@@ -419,7 +420,7 @@ function CDROverCharge( aiBrain, cdr )
 			-- set the recharge counter to maximum (indicates ready to fire)
 			local counter = overchargedelay
 			
-			local cdrThreat = cdr:GetBlueprint().Defense.SurfaceThreatLevel
+			local cdrThreat = cdr:GetBlueprint().Defense.LoudSurfaceThreatLevel
 			
 			local enemyThreat
             local friendlyThreat
@@ -3123,7 +3124,7 @@ function AirForceAILOUD( self, aiBrain )
             
                 for _,v in units do
                 
-                    bp = __blueprints[v.BlueprintID].Defense.AirThreatLevel or 0
+                    bp = __blueprints[v.BlueprintID].Defense.LoudAirThreatLevel or 0
                     
                     if bp then
                         
@@ -3136,7 +3137,7 @@ function AirForceAILOUD( self, aiBrain )
             
                 for _,v in units do
                 
-                    bp = __blueprints[v.BlueprintID].Defense.SurfaceThreatLevel or 0
+                    bp = __blueprints[v.BlueprintID].Defense.LoudSurfaceThreatLevel or 0
                     
                     if bp then
                         
@@ -3149,7 +3150,7 @@ function AirForceAILOUD( self, aiBrain )
             
                 for _,v in units do
                 
-                    bp = __blueprints[v.BlueprintID].Defense.SubThreatLevel or 0
+                    bp = __blueprints[v.BlueprintID].Defense.LoudSubThreatLevel or 0
                     
                     if bp then
                         
@@ -3162,7 +3163,7 @@ function AirForceAILOUD( self, aiBrain )
             
                 for _,v in units do
                 
-                    bp = __blueprints[v.BlueprintID].Defense.EconomyThreatLevel or 0
+                    bp = __blueprints[v.BlueprintID].Defense.LoudEconomyThreatLevel or 0
                     
                     if bp then
                         
@@ -3177,7 +3178,7 @@ function AirForceAILOUD( self, aiBrain )
                 
                     bp = __blueprints[v.BlueprintID].Defense
                     
-                    bp = bp.AirThreatLevel + bp.SurfaceThreatLevel + bp.SubThreatLevel + bp.EconomyThreatLevel
+                    bp = bp.LoudAirThreatLevel + bp.LoudSurfaceThreatLevel + bp.LoudSubThreatLevel + bp.LoudEconomyThreatLevel
                     
                     if bp > 0 then
                         
@@ -3834,7 +3835,7 @@ function AirForceAI_Bomber_LOUD( self, aiBrain )
             
                 for _,v in units do
                 
-                    bp = __blueprints[v.BlueprintID].Defense.AirThreatLevel or 0
+                    bp = __blueprints[v.BlueprintID].Defense.LoudAirThreatLevel or 0
                     
                     if bp then
                         
@@ -3847,7 +3848,7 @@ function AirForceAI_Bomber_LOUD( self, aiBrain )
             
                 for _,v in units do
                 
-                    bp = __blueprints[v.BlueprintID].Defense.SurfaceThreatLevel or 0
+                    bp = __blueprints[v.BlueprintID].Defense.LoudSurfaceThreatLevel or 0
                     
                     if bp then
                         
@@ -3860,7 +3861,7 @@ function AirForceAI_Bomber_LOUD( self, aiBrain )
             
                 for _,v in units do
                 
-                    bp = __blueprints[v.BlueprintID].Defense.SubThreatLevel or 0
+                    bp = __blueprints[v.BlueprintID].Defense.LoudSubThreatLevel or 0
                     
                     if bp then
                         
@@ -3873,7 +3874,7 @@ function AirForceAI_Bomber_LOUD( self, aiBrain )
             
                 for _,v in units do
                 
-                    bp = __blueprints[v.BlueprintID].Defense.EconomyThreatLevel or 0
+                    bp = __blueprints[v.BlueprintID].Defense.LoudEconomyThreatLevel or 0
                     
                     if bp then
                         
@@ -3888,7 +3889,7 @@ function AirForceAI_Bomber_LOUD( self, aiBrain )
                 
                     bp = __blueprints[v.BlueprintID].Defense
                     
-                    bp = bp.AirThreatLevel + bp.SurfaceThreatLevel + bp.SubThreatLevel + bp.EconomyThreatLevel
+                    bp = bp.LoudAirThreatLevel + bp.LoudSurfaceThreatLevel + bp.LoudSubThreatLevel + bp.LoudEconomyThreatLevel
                     
                     if bp > 0 then
                         
@@ -4616,7 +4617,7 @@ function AirForceAI_Torpedo_LOUD( self, aiBrain )
             
                 for _,v in units do
                 
-                    bp = __blueprints[v.BlueprintID].Defense.AirThreatLevel or 0
+                    bp = __blueprints[v.BlueprintID].Defense.LoudAirThreatLevel or 0
                     
                     if bp then
                         
@@ -4629,7 +4630,7 @@ function AirForceAI_Torpedo_LOUD( self, aiBrain )
             
                 for _,v in units do
                 
-                    bp = __blueprints[v.BlueprintID].Defense.SurfaceThreatLevel or 0
+                    bp = __blueprints[v.BlueprintID].Defense.LoudSurfaceThreatLevel or 0
                     
                     if bp then
                         
@@ -4642,7 +4643,7 @@ function AirForceAI_Torpedo_LOUD( self, aiBrain )
             
                 for _,v in units do
                 
-                    bp = __blueprints[v.BlueprintID].Defense.SubThreatLevel or 0
+                    bp = __blueprints[v.BlueprintID].Defense.LoudSubThreatLevel or 0
                     
                     if bp then
                         
@@ -4655,7 +4656,7 @@ function AirForceAI_Torpedo_LOUD( self, aiBrain )
             
                 for _,v in units do
                 
-                    bp = __blueprints[v.BlueprintID].Defense.EconomyThreatLevel or 0
+                    bp = __blueprints[v.BlueprintID].Defense.LoudEconomyThreatLevel or 0
                     
                     if bp then
                         
@@ -4670,7 +4671,7 @@ function AirForceAI_Torpedo_LOUD( self, aiBrain )
                 
                     bp = __blueprints[v.BlueprintID].Defense
                     
-                    bp = bp.AirThreatLevel + bp.SurfaceThreatLevel + bp.SubThreatLevel + bp.EconomyThreatLevel
+                    bp = bp.LoudAirThreatLevel + bp.LoudSurfaceThreatLevel + bp.LoudSubThreatLevel + bp.LoudEconomyThreatLevel
                     
                     if bp > 0 then
                         
@@ -9383,24 +9384,24 @@ function GetThreatOfUnits(platoon)
 	        bp = __blueprints[u.BlueprintID].Defense
 			
             if layer == 'Land' then
-                bpThreat = bp.SurfaceThreatLevel
+                bpThreat = bp.LoudSurfaceThreatLevel
             elseif layer == 'Water' then
-                bpThreat = bp.SurfaceThreatLevel
-				if bp.SubThreatLevel then
-					bpThreat = bpThreat + bp.SubThreatLevel
+                bpThreat = bp.LoudSurfaceThreatLevel
+				if bp.LoudSubThreatLevel then
+					bpThreat = bpThreat + bp.LoudSubThreatLevel
 				end
             elseif layer == 'Amphibious' then
-                bpThreat = bp.SurfaceThreatLevel
-				if bp.SubThreatLevel then
-					bpThreat = bpThreat + bp.SubThreatLevel
+                bpThreat = bp.LoudSurfaceThreatLevel
+				if bp.LoudSubThreatLevel then
+					bpThreat = bpThreat + bp.LoudSubThreatLevel
 				end
             elseif layer == 'Air' then
-                bpThreat = bp.SurfaceThreatLevel
-                if bp.AirThreatLevel then
-                    bpThreat = bpThreat + bp.AirThreatLevel
+                bpThreat = bp.LoudSurfaceThreatLevel
+                if bp.LoudAirThreatLevel then
+                    bpThreat = bpThreat + bp.LoudAirThreatLevel
                 end
-				if bp.SubThreatLevel then
-					bpThreat = bpThreat + bp.SubThreatLevel
+				if bp.LoudSubThreatLevel then
+					bpThreat = bpThreat + bp.LoudSubThreatLevel
 				end
             end
 			

@@ -1,3 +1,4 @@
+categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
 -- Loud_AI_Factory_Land_Builders.lua
 -- factory production of all land units
 

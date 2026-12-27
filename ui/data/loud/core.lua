@@ -47,6 +47,8 @@ function Prepare()
         end
     end
     if filled > 0 then LOG("LOUD AI: " .. filled .. " threat numbers missing in the blueprints are 0") end
+    -- and the numbers LOUD's own rules are made for, beside them
+    import('/moho64ui/loud/threat.lua').Apply()
     -- the AI's lists (builders, templates): into tables of their own
     import('/moho64ui/loud/registry.lua').Make()
     -- the cheat buffs' base definitions (our buff.lua, over the original's)

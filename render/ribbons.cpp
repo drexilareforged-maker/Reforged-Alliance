@@ -149,7 +149,13 @@ float4 PS(VOut i) : SV_Target {
     float lost = MistLost(i.world);
     c.rgb = options.x > 1.5 && options.x < 2.5 ? c.rgb * (1 - lost) : lerp(c.rgb, MistColor(), lost);
   }
-  if (options.z < 0.5 && options.w > 0.5) c.a = 1;  // (a beam's: the device's adding blend weighs by alpha)
+  // (a beam's own colour is added whole. [beamglow] In the original look its alpha is its glow for the bloom, as the original
+  // writes it, TBeam_*_ADD: One, One, all four; most of the game's beams say 0 there, and a 1 made every exhaust shine)
+#if FX_MIRROR
+  if (options.z < 0.5 && options.w > 0.5) c.a = 1;  // (the mirrored picture's adding blend weighs by alpha)
+#else
+  if (options.z < 0.5 && options.w > 0.5 && look > 0.5) c.a = 1;
+#endif
 #if FX_MIRROR
   if (options.x > 1.5) c.rgb *= shows;  // (what adds its light, or carries its alpha in its colour)
   if (options.x < 0.5 || options.x > 2.5) c.a *= shows;
@@ -193,9 +199,10 @@ bool Ribbons::Init(std::string* error) {
                 {"bands, premultiplied", gfx::Blend::Premultiplied}};
   for (int i = 0; i < 4; ++i) {
     pd.name = kinds[i].name;
-    pd.blend = kinds[i].blend;
+    pd.blend = i == 2 ? gfx::Blend::AdditiveWhole : kinds[i].blend;  // [beamglow] (pipelines_ are the beams')
     pipelines_[i] = device_->CreatePipeline(pd, error);
     if (!pipelines_[i]) return false;
+    pd.blend = kinds[i].blend;
     pd.alphaWrite = false;  // (a trail's: the original's trails leave the glow as it is; its beams add theirs)
     trailPipelines_[i] = device_->CreatePipeline(pd, error);
     if (!trailPipelines_[i]) return false;

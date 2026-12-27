@@ -1,3 +1,4 @@
+categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
 -- /lua/ai/Loud_AI_Engineer_Defense_Builders.lua
 
 -- Constructs All Base Defenses and Shields

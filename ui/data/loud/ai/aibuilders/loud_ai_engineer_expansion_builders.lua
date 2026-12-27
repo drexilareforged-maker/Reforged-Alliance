@@ -1,3 +1,4 @@
+categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
 --   /lua/AI/AIBuilders/Loud_AI_Engineer_Expansion_Builders.lua
 ---  Summary: All tasks for building additional bases
 

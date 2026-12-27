@@ -1,3 +1,4 @@
+categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
 -- LOUD AI for Reforged: the "adaptive" bonus of the AI, written for this project from its description (LOUD AI by Sprouto
 -- and the LOUD team; see CREDITS). It replaces two threads of LOUD's loudutilities.lua that are left out of this port.
 --

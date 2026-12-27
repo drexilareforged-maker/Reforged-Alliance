@@ -1,3 +1,4 @@
+categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
 --**  File     :  /lua/AI/aiattackutilities.lua
 
 local GetTerrainHeight  = GetTerrainHeight
@@ -425,11 +426,11 @@ function FindPointMeetsConditions( self, aiBrain, PointType, PointCategory, Poin
                     Defense = __blueprints[u.BlueprintID].Defense
 
                     if threattype == 'AntiAir' then
-                        threat = threat + Defense.AirThreatLevel
+                        threat = threat + Defense.LoudAirThreatLevel
                     elseif threattype == 'AntiSurface' then
-                        threat = threat + Defense.SurfaceThreatLevel
+                        threat = threat + Defense.LoudSurfaceThreatLevel
                     elseif threattype == 'Sub' then
-                        threat = threat + Defense.SubThreatLevel
+                        threat = threat + Defense.LoudSubThreatLevel
                     end
 				end
 			end
@@ -970,7 +971,7 @@ function AIFindTargetInRangeInCategoryWithThreatFromPosition( aiBrain, position,
             
                 for _,v in units do
                 
-                    bp = __blueprints[v.BlueprintID].Defense.AirThreatLevel or 0
+                    bp = __blueprints[v.BlueprintID].Defense.LoudAirThreatLevel or 0
                     
                     if bp then
                         
@@ -983,7 +984,7 @@ function AIFindTargetInRangeInCategoryWithThreatFromPosition( aiBrain, position,
             
                 for _,v in units do
                 
-                    bp = __blueprints[v.BlueprintID].Defense.SurfaceThreatLevel or 0
+                    bp = __blueprints[v.BlueprintID].Defense.LoudSurfaceThreatLevel or 0
                     
                     if bp then
                         
@@ -996,7 +997,7 @@ function AIFindTargetInRangeInCategoryWithThreatFromPosition( aiBrain, position,
             
                 for _,v in units do
                 
-                    bp = __blueprints[v.BlueprintID].Defense.SubThreatLevel or 0
+                    bp = __blueprints[v.BlueprintID].Defense.LoudSubThreatLevel or 0
                     
                     if bp then
                         
@@ -1009,7 +1010,7 @@ function AIFindTargetInRangeInCategoryWithThreatFromPosition( aiBrain, position,
             
                 for _,v in units do
                 
-                    bp = __blueprints[v.BlueprintID].Defense.EconomyThreatLevel or 0
+                    bp = __blueprints[v.BlueprintID].Defense.LoudEconomyThreatLevel or 0
                     
                     if bp then
                         
@@ -1024,7 +1025,7 @@ function AIFindTargetInRangeInCategoryWithThreatFromPosition( aiBrain, position,
                 
                     bp = __blueprints[v.BlueprintID].Defense
                     
-                    bp = bp.AirThreatLevel + bp.SurfaceThreatLevel + bp.SubThreatLevel + bp.EconomyThreatLevel
+                    bp = bp.LoudAirThreatLevel + bp.LoudSurfaceThreatLevel + bp.LoudSubThreatLevel + bp.LoudEconomyThreatLevel
                     
                     if bp > 0 then
                         

@@ -1,3 +1,4 @@
+categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
 --- File     :  /lua/ai/Loud_AI_ACU_Builders.lua
 --- tasks for ACU (Bob) including initial starting build and adding additional factories
 

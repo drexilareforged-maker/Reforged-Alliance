@@ -1,3 +1,4 @@
+categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
 --   /lua/sim/EngineerManager.lua
 
 -- The Engineer Manager (EM) is responsible for managing the various builders (tasks) that 
@@ -604,7 +605,8 @@ EngineerManager = Class(BuilderManager) {
 		
 			finishedUnit.DesiresAssist = true
 
-			AssignUnitsToPlatoon( aiBrain, StructurePool, {finishedUnit}, 'Support', 'none' )
+			-- (Reforged: a beaten AI has no pools any more, and a building begun before can still be finished)
+			if StructurePool then AssignUnitsToPlatoon( aiBrain, StructurePool, {finishedUnit}, 'Support', 'none' ) end
             
             if finishedUnit.LaunchUpgradeThread then
                 finishedUnit:LaunchUpgradeThread( aiBrain )
@@ -1186,18 +1188,18 @@ EngineerManager = Class(BuilderManager) {
 						bp = __blueprints[nearunit.BlueprintID].Defense
 
 						if threattype == 'Land' then
-							threat = threat + bp.SurfaceThreatLevel
+							threat = threat + bp.LoudSurfaceThreatLevel
 					
 						elseif threattype == 'Air' then
-							threat = threat + bp.SurfaceThreatLevel
-							threat = threat + bp.AirThreatLevel
+							threat = threat + bp.LoudSurfaceThreatLevel
+							threat = threat + bp.LoudAirThreatLevel
 					
 						elseif threattype == 'Naval' then
-							threat = threat + bp.SurfaceThreatLevel
-							threat = threat + bp.SubThreatLevel
+							threat = threat + bp.LoudSurfaceThreatLevel
+							threat = threat + bp.LoudSubThreatLevel
                             
                         elseif threattype == 'AntiSub' then
-                            threat = threat + bp.SubThreatLevel
+                            threat = threat + bp.LoudSubThreatLevel
 
 						end
 
@@ -1318,7 +1320,7 @@ EngineerManager = Class(BuilderManager) {
 				for _,u in group do
 
 					if not u.Dead then
-						totalThreat = totalThreat + (__blueprints[u.BlueprintID].Defense.SurfaceThreatLevel or 0)
+						totalThreat = totalThreat + (__blueprints[u.BlueprintID].Defense.LoudSurfaceThreatLevel or 0)
 					end
 				end
 			
@@ -1333,7 +1335,7 @@ EngineerManager = Class(BuilderManager) {
                     
                         Defense = __blueprints[u.BlueprintID].Defense
                         
-						totalThreat = totalThreat + (Defense.SurfaceThreatLevel or 0) + (Defense.SubThreatLevel or 0)
+						totalThreat = totalThreat + (Defense.LoudSurfaceThreatLevel or 0) + (Defense.LoudSubThreatLevel or 0)
 					end
 				end
 			
@@ -1346,7 +1348,7 @@ EngineerManager = Class(BuilderManager) {
                 
 					if not u.Dead then
 
-						totalThreat = totalThreat + (__blueprints[u.BlueprintID].Defense.SubThreatLevel or 0)
+						totalThreat = totalThreat + (__blueprints[u.BlueprintID].Defense.LoudSubThreatLevel or 0)
 					end
 				end
 			
@@ -1357,7 +1359,7 @@ EngineerManager = Class(BuilderManager) {
 		
 				for _,u in group do
 					if not u.Dead then
-						totalThreat = totalThreat + (__blueprints[u.BlueprintID].Defense.AirThreatLevel or 0)
+						totalThreat = totalThreat + (__blueprints[u.BlueprintID].Defense.LoudAirThreatLevel or 0)
 					end
 				end
 			
@@ -1516,7 +1518,7 @@ EngineerManager = Class(BuilderManager) {
                                         if not u.Dead then
                                             IssueAggressiveMove( {u}, RandomLocation(distressLocation[1],distressLocation[3], 15))
                                             counter = counter + 1
-                                            totalthreatsent = totalthreatsent + (__blueprints[u.BlueprintID].Defense.SurfaceThreatLevel or 0)
+                                            totalthreatsent = totalthreatsent + (__blueprints[u.BlueprintID].Defense.LoudSurfaceThreatLevel or 0)
                                         end
                                         
                                        
@@ -1588,7 +1590,7 @@ EngineerManager = Class(BuilderManager) {
                                         counter = counter + 1
 
                                         Defense = __blueprints[u.BlueprintID].Defense
-                                        totalthreatsent = totalthreatsent + (Defense.SurfaceThreatLevel or 0) + (Defense.SubThreatLevel or 0)
+                                        totalthreatsent = totalthreatsent + (Defense.LoudSurfaceThreatLevel or 0) + (Defense.LoudSubThreatLevel or 0)
                                     end
 
                                     if totalthreatsent > threatlimit then

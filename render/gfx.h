@@ -185,7 +185,9 @@ enum class Cull : uint8_t { None, Back, Front };
 // InverseModulate: what is there x (1 - what is drawn), a darkening (smoke that dims what is behind it).
 // PremultipliedSquaredAlpha ([shieldlook]): the colour as Premultiplied; the alpha written as alpha x alpha + what is there x
 // (1 - alpha), as Direct3D 9 blends it without a separate alpha blend (the original look's glow, in the picture's alpha).
-enum class Blend : uint8_t { Opaque, Alpha, Premultiplied, Additive, Multiply, InverseModulate, PremultipliedSquaredAlpha };
+// AdditiveSquaredAlpha ([flashglow]): the colour as Additive; the alpha alpha x alpha + what is there, for the same reason.
+// AdditiveWhole ([beamglow]): what is there + what is drawn, colour and alpha, neither weighed by the alpha.
+enum class Blend : uint8_t { Opaque, Alpha, Premultiplied, Additive, Multiply, InverseModulate, PremultipliedSquaredAlpha, AdditiveSquaredAlpha, AdditiveWhole };
 
 struct PipelineDesc {
   const char* name = "";         // for error messages

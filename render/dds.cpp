@@ -168,8 +168,9 @@ bool ParseDds(std::string_view file, DdsImage* out, std::string* error) {
   } else if (bits == 24) {
     out->format = rMask == 0xff ? gfx::Format::RGBA8 : gfx::Format::BGRA8;
     sourceBytes = 3;
-  } else if (bits == 16 && (pfFlags & 0x40)) {
-    // 16-bit colour (5-5-5 with one bit of alpha, 5-6-5, 4-4-4-4): made into four bytes a pixel below
+  } else if (bits == 16 && (pfFlags & 0x20040)) {
+    // 16-bit colour (5-5-5 with one bit of alpha, 5-6-5, 4-4-4-4) or brightness with alpha (8-8):
+    // made into four bytes a pixel below
     out->format = gfx::Format::RGBA8;
     sourceBytes = 2;
   } else if (bits == 8) {
@@ -203,7 +204,9 @@ bool ParseDds(std::string_view file, DdsImage* out, std::string* error) {
   }
   if (sourceBytes == 2) {
     // each channel by its mask, widened to a byte; no alpha mask: opaque
-    const uint32_t masks[4] = {rMask, U32(file, 96), U32(file, 100), aMask};
+    // (brightness has only the first mask: the same value goes to red, green and blue)
+    const bool grey = (pfFlags & 0x20000) != 0;
+    const uint32_t masks[4] = {rMask, grey ? rMask : U32(file, 96), grey ? rMask : U32(file, 100), aMask};
     const size_t pixels = chainBytes(mips, true) * static_cast<size_t>(layers) / 2;
     out->converted.resize(pixels * 4);
     uint8_t* dst = out->converted.data();

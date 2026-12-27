@@ -1,3 +1,4 @@
+categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
 -- The start of every LOUD AI army (our own file for the LOUD AI folder, 2026; written from what LOUD's version does).
 -- brain.lua forks ExecutePlan when an army's brain is made.
 

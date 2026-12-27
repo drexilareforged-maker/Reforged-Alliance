@@ -1,3 +1,4 @@
+categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
 --  /lua/editor/UnitCountBuildConditions.lua
 --  AI Platoon Build Conditions
 

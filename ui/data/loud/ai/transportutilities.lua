@@ -1,3 +1,4 @@
+categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
 -- [loudreal] LOUD's own formations.lua has BlockFormation, LOUDClusterFormation, ScatterFormation and DMSCircleFormation; this game's has
 -- not, and the game issues nothing for a formation order with a name it does not know. In this module those four names mean the
 -- game's AttackFormation / GrowthFormation (see NOTICE.md); any other name is passed on as it is.
@@ -844,7 +845,7 @@ function GetTransports( platoon, aiBrain)
                 
 				AssignUnitsToPlatoon( aiBrain, transportplatoon, {transport}, 'Support', 'BlockFormation')
                 
-                transportplatoonairthreat = transportplatoonairthreat + math.max( 4.2, __blueprints[transport.BlueprintID].Defense.AirThreatLevel or 1)
+                transportplatoonairthreat = transportplatoonairthreat + math.max( 4.2, __blueprints[transport.BlueprintID].Defense.LoudAirThreatLevel or 1)
 
 				IssueClearCommands({transport})
 				
@@ -1118,6 +1119,8 @@ function ReturnTransportsToPool( aiBrain, units, move )
                     
                 end
                 
+                baseposition = baseposition or unitposition     -- (Reforged: no base with an airpad left: stay near)
+
                 local airpad = GetClosestAirpad( aiBrain, baseposition )
 
                 if airpad then
@@ -1364,8 +1367,8 @@ function SendPlatoonWithTransportsLOUD( self, aiBrain, destination, attempts, bS
 
                         Defense = __blueprints[u.BlueprintID].Defense
 
-                        airthreat = airthreat + Defense.AirThreatLevel
-						surthreat = surthreat + Defense.SurfaceThreatLevel
+                        airthreat = airthreat + Defense.LoudAirThreatLevel
+						surthreat = surthreat + Defense.LoudSurfaceThreatLevel
 					end
 				end
             end

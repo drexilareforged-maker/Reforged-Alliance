@@ -80,6 +80,7 @@ struct Cell {
 // CInfluenceMap (0x30 bytes).
 struct InfluenceMap {
   int army = -1;                  // +0x00 (0-based index)
+  int8_t loud = -1;               // [loudthreat] the army weighs units as the LOUD AI does (-1: not asked yet)
   int W = 0, H = 0, cs = 32;      // +0x08, +0x0c, +0x10
   // +0x14: the original maps a blip's id to its cell, and the cell holds the entry. Here the entries lie by id, a list per
   // id family and army (the id's top 12 bits) by the serial below them (an id pool gives the lowest free one, so the
@@ -118,7 +119,7 @@ struct ThreatBp {
 // (g_maps, g_bps).
 struct ThreatState {
   std::vector<InfluenceMap> maps;
-  std::map<const BlueprintInfo*, ThreatBp> bps;
+  std::map<const BlueprintInfo*, ThreatBp> bps[2];  // ([loudthreat] 1: as the LOUD AI's armies weigh the units)
 };
 
 namespace {
@@ -132,10 +133,14 @@ const ThreatState& TS(const Sim& sim) {
   return sim.threatState ? *sim.threatState : none;
 }
 
-const ThreatBp& BpOf(Sim& sim, const BlueprintInfo* bp) {
+// [loudthreat] The LOUD AI decides by the threat numbers its own game gives the units; they differ much from this
+// game's (a T1 interceptor is 6.0 there and 0.3 here). Its script writes them beside the game's own, as
+// Defense.Loud<Air|Surface|Sub|Economy>ThreatLevel, and its armies' maps read those (a unit without them: the game's).
+// Every other army, and every game without a LOUD AI, reads the game's numbers as before.
+const ThreatBp& BpOf(Sim& sim, const BlueprintInfo* bp, bool loud) {
   static const ThreatBp none;
   if (!bp) return none;
-  std::map<const BlueprintInfo*, ThreatBp>& bps = TS(sim).bps;
+  std::map<const BlueprintInfo*, ThreatBp>& bps = TS(sim).bps[loud ? 1 : 0];
   auto it = bps.find(bp);
   if (it != bps.end()) return it->second;
   ThreatBp t;
@@ -148,6 +153,12 @@ const ThreatBp& BpOf(Sim& sim, const BlueprintInfo* bp) {
     t.surface = lu::Num(L, def, "SurfaceThreatLevel", 0);
     t.sub = lu::Num(L, def, "SubThreatLevel", 0);
     t.economy = lu::Num(L, def, "EconomyThreatLevel", 0);
+    if (loud) {
+      t.air = lu::Num(L, def, "LoudAirThreatLevel", t.air);
+      t.surface = lu::Num(L, def, "LoudSurfaceThreatLevel", t.surface);
+      t.sub = lu::Num(L, def, "LoudSubThreatLevel", t.sub);
+      t.economy = lu::Num(L, def, "LoudEconomyThreatLevel", t.economy);
+    }
     lua_settop(L, top);
     const MotionBlueprint& m = GetMotionBlueprint(L, *bp, sim.blueprints());
     t.mobile = m.mobile();
@@ -277,7 +288,12 @@ void InsertEntry(Sim& sim, InfluenceMap& m, uint32_t id, Vec3 pos, const Bluepri
   // the army: the id's army byte (id >> 20 & 0xff; 0xff or past the armies: none)
   const uint32_t ai = (id >> 20) & 0xffu;
   const int army = ai != 0xffu && ai < sim.armies().size() ? static_cast<int>(ai) : -1;
-  const ThreatBp& tb = BpOf(sim, bp);
+  if (m.loud < 0) {
+    const auto& armies = sim.armies();
+    m.loud = m.army >= 0 && static_cast<size_t>(m.army) < armies.size() &&
+             UsesLoudThreat(sim, armies[static_cast<size_t>(m.army)].get()) ? 1 : 0;
+  }
+  const ThreatBp& tb = BpOf(sim, bp, m.loud == 1);
   Entry& e = m.Make(id);
   if (e.cell != cell) {
     if (e.cell >= 0) RemoveEntry(m, id);
@@ -869,7 +885,7 @@ int CheckThreatType(lua_State* L, int idx) { return EnumArgAt(L, idx, kEnumThrea
 void InitThreatMaps(Sim& sim) {
   ThreatState& ts = TS(sim);
   ts.maps.clear();
-  ts.bps.clear();
+  for (auto& bps : ts.bps) bps.clear();
   const TerrainMap* map = sim.map();
   const int mw = map ? map->width() : 0, mh = map ? map->height() : 0;
   // cell size (CArmyImpl ctor 0x6feb40): max(32, max(w, h) / 16), w and h = the heightfield's size - 1

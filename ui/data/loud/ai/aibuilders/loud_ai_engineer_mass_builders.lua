@@ -1,3 +1,4 @@
+categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
 -- Loud_AI_Engineer_Mass_Builders.lua
 
 local EBC   = '/moho64ui/loud/editor/economybuildconditions.lua'

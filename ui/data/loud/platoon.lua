@@ -1,3 +1,4 @@
+categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
 -- [loudreal] LOUD's own formations.lua has BlockFormation, LOUDClusterFormation, ScatterFormation and DMSCircleFormation; this game's has
 -- not, and the game issues nothing for a formation order with a name it does not know. In this module those four names mean the
 -- game's AttackFormation / GrowthFormation (see NOTICE.md); any other name is passed on as it is.
@@ -5966,7 +5967,7 @@ Platoon = Class(PlatoonMethods) {
             
                     for _,v in units do
                 
-                        bp = __blueprints[v.BlueprintID].Defense.AirThreatLevel or 0
+                        bp = __blueprints[v.BlueprintID].Defense.LoudAirThreatLevel or 0
                     
                         if bp then
                             threat = threat + bp
@@ -5978,7 +5979,7 @@ Platoon = Class(PlatoonMethods) {
             
                     for _,v in units do
                 
-                        bp = __blueprints[v.BlueprintID].Defense.SurfaceThreatLevel or 0
+                        bp = __blueprints[v.BlueprintID].Defense.LoudSurfaceThreatLevel or 0
                     
                         if bp then
                             threat = threat + bp
@@ -5990,7 +5991,7 @@ Platoon = Class(PlatoonMethods) {
             
                     for _,v in units do
                 
-                        bp = __blueprints[v.BlueprintID].Defense.SubThreatLevel or 0
+                        bp = __blueprints[v.BlueprintID].Defense.LoudSubThreatLevel or 0
                     
                         if bp then
                             threat = threat + bp
@@ -6002,7 +6003,7 @@ Platoon = Class(PlatoonMethods) {
             
                     for _,v in units do
                 
-                        bp = __blueprints[v.BlueprintID].Defense.EconomyThreatLevel or 0
+                        bp = __blueprints[v.BlueprintID].Defense.LoudEconomyThreatLevel or 0
                     
                         if bp then
                             threat = threat + bp
@@ -6016,7 +6017,7 @@ Platoon = Class(PlatoonMethods) {
                 
                         bp = __blueprints[v.BlueprintID].Defense
                     
-                        bp = bp.AirThreatLevel + bp.SurfaceThreatLevel + bp.SubThreatLevel + bp.EconomyThreatLevel
+                        bp = bp.LoudAirThreatLevel + bp.LoudSurfaceThreatLevel + bp.LoudSubThreatLevel + bp.LoudEconomyThreatLevel
                     
                         if bp > 0 then
                             threat = threat + bp
@@ -8374,7 +8375,7 @@ Platoon = Class(PlatoonMethods) {
             -- this table stores the location of any reclaimable item that seems unreclaimable (ie.- out of reach)
             local BadReclaimables = aiBrain.BadReclaimables
 			-- this allows me to specify acceptable threat levels in the engineer task or have it based on the SurfaceThreatLevel
-			local mythreat = self.PlatoonData.Construction.ThreatMax or (__blueprints[eng.BlueprintID].Defense.SurfaceThreatLevel + 10)
+			local mythreat = self.PlatoonData.Construction.ThreatMax or (__blueprints[eng.BlueprintID].Defense.LoudSurfaceThreatLevel + 10)
 			-- the viewrange of the engineer
 			local viewrange = LOUDMIN(LOUDMAX(10,eng:GetIntelRadius('Vision')), 70) -- between 10 and 70 -- but never 0
             -- the buildrange of the engineer

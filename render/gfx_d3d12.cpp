@@ -3212,6 +3212,15 @@ bool D3D12Device::MakePipelineWith(const PipelineDesc& desc, PipelineRec* out, s
       bt.SrcBlendAlpha = D3D12_BLEND_SRC_ALPHA;
       bt.DestBlend = bt.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
       break;
+    case Blend::AdditiveWhole:  // [beamglow] (the source's factors are One already)
+      bt.BlendEnable = TRUE;
+      bt.DestBlend = bt.DestBlendAlpha = D3D12_BLEND_ONE;
+      break;
+    case Blend::AdditiveSquaredAlpha:  // [flashglow]
+      bt.BlendEnable = TRUE;
+      bt.SrcBlend = bt.SrcBlendAlpha = D3D12_BLEND_SRC_ALPHA;
+      bt.DestBlend = bt.DestBlendAlpha = D3D12_BLEND_ONE;
+      break;
     case Blend::Additive:
       bt.BlendEnable = TRUE;
       bt.SrcBlend = D3D12_BLEND_SRC_ALPHA;

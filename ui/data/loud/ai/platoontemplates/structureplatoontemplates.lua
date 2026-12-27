@@ -1,3 +1,4 @@
+categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
 -- The structure platoons of the LOUD AI (our own file for the LOUD AI folder, 2026). Structures upgrade themselves
 -- now, so these three only group certain structures to give them a behaviour of their own.
 
