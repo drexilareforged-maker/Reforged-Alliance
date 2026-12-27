@@ -125,7 +125,10 @@ VOut VS(uint id : SV_VertexID) {
   float far = min(1.0 + 2.2 * size, 20.0);
   float ring = far * (1 - exp(-age * b.y / far));
   float angle = (puff + 0.6 * DustRand(h)) * 6.2831853 / count;
-  float reach = ring * ((puff & 1) ? 0.55 + 0.25 * DustRand(DustHash(h + 1)) : 0.85 + 0.3 * DustRand(DustHash(h + 2)));
+  // ([blastflash] 2026-12-27, TODO 144: a player saw "puffs of smoke": a big blast's ring ran out faster than its puffs grew and
+  // fell apart into brown dots over the grass. The puffs lie closer to the ring now and each is at least as wide as the way to
+  // the next, thinner the wider it is: one low ring of dust that thins out)
+  float reach = ring * ((puff & 1) ? 0.76 + 0.16 * DustRand(DustHash(h + 1)) : 0.92 + 0.14 * DustRand(DustHash(h + 2)));
   float2 xz = a.xy + float2(cos(angle), sin(angle)) * reach;
   if (any(xz < 0) || any(xz > mapInfo.xy)) return o;
   float ground = DustGround(xz);
@@ -133,6 +136,9 @@ VOut VS(uint id : SV_VertexID) {
   float t = age / life;
   // low and soft: small at first, growing as it spreads; never high (readability: it must not hide units)
   float puffSize = min(0.3 + 0.22 * size, 1.1) * (0.75 + 0.8 * sqrt(t)) * (0.8 + 0.4 * DustRand(DustHash(h + 3)));
+  float needs = 6.2831853 * ring / count * 1.7;
+  float thin = saturate(puffSize / max(needs, 1e-3));
+  puffSize = max(puffSize, needs);
   float lift = min(puffSize * 0.4 + age * (0.12 + 0.04 * size), 1.0);
   float3 centre = float3(xz.x, ground + lift, xz.y);
   // (turned a little each, so the cards do not all show the same face)
@@ -144,7 +150,7 @@ VOut VS(uint id : SV_VertexID) {
   o.centre = centre;
   o.uv = corner;
   // as much of it shows: kicked up over a third of a second, thinning out
-  o.shade.x = dust * 0.55 * smoothstep(0, 0.3, age) * pow(1 - t, 1.5);
+  o.shade.x = dust * 0.55 * lerp(0.45, 1, thin) * smoothstep(0, 0.3, age) * pow(1 - t, 1.5);
   o.shade.y = puffSize * 0.6;
   o.shade.z = DustRand(DustHash(h + 6)) * 17;
   o.shade.w = puffSize;
@@ -246,7 +252,13 @@ bool Blasts::Init() {
   return true;
 }
 
-void Blasts::Add(Vec3 at, float size, double born, bool splash, bool hot, float scorch) {
+bool Blasts::Lit(const Blast& of) const {  // [blastflash]
+  for (auto it = recent_.rbegin(); it != recent_.rend() && it->born > of.born - 1; ++it)
+    if (it->lit && std::fabs(it->born - of.born) <= 0.4 && std::hypot(it->at.x - of.at.x, it->at.z - of.at.z) <= std::max(0.8f, 0.6f * std::max(it->size, of.size))) return true;
+  return false;
+}
+
+void Blasts::Add(Vec3 at, float size, double born, bool splash, bool hot, float scorch, bool lit) {
   // one explosion's scorch and flash (and the decal and splat a death may lay) are one blast: near in place and time
   for (auto it = recent_.rbegin(); it != recent_.rend() && !splash; ++it) {
     Blast& b = *it;
@@ -258,6 +270,7 @@ void Blasts::Add(Vec3 at, float size, double born, bool splash, bool hot, float 
     b.born = std::min(b.born, born);
     b.hot = b.hot || hot;
     b.scorch = std::max(b.scorch, scorch);  // [scars]
+    b.lit = b.lit || lit;
     return;
   }
   Blast b;
@@ -267,6 +280,7 @@ void Blasts::Add(Vec3 at, float size, double born, bool splash, bool hot, float 
   b.splash = splash;
   b.hot = hot;
   b.scorch = scorch;  // [scars]
+  b.lit = lit;
   b.water = groundHeight && groundHeight(at.x, at.z) < waterLevel - 0.05f;
   recent_.push_back(b);
   if (fresh_.size() >= 256) fresh_.erase(fresh_.begin());
@@ -283,7 +297,7 @@ void Blasts::FromFlash(Vec3 at, float glowSize, double born, uint32_t entity) {
   // (the game's death makes its flash 2 to 3 times the unit's radius; a scorch is about the radius across: the same
   // size for both of one death. The smallest flashes - a muzzle's, a spark's - shake nothing.)
   const float size = 0.4f * glowSize;
-  if (size >= 0.3f) Add(at, std::min(size, 60.0f), born, false, true);
+  if (size >= 0.3f) Add(at, std::min(size, 60.0f), born, false, true, 0, true);
 }
 
 bool Blasts::FlashedOn(uint32_t entity, double since) const {

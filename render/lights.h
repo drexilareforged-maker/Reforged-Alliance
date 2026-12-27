@@ -51,6 +51,7 @@ struct MapData;
 struct FlashFrom {
   bool explosion = true;  // an explosion's (Effects::Explosion), not a script's light on a living unit or a prop
   std::string faction;    // whose: "uef", "aeon", "cybran", "seraphim" ("": not known)
+  bool ours = false;      // [blastflash] our own for an impact without one: onFlash is not told
   float dyingWidth = 0;   // a dying unit's: half its model's width (world units, the larger of across and along); 0: none
 };
 
@@ -120,6 +121,11 @@ class Lights {
   // a warp-in's is 35 - three times that lit everything within 105 of a commander, the whole picture lifting into a grey
   // wash for two seconds and falling back). Explosions keep their reach (a nuke lights the land round it).
   float calmFlashReach = 24.0f;
+  // [blastflash] (2026-12-27, TODO 144, a player: "explosions look like puffs of smoke, weak") an explosion's flash hangs this
+  // many of its sizes over the place the script gave, which is the ground's own: a light lying in the ground lights none of
+  // it (its rays run along it), so the flash of a dying unit showed on slopes and hulls alone. 0: as before.
+  // `blastStrength`: what it is of `strength` once it is lifted, for it now reaches all of the ground round it.
+  float blastLift = 0.45f, blastLiftMost = 9.0f, blastStrength = 0.45f;
   float night = 1;            // what flashes are multiplied by this frame (the night's dimming of the game's effects)
   // [shotday] (players: "projectiles glow far too brightly, also by day, while the shot itself is hard to see") how much of
   // the day it is this frame, 0 night to 1 full day; and what is left by full day of a flash that is no explosion's (a
@@ -127,6 +133,9 @@ class Lights {
   float day = 0;
   float calmFlashByDay = 0.3f;
   float ByDay(float share) const { return 1 + (share - 1) * day; }
+  // [blastflash] what is left of an explosion's light by night, where the same light whitens all round it
+  float blastByNight = 0.35f;
+  float BlastByDark() const { return blastByNight + (1 - blastByNight) * day; }
   // [nightlight] (World::steadyLamps) A beam that had a shadow map the frame before keeps it while no other is clearly nearer
   // to what the camera looks at (a quarter nearer), so that two lamps about as near do not take it in turns, the one
   // without its shadow map shadowed by rays or not at all.

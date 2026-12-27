@@ -164,10 +164,11 @@ local function IsNuke(w)
     return w.NukeWeapon == true or (w.NukeInnerRingDamage or 0) > 0 or (w.NukeOuterRingDamage or 0) > 0
 end
 
--- no damage a second: manual fire, kamikaze and defence weapons, nukes, death weapons
+-- no damage a second: manual fire, kamikaze and defence weapons, nukes, death weapons; and ([unitdb] 2026-12-27) an overcharge that fires
+-- by itself: its 15,000 a shot made the commanders' sum 3,100 instead of 100
 local function NoDps(w)
     local category = string.lower(w.WeaponCategory or '')
-    return w.ManualFire == true or category == 'kamikaze' or category == 'defense' or IsNuke(w) or IsDeath(w)
+    return w.ManualFire == true or w.OverChargeWeapon == true or category == 'kamikaze' or category == 'defense' or IsNuke(w) or IsDeath(w)
 end
 
 -- the damage one shot deals in all: its damage and its damage to shields; a beam (lifetime above 0) that many times over,

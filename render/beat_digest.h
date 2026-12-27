@@ -319,7 +319,7 @@ inline void Session(const FinishedT& f, const WantsT& wanted) {
   // screen's, zero in every local game and replay, and the players' programs compare it with each other)
   static_assert(sizeof(FinishedT) == 624, "beat_digest: GameSession::FinishedBeat changed: hash the new field in Session (a field left out is a field not proven), then set its size here");
   static_assert(sizeof(f.copy) == 312, "beat_digest: BeatCopy changed: hash the new field in Session, then set its size here");
-  static_assert(sizeof(f.copy.states[0]) == 232, "beat_digest: BeatCopy::State changed: hash the new field in Session, then set its size here");
+  static_assert(sizeof(f.copy.states[0]) == 240, "beat_digest: BeatCopy::State changed: hash the new field in Session, then set its size here");
   static_assert(sizeof(f.sounds[0]) == 72, "beat_digest: SoundAction changed: hash the new field in Session, then set its size here");
   static_assert(sizeof(f.copy.deposits[0]) == 20, "beat_digest: ResourceDeposit changed: hash the new field in Session, then set its size here");
   static_assert(sizeof(WantsT) == 56, "beat_digest: BeatWants changed: hash the new field in Session, then set its size here");

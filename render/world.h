@@ -634,6 +634,10 @@ class World {
   // The time of day, in hours (0..24; 6 sunrise, 12 noon, 18 sunset): the modern look's light is
   // then the computed sky's (sky.h). Negative: the map's own light, as the original has it.
   float timeOfDay = -1;
+  float blastGlow = 5.0f;  // [blastflash] how bright the glow an explosion lays on the ground is in the modern look (0: none, its light alone)
+  float impactFlash = 1;  // [blastflash] a shell's impact that throws no flash of its own gets one, this many times its harm's reach (0: none)
+  int impactFlashes = 0;  // (how many so far)
+  void ImpactFlashes(const std::vector<Blasts::Blast>& fresh);
   float hitFlashByDay = 0.5f;  // [shotday] what is left by full day of the light a shot's hit throws
   float shotCoreByDay = 3.0f;  // [shotday] how much brighter a shot's own light is drawn by full day (Ribbons::shotCore)
   float cloudCover = 0.3f;  // with a time of day: how much of the sky clouds cover, 0 (none) .. 1 (overcast)

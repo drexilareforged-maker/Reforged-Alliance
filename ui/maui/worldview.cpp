@@ -2220,6 +2220,35 @@ class WorldView : public Control {
       if (!(dist < best) || dist > reach) continue;
       best = dist, bestX = cx, bestZ = cz;
     }
+    // [farsnap] (user_state.h extractorSnap) nothing within the original's reach: the nearest free one farther off. Not
+    // with a build template (its other buildings would jump along).
+    if (best == std::numeric_limits<float>::max() && looks.extractorSnap > 0) {
+      const BuildTemplate* t = ActiveBuildTemplate(L);
+      if (t && !t->buildings.empty()) return false;
+      static constexpr float kFarSnapPixels = 80.0f;  // (at 1080 lines)
+      Rect r;
+      GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
+      const float far = looks.extractorSnap >= 2 ? std::numeric_limits<float>::max()
+                                                 : kFarSnapPixels * std::max(1.0f, (r.y1 - r.y0) / 1080.0f) * w;
+      std::vector<std::array<float, 2>> places;
+      std::vector<std::pair<float, size_t>> order;
+      for (const UserState::DepositCopy& d : user->depositsCopy) {
+        if (d.type != type) continue;
+        const int cx = d.x0 + (d.x1 - d.x0) / 2, cz = d.z0 + (d.z1 - d.z0) / 2;
+        const float dx = static_cast<float>(cellX - cx), dz = static_cast<float>(cellZ - cz);
+        const float dist = std::sqrt(dx * dx + dz * dz);
+        if (dist > far) continue;
+        order.push_back({dist, places.size()});
+        places.push_back({static_cast<float>(cx) + 0.5f, static_cast<float>(cz) + 0.5f});
+      }
+      if (order.empty()) return false;
+      std::vector<char> taken;
+      PlacesBuiltOn(L, places, &taken);
+      for (const auto& [dist, i] : order) {
+        if (taken[i] || !(dist < best)) continue;
+        best = dist, bestX = static_cast<int>(places[i][0]), bestZ = static_cast<int>(places[i][1]);
+      }
+    }
     if (best == std::numeric_limits<float>::max()) return false;
     world[0] = static_cast<float>(bestX) + 0.5f, world[2] = static_cast<float>(bestZ) + 0.5f;
     const auto& ground = user->config().groundHeight;

@@ -372,6 +372,7 @@ struct UnitStateView {
   uint32_t commandCaps = 0, toggleCaps = 0;
   float shieldRatio = 0;          // as the shield's script last set it (0: none or down)
   float fuelRatio = -1;           // -1: the unit uses no fuel
+  float regenRate = 0;            // [regenshown] health a second it heals by itself now: veterancy and auras in it (SetRegenRate)
   int tacticalSiloCount = 0, nukeSiloCount = 0;  // missiles in store
   // missiles asked for and not finished yet (the one being built among them), and the store's room
   // (MaxProjectileStorage; 0 = no such silo)

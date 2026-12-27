@@ -434,6 +434,9 @@ void DeepTracksOn(float2 xz, float2 stepX, float2 stepY, float4 low, float4 high
   // [dents] (the earth torn open, and thrown out)
   float3 churn = snow * float3(0.5, 0.47, 0.45) + mud * 0.7 + sand * 0.82 + grass * float3(0.58, 0.5, 0.4) + dirt * 0.68 + hard;
   albedo *= lerp(1, churn, pit) * lerp(1, churn * 0.35 + 0.65, heap);
+  // ([dentedge] 2026-12-27: where the bowl passes into its lip the height is the ground's own, neither pit nor heap: that line
+  // was left bright, a thin ring of untouched ground round every hole. Told by the steepness there; level ground has none)
+  albedo *= lerp(1, churn * 0.65 + 0.35, saturate(length(gd) * 5) * (1 - max(pit, heap)));
   float3 darkened = albedo;  // [mud ruts] (for MudInRuts)
   // grass worn through to the earth where many have passed
   float worn = smoothstep(1.5, 5.0, raw) * relief * grass;

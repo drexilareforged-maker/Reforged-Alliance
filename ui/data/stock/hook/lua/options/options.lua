@@ -2049,7 +2049,7 @@ do
         end
         table.insert(items, at, {
             title = "Display More Unit Stats", key = 'reforged_more_unit_stats', type = 'toggle', default = 0,
-            tip = "The unit panel also shows the health regeneration beside the health, the shield (now / most, and how fast it recovers) and the build rate.",
+            tip = "The unit panel also shows the shield (now / most, and how fast it recovers) and the build rate.",
             set = function(key, value, startup) end,
             custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
         })
@@ -2650,6 +2650,10 @@ do
             Row("Mass Marker Look", 'reforged_deposit_marks', 1,
                 "The marks on mass and hydrocarbon deposits. Clear: a brighter mark with a dark outline, also from close up while no building stands on the deposit, and drawn over a wreck or a tree lying on it. Original look: as the original game (dim marks that blend into the ground, shown from far up only).",
                 { { text = "Original look", key = 0 }, { text = "Clear", key = 1 } }),
+            -- ([farsnap] 2026-12-27; a wish from the Russian chat, 2026-12-25)
+            Row("Extractor Snap", 'reforged_extractor_snap', 1,
+                "While you place an extractor or a hydrocarbon plant: how far the building jumps to a free deposit. Wide: also from far out, to the nearest free one near the mouse. Whole map: always to the nearest free one. Original: only close to the mouse.",
+                { { text = "Original", key = 0 }, { text = "Wide", key = 1 }, { text = "Whole map", key = 2 } }),
             Row("Planned Building Look", 'reforged_planned_look', 1,
                 "A building you have ordered and that is not begun yet. Clear: its ghost is brighter, its outline shows at any time (also with nothing selected and without Shift), and its symbol shows from far up. Original look: as the original game.",
                 { { text = "Original look", key = 0 }, { text = "Clear", key = 1 } }),
@@ -2674,4 +2678,17 @@ do
         end
     end)
     if not ok then WARN('Target Priority Menu: options: ' .. tostring(why)) end
+end
+
+-- [scalefirst] (2026-12-27; players could not find it, one looked for 15 minutes: TODO 35) The size of the interface is the
+-- first row of the Interface tab. (Last in this file: the rows of everything else are in their places by now.)
+do
+    local ui = options.ui.items
+    for i, row in ui do
+        if row.key == 'reforged_ui_scale' then
+            table.remove(ui, i)
+            table.insert(ui, 1, row)
+            break
+        end
+    end
 end

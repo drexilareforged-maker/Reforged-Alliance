@@ -1646,6 +1646,23 @@ const UnitView* UserUnitView(lua_State* L, uint32_t id) {
   return &it->second->view;
 }
 
+uint32_t ReconBitsOf(lua_State* L, const UserUnit* u);
+void PlacesBuiltOn(lua_State* L, const std::vector<std::array<float, 2>>& places, std::vector<char>* taken) {  // [farsnap]
+  taken->assign(places.size(), 0);
+  UserState* user = UserState::From(L);
+  if (!user->units || places.empty()) return;
+  UnitStore& store = static_cast<UnitStore&>(*user->units);
+  // (by the cell each place lies in: one pass over the units, whatever the number of deposits)
+  std::unordered_map<int64_t, size_t> byCell;
+  auto cell = [](float x, float z) { return (static_cast<int64_t>(std::floor(x)) << 32) ^ static_cast<uint32_t>(static_cast<int>(std::floor(z))); };
+  for (size_t i = 0; i < places.size(); ++i) byCell.emplace(cell(places[i][0], places[i][1]), i);
+  for (const auto& [id, u] : store.units) {
+    if (u->gone || u->view.dead) continue;
+    const auto it = byCell.find(cell(u->view.position[0], u->view.position[2]));
+    if (it == byCell.end() || (*taken)[it->second]) continue;
+    if (InCategory(L, u.get(), "STRUCTURE") && ReconBitsOf(L, u.get()) != 0) (*taken)[it->second] = 1;
+  }
+}
 bool UserUnitScriptBits(lua_State* L, uint32_t id, uint32_t* bits) {
   UserState* user = UserState::From(L);
   if (!user->units) return false;
@@ -3747,6 +3764,7 @@ void PushRollover(lua_State* L, UserUnit* u, bool withFocus) {
   num("nukeSiloMaxStorageCount", s.nukeSiloMaxStorage);
   num("fuelRatio", s.fuelRatio);
   num("shieldRatio", s.shieldRatio);
+  num("regenRate", s.regenRate);  // [regenshown] (ours: the original's table has no such entry)
   num("workProgress", u->view.workProgress);
   lua_pushstring(L, "userUnit");
   PushObject(L, u);

@@ -541,10 +541,47 @@ do
         return alt + ReforgedExtraButtons(selection) + 1 <= numSlots - firstAltSlot + 1
     end
 
+    -- [ocframe] (2026-12-27; a player's wish of 2026-12-22, sheet No. 120: "a green border while auto-overcharge is on") The
+    -- pressed picture alone is hard to tell from the button under the mouse: a green frame lies on it while every selected
+    -- unit that can has it on.
+    local function Frame(button, on)
+        local frame = button.ReforgedFrame
+        if not frame then
+            if not on then return end
+            frame = {}
+            for i = 1, 4 do
+                local line = Bitmap(button)
+                line:SetSolidColor('ff48e868')
+                line:DisableHitTest()
+                line.Depth:Set(function() return button.Depth() + 6 end)
+                frame[i] = line
+            end
+            local function Edge(line, left, top, right, bottom)
+                line.Left:Set(left)
+                line.Top:Set(top)
+                line.Right:Set(right)
+                line.Bottom:Set(bottom)
+            end
+            local l, t = function() return button.Left() + 4 end, function() return button.Top() + 4 end
+            local r, b = function() return button.Right() - 4 end, function() return button.Bottom() - 4 end
+            Edge(frame[1], l, t, r, function() return t() + 2 end)
+            Edge(frame[2], l, function() return b() - 2 end, r, b)
+            Edge(frame[3], l, t, function() return l() + 2 end, b)
+            Edge(frame[4], function() return r() - 2 end, t, r, b)
+            button.ReforgedFrame = frame
+        end
+        for _, line in frame do
+            if on then line:Show() else line:Hide() end
+        end
+        button.ReforgedFrameOn = on   -- (for the tests)
+    end
+
     local function Paint(selection)
         local button = orderCheckboxMap and orderCheckboxMap[Key]
         if button and not IsDestroyed(button) then
-            button:SetCheck(import(AutoOC).StateOf(selection) == 'all')
+            local on = import(AutoOC).StateOf(selection) == 'all'
+            button:SetCheck(on)
+            Frame(button, on)
         end
     end
 

@@ -120,3 +120,16 @@ do
         return NoteGameSpeedChangedBeforeReforged(client, rate)
     end
 end
+
+-- [noprofile] (2026-12-27, ours) A game started from the launcher by a player who never opened the game's own main menu (which asks for a
+-- profile first): Prefs.SetToCurrentProfile does nothing without one, so no option, key or window place chosen in such a game was kept,
+-- ever. A game's start therefore makes one too (campaignprofile.lua: never touches one that exists). The menu goes on asking as before.
+do
+    local StartGameUIBeforeProfile = StartGameUI
+    if StartGameUIBeforeProfile then
+        function StartGameUI()
+            pcall(function() import('/moho64ui/reforged/campaignprofile.lua').Ensure('a game') end)
+            return StartGameUIBeforeProfile()
+        end
+    end
+end

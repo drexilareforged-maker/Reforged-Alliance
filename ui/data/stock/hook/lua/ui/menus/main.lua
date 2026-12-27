@@ -456,6 +456,11 @@ function CreateUI(...)
         local hid, whyNotHid = pcall(SC64HideMenuAtOnce)
         if not hid then WARN("SupCom 64: hiding the main menu for an online start: " .. tostring(whyNotHid)) end
     end
+    -- [keypage] the launcher's Hotkeys page (/moho64ui/reforged/keyfile.lua)
+    if group then
+        local okPage, whyPage = pcall(function() import('/moho64ui/reforged/keyfile.lua').Start() end)
+        if not okPage then WARN("Reforged hotkeys: the launcher's page: " .. tostring(whyPage)) end
+    end
     -- (a notice that comes while the menu is up, as when the graphics device was lost and the background could not
     -- be restored, is shown within two seconds too, with those already there)
     if group then

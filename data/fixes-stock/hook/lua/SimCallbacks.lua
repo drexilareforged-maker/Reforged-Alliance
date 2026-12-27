@@ -40,6 +40,12 @@ end
 --     the map shows where it goes next; the orders are laid anew each time the hunt takes its next prop.
 --   * A box with nothing in it changes nothing: the engineer keeps its orders and its hunt.
 --
+-- [onekind] (2026-12-27; wish from the Russian chat of 2026-12-25: "a held key that takes one kind only, all T1 generators,
+-- rocks only") Alt held as the box begins: RemasterReclaimArea has Only = { x, z }, the ground under the box's first corner.
+-- What stands there says what is hunted: a tree (trees only), a rock (rocks only), a wreck (wrecks only), or a finished or
+-- unfinished building of the player's own (all of his buildings of that type in the box). Never a mobile unit, a
+-- commander, or anything of another player's. Nothing there: a line of text, and no order is touched.
+--
 -- SimCallbacks' callback table is a local of that file; the two names are taken in front of DoCallback, which the
 -- engine looks up in this module for every callback (sim/command_stream.cpp). Every other name goes to FAF's
 -- DoCallback unchanged. Everything here depends only on the simulation's state, so every player's simulation and
@@ -60,7 +66,22 @@ do
         return max * left
     end
     local function Worth(prop)
+        if not IsProp(prop) then return not prop.Dead end   -- [onekind] (a building of the player's own)
         return Remaining(prop, 'MaxMassReclaim') + Remaining(prop, 'MaxEnergyReclaim') > 0
+    end
+
+    -- [onekind] a prop's kind: a wreck; else what it gives more of (a tree energy, a rock mass)
+    local function KindOf(prop)
+        if prop.AssociatedBP or prop.IsWreckage then return 'wrecks' end
+        if (prop.MaxEnergyReclaim or 0) > (prop.MaxMassReclaim or 0) then return 'trees' end
+        return 'rocks'
+    end
+    -- [onekind] whether the area's hunt takes it: any prop, or only what `job.only` says
+    local function Wanted(job, e)
+        local only = job.only
+        if IsProp(e) then return not only or only.kind == KindOf(e) end
+        return only and only.building and IsUnit(e) and not e.Dead and SC64Army(e) == job.army
+            and e:GetBlueprint().BlueprintId == only.building or false
     end
 
     -- (FAF's blueprints loader turns CommandCaps into CommandCapsHash, which FAF's Unit.lua reads, line 382)
@@ -151,7 +172,7 @@ do
                 examined = examined + table.getn(found)
                 local props, worth, inside = 0, 0, 0
                 for _, e in found do
-                    local eid = IsProp(e) and not e:BeenDestroyed() and IdOf(e)
+                    local eid = Wanted(job, e) and not e:BeenDestroyed() and IdOf(e)
                     if eid ~= nil and eid ~= false then props = props + 1 end
                     if eid ~= nil and eid ~= false and not job.skip[eid] and Worth(e) then
                         worth = worth + 1
@@ -373,7 +394,31 @@ do
         job.watched = false
     end
 
-    ---@param data { Corners: number[][], Clear: boolean }
+    -- [onekind] what the hunt is limited to by the thing at (x, z): { kind = 'trees' } or { building = id, name = };
+    -- nil: nothing there. A building of the army's own before a prop, the nearest of each.
+    local function OnlyAt(army, x, z)
+        local r = 0.75
+        local spot = { { x - r, z - r }, { x + r, z - r }, { x + r, z + r }, { x - r, z + r } }
+        local building, buildingD, prop, propD
+        for _, e in GetReclaimablesInRect(x - Farthest, z - Farthest, x + Farthest, z + Farthest) or {} do
+            if not e:BeenDestroyed() and Worth(e) then
+                local ex, _, ez = e:GetPositionXYZ()
+                if Touches(spot, e, ex, ez) then
+                    local d = (ex - x) * (ex - x) + (ez - z) * (ez - z)
+                    if IsProp(e) then
+                        if not propD or d < propD then prop, propD = e, d end
+                    elseif IsUnit(e) and SC64Army(e) == army and EntityCategoryContains(categories.STRUCTURE, e) then
+                        if not buildingD or d < buildingD then building, buildingD = e, d end
+                    end
+                end
+            end
+        end
+        if building then return { building = building:GetBlueprint().BlueprintId, name = 'this building' } end
+        if prop then return { kind = KindOf(prop), name = KindOf(prop) } end
+        return nil
+    end
+
+    ---@param data { Corners: number[][], Clear: boolean, Only: number[] | nil }
     ---@param units Unit[]
     local function ReclaimArea(data, units)
         if type(data) ~= 'table' or type(data.Corners) ~= 'table' then return end
@@ -401,6 +446,14 @@ do
             job.x0, job.z0, job.x1, job.z1, table.getn(units or {}), table.getn(reclaimers), tostring(data.Clear)))
         if not reclaimers[1] then return end
         job.army = SC64Army(reclaimers[1])
+        local at = data.Only
+        if type(at) == 'table' and type(at[1]) == 'number' and type(at[2]) == 'number' and at[1] == at[1] and at[2] == at[2] then  -- [onekind]
+            job.only = OnlyAt(job.army, at[1], at[2])
+            if not job.only then
+                Tell(job.army, "Area reclaim: with Alt, begin the box on a tree, a rock, a wreck or a building of yours")
+                return
+            end
+        end
         do  -- [reclaimline] (nothing there: no order is touched)
             local x, _, z = reclaimers[1]:GetPositionXYZ()
             if not Nearest(job, reclaimers[1], x, z) then
@@ -442,7 +495,8 @@ do
             end
         end
         if given > 0 then
-            Tell(job.army, string.format("Area reclaim: %d engineer%s hunting", given, given == 1 and "" or "s"))
+            Tell(job.army, string.format("Area reclaim: %d engineer%s hunting%s", given, given == 1 and "" or "s",
+                job.only and (", " .. job.only.name .. " only") or ""))
         elseif inLine > 0 then
             Tell(job.army, "Area reclaim: this area is next in line")
         else
@@ -1156,5 +1210,20 @@ do
             return DoCallbackBeforeChecks(name, checkedData, checkedUnits)
         end
         return DoCallbackBeforeChecks(name, data, units)
+    end
+end
+
+-- [coop] (2026-12-27) a mission with partners: the operation's questions to the interface (a film or a camera move is over, the
+-- faction chosen, a marker on the screen) are answered by the player's own computer alone (/moho64ui/reforged/coop_sim.lua)
+do
+    for _, name in {'OnMovieFinished', 'OnCameraFinish', 'FactionSelection', 'MarkerOnScreen'} do
+        local answer = Callbacks[name]
+        if answer then
+            Callbacks[name] = function(data, units)
+                if ScenarioInfo.Options and ScenarioInfo.Options.ReforgedCoop == 'on'
+                    and not import('/moho64ui/reforged/coop_sim.lua').AnswerCounts() then return end
+                return answer(data, units)
+            end
+        end
     end
 end

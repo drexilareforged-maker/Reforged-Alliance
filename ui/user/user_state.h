@@ -994,6 +994,11 @@ struct LookSettings {
   // reads no script value for these two, so FAF's 10 and 1000 in that table stay unused).
   float extractSnapTolerance = 20.0f;
   float extractSnapMinPixels = 20.0f, extractSnapMaxPixels = 90.0f;
+  // [farsnap] OURS (2026-12-27; a wish from the Russian chat of 2026-12-25: "extractor orders that snap to the nearest mass
+  // point from any zoom"): the Options' Extractor Snap (console remaster_extractor_snap; 0 as the original, which a Vanilla
+  // game keeps). Where the original's reach finds no deposit: 1 the nearest one within kFarSnapPixels of the mouse, 2 the
+  // nearest one of the map; in both only a deposit nobody is known to have built on. worldview.cpp SnapToDeposit.
+  int extractorSnap = 0;
   // [gpuamd] Safe Graphics (PR-50: a graphics driver that timed out as a game's first frames were drawn): the heavy
   // optional looks held off (SafeGraphicsLooks), whatever the options send, while it is on. On by the start switch
   // --safe-graphics, by the setting file beside the preferences (SafeGraphicsFile, which the launcher reads and
@@ -1463,6 +1468,9 @@ bool UserUnitScriptBits(lua_State* L, uint32_t id, uint32_t* bits);
 // [b5blip] (engine batch 5, PR-05) what the focus army knows of that unit as of the last sync: ReconBitsOf's
 // (sim_view.h ReconBits; its own and its allies' units, and an observer's, everything); 0 when none.
 uint32_t UserUnitRecon(lua_State* L, uint32_t id);
+// [farsnap] which of these places (x, z of deposits' middles) have a building on them that the player knows of (one
+// unseen is not told by leaving its deposit out): taken[i] for places[i].
+void PlacesBuiltOn(lua_State* L, const std::vector<std::array<float, 2>>& places, std::vector<char>* taken);
 // Range rings (range_rings.cpp): SetOverlayFilter / SetOverlayFilters; the console variables
 // range_RenderSelected / range_RenderHighlighted / range_RenderBuild / range_Fill /
 // range_InnerThicknessCoeff / range_OuterThicknessCoeff / ren_Ranges (the name in upper case; false: not one

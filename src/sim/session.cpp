@@ -234,6 +234,13 @@ bool SessionFromGameConfig(lua_State* L, int config, const LaunchParams& params,
   }
   lua_pop(L, 1);
 
+  // [coop] (ours, 2026-12-27) a campaign mission with partners: its scenario names one army for a player and the mission's own;
+  // each partner's army is one more, after them, called Coop1, Coop2, ... (ui/data/reforged/coop_sim.lua sets it up).
+  Field(L, options, "ReforgedCoop");
+  if (IsString(L, -1) && std::strcmp(lua_tostring(L, -1), "on") == 0)
+    for (int i = 1; i <= 7; ++i) armyNames.push_back("Coop" + std::to_string(i));
+  lua_pop(L, 1);
+
   // the players: PlayerOptions[slot] is army `slot` of that list; in slot order
   struct Entry {
     int slot;

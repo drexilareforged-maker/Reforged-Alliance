@@ -68,7 +68,7 @@ DIGEST_SIZE(moho::ShakeEvent, 36);
 DIGEST_SIZE(moho::ArmyView, 160);
 DIGEST_SIZE(moho::EconomyTotals, 48);
 DIGEST_SIZE(moho::CommandView, 64);
-DIGEST_SIZE(moho::UnitStateView, 200);
+DIGEST_SIZE(moho::UnitStateView, 208);
 
 const char* const kPictureNames[kPictureLists] = {
     "units", "urecon", "bones", "shells", "beams", "entities", "props", "propx", "effects", "ground", "names",
@@ -871,6 +871,7 @@ void HashUnitState(Hasher* h, const moho::UnitStateView& s) {
   h->U(s.toggleCaps);
   h->F(s.shieldRatio);
   h->F(s.fuelRatio);
+  h->F(s.regenRate);  // [regenshown]
   h->I(s.tacticalSiloCount);
   h->I(s.nukeSiloCount);
   h->I(s.tacticalSiloBuildCount);

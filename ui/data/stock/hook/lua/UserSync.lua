@@ -240,3 +240,14 @@ do
         end
     end
 end
+
+-- [coop] (ours, 2026-12-27) A campaign mission with partners: first on this beat's Sync, a partner is not asked for the
+-- faction, they are told who is choosing (/moho64ui/reforged/coop_ui.lua). Nothing without the option.
+do
+    local OnSyncBeforeCoop = OnSync
+    function OnSync()
+        local ok, why = pcall(function() import('/moho64ui/reforged/coop_ui.lua').OnSync() end)
+        if not ok then WARN("Reforged co-op: " .. tostring(why)) end
+        OnSyncBeforeCoop()
+    end
+end

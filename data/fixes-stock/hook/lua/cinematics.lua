@@ -1,4 +1,5 @@
--- [focusarmy] (fix-online2, 2026-12-22, TODO 28, Reforged games only) This script of the game asks GetFocusArmy for an
+-- [focusarmy] (fix-online2, 2026-12-22, TODO 28; since 2026-12-26 in Vanilla games too: their replays of scripted maps
+-- went another way than the game) This script of the game asks GetFocusArmy for an
 -- army to act for. GetFocusArmy is the army THIS PC's screen looks through: -1 for a watcher and in a replay, another
 -- army on every PC of a game with several players. What it asks for here changes the simulation (a vision marker, an
 -- intel trigger, a blip, a list of an army's units), so two PCs of one game, or a game and its replay, would do

@@ -55,6 +55,7 @@ class Blasts {
     // lays for a shot's impact by its weapon's damage radius (FromImpact); 0 when only a flash told of it. What burns
     // round it is sized by this (plants.h), not by the flash, whose glow is the same for every missile of a kind.
     float scorch = 0;
+    bool lit = false;  // [blastflash] a script's flash told of it (else it threw no light)
   };
   // What the game made (Effects): a flash of light of that glow size (CreateLightParticle's), a scorch or a crater of
   // that size across (a scar decal's: Decals::IsScar), at a place and a moment. Both of one explosion make one blast.
@@ -73,7 +74,7 @@ class Blasts {
   // only: this hears of every one. (The several hits of one area's damage, one a target, make one blast here.)
   void FromImpact(Vec3 at, float damageRadius, float damage, double born);
   // A blast of a size (world units) itself: the effects stand's --fx-blast; and a piece of debris falling into water.
-  void Add(Vec3 at, float size, double born, bool splash = false, bool hot = false, float scorch = 0);
+  void Add(Vec3 at, float size, double born, bool splash = false, bool hot = false, float scorch = 0, bool lit = false);
   // The blasts of the last half minute (at most kKept), the oldest first.
   static constexpr size_t kKept = 512;
   const std::deque<Blast>& Recent() const { return recent_; }
@@ -88,6 +89,8 @@ class Blasts {
     out->swap(fresh_);
     fresh_.clear();
   }
+  // [blastflash] Whether a script threw a flash of light for that blast (as it stands now, what merged into it counted).
+  bool Lit(const Blast& of) const;
   int told = 0;  // blasts listed since the map was opened (merged ones once)
   // The map under them (World::Open): the ground's height (not the water's) and the water's level (none: very low).
   std::function<float(float, float)> groundHeight;

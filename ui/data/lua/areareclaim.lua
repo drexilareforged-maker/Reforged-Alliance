@@ -12,6 +12,9 @@
 --   reclaim drag, the mouse goes back to selecting). A click keeps the game's rule: the mode ends, unless
 --   Shift is held for more clicks.
 --
+--   [onekind] (2026-12-27) Alt held as the box begins: only the kind of thing it begins on is taken, trees, rocks, wrecks, or
+--   the player's own buildings of that type; the simulation finds out which (SimCallbacks.lua). The box is blue then.
+--
 --   The press that begins the box is this file's alone: the engine gives no order for it. Before (ui-3), the engine
 --   gave its one reclaim at the press, before anyone knew a box would follow: on a unit under the cursor too (an
 --   ally's commander, the player's own extractor), and with Shift that order stayed queued before the hunt. On bare
@@ -42,6 +45,7 @@ ScreenDivisor = 60
 OnUnitFactor = 3
 EdgeColor = 'ff9cf06a'
 FillColor = '229cf06a'
+OneKindEdge, OneKindFill = 'ff6ac8f0', '226ac8f0'
 
 -- For the tests: the drag's state, the last area sent, and whether the box is on the screen.
 State = { dragging = false, sent = nil, shown = false, minimum = MinimumPixels }
@@ -59,7 +63,7 @@ end
 local function Pixels(v) return math.floor(v + 0.5) end
 
 AreaReclaimDragger = Class(Dragger) {
-    __init = function(self, view, x, y, shift, ctrl, onUnit)
+    __init = function(self, view, x, y, shift, ctrl, onUnit, only)
         Dragger.__init(self)
         self.View = view
         self.Min = Minimum(view, onUnit)
@@ -68,6 +72,7 @@ AreaReclaimDragger = Class(Dragger) {
         self.X1, self.Y1 = x, y
         self.Shift = shift
         self.Ctrl = ctrl
+        self.Only = only   -- [onekind] the ground under the press ({ x, z }), with Alt held
         self.Parts = false
         State.dragging = true
         PostDragger(view:GetRootFrame(), 'LBUTTON', self)
@@ -90,8 +95,8 @@ AreaReclaimDragger = Class(Dragger) {
                 b:DisableHitTest()
                 return b
             end
-            self.Parts = { fill = part(FillColor), top = part(EdgeColor), bottom = part(EdgeColor),
-                left = part(EdgeColor), right = part(EdgeColor) }
+            local fill, edge = self.Only and OneKindFill or FillColor, self.Only and OneKindEdge or EdgeColor
+            self.Parts = { fill = part(fill), top = part(edge), bottom = part(edge), left = part(edge), right = part(edge) }
         end
         local l, r = math.min(self.X0, self.X1), math.max(self.X0, self.X1)
         local t, b = math.min(self.Y0, self.Y1), math.max(self.Y0, self.Y1)
@@ -138,13 +143,13 @@ AreaReclaimDragger = Class(Dragger) {
         self.X1, self.Y1 = x, y
         local big = self:Big()
         local view, shift, ctrl = self.View, self.Shift, self.Ctrl
-        local x0, y0 = self.X0, self.Y0
+        local x0, y0, only = self.X0, self.Y0, self.Only
         local l, r = math.min(self.X0, self.X1), math.max(self.X0, self.X1)
         local t, b = math.min(self.Y0, self.Y1), math.max(self.Y0, self.Y1)
         self:Cleanup()
         self:Destroy()
         if big then
-            Send(view, { { l, t }, { r, t }, { r, b }, { l, b } }, shift)
+            Send(view, { { l, t }, { r, t }, { r, b }, { l, b } }, shift, only)
             -- back to selecting, Shift or not (the mode may have ended already: no harm)
             import("/lua/ui/game/commandmode.lua").EndCommandMode(true)
         elseif not IsDestroyed(view) then
@@ -167,7 +172,7 @@ AreaReclaimDragger = Class(Dragger) {
 }
 
 --- The box's corners on the ground, then the hunt for the selected units (the simulation's).
-function Send(view, corners, shift)
+function Send(view, corners, shift, only)
     local quad = {}
     for _, c in corners do
         local at = UnProject(view, { c[1], c[2] })
@@ -177,7 +182,7 @@ function Send(view, corners, shift)
         end
         table.insert(quad, { at[1], at[3] })
     end
-    local args = { Corners = quad, Clear = not shift }
+    local args = { Corners = quad, Clear = not shift, Only = only }
     State.sent = args
     SimCallback({ Func = 'RemasterReclaimArea', Args = args }, true)
 end
@@ -199,6 +204,11 @@ function OnPress(view, event)
     end
     local onUnit = false
     pcall(function() onUnit = GetRolloverInfo() and true or false end)  -- (a unit under the cursor, or its blip)
-    AreaReclaimDragger(view, x, y, event.Modifiers.Shift and true or false, event.Modifiers.Ctrl and true or false, onUnit)
+    local only = nil
+    if event.Modifiers.Alt then  -- [onekind] (taken now: the camera may move while the box is drawn)
+        local at = UnProject(view, { x, y })
+        if at and at[1] and at[3] then only = { at[1], at[3] } end
+    end
+    AreaReclaimDragger(view, x, y, event.Modifiers.Shift and true or false, event.Modifiers.Ctrl and true or false, onUnit, only)
     return true
 end

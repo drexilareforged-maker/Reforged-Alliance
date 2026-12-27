@@ -214,7 +214,8 @@ bool Lights::HasRamp(const std::string& ramp) const { return vfs_->Exists(ramp);
 void Lights::Flash(const std::string& ramp, Vec3 position, float size, double born, float seconds, const FlashFrom& from) {
   // (the same test as Add's: a place or size that is not a number reaches the grid's bounds and the lights' buffer)
   if (!(size > 0) || !(seconds > 0) || !std::isfinite(size) || !std::isfinite(seconds) || !Finite(position)) return;
-  if (onFlash && from.explosion) onFlash(ramp, position, size, born, seconds, from);  // (volume explosions)
+  if (from.ours) {
+  } else if (onFlash && from.explosion) onFlash(ramp, position, size, born, seconds, from);  // (volume explosions)
   else if (VolfxLog* log = VolfxLog::Get(); log && onFlash) log->Declined(true, size, "no explosion");  // (MOHO64_DEBUG_VOLFX)
   flashes_.push_back({Ramp(ramp), position, size, born, seconds, from.explosion});
 }
@@ -314,9 +315,11 @@ void Lights::Build(View* view) {
     const std::vector<Vec3>& ramp = *f.ramp;
     const float t = static_cast<float>((now_ - f.born) / static_cast<double>(f.seconds)) * static_cast<float>(ramp.size() - 1);
     const size_t i = std::min(static_cast<size_t>(t), ramp.size() - 1), j = std::min(i + 1, ramp.size() - 1);
-    const Vec3 color = Lerp(ramp[i], ramp[j], t - static_cast<float>(i)) * (strength * night * (f.explosion ? 1.0f : ByDay(calmFlashByDay)));  // [shotday]
+    const Vec3 color = Lerp(ramp[i], ramp[j], t - static_cast<float>(i)) * (strength * night * (f.explosion ? (blastLift > 0 ? blastStrength * BlastByDark() : 1.0f) : ByDay(calmFlashByDay)));  // [shotday]
     const float radius = f.explosion ? f.size * reach : std::min(f.size * reach, calmFlashReach);  // [calmflash]
-    if (color.x + color.y + color.z > 0.003f) lights_.push_back(Light{f.position, radius, color, 1, {}, -2, {}});
+    Vec3 at = f.position;
+    if (f.explosion && blastLift > 0) at.y += std::clamp(f.size * blastLift, 0.6f, blastLiftMost);  // [blastflash]
+    if (color.x + color.y + color.z > 0.003f) lights_.push_back(Light{at, radius, color, 1, {}, -2, {}});
   }
   count = static_cast<int>(lights_.size());
   shaded = shadeMade = shadeLeftOut = 0;  // [lightshade]

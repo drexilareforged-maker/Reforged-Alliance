@@ -351,6 +351,9 @@ end
 local RemasterGameOnFirstUpdate = OnFirstUpdate
 function OnFirstUpdate()
     RemasterGameOnFirstUpdate()
+    -- [keypage] the launcher's Hotkeys page: its changes taken over, the list of the keys left for it
+    local okPage, whyPage = pcall(function() import('/moho64ui/reforged/keyfile.lua').Start() end)
+    if not okPage then WARN("Reforged hotkeys: the launcher's page: " .. tostring(whyPage)) end
     -- [cheats] the debug keys with cheats on (/moho64ui/reforged/hotkeys.lua GameStart; a Vanilla game's keys too)
     local okKeys, whyKeys = pcall(function() import('/moho64ui/reforged/hotkeys.lua').GameStart() end)
     if not okKeys then WARN("Reforged hotkeys: the game's start: " .. tostring(whyKeys)) end

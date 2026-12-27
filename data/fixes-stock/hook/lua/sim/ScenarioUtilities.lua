@@ -53,3 +53,17 @@ if rawget(getfenv(1), 'CreateWreckage') == nil then
         if not keepUnit then unit:Destroy() end
     end
 end
+
+-- [coop] (2026-12-27) a campaign mission with partners (/moho64ui/reforged/coop_sim.lua): their armies are set up with the
+-- operation's own. Without the game option ReforgedCoop nothing changes.
+do
+    local InitializeScenarioArmiesBeforeCoop = InitializeScenarioArmies
+    function InitializeScenarioArmies()
+        if not (ScenarioInfo.Options and ScenarioInfo.Options.ReforgedCoop == 'on') then return InitializeScenarioArmiesBeforeCoop() end
+        local Coop = import('/moho64ui/reforged/coop_sim.lua')
+        Coop.BeforeArmies(Scenario)
+        local result = InitializeScenarioArmiesBeforeCoop()
+        Coop.AfterArmies()
+        return result
+    end
+end

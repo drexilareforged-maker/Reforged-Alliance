@@ -24,7 +24,7 @@ function HasCurrentProfile()
     return ok and type(profile) == 'table'
 end
 
-function Ensure()
+function Ensure(what)
     local answer = false
     local ok, why = pcall(function()
         if HasCurrentProfile() then
@@ -43,10 +43,10 @@ function Ensure()
     if not ok then WARN("Reforged: a profile for the campaign: " .. tostring(why)) end
     Last = answer
     if answer == 'created' or answer == 'chose' then
-        LOG("Reforged: the campaign needs a profile and there was none to use: " .. answer ..
+        LOG("Reforged: " .. (what or 'the campaign') .. " needs a profile and there was none to use: " .. answer ..
             (answer == 'created' and (" \"" .. DefaultName .. "\"") or " (the first)"))
     elseif not answer then
-        WARN("Reforged: no profile for the campaign could be made: the progress cannot be kept")
+        WARN("Reforged: no profile could be made: what this start changes cannot be kept")
     end
     return answer
 end

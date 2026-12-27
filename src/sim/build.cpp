@@ -2813,13 +2813,30 @@ const BlueprintInfo* GuardBuildBp(Sim& sim, Unit* U, GuardData& g, Vec3* site) {
   return bp;
 }
 
+// [reforged] [movrepair] (2026-12-27, a wish from the Russian chat of 2026-12-25: "engineers that repair units on the
+// move") The original ends a repair in the beat its target takes a step (TickRepair, "the target moved this tick"): an
+// order is lost, a guard's repair starts anew each time the guarded unit stands. In a Reforged game a mobile unit that
+// moves by itself on land or water is repaired on while it is in reach (TickRepair), and a guard also begins on the
+// unit it guards while that one drives, once in build range (AssistCandidate). Not a unit under construction, carried
+// or flying.
+float RepairGap(const Unit* B, const Unit* R);
+static bool RepairsWhileMoving(Sim& sim, const Unit* u, const Unit* tg) {
+  return sim.ReforgedRules() && tg && tg->bpData && !tg->beingBuilt && MobileByBp(tg) && MobileByBp(u) &&
+         !(tg->motion.air && tg->motion.air->bp && tg->motion.air->bp->canFly) && !tg->unitStates.Has(US("Attached"));
+}
+
 // SelectAssistOrCaptureCandidateUnit 0x613110
 Unit* AssistCandidate(Sim& sim, Unit* U, GuardData& g) {
   bool rebuilder = Cat(sim, U, "REBUILDER");
   if (!rebuilder && !Cat(sim, U, "REPAIR")) return nullptr;
   Unit* G = g.hasUnit ? FindUnit(sim, g.G) : nullptr;
   if (g.hasUnit && G) {
-    if (Moved(G)) return nullptr;
+    if (Moved(G))  // ([movrepair] in a Reforged game a damaged one in build range is begun on while it drives)
+      return RepairsWhileMoving(sim, U, G) && G->maxHealth > G->health && U->bpData &&
+                     (G->army == U->army || combat::IsAlly(G->army, U->army)) &&
+                     RepairGap(U, G) <= U->bpData->maxBuildDistance
+                 ? G
+                 : nullptr;
     bool shieldOn = ScriptBool(sim, G, "ShieldIsOn");
     if (G->maxHealth > G->health) return G;
     if (G->motion.fuelUseTime > 1.0f && 1.0f > G->fuelRatio) return G;
@@ -2973,6 +2990,27 @@ static bool ReforgedRepairInReach(Sim& sim, Unit* u, const BuildTask& t) {
          RepairGap(u, R) <= u->bpData->maxBuildDistance && UnitFitsAt(sim, u, u->position.x, u->position.z);
 }
 
+// [movrepair] an ordered repair whose unit drove out of reach goes back to its walk (state 0): what the repair task's dtor
+// does (EndBuildTask), without the end.
+static int WalkAfterRepaired(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
+  if (t.moving) {
+    t.moving = false;
+    EndWalk(u);
+  }
+  if (t.state == 1) GroundFreeRect(sim, u);
+  if (t.started) {
+    if (Alive(u) && u->HasLuaObject()) sim.CallMethod(L, u, "ClearWork", 0);
+    u->unitStates.Erase(US("Repairing"));
+    u->workProgress = 0;
+    SetArmAimTarget(sim, u, Vec3{});
+    if (Unit* w = FindUnitAny(sim, t.workId)) w->unitStates.Erase(US("NoReclaim"));
+    if (!u->dead) StopBuild(sim, L, u, t, true);
+  }
+  t.state = 0;
+  t.waitUntil = sim.tick() + 1;
+  return kTaskRunning;
+}
+
 // TaskTick 0x5f9370. "return 0" (go on in the same dispatch) is the loop; return 1 / 10 wait.
 int TickRepair(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
   // a walk under way when the command's event set state 0 (GuardRepairChildrenCommandEvent): the woken move task ends
@@ -2982,7 +3020,14 @@ int TickRepair(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
     if (u->walkPrepared) GroundFreeRect(sim, u);  // (the dtor's +0x92 free, 0x618891)
   }
   if (t.moving) {  // the move child: the task runs again when it ends
-    if (u->motion.hasGoal && !ReforgedRepairInReach(sim, u, t)) return kTaskRunning;  // [reforged] (PR-27) or in range
+    if (u->motion.hasGoal && !ReforgedRepairInReach(sim, u, t)) {  // [reforged] (PR-27) or in range
+      // [movrepair] the unit went on since the walk began (t.site: where it was then): the walk is aimed anew
+      if (const Unit* tg = t.assist || t.noMove ? nullptr : FindUnitAny(sim, t.goalId); RepairsWhileMoving(sim, u, tg)) {
+        const float dx = tg->position.x - t.site.x, dz = tg->position.z - t.site.z;
+        if (dx * dx + dz * dz > 64.0f) return WalkAfterRepaired(sim, L, u, t);
+      }
+      return kTaskRunning;
+    }
     t.moving = false;
     EndWalk(u);
   } else if (sim.tick() < t.waitUntil) {
@@ -3005,7 +3050,7 @@ int TickRepair(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
     }
     const bool flies = tg->motion.air && tg->motion.air->bp && tg->motion.air->bp->canFly;
     if (!flies || tg->beingBuilt) {
-      if (Moved(tg)) return kTaskFailed;  // the target moved this tick
+      if (Moved(tg) && !RepairsWhileMoving(sim, u, tg)) return kTaskFailed;  // the target moved this tick
     } else if (tg->layer == "Air") {
       return kTaskFailed;
     }
@@ -3035,6 +3080,7 @@ int TickRepair(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
           excl[2] += 1.0f;
           excl[3] += 1.0f;
           Vec3 a = R->position;
+          if (RepairsWhileMoving(sim, u, R)) t.site = a;  // [movrepair] (where the walk was aimed)
           PrepareMoveFor(sim, u, &a, excl, 1);  // spacing 1 (air_nav.md 7.1)
           const NamedFootprint& fp = Fp(u);
           int x0 = static_cast<int>(std::nearbyint(a.x - fp.sizeX * 0.5f));
@@ -3053,7 +3099,15 @@ int TickRepair(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
         if (!t.noMove) {
           GroundFreeRect(sim, u);
           if (Unit* f = FactoryOf(sim, tg)) R = f;
-          if (RepairGap(u, R) > mbd) return kTaskFailed;  // could not get in range
+          if (RepairGap(u, R) > mbd) {  // could not get in range
+            // [movrepair] ... of where the unit was: after it, if it went on meanwhile (one that stands out of reach
+            // ends the order, as ever)
+            if (!t.assist && RepairsWhileMoving(sim, u, R) && (Moved(R) || !vm::SameBits(R->position, t.site))) {
+              t.state = 1;
+              return WalkAfterRepaired(sim, L, u, t);
+            }
+            return kTaskFailed;
+          }
         }
         // 0x5f99ab: navigator.AbortMove() whenever there is a navigator (no goal test: an aircraft re-targets a
         // point 1 s ahead)
@@ -3115,7 +3169,14 @@ int TickRepair(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
         continue;
       }
       case 4: {
-        if (!tg->unitStates.Has(US("Attached")) && RepairGap(u, tg) > 2.0f * mbd) return kTaskFailed;
+        if (!tg->unitStates.Has(US("Attached")) && RepairGap(u, tg) > 2.0f * mbd) {
+          if (!t.assist && !t.noMove && RepairsWhileMoving(sim, u, tg)) return WalkAfterRepaired(sim, L, u, t);  // [movrepair]
+          return kTaskFailed;
+        }
+        if (RepairsWhileMoving(sim, u, tg) && Moved(tg)) {  // [movrepair] the build arm follows
+          const float hy = tg->bpData->sizeY * 0.5f;
+          SetArmAimTarget(sim, u, Vec3{tg->position.x, tg->position.y + hy, tg->position.z});
+        }
         if (!UpdateWorkProgress(sim, L, u, t)) {
           Unit* w = FindUnitAny(sim, t.workId);
           if (!t.inheritWork || !w || w->unitStates.Has(US("Enhancing"))) return kTaskRunning;

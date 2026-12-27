@@ -882,6 +882,41 @@ do
         OnSelectionBeforeChain(wideCategories or buildableCategories, selection, isOldSelection)
     end
 
+    -- [chainorder] (ours, 2026-12-27; a player's wish of 2026-12-22, sheet No. 121: "arrows for the order of the Cybran shield
+    -- upgrades") The five Cybran shields are all tech 2 with one sort number, so their stages stood side by side in no order a
+    -- player could read. Two or more later stages on one tab now stand in the order they are built, the game's own arrow (of
+    -- the commander's upgrades) between them. What is not a stage of the first selected structure follows after them.
+    local FormatDataBeforeChainOrder = FormatData
+    function FormatData(unitData, type)
+        local items = FormatDataBeforeChainOrder(unitData, type)
+        if type ~= 'construction' or wideCategories == nil or not Reforged() then return items end
+        local ok, ordered = pcall(function()
+            local first = sortedOptions and sortedOptions.selection and sortedOptions.selection[1]
+            local place = {}
+            for i, id in ReforgedUpgradeStages(first) do place[id] = i end
+            local stages, others = {}, {}
+            for _, item in items do
+                if item.type == 'item' and item.id and place[string.lower(item.id)] then
+                    table.insert(stages, item)
+                else
+                    table.insert(others, item)
+                end
+            end
+            if table.getn(stages) < 2 then return items end
+            table.sort(stages, function(a, b) return place[string.lower(a.id)] < place[string.lower(b.id)] end)
+            local out = {}
+            for i, item in stages do
+                if i > 1 then table.insert(out, { type = 'arrow' }) end
+                table.insert(out, item)
+            end
+            for _, item in others do table.insert(out, item) end
+            return out
+        end)
+        if ok then return ordered end
+        WARN("Reforged build menu: the order of the upgrades: " .. tostring(ordered))
+        return items
+    end
+
     -- the steps a click on `id` takes from the structure `u`: nil when it is not a later stage of u's own chain
     function ReforgedUpgradeSteps(u, id)
         if not Eligible(u) then return nil end

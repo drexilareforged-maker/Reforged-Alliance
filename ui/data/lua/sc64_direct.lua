@@ -462,6 +462,12 @@ function SetSetup(text)
     end
     S.config = env.GameConfig
     S.config.Observers = S.config.Observers or {}
+    -- [coop] (2026-12-27) a campaign mission with partners: its own armies beside the players'
+    if S.config.GameOptions.ReforgedCoop == 'on' then
+        local ok2, made, reason = pcall(function() return import('/moho64ui/reforged/coop_setup.lua').MissionSetup(S.config) end)
+        if not ok2 or not made then return Problem("The mission's setup couldn't be made: " .. tostring(ok2 and reason or made)) end
+        S.config = made
+    end
     LOG("SupCom 64 online: the setup: " .. tostring(S.config.GameOptions.ScenarioFile))
 end
 

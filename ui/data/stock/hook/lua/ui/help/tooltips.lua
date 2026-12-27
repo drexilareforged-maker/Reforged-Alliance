@@ -133,3 +133,7 @@ do
     Tooltips['Lobby_Loud_Mult'] = { title = ru and 'Сила ИИ LOUD' or 'LOUD AI Strength', description = ru and 'Во сколько раз ИИ LOUD быстрее строит и добывает. Выше 1 — это уже читерство ИИ. LOUD AI by Sprouto and the LOUD team.' or 'How much faster the LOUD AI builds and gathers. Above 1 the AI cheats. LOUD AI by Sprouto and the LOUD team.' }
     Tooltips['Lobby_Loud_Adaptive'] = { title = ru and 'Подстройка ИИ LOUD' or 'LOUD AI Adaptive', description = ru and 'Как ИИ LOUD меняет свои бонусы по ходу игры: по соотношению сил, по времени или и так и так.' or 'How the LOUD AI changes its bonus as the game goes on: by how the armies compare, by time, or both.' }
 end
+-- [onekind] (2026-12-27) the reclaim button says that a box can be dragged, and what Alt does in it (/moho64ui/lua/areareclaim.lua)
+if Tooltips['reclaim'] then
+    Tooltips['reclaim'].description = 'Takes the mass and energy of a wreck, a tree or a rock. Drag a box to take everything in it. Hold Alt and begin the box on a wreck, a tree, a rock or one of your own buildings to take only that kind.'
+end

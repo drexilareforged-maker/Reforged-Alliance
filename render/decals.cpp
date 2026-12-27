@@ -377,8 +377,24 @@ float4 PS(VOut i) : SV_Target {
 #endif
   }
   if (i.options.z > 0.5) {  // a light: its glow times its ramp along its time, added
-    if (look > 0.5) discard;  // the modern look has real lights for this (lights.h)
+    // [blastflash] (the modern look's is several times as bright: the glow pictures' coarse steps of green and yellow at their
+    // rim would show as jagged rings. A grey one, faded in from nothing at the rim)
+    [branch] if (look > 0.5) {
+      const float grey = dot(c.rgb, float3(0.3333, 0.3333, 0.3333));
+      const float colour = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+      const float rim = smoothstep(0.02, 0.22, grey);
+      c.rgb = lerp(grey.xxx, c.rgb, smoothstep(0.12, 0.3, colour)) * rim;
+    }
     c *= rampTexture.Sample(samplerLinearClamp, float2(i.options.y, 0.5));
+    // the modern look has real lights for this (lights.h); and [blastflash] an explosion's glow besides, as light of its own
+    // (a white or grey ramp's is a fire's: white in the middle, through yellow to orange at its edge and as it dies; a coloured
+    // ramp, as the Seraphim's blue, keeps its hue)
+    [branch] if (look > 0.5) {
+      float3 fire = saturate(c.rgb);
+      float most = max(fire.r, max(fire.g, fire.b)), least = min(fire.r, min(fire.g, fire.b));
+      float plain = 1 - saturate((most - least) / max(most, 1e-3) * 2);
+      return float4(ToLinear(pow(max(fire, 1e-4), lerp(float3(1, 1, 1), float3(0.8, 1.25, 1.9), plain))) * i.options.w, c.a);
+    }
     return c;
   }
   c.a *= i.options.x;
@@ -610,6 +626,11 @@ bool Decals::Init(std::string* error) {
   pd.alphaWrite = true;
   lights_ = device_->CreatePipeline(pd, error);
   if (!lights_) return false;
+  pd.name = "explosions' glow on the ground";  // [blastflash] (the modern look's: its bloom reads the colour)
+  pd.blend = gfx::Blend::Additive;
+  pd.alphaWrite = false;
+  blastLights_ = device_->CreatePipeline(pd, error);
+  if (!blastLights_) return false;
   pd.name = "normal decals";
   pd.blend = gfx::Blend::Multiply;
   pd.alphaWrite = false;
@@ -860,12 +881,14 @@ void Decals::AddMark(gfx::Texture texture, Vec3 centre, float sizeX, float sizeZ
   marks_.push_back(d);
 }
 
-bool Decals::AddLight(const std::string& texture, const std::string& ramp, Vec3 centre, float size, double born, float seconds) {
+bool Decals::AddLight(const std::string& texture, const std::string& ramp, Vec3 centre, float size, double born, float seconds, bool explosion, float strength) {
   if (size <= 0 || seconds <= 0 || !vfs_->Exists(texture)) return false;
   const gfx::Texture t = textures_->Get(texture);
   const gfx::Texture r = vfs_->Exists(ramp) ? textures_->Get(ramp, textures_->White()) : textures_->White();
   if (!t) return false;
   decals_.push_back({t, r, centre, size, size, 0, 0, born, seconds});
+  decals_.back().blast = explosion;  // [blastflash]
+  decals_.back().strength = strength;
   return true;
 }
 
@@ -944,6 +967,7 @@ bool Decals::Show(const Decal& d, const View& view, double now, bool overWater, 
   if (lodAlpha < 0) return false;
   if (!view.BoxVisible(d.centre - r, d.centre + r)) return false;
   if (now < d.born) return false;  // (a light whose beat the picture has not reached)
+  if (d.ramp && view.constants.look > 0.5f && !(d.blast && blastGlow > 0)) return false;  // [blastflash] (lights.h's alone)
   float alpha = 1;
   // (it fades out over its last five seconds, a short-lived one over the second half of its time: a
   // tank's tread marks last a second, a walker's footprints four; how the original fades them is a GUESS)
@@ -972,7 +996,7 @@ bool Decals::Show(const Decal& d, const View& view, double now, bool overWater, 
   // (a plain mark has no use for the age: there it says how much of the lying snow covers it)
   if (!d.mark && !d.ramp && !d.normal) n.age = snowLying > 0 ? Clamp(snowFallen_ - d.snowAtBirth, 0, 1) : 1;
   // (a light's brightness; a picture's 1 with its own relief; a normal decal's 1 when it is the visuals track's)
-  n.glow = d.ramp ? glow : d.normal ? (d.ours ? 1.0f : 0.0f) : d.relief && !d.mark && !d.water ? 1.0f : 0.0f;
+  n.glow = d.ramp ? blastGlow * d.strength : d.normal ? (d.ours ? 1.0f : 0.0f) : d.relief && !d.mark && !d.water ? 1.0f : 0.0f;
   // [scars] (modernRelief: a normal decal's age says how much of the lying snow covers it, as a picture's, from -1 down;
   // a plain normal map's glow 2)
   // ([snowfix] every normal decal's: the plain ones' relief is filled under the snow too, NormalDecalBuried)
@@ -1167,7 +1191,7 @@ void Decals::Draw(const View& view, const Camera& camera, gfx::Texture sceneDept
       bound = kind;
       // (marks blend as pictures do; [scars] relief; [decalsnow] the snow ground's)
       const bool snowBound = kind == 1 ? normalsSnow : kind != 2 && kind != 5 && picturesSnow;
-      device_->SetPipeline(kind == 5 ? hot_ : kind == 2 ? lights_ : kind == 1 ? (modernNormals ? (normalsSnow ? normalsModernSnow_ : normalsModern_) : normals_)
+      device_->SetPipeline(kind == 5 ? hot_ : kind == 2 ? (view.constants.look > 0.5f ? blastLights_ : lights_) : kind == 1 ? (modernNormals ? (normalsSnow ? normalsModernSnow_ : normalsModern_) : normals_)
                            : riding ? waterRide_ : picturesSnow ? picturesSnow_ : pipeline_);
       if (riding) {  // [whitecaps] (the lifted waves' field and constants)
         device_->SetConstants(3, ride->RideConstants(), ride->RideConstantsSize());

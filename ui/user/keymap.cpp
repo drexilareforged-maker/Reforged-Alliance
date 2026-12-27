@@ -328,6 +328,7 @@ const std::vector<const char*>& ConsoleNames() {
         "remaster_shield_opacity",  // ([shieldlook])
         "remaster_pause_icon_size", "remaster_unfinished_dim", "remaster_drone_display", "remaster_shot_marks",  // ([ui8])
         "remaster_deposit_marks", "remaster_planned_look",  // ([depositmarks], [plannedlook] fix-ui2)
+        "remaster_extractor_snap",  // ([farsnap])
         "remaster_dome",  // ([rsurv1] Reforged Survival's dark world)
         "remaster_gateway", "remaster_ghost_look", "remaster_guide", "remaster_cloak_look", "remaster_stealth_veil",
         "remaster_sea_sparkle", "remaster_unit_detail", "remaster_cloud_layout", "remaster_storm_clouds", "remaster_night_sky",
@@ -500,6 +501,9 @@ int l_LooksForTests(lua_State* L) {
   lua_rawset(L, -3);
   lua_pushstring(L, "droneMode");
   lua_pushnumber(L, looks.droneMode);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "extractorSnap");  // ([farsnap])
+  lua_pushnumber(L, looks.extractorSnap);
   lua_rawset(L, -3);
   lua_pushstring(L, "depositMarks");  // ([depositmarks] fix-ui2)
   lua_pushnumber(L, looks.depositMarks);
@@ -1883,6 +1887,10 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
         else if (key == "REMASTER_SHOT_MARKS") looks.shotMarkSize = std::max(1.0f, std::min(3.0f, v));
         else looks.droneMode = std::max(0, std::min(2, static_cast<int>(v + 0.5f)));
       }
+      return;
+    }
+    if (key == "REMASTER_EXTRACTOR_SNAP") {  // ([farsnap] see user_state.h)
+      if (!value.empty()) looks.extractorSnap = std::max(0, std::min(2, static_cast<int>(std::atof(value.c_str()) + 0.5)));
       return;
     }
     if (key == "REMASTER_DEPOSIT_MARKS" || key == "REMASTER_PLANNED_LOOK") {  // ([depositmarks], [plannedlook] fix-ui2, see user_state.h)

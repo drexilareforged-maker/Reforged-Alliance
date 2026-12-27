@@ -8,6 +8,11 @@ do
     local SC64OriginalCreateSkirmishScreen = CreateSkirmishScreen
     function CreateSkirmishScreen(victory, showCampaign, operationVictoryTable)
         SC64OriginalCreateSkirmishScreen(victory, showCampaign, operationVictoryTable)
+        -- ([coop] 2026-12-27: a mission with partners has no Restart)
+        if showCampaign and dialog then
+            local ok2, why2 = pcall(function() import('/moho64ui/reforged/coop_ui.lua').EndScreen(dialog) end)
+            if not ok2 then WARN("Reforged co-op: the end screen: " .. tostring(why2)) end
+        end
         if showCampaign or not dialog then return end
         local ok, why = pcall(function() import('/moho64ui/reforged/scorescreen.lua').Attach(dialog) end)
         if not ok then WARN("Reforged score screen: " .. tostring(why)) end

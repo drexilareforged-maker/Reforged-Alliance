@@ -1023,6 +1023,7 @@ bool UnitStateOf(Sim& sim, uint32_t unitId, UnitStateView* out) {
   // the ratio the shield's script gives the unit (Unit:SetShieldRatio; kept on the unit by that call). This read
   // the scripts' stored value under the wrong key until 2026-10-13 and so was always 0.
   v.shieldRatio = u->shieldRatio;
+  v.regenRate = u->regenRate;  // [regenshown]
   v.fuelRatio = u->fuelRatio;
   v.tacticalSiloCount = u->siloAmmo[0];
   v.nukeSiloCount = u->siloAmmo[1];

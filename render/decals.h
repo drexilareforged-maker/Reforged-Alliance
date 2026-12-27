@@ -282,7 +282,9 @@ class Decals {
   // the light an explosion throws on its surroundings (the original's "light particle", there a
   // flat sheet drawn over everything; here it lies on the ground). `texture` and `ramp` are paths;
   // `size` is half its edge.
-  bool AddLight(const std::string& texture, const std::string& ramp, Vec3 centre, float size, double born, float seconds);
+  // [blastflash] `explosion`: an explosion's; the modern look draws its glow too, as bright as blastGlow says, linear light
+  // that the bloom takes up (a warp-in's, a factory's, a build's stay lights alone there, lights.h).
+  bool AddLight(const std::string& texture, const std::string& ramp, Vec3 centre, float size, double born, float seconds, bool explosion = false, float strength = 1);
 
   // A mark for this frame only, drawn in its own colours whatever the light (the ring under a
   // selected unit). Forgotten after the next Draw.
@@ -324,7 +326,7 @@ class Decals {
   void Draw(const View& view, const Camera& camera, gfx::Texture sceneDepth, double now, bool overWater = false);
   bool AnyWater() const { return waterDecals_ > 0; }
 
-  float glow = 2.5f;  // the modern look's brightness of a light on the ground (as Particles::glow)
+  float blastGlow = 0;  // [blastflash] the modern look's brightness of an explosion's glow on the ground this frame (0: none)
   int drawn = 0;  // in the last Draw
   int Count() const { return static_cast<int>(decals_.size() + marks_.size()) + settledCount_; }
 
@@ -351,6 +353,8 @@ class Decals {
     float nearCutoff = 0;   // [decalfade] (SetNearCutoff)
     mutable double seenAt = -1e30;  // [settled] when a view last showed it (Show; seconds of the wall's clock, wall_)
     uint16_t name = 0xffff;         // [settled] a scar's picture's name among scarNames_ (KeepScars)
+    bool blast = false;             // [blastflash] a light: an explosion's
+    float strength = 1;             // (and how much of its glow)
   };
   // [decalfade] How much of a decal its distance from the eye leaves (fadeFraction, lod): 0..1, or -1 where it is not
   // drawn at all (beyond its cutoff).
@@ -386,6 +390,7 @@ class Decals {
   const moho::Vfs* vfs_;
   TextureCache* textures_;
   gfx::Pipeline pipeline_, lights_, normals_;
+  gfx::Pipeline blastLights_;  // [blastflash]
   gfx::Pipeline waterRide_;  // [whitecaps] (the pictures on the water riding the lifted waves: made the first time)
   bool rideTried_ = false;
   gfx::Pipeline hot_;  // (hot metal: a fresh mark's glow, added, its alpha left alone)

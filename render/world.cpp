@@ -2849,6 +2849,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     const float own = std::clamp((0.3f * mapSun.x + 0.6f * mapSun.y + 0.1f * mapSun.z - 0.35f) / 0.65f, 0.0f, 1.0f);
     lights.day = look != Look::Modern ? 0.0f : timeOfDay >= 0 ? std::clamp(skyLight.daylight, 0.0f, 1.0f) : own;
     particles.shotCore = ribbons.shotCore = lights.ByDay(shotCoreByDay);
+    decals.blastGlow = look == Look::Modern ? blastGlow * (0.4f + 0.6f * lights.BlastByDark()) : 0.0f;  // [blastflash]
   }
   shafts.Begin();
   wakes.Begin(wakesRemade && look == Look::Modern);  // [wakes]
@@ -3006,6 +3007,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     // the game's glowing effects and their flashes of light were made for the day's exposure
     c.falling[3] = std::pow(1 / skyLight.exposure, 0.65f);
     lights.night = c.falling[3];
+    decals.blastGlow *= lights.night;  // [blastflash]
     c.weather[0] = wet;
     c.weather[1] = snowLying;
     // (rain and snow thicken the air a little; the air never hides all of a far thing, or the
@@ -4031,6 +4033,39 @@ void World::TakeDueCombat(double shown) {
   combat_.hitsKept = combatPending_.hitsKept;
   combat_.impactsKept = combatPending_.impactsKept;
   combat_.healthKept = combatPending_.healthKept;
+}
+
+// [blastflash] (2026-12-27, TODO 144) The flash of a shell whose own effects throw none (most of the artillery's: sparks and smoke
+// alone, which the bigger dust and craters of the modern look hide): a light and a glow on the ground as a dying unit's, as large
+// as the shell's harm reaches, in its maker's colour. Only a shell that struck the ground or what stands on it, in sight.
+void World::ImpactFlashes(const std::vector<Blasts::Blast>& fresh) {
+  int made = 0;
+  for (const Blasts::Blast& b : fresh) {
+    if (b.splash || b.water || b.size < 1 || b.size > 14 || made >= 48) continue;  // (larger: a nuke's, which has its own)
+    if (std::fabs(b.at.y - map.Height(b.at.x, b.at.z)) > 2 + 0.5f * b.size || blasts.Lit(b)) continue;  // (a burst in the air)
+    const std::string* shell = nullptr;
+    const float near2 = std::pow(1 + 0.6f * b.size, 2.0f);
+    auto at = [&](const float* p) { return (p[0] - b.at.x) * (p[0] - b.at.x) + (p[2] - b.at.z) * (p[2] - b.at.z) <= near2; };
+    for (const FrameHit& h : combat_.hits)
+      if (h.radius > 0 && h.seen && !h.shield && !h.projectile.empty() && at(h.position)) { shell = &h.projectile; break; }
+    if (!shell)
+      for (const FrameImpact& m : combat_.impacts)
+        if (m.kind == FrameImpact::Projectile && m.seen && m.type != "Water" && m.type != "Underwater" && m.type != "Air" && m.type != "Shield" && at(m.position)) {
+          shell = &m.projectile;
+          break;
+        }
+    if (!shell) continue;
+    const size_t name = shell->find_last_of('/', shell->size() < 2 ? 0 : shell->find("_proj") == std::string::npos ? shell->size() - 1 : shell->find("_proj"));
+    const char maker = static_cast<char>(std::tolower(static_cast<unsigned char>(name == std::string::npos || name + 1 >= shell->size() ? shell->empty() ? 0 : (*shell)[0] : (*shell)[name + 1])));
+    const std::string ramp = std::string("/textures/particles/") + (maker == 's' ? "ramp_ser_09" : maker == 'a' ? "ramp_aeon_02" : "ramp_flare_02") + ".dds";
+    const float size = 1.2f * b.size * impactFlash, seconds = 0.35f + 0.04f * b.size;
+    FlashFrom from;
+    from.ours = true;
+    lights.Flash(ramp, b.at, 0.8f * size, b.born, seconds, from);
+    decals.AddLight("/textures/particles/glow_03.dds", ramp, b.at, size, b.born, seconds, true, 0.45f);
+    ++made;
+  }
+  impactFlashes += made;
 }
 
 void World::AddPropEvents(const std::vector<FramePropEvent>& events) {
@@ -5892,6 +5927,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
      // impacts make the shells' splashes (below), shell-sized blasts are theirs already and left out
     std::vector<Blasts::Blast> fresh;
     blasts.TakeNew(&fresh);
+    if (blastGlow > 0 && impactFlash > 0 && look == Look::Modern && !sidePicture && !extraView) ImpactFlashes(fresh);  // [blastflash]
     if (rocksNow_)  // [rockhits] (and the rocks the blasts on land reach: scorched, chipped; a scorch laid without heat, a warp-in's, none)
       for (const Blasts::Blast& b : fresh)
         if (!b.splash && !b.water && b.hot) RockHit(b.at, b.size);

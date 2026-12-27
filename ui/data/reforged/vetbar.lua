@@ -8,8 +8,8 @@
 -- ([ui3] the rest of F-ui-071, same file) Above the bar, in a Reforged game: "Reclaimed" with the mass and energy a unit has
 -- reclaimed so far (Sync.ReforgedReclaimed: the vetsync package), the unit's mass and energy figures with decimals when
 -- they are small (the game's own panel rounds up to whole numbers), the fitted upgrades of a commander as small icons
--- (left arm, right arm, back), and, with the Options' "Display More Unit Stats" on, the health regeneration beside the
--- health, the shield as "now / most +regeneration/s" and the build rate.
+-- (left arm, right arm, back), the health regeneration beside the health, and, with the Options' "Display More Unit
+-- Stats" on, the shield as "now / most +regeneration/s" and the build rate.
 -- Called from our hook of /lua/ui/game/unitview.lua (UpdateWindow, every frame) and of /lua/UserSync.lua.
 local UIUtil = import('/lua/ui/uiutil.lua')
 local LayoutHelpers = import('/lua/maui/layouthelpers.lua')
@@ -202,11 +202,19 @@ local function Extras(controls, info, bp, barShown)
     if rec and (rec.m > 0 or rec.e > 0) then
         table.insert(texts, string.format('Reclaimed  %s mass  %s energy', Short(rec.m), Short(rec.e)))
     end
+    -- [regenshown] (2026-12-27; a player's wish of 2026-12-22, sheet No. 117: "regeneration shown on the health bar") Beside
+    -- the health, for every unit that heals by itself, whatever the option says; for one's own and one's allies' units (and a
+    -- watcher) what it heals now, veterancy and auras in it (info.regenRate, the engine), for an enemy's its blueprint's.
+    if info.health and bp then
+        local rate = (bp.Defense or {}).RegenRate or 0
+        local focus, owner = GetFocusArmy(), (info.armyIndex or -1) + 1
+        if info.regenRate and owner > 0 and (focus == -1 or focus == owner or IsAlly(focus, owner)) then rate = info.regenRate end
+        if rate > 0 then
+            controls.health:SetText(string.format('%d / %d  %s/s', info.health, info.maxHealth, Signed(rate)))
+        end
+    end
     if MoreStats() and bp then
         local defense = bp.Defense or {}
-        if info.health and (defense.RegenRate or 0) > 0 then
-            controls.health:SetText(string.format('%d / %d  %s/s', info.health, info.maxHealth, Signed(defense.RegenRate)))
-        end
         local shield = defense.Shield
         if shield and (shield.ShieldMaxHealth or 0) > 0 and info.shieldRatio and info.shieldRatio > 0 then
             table.insert(texts, string.format('Shield  %d / %d  %s/s', math.floor(info.shieldRatio * shield.ShieldMaxHealth + 0.5),
