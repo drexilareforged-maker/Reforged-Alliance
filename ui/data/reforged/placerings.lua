@@ -58,6 +58,17 @@ function Senses(bp)
     return (tonumber(i.RadarRadius) or 0) > 0 or (tonumber(i.SonarRadius) or 0) > 0 or (tonumber(i.OmniRadius) or 0) > 0
 end
 
+-- (TODO 214) whether a row of it is spread out: what is made for sensing (radar, sonar, omni) only, a building or a sonar that
+-- moves (the Seraphim's). Torpedo launchers and the experimentals have a sonar or a radar of their own beside their guns:
+-- their row stands side by side.
+function Spreads(bp)
+    if not Senses(bp) then return false end
+    local has = {}
+    for _, c in bp.Categories or {} do has[c] = true end
+    if not has.INTELLIGENCE then return false end
+    return has.STRUCTURE or ((has.SONAR or has.MOBILESONAR) and not has.EXPERIMENTAL) or false
+end
+
 local function Send(name, normal, outerScale, select)
     local params = import('/lua/ui/game/rangeoverlayparams.lua').RangeOverlayParams
     local info = params and params[name]
@@ -166,7 +177,7 @@ function Start(mode, data)
         local mine = watching
         ForkThread(function() Watch(mine) end)
     end
-    if RowSpreadOn() then
+    if RowSpreadOn() and Spreads(bp) then
         SpreadOn = true
         ConExecute("ui_SensorRowSpread 1")
     end

@@ -3245,7 +3245,8 @@ bool PodFocused(Sim& sim, Unit* u, BuildTask& t, TransportTaskData& d, Unit* own
   Entity* F = owner->focusId ? sim.FindEntity(owner->focusId) : nullptr;
   if (!F) return false;
   Unit* FU = F->kind == Entity::Kind::Unit ? static_cast<Unit*>(F) : nullptr;
-  if (FU && FU->silo && State(FU, US("SiloBuildingAmmo"))) {
+  if (FU && SiloHeld(sim, FU) && FU->health >= FU->maxHealth) return false;  // (TODO 214) (paused: no help)
+  if (FU && FU->silo && State(FU, US("SiloBuildingAmmo")) && !SiloHeld(sim, FU)) {  // (TODO 214)
     PodLeave(sim, u, t, d);
     PodStartWork(sim, d, MakeRepairChild(sim, u, FU, true));
     return true;
@@ -3312,6 +3313,7 @@ bool PodNearby(Sim& sim, Unit* u, BuildTask& t, TransportTaskData& d) {
       if (f && f->kind == Entity::Kind::Unit) T = static_cast<Unit*>(f);
       else if (!State(c, US("Enhancing")) && !State(c, US("SiloBuildingAmmo"))) continue;
     }
+    if (SiloHeld(sim, T) && T->health >= T->maxHealth) continue;  // (TODO 214) (paused: no help; a damaged one is repaired)
     const float dx = p.x - T->position.x, dy = p.y - T->position.y, dz = p.z - T->position.z;
     const float d2 = dx * dx + dy * dy + dz * dz;
     if (bestD2 > d2) {
@@ -3320,7 +3322,7 @@ bool PodNearby(Sim& sim, Unit* u, BuildTask& t, TransportTaskData& d) {
     }
   }
   if (!best) return false;
-  if (best->silo && State(best, US("SiloBuildingAmmo"))) {
+  if (best->silo && State(best, US("SiloBuildingAmmo")) && !SiloHeld(sim, best)) {  // (TODO 214) (held and damaged: repaired, below)
     PodLeave(sim, u, t, d);
     PodStartWork(sim, d, MakeRepairChild(sim, u, best, true));
     return true;

@@ -6,7 +6,7 @@
 --   - without Shift it replaces the unit's orders, unless the unit is busy with an upgrade now (its first order is one
 --     of the upgrades queued here): then it goes behind, so a click never cancels an upgrade under way;
 --   - the steps before it (its Prerequisite, and theirs) that the unit has neither fitted nor queued come first, in
---     order; an upgrade fitted or queued already adds nothing;
+--     order; an upgrade fitted or queued already adds nothing, nor does a step before the fitted one (TODO 214);
 --   - a slot holding (or about to hold) another upgrade, not a step of the clicked one's line: the game's question,
 --     "Choosing this enhancement will destroy the existing enhancement in this slot. Are you sure?"; Yes queues the
 --     old one's removal (the game's own "<name>Remove" upgrade), then the line; No leaves that unit out. A unit with
@@ -140,6 +140,14 @@ function Plan(u, id, base)
             if step == now then at = i end
         end
         if not at then
+            -- (TODO 214) an engineering suite the unit is already past (tier 2 with tier 3 fitted) is not asked for: the
+            -- question's Yes would take the later one off, both paid for again. (Other lines hold choices, as a personal shield
+            -- under a bubble shield: the original's question stays.)
+            if e.BuildableCategoryAdds then
+                for _, step in Line(u, now) do
+                    if step == id then return {} end
+                end
+            end
             local removal = now .. 'Remove'
             if not all[removal] then return nil end
             return line, removal
@@ -217,13 +225,7 @@ function Status(u, id, shift)
     local base = append and Queued(u) or {}
     local list, removal = Plan(u, id, base)
     if not list then return 'skip' end
-    if removal then
-        local now = After(u, base)[all[id].Slot or '']
-        for _, step in Line(u, now) do
-            if step == id then return 'have' end
-        end
-        return 'skip'
-    end
+    if removal then return 'skip' end
     if list[1] then return 'take' end
     return 'have'
 end
@@ -268,8 +270,7 @@ function Click(item, modifiers, units, done)
         local list, removal = Plan(u, item.id, base)
         if list and removal then
             if group then
-                -- (several units: no question; one that fits it as a later step already has it, any other is left out)
-                if Status(u, item.id, shift) == 'have' then had = had + 1 else skipped = skipped + 1 end
+                skipped = skipped + 1   -- (several units: no question)
             else
                 table.insert(asking, { u = u, list = list, removal = removal, clear = not append })
             end
@@ -347,6 +348,10 @@ function Adjust(items, u, units)
                 for _, step in Line(u, coming) do if step == item.id then inLine = true end end
                 for _, step in Line(u, item.id) do if step == coming then inLine = true end end
                 ruledOut = not inLine
+            end
+            if coming and coming == fitted[slot] and coming ~= item.id and e and e.BuildableCategoryAdds then
+                -- (TODO 214) an engineering suite before the fitted one: done already, not to be chosen again
+                for _, step in Line(u, coming) do if step == item.id then ruledOut = true end end
             end
             item.Disabled = ruledOut
             item.ReforgedQueued = place[item.id]

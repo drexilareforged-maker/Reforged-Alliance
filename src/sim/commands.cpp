@@ -1156,6 +1156,10 @@ void StartHead(Sim& sim, Unit* u) {
       // the original's weapons look again and auto-attack it (an Attack order at 7328); ours kept the targets and
       // never ordered the attack.
       AttackerStop(sim, u);
+      // (TODO 214) ... then the silo builder's stop (unit+0x558, vt+0x2c): the missile under way is dropped, its list and
+      // auto mode too. Ours left it out: a Stop did nothing to a silo. The original's rules only: in a Reforged game a Stop
+      // never costs a part-built missile (the interface pauses a silo instead), a commander's or a carrier's neither.
+      if (!sim.ReforgedRules()) SiloStop(sim, u);
       sim.RequestRefreshUI(u);  // (0x60a4b9: byte unit+0xa2 = 1; ui REQUESTS 54)
       PopHead(u);
       if (!fromStream) MotionStop(u);

@@ -25,6 +25,16 @@ ReforgedBlueprintStep('loyalist charge fields and HARMS sinking', function(bps)
         h.Reforged.SinkSeconds = 3.4
         h.Reforged.SinkFlashRadius = 4
         h.Reforged.SinkFlashSeconds = 0.3
+        -- (TODO 214) the layer Sub, as in the original: the balance rows put it on Water, where the engine lets every
+        -- gun take it (FireTargetLayerCapsTable 'Land|Water|Seabed'; AboveWaterTargetsOnly is asked for the seabed
+        -- only), and the shells burst on the water above it. No script can change a structure's layer once it stands,
+        -- so it is Sub from the start. It still stands at the water's surface and sinks from there.
+        local caps = h.Physics and h.Physics.BuildOnLayerCaps
+        if caps then caps.LAYER_Sub = true caps.LAYER_Water = false end
+        for _, w in ipairs(h.Weapon or {}) do
+            local t = w.FireTargetLayerCapsTable
+            if t and t.Water and not t.Sub then t.Sub = t.Water end   -- (its torpedoes fire from Sub too)
+        end
         n = n + 1
     end
     return n

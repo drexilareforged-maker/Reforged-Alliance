@@ -189,6 +189,10 @@ void SiloNumbers(Sim& sim, const Unit* u, int building[2], int room[2]);
 bool SiloIsBusy(Sim& sim, Unit* u, int kind);
 bool SiloIsFull(Sim& sim, Unit* u, int kind);  // one more missile: 0 tactical, 1 nuke
 void SiloRelease(Unit* u);
+// (TODO 214) SiloStopBuild 0x5cf130: the missile under way, the list and auto mode gone (Unit:StopSiloBuild, a Stop order).
+void SiloStop(Sim& sim, Unit* u);
+// (TODO 214) a Reforged game: a silo paused with its missile part-built; nobody helps it until the pause ends.
+bool SiloHeld(Sim& sim, const Unit* u);
 bool SiloCommand(Sim& sim, Unit* u, const UnitCommand& c);  // true: handled (done at once)
 void RegisterSiloBindings(lua_State* L);
 

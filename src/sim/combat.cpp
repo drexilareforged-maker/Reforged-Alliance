@@ -2073,7 +2073,10 @@ Unit* FindBestEnemy(Sim& sim, UnitWeapon* w, const std::vector<Unit*>& list, flo
     if (s == 1 || s == 2) {
       if (!(IsMobile(u) && (w->bp->autoInitiateAttackCommand || w->bp->slavedToBody))) continue;
     }
-    if (TerrainBlocked(sim, u, ep, w->bp->ballisticArc)) continue;
+    // (2026-12-28, TODO 216) the ground between is asked only when this enemy would be taken (below, blocked): the answer cannot change
+    // the choice before that, the question draws no Random and writes nothing, and it was the dearest part of a far search (a mod's
+    // weapons with a reach of 365 and more asked it for every enemy known, 4 rays each).
+    bool groundAsked = false;
     if (CB(u).needUnpack && s != 0) continue;
     // the angle score: the normalised copy 0x44f7e0, then its dot with the forward summed y, z, x (0x5d7e53..0x5d7e88)
     float score = d2;
@@ -2092,6 +2095,10 @@ Unit* FindBestEnemy(Sim& sim, UnitWeapon* w, const std::vector<Unit*>& list, flo
       if (seen) prio = i;
       const bool curIsBest = cur == best && curBlip == bestBlip && curFake == bestFake;
       bool take = prio < bestPrio || (!cur && score < bestScore) || (cur && !curIsBest && (score < bestScore || curIsE));
+      if (take && !groundAsked) {
+        groundAsked = true;
+        if (TerrainBlocked(sim, u, ep, w->bp->ballisticArc)) break;  // (nothing of it is stored yet: as if it had been left out)
+      }
       if (take) {
         best = e;
         bestBlip = blip;

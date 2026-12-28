@@ -13,6 +13,10 @@
 -- which the simulation does not refuse (it asks only when an order is reached, build.cpp), and are carried out when the
 -- upgrade is done; an order whose upgrade never came (cancelled) fails there and the queue goes on.
 
+-- (TODO 214) What the army itself may not build stays out: a support factory without its HQ, a unit the lobby restricts.
+-- It was offered, and when its order came up the engine cleared the commander's whole queue. The simulation tells the list
+-- every second (Sync.ReforgedArmyRestricted: the "factories" package's hook of /lua/simInit.lua).
+
 local function Vanilla()
     return import('/moho64ui/reforged/mode.lua').Vanilla()
 end
@@ -25,6 +29,16 @@ local function Union(a, b)
     if not a then return b end
     if not b then return a end
     return a + b
+end
+
+-- the army's restricted units: their ids as one text, and as a category (nil when none)
+local blockedText, blocked = '', nil
+
+-- Sync.ReforgedArmyRestricted: the ids, space between
+function Restricted(text)
+    if text == blockedText then return end
+    blockedText, blocked = text, nil
+    for id in string.gfind(text, '%S+') do blocked = Union(blocked, ParseEntityCategory(id)) end
 end
 
 -- the categories the commander's queued enhancements add (nil when none)
@@ -68,6 +82,7 @@ function Widen(cats, selection)
         common = common and (common * e) or e
     end
     if not common then return cats end
+    if blocked then common = common - blocked end
     return cats + common
 end
 
@@ -105,5 +120,5 @@ function Signature(selection)
         if not Extra(u) then return '' end
         sig = sig .. import('/moho64ui/reforged/enhance.lua').QueuedText(u) .. ';'
     end
-    return sig
+    return sig .. blockedText   -- (an HQ finished or lost changes the list too)
 end

@@ -43,6 +43,14 @@ MinimumPixels = 12
 -- (a click on a building or a wreck is a click; a box starting over a unit needs a deliberate drag).
 ScreenDivisor = 60
 OnUnitFactor = 3
+-- (TODO 214, a player's video: the reclaim button, Shift held, wrecks clicked one after the other) A wreck, a rock or a tree is no unit, so
+-- a press on one had only the small limit: 18 pixels of movement on it at 1080 made a box, and so did a click that missed by a little.
+-- The box ended the mode, and the clicks after it selected instead of reclaiming. Now a press on (or as near as the engine's click takes it,
+-- ClickReach pixels) something to reclaim has the units' limit; and with Shift held a box under that limit with nothing in it is a click.
+-- With Alt held (one kind only, begun on the thing itself) all stays as it was, and so with the camera far out, where a few pixels are
+-- much ground and hold many wrecks: the larger limit counts while it is at most ClickGround map units.
+ClickReach = 14
+ClickGround = 8
 EdgeColor = 'ff9cf06a'
 FillColor = '229cf06a'
 OneKindEdge, OneKindFill = 'ff6ac8f0', '226ac8f0'
@@ -60,6 +68,36 @@ function Minimum(view, onUnit)
     return least
 end
 
+local function GroundAt(view, x, y)
+    local at = UnProject(view, { x, y })
+    if at and at[1] and at[3] then return at[1], at[3] end
+end
+
+--- Whether so many pixels at a place on the screen are at most ClickGround map units.
+local function CloseBy(view, x, y, pixels)
+    local close = false
+    pcall(function()
+        local ax, az = GroundAt(view, x, y)
+        local bx, bz = GroundAt(view, x + pixels, y)
+        if ax and bx then close = (bx - ax) * (bx - ax) + (bz - az) * (bz - az) <= ClickGround * ClickGround end
+    end)
+    return close
+end
+
+--- Whether the selection could reclaim a wreck, a rock or a tree within so many pixels of a place on the screen.
+local function ReclaimableNear(view, x, y, pixels)
+    local found = false
+    pcall(function()
+        local ax, az = GroundAt(view, x, y)
+        local bx, bz = GroundAt(view, x + pixels, y)
+        if ax and bx then
+            local reach = math.sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az))
+            found = moho64ui_CanReclaimAt(ax, az, math.max(1, reach)) and true or false   -- (at least 1, as the engine's click)
+        end
+    end)
+    return found
+end
+
 local function Pixels(v) return math.floor(v + 0.5) end
 
 AreaReclaimDragger = Class(Dragger) {
@@ -67,6 +105,7 @@ AreaReclaimDragger = Class(Dragger) {
         Dragger.__init(self)
         self.View = view
         self.Min = Minimum(view, onUnit)
+        self.Sure = Minimum(view, true)   -- (TODO 214) from here on it is a box, whatever is in it
         State.minimum = self.Min
         self.X0, self.Y0 = x, y
         self.X1, self.Y1 = x, y
@@ -142,6 +181,13 @@ AreaReclaimDragger = Class(Dragger) {
     OnRelease = function(self, x, y)
         self.X1, self.Y1 = x, y
         local big = self:Big()
+        if big and self.Shift and not self.Only then  -- (TODO 214) a click that missed, the hand moving: no box, and the mode stays
+            local w, h = math.abs(self.X1 - self.X0), math.abs(self.Y1 - self.Y0)
+            if w < self.Sure and h < self.Sure
+                and not ReclaimableNear(self.View, (self.X0 + self.X1) / 2, (self.Y0 + self.Y1) / 2, math.sqrt(w * w + h * h) / 2) then
+                big = false
+            end
+        end
         local view, shift, ctrl = self.View, self.Shift, self.Ctrl
         local x0, y0, only = self.X0, self.Y0, self.Only
         local l, r = math.min(self.X0, self.X1), math.max(self.X0, self.X1)
@@ -209,6 +255,7 @@ function OnPress(view, event)
         local at = UnProject(view, { x, y })
         if at and at[1] and at[3] then only = { at[1], at[3] } end
     end
+    if not onUnit and not only and CloseBy(view, x, y, Minimum(view, true)) then onUnit = ReclaimableNear(view, x, y, ClickReach) end  -- (TODO 214)
     AreaReclaimDragger(view, x, y, event.Modifiers.Shift and true or false, event.Modifiers.Ctrl and true or false, onUnit, only)
     return true
 end

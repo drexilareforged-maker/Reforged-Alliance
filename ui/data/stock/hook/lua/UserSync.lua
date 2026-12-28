@@ -35,6 +35,10 @@ do
             end)
             if not ok then WARN("Reforged in-game information: " .. tostring(why)) end
         end
+        if Sync.ReforgedArmyRestricted then  -- (TODO 214)
+            local ok, why = pcall(function() import('/moho64ui/reforged/futurebuild.lua').Restricted(Sync.ReforgedArmyRestricted) end)
+            if not ok then WARN("Reforged build menu: the army's restrictions: " .. tostring(why)) end
+        end
         if Sync.ReforgedPaint then
             local ok, why = pcall(function() import('/moho64ui/reforged/paint.lua').Received(Sync.ReforgedPaint) end)
             if not ok then WARN("Reforged map painting: " .. tostring(why)) end

@@ -53,7 +53,7 @@ ForkThread(function()
     end
     check("revealed starts: each labelled with its army's name", named, 8)
     check("revealed starts: shown now", RS.Shown(), not vanilla and options.ReforgedReveal == 'on')
-    check("revealed starts: the labels on the world view", RS.Labels(), RS.Shown() and 8 or 0)
+    check("revealed starts: the labels on the world view", RS.Labels(), RS.Shown() and 7 or 0)  -- (the player's own start has none: TODO 214)
     while GetGameTimeSeconds() < 62 do WaitSeconds(1) end
     WaitSeconds(1)
     check("revealed starts: gone after the first minute", RS.Shown(), false)

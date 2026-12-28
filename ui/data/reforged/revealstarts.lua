@@ -22,10 +22,10 @@ function Starts()
     local chain = data.Scenario and data.Scenario.MasterChain and data.Scenario.MasterChain['_MASTERCHAIN_']
     local markers = chain and chain.Markers or {}
     local out = {}
-    for _, a in (GetArmiesTable() or {}).armiesTable or {} do
+    for i, a in (GetArmiesTable() or {}).armiesTable or {} do
         local m = a.name and markers[a.name]
         if m and m.position and not a.civilian then
-            table.insert(out, { name = a.nickname or a.name, color = a.color, pos = { m.position[1], m.position[2], m.position[3] } })
+            table.insert(out, { army = i, name = a.nickname or a.name, color = a.color, pos = { m.position[1], m.position[2], m.position[3] } })
         end
     end
     return out
@@ -52,7 +52,9 @@ function Show()
     if layer or not Wanted() then return end
     local view = import('/lua/ui/game/worldview.lua').viewLeft
     if not view then return end
-    local starts = Starts()
+    -- (TODO 214) not the player's own: the game itself writes their name under their commander, which stands there
+    local starts, own = {}, GetFocusArmy()
+    for _, s in Starts() do if s.army ~= own then table.insert(starts, s) end end
     if not starts[1] then return end
     layer = Group(view)
     LayoutHelpers.FillParent(layer, view)

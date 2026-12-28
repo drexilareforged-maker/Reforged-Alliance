@@ -80,9 +80,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (pressed) w->buttonsHeld |= bit, SetCapture(hwnd);
     else if ((w->buttonsHeld &= ~bit) == 0) ReleaseCapture();
     if (w->callbacks.mouseButton) w->callbacks.mouseButton(e, pressed, dbl);
+    if (middle && pressed) w->middleX = e.x, w->middleY = e.y, w->middleAt = GetTickCount64();
+    if (middle && !pressed && w->MiddleClick(e.x, e.y, GetTickCount64())) {  // (TODO 220)
+      key(KeyEventOf(EventType::KeyDown, VK_MBUTTON, VK_MBUTTON));
+      key(KeyEventOf(EventType::KeyUp, VK_MBUTTON, VK_MBUTTON));
+    }
   };
   // Mouse buttons 4 and 5 (ours, 2026-11-13; the original's window library hands neither on): keys, as the
-  // game's own key names have them (/lua/keymap/keynames.lua: Windows' codes 05 "XButton1" and 06 "XButton2"), so the
+  // key names have them (our hook of /lua/keymap/keyNames.lua: Windows' codes 05 "XButton1" and 06 "XButton2"), so the
   // key bindings dialog can give them an action. No character, no mouse capture.
   auto extraButton = [&](EventType type) {
     const WPARAM vk = GET_XBUTTON_WPARAM(wp) == XBUTTON1 ? VK_XBUTTON1 : VK_XBUTTON2;
@@ -735,7 +740,8 @@ int l_WindowProbe(lua_State* L) {
 }
 // moho64ui_WindowPoke(what [, a, b]): the live window handled as a player's hand or the system would: "size" (its
 // inside set to a x b), "move" (its corner to a, b), "maximize", "restore", "altenter" (the key's own messages),
-// "xbutton" (mouse button 4, or 5 with a = 2, pressed and let go). Nothing in a run without a window.
+// "xbutton" (mouse button 4, or 5 with a = 2, pressed and let go), "mbutton" (the wheel's button pressed in the window's
+// middle and let go `a` pixels to the right). Nothing in a run without a window.
 int l_WindowPoke(lua_State* L) {
   Window* w = g_mainWindow;
   if (!w || !w->Handle()) return 0;
@@ -759,6 +765,14 @@ int l_WindowPoke(lua_State* L) {
     const WPARAM which = MAKEWPARAM(0, a == 2 ? XBUTTON2 : XBUTTON1);
     SendMessageW(hwnd, WM_XBUTTONDOWN, which, 0);
     SendMessageW(hwnd, WM_XBUTTONUP, which, 0);
+  } else if (what == "mbutton") {
+    RECT rc{};
+    GetClientRect(hwnd, &rc);
+    const int x = rc.right / 2, y = rc.bottom / 2;
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(x, y));
+    SendMessageW(hwnd, WM_MBUTTONDOWN, MK_MBUTTON, MAKELPARAM(x, y));
+    if (a) SendMessageW(hwnd, WM_MOUSEMOVE, MK_MBUTTON, MAKELPARAM(x + a, y));
+    SendMessageW(hwnd, WM_MBUTTONUP, 0, MAKELPARAM(x + a, y));
   }
   return 0;
 }

@@ -237,9 +237,33 @@ local function Create()
     end
 end
 
+-- (TODO 214) the menu is open for one selection: it closes when another is made, also when the same units are selected again
+-- after nothing was. A unit that only died does not close it (else a fight would shut it under the mouse).
+local openFor = {}     -- the units it was opened for, by their id
+
+local function Remember(units)
+    openFor = {}
+    for _, u in units do openFor[u:GetEntityId()] = u end
+end
+
+local function Changed(units)
+    local now = {}
+    for _, u in units do
+        local id = u:GetEntityId()
+        if not openFor[id] then return true end
+        now[id] = true
+    end
+    if not units[1] then return true end
+    for id, u in openFor do
+        if not now[id] and not u:IsDead() then return true end
+    end
+    return false
+end
+
 function ToggleMenu()
     if not Targeting() then return end
     open = not open
+    if open then Remember(GetSelectedUnits() or {}) end
     if open and not Kit.Dead(head) then Fill() elseif not Kit.Dead(menu) then menu:Destroy() end
     Refresh()
 end
@@ -253,6 +277,10 @@ end
 
 function Refresh()
     local units = GetSelectedUnits() or {}
+    if open and Changed(units) then
+        open = false
+        if not Kit.Dead(menu) then menu:Destroy() end
+    end
     if not Opts.On('tpm_panel') or not Kit.Playing() or Kit.Hidden() or not units[1] or not Targeting() or not CanShoot(units) then
         if not Kit.Dead(head) and not head:IsHidden() then head:Hide() end
         return

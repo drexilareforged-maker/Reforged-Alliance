@@ -526,6 +526,11 @@ bool Window::Pump() {
         if (!e.left && !e.middle && !e.right) break;
         SDL_CaptureMouse(pressed);
         if (w.callbacks.mouseButton) w.callbacks.mouseButton(e, pressed, pressed && ev.button.clicks == 2);
+        if (e.middle && pressed) w.middleX = e.x, w.middleY = e.y, w.middleAt = SDL_GetTicks();
+        if (e.middle && !pressed && w.MiddleClick(e.x, e.y, SDL_GetTicks())) {  // (TODO 220) as window.cpp
+          key(KeyEventOf(EventType::KeyDown, 4, 4));
+          key(KeyEventOf(EventType::KeyUp, 4, 4));
+        }
         break;
       }
       case SDL_EVENT_MOUSE_WHEEL: {

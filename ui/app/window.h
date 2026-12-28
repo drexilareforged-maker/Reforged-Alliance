@@ -120,6 +120,13 @@ class Window {  // (the host's window: one, or with the second head two, docs/ui
   bool closed = false;
   bool keyDownHandled = false;  // the last key down was handled: its character is not passed on
   int buttonsHeld = 0;          // the mouse buttons down as this window was told (1 left, 2 middle, 4 right): the capture's
+  // (TODO 220) The wheel's button pressed and let go where it was, at once, is a key too (Windows' code 4, the game's own
+  // name "MiddleMouse"), so an action can be put on it; dragged or held it only moves the camera, as ever.
+  float middleX = 0, middleY = 0;   // where and when it was pressed
+  uint64_t middleAt = 0;
+  bool MiddleClick(float x, float y, uint64_t now) const {
+    return now - middleAt < 400 && x - middleX < 5 && middleX - x < 5 && y - middleY < 5 && middleY - y < 5;
+  }
 
  private:
   void* hwnd_ = nullptr;

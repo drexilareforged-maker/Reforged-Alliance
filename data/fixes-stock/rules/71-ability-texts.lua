@@ -60,5 +60,13 @@ rawget(_G, 'ReforgedBlueprintStep')('ability texts', function(bps)
             if Lines[1][3](bp, i) and Drop(list, 'ability_personalstealth') then added = added .. ' ' .. id .. '-ability_personalstealth' end
         end
     end
+    -- (2026-12-28, TODO 213, bug post 1587056316218605578: the unit window's list of these lines as high as the screen, and broken from then
+    -- on) A unit without any line has NO list, as in the original: the game's window takes an empty one for a list with a first line. Every
+    -- unit, a mod's too.
+    for id, bp in (bps and bps.Unit) or {} do
+        if type(bp) == 'table' and type(bp.Display) == 'table' and type(bp.Display.Abilities) == 'table' and table.getn(bp.Display.Abilities) == 0 then
+            bp.Display.Abilities = nil
+        end
+    end
     LOG('[reforged-rules] ability texts:' .. added)
 end)

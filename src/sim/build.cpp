@@ -609,6 +609,7 @@ bool UpdateWorkProgress(Sim& sim, lua_State* L, Unit* builder, BuildTask& t) {
   if (t.silo) {
     if (!(LiveCommandCaps(L, target) & 0xc000u)) return true;  // RULEUCC_SiloBuildTactical | SiloBuildNuke
     if (!target->unitStates.Has(US("SiloBuildingAmmo"))) return true;
+    if (SiloHeld(sim, target)) return true;  // (TODO 214) Stop pauses the silo: the helpers built the missile on without it
     if (target->silo) {
       float amount[2] = {0, 0};
       if (builder->request) {
@@ -2848,6 +2849,9 @@ Unit* AssistCandidate(Sim& sim, Unit* U, GuardData& g) {
     if (f && !G->unitStates.Has(US("Reclaiming"))) {
       if (f->kind != Entity::Kind::Unit) return nullptr;
       Unit* fu = static_cast<Unit*>(f);
+      // (TODO 214) (own and allied silos: an enemy's is being captured, and the guards join that below)
+      if ((fu->army == U->army || combat::IsAlly(U->army, fu->army)) && SiloHeld(sim, fu) && fu->health >= fu->maxHealth)
+        return nullptr;
       if (fu->army != U->army) return fu;
       if (fu->maxHealth > fu->health) return fu;
       if (fu->paused) return nullptr;
@@ -2922,6 +2926,9 @@ Unit* AssistCandidate(Sim& sim, Unit* U, GuardData& g) {
       else if (u->unitStates.Has(US("Enhancing")) || u->unitStates.Has(US("SiloBuildingAmmo"))) cand = u;
       else continue;
     }
+    // (TODO 214) (a damaged one is repaired; an enemy's is being captured)
+    if ((cand->army == U->army || combat::IsAlly(U->army, cand->army)) && SiloHeld(sim, cand) && cand->health >= cand->maxHealth)
+      continue;
     float dx = cand->position.x - U->position.x, dy = cand->position.y - U->position.y, dz = cand->position.z - U->position.z;
     float d2 = dx * dx + dy * dy + dz * dz;
     if (bestD2 > d2) {
@@ -5921,6 +5928,34 @@ void SiloRelease(Unit* u) {
   }
 }
 
+void SiloStop(Sim& sim, Unit* u) {
+  // (a Hive, a Kennel, a commander's drone: auto mode without a silo builder, unit+0x558 is null in the original; the
+  // record SiloTick made for one is no silo, and its auto mode - helping by itself - stays on)
+  if (!HasSiloBuilder(sim, u)) return;
+  if (SiloState* s = u->silo) {
+    // SiloStopBuild 0x5cf130..0x5cf1d7 (silo vt+0x2c), in its order (READ, not run: order audit D1.9): auto mode
+    // goes off with the script's OnAutoModeOff; in stage 1 or 2 the consumption shown is zeroed; the state, the
+    // work progress, the stage (whatever it was: a missile done in stage 3 and not yet stored is dropped), the
+    // build list and the beats done are cleared. (Before, a stop in stage 1 left stage 1 with an empty list,
+    // and the next beat read the empty list's front.)
+    if (u->autoMode) {
+      u->autoMode = false;  // Unit::SetAutoMode(false) 0x6a73a0
+      sim.CallMethod(sim.L(), u, "OnAutoModeOff", 0);
+    }
+    if (s->stage == 1 || s->stage == 2) u->consumptionShown[0] = u->consumptionShown[1] = 0;
+    u->unitStates.Erase(US("SiloBuildingAmmo"));
+    u->workProgress = 0;
+    s->stage = 0;
+    s->queue.clear();
+    s->progress = 0;
+    // (the economy request is left as it is, SiloStopBuild 0x5cf130 does not touch silo+0x2c: order audit D1.11)
+  }
+}
+
+bool SiloHeld(Sim& sim, const Unit* u) {
+  return u->paused && u->silo && sim.ReforgedRules() && u->unitStates.Has(US("SiloBuildingAmmo"));
+}
+
 void SiloTick(Sim& sim, Unit* u) {
   if (!u->silo && !u->autoMode) return;
   if (u->beingBuilt || u->dead || u->paused) return;
@@ -6075,25 +6110,7 @@ int l_RemoveSiloAmmo(lua_State* L) {
   return 0;
 }
 int l_StopSiloBuild(lua_State* L) {
-  Unit* u = CheckObject<Unit>(L, 1);
-  if (SiloState* s = u->silo) {
-    // SiloStopBuild 0x5cf130..0x5cf1d7 (silo vt+0x2c), in its order (READ, not run: order audit D1.9): auto mode
-    // goes off with the script's OnAutoModeOff; in stage 1 or 2 the consumption shown is zeroed; the state, the
-    // work progress, the stage (whatever it was: a missile done in stage 3 and not yet stored is dropped), the
-    // build list and the beats done are cleared. (Before, a stop in stage 1 left stage 1 with an empty list,
-    // and the next beat read the empty list's front.)
-    if (u->autoMode) {
-      u->autoMode = false;  // Unit::SetAutoMode(false) 0x6a73a0
-      S(L)->CallMethod(L, u, "OnAutoModeOff", 0);
-    }
-    if (s->stage == 1 || s->stage == 2) u->consumptionShown[0] = u->consumptionShown[1] = 0;
-    u->unitStates.Erase(US("SiloBuildingAmmo"));
-    u->workProgress = 0;
-    s->stage = 0;
-    s->queue.clear();
-    s->progress = 0;
-    // (the economy request is left as it is, SiloStopBuild 0x5cf130 does not touch silo+0x2c: order audit D1.11)
-  }
+  SiloStop(*S(L), CheckObject<Unit>(L, 1));
   return 0;
 }
 int l_SetAutoMode(lua_State* L) {

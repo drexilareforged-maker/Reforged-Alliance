@@ -68,16 +68,32 @@ do
 
     -- F-sim-104 ------------------------------------------------------------------------------------------------------
     -- the wreck nearest (x, z) within `r` that names its structure, or nil
+    -- ((TODO 214) a unit's wreck lying on a factory's was often the nearer one, and the order did nothing. Now, with a
+    -- unit's wreck the nearest, a structure's counts when the place lies on the ground that structure took: not one beside
+    -- it that nobody pointed at. The builder reclaims the unit's wreck first, the engine's way with what lies on a site.)
+    local function Covers(id, p, x, z)
+        local bp = __blueprints[id]
+        local ph, fp = bp.Physics or {}, bp.Footprint or {}
+        local w = math.max(ph.SkirtSizeX or 0, fp.SizeX or 0, bp.SizeX or 0, 1) / 2 + 0.5
+        local h = math.max(ph.SkirtSizeZ or 0, fp.SizeZ or 0, bp.SizeZ or 0, 1) / 2 + 0.5
+        return math.abs(p[1] - x) <= w and math.abs(p[3] - z) <= h
+    end
+
     local function WreckAt(x, z, r)
-        local best, bestD = nil, r * r
+        local near, nearD, nearBuilt = nil, r * r, false   -- the nearest of all, and whether it is a structure's
+        local best, bestD = nil, r * r                     -- the nearest structure's with the place on its ground
         for _, e in GetReclaimablesInRect(Rect(x - r, z - r, x + r, z + r)) or {} do
             local id = type(e) == 'table' and e.AssociatedBP
             if id and not e.Dead and (not e.BeenDestroyed or not e:BeenDestroyed()) and IsProp(e) then
+                id = string.lower(id)
+                local built = __blueprints[id] and EntityCategoryContains(categories.STRUCTURE, id) and true or false
                 local p = e:GetPosition()
                 local d = (p[1] - x) * (p[1] - x) + (p[3] - z) * (p[3] - z)
-                if d <= bestD then best, bestD = e, d end
+                if d <= nearD then near, nearD, nearBuilt = e, d, built end
+                if built and d <= bestD and Covers(id, p, x, z) then best, bestD = e, d end
             end
         end
+        if nearBuilt then return near end
         return best
     end
 
