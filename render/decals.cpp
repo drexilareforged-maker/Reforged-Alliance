@@ -5,7 +5,9 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
+#include <cstring>
 
 #include "core/vfs.h"
 #include "effect_files.h"
@@ -603,7 +605,53 @@ bool Decals::Plain(uint32_t texture) {
   return plain;
 }
 
+// [aloft] The frame's pieces of what flies or floats (DrawAloft), in their own colours as a mark's (PS above).
+const char kAloftShader[] = R"hlsl(
+struct Piece {
+  float4 centre;
+  float4 halfX;
+  float4 halfZ;
+};
+cbuffer Pieces : register(b2) {
+  Piece pieces[1024];
+};
+Texture2D pieceTexture : register(t0);
+struct VOut {
+  float4 position : SV_Position;
+  float2 uv : TEXCOORD0;
+};
+VOut VS(uint id : SV_VertexID, uint instance : SV_InstanceID) {
+  Piece p = pieces[instance];
+  float2 corner = float2(id == 1 || id == 4 || id == 5 ? 1 : -1, id == 2 || id == 3 || id == 5 ? 1 : -1);
+  VOut o;
+  o.position = mul(viewProj, float4(p.centre.xyz + p.halfX.xyz * corner.x + p.halfZ.xyz * corner.y, 1));
+  o.uv = corner * 0.5 + 0.5;
+  return o;
+}
+float4 PS(VOut i) : SV_Target {
+  float4 c = pieceTexture.Sample(samplerAniso, i.uv);
+  if (c.a <= 0.003) discard;
+  if (look > 0.5) c.rgb = pow(max(c.rgb, 0), 2.2) * (1.6 * (falling.w > 0 ? falling.w : 1));
+  return c;
+}
+)hlsl";
+
 bool Decals::Init(std::string* error) {
+  static_assert(sizeof(Instance) == 48 && offsetof(Aloft, texture) == 48, "the two shaders' pieces are of one size");
+  {
+    const std::string aloft = std::string(kViewShaderBlock) + kAloftShader;
+    gfx::PipelineDesc pd;
+    pd.name = "frames of what flies or floats";
+    pd.vertexSource = pd.pixelSource = aloft;
+    pd.cull = gfx::Cull::None;
+    pd.depthWrite = false;
+    pd.blend = gfx::Blend::Alpha;
+    pd.colorFormat = kSceneFormat;
+    pd.samples = gSceneSamples;
+    pd.alphaWrite = false;
+    aloftPipeline_ = device_->CreatePipeline(pd, error);
+    if (!aloftPipeline_) return false;
+  }
   const std::string source = DecalSource(false);
   gfx::PipelineDesc pd;
   pd.name = "decals";
@@ -879,6 +927,29 @@ void Decals::AddMark(gfx::Texture texture, Vec3 centre, float sizeX, float sizeZ
   Decal d{texture, {}, centre, sizeX * 0.5f, sizeZ * 0.5f, heading, 0, 0, 0};
   d.mark = true;
   marks_.push_back(d);
+}
+
+// [aloft] (decals.h)
+void Decals::AddAloft(gfx::Texture texture, Vec3 centre, Vec3 halfX, Vec3 halfZ) {
+  if (texture) aloft_.push_back({{centre.x, centre.y, centre.z, 0}, {halfX.x, halfX.y, halfX.z, 0}, {halfZ.x, halfZ.y, halfZ.z, 0}, texture.id});
+}
+
+void Decals::DrawAloft(const View& view, bool shown) {
+  if (shown && aloftPipeline_ && !aloft_.empty()) {
+    std::stable_sort(aloft_.begin(), aloft_.end(), [](const Aloft& a, const Aloft& b) { return a.texture < b.texture; });
+    device_->SetPipeline(aloftPipeline_);
+    device_->SetConstants(0, &view.constants, sizeof view.constants);
+    for (size_t at = 0; at < aloft_.size();) {
+      size_t n = 0;
+      for (; at + n < aloft_.size() && aloft_[at + n].texture == aloft_[at].texture && n < kMaxInstances; ++n)
+        std::memcpy(&batch_[n], &aloft_[at + n], sizeof(Instance));
+      device_->SetTexture(0, gfx::Texture{aloft_[at].texture});
+      device_->SetConstants(2, batch_.data(), static_cast<uint32_t>(n * sizeof(Instance)));
+      device_->Draw(6, 0, static_cast<uint32_t>(n));
+      at += n;
+    }
+  }
+  aloft_.clear();
 }
 
 bool Decals::AddLight(const std::string& texture, const std::string& ramp, Vec3 centre, float size, double born, float seconds, bool explosion, float strength) {

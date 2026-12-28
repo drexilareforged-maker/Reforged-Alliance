@@ -249,6 +249,20 @@ end
 -- a building template can have many bType sections in it -- loop thru all to find a match
 -- each section can be host for multiple buildings -- loop to find match for the type
 -- loop thru all the the possible locations until you find one you can build at
+-- [yardedge] (Reforged, 2026-12-27) brain:BuildStructure takes no place nearer to the playable area's edge than the footprint's longer
+-- side (8 at least), though CanBuildStructureAt says yes there. In LOUD's own game no first place of a sea factory lies so near on any
+-- of the game's maps; Reforged's sea factories stand in shallower water, so here some did: the engineer asked for that place again and
+-- again, and the naval base never had a factory. Sea factories only; such a place is passed over and the next one is taken.
+local function OrderTakesPlace( unitID, position )
+
+    local bp = __blueprints[string.lower( unitID )]
+    local size = bp and bp.Footprint or {}
+    local margin = LOUDMAX( 8, size.SizeX or 1, size.SizeZ or 1 )
+    local area = ScenarioInfo.MapData and ScenarioInfo.MapData.PlayableRect or { 0, 0, ScenarioInfo.size[1], ScenarioInfo.size[2] }
+
+    return position[1] - margin >= area[1] and position[2] - margin >= area[2] and position[1] + margin <= area[3] and position[2] + margin <= area[4]
+end
+
 function AIBuildBaseTemplateOrdered( aiBrain, eng, buildingType, closeToBuilder, relative, buildingTemplate, baseTemplate, reference, constructionData)
 
     local whatToBuild = DecideWhatToBuild( aiBrain, eng, buildingType, buildingTemplate)
@@ -296,7 +310,7 @@ function AIBuildBaseTemplateOrdered( aiBrain, eng, buildingType, closeToBuilder,
 
 							if n > 1 then
 							
-								if not eng.Dead and CanBuildStructureAt( aiBrain, whatToBuild, { position[1], 0, position[2] } ) or EngineerTryRepair( { position[1],0,position[2] } ) then
+								if not eng.Dead and CanBuildStructureAt( aiBrain, whatToBuild, { position[1], 0, position[2] } ) and (buildingType != 'T1SeaFactory' or OrderTakesPlace( whatToBuild, position )) or EngineerTryRepair( { position[1],0,position[2] } ) then
 									
                                     LOUDINSERT(eng.EngineerBuildQueue, { whatToBuild, position } )
 									

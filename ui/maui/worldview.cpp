@@ -28,6 +28,7 @@
 #include "maui/control.h"
 #include "maui/font.h"
 #include "maui/input.h"
+#include "maui/interface_scale.h"
 #include "maui/world_source.h"
 #include "script/script_handle.h"
 #include "script/script_state.h"
@@ -3429,10 +3430,15 @@ void AdvanceCamera(lua_State* L, Camera* c, float seconds) {
     // for head 1 across their shared edge would otherwise leave mouseX at the edge and pan on). Ours, INFERRED.
     UiManager& ui = UserState::From(L)->ui();
     if (ui.edgeScroll && ui.mouseHead == 0 && !ui.holdPointer && keys.edgePans) {
+      // [edgepan] OURS: the last two pixels of the WINDOW at the right and at the bottom, not the last one of the
+      // interface's frame. The frame's size over the interface's scale is rounded, and where Windows scales the picture
+      // (two screens with different zooms, a zoom changed since the sign-in) the mouse stops one or two pixels before the
+      // window's last one: the original's test is then never met, and those two edges do not move the view.
+      const float edgeScale = InterfaceScale(0);
       if (ui.mouseX <= 0) dx += rate;
       if (ui.mouseY <= 0) dy += rate;
-      if (ui.mouseX >= static_cast<float>(ui.width() - 1)) dx -= rate;
-      if (ui.mouseY >= static_cast<float>(ui.height() - 1)) dy -= rate;
+      if (ui.mouseX * edgeScale >= static_cast<float>(ui.windowWidth() - 2)) dx -= rate;
+      if (ui.mouseY * edgeScale >= static_cast<float>(ui.windowHeight() - 2)) dy -= rate;
     }
     // The arrow keys (its switch ui_ArrowKeysScrollView, the option "arrow_keys_pan_main_view").
     if (keys.arrowsPan) {

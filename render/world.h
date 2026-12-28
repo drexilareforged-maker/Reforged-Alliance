@@ -1671,7 +1671,19 @@ class World {
   std::unordered_map<uint32_t, Moving> moving_;
   // when each flash on a shield (a script's entity with such a mesh) was first seen, by the
   // frames' clock: its look goes by its age
-  std::unordered_map<uint32_t, double> impactBorn_, impactBornNext_;
+  // [flashrides] and the bubble it was made on: a shield that moves takes its flashes along (see World::AddFrame)
+  struct ImpactSeen {
+    double born = 0;
+    uint32_t bubble = 0xffffffff;  // the bubble's entity (0xffffffff: none found where the flash was made)
+    size_t hint = 0;               // where it stood in the last frame's list of bubbles
+    Vec3 at;                       // the bubble's centre when it was last there
+  };
+  struct BubbleNow {
+    uint32_t id = 0;
+    Vec3 at, scale;
+  };
+  std::unordered_map<uint32_t, ImpactSeen> impactBorn_, impactBornNext_;
+  std::vector<BubbleNow> bubblesNow_;
   float massIconScale_ = 0;  // (the scale the deposits' icons were asked for at)
   int massIcon_[2] = {-2, -2}, hydrocarbonIcon_[2] = {-2, -2};  // the deposits' icons, small and larger (-2: not asked for yet)
   // [depositmarks] (fix-ui2) the clear marks' pictures, the style they were made for, and which deposits (the order of decals.Deposits())

@@ -447,7 +447,8 @@ int l_LoadSavedGame(lua_State* L) {
 // [oldsave] (ours, 2026-12-27, TODO 183; two players: a campaign saved before an update went another way after it, the commander
 // dead while it loaded) A saved game is the game's record so far (InternalSaveGame) and loading it plays that record again, so it
 // needs the rules it was played with. The record names its build ([replaybuild]); the builds whose rules are this one's stand in
-// data/same_rules.txt of the game's folder, one a line. A launcher that is still open can continue a save with the build that wrote
+// data/same_rules.txt of the game's folder, one a line (or "ui-101 without loud": the same but for games with an AI of that key,
+// 2026-12-27, a repair of the LOUD AI's). A launcher that is still open can continue a save with the build that wrote
 // it: it gives SC64_REOPEN, a file to write the save's name in, and SC64_LAUNCHER_PID.
 std::string EnvText(const char* name) {
   const char* v = std::getenv(name);
@@ -469,7 +470,7 @@ bool LauncherOpen() {
 #endif
 }
 
-bool SameRules(const std::string& build) {
+bool SameRules(const std::string& build, const ReplayHeader& game) {
   const auto text = hostfs::ReadFile(hostfs::ProgramFolder() + "/../data/same_rules.txt");
   if (!text) return false;
   size_t at = 0;
@@ -479,6 +480,13 @@ bool SameRules(const std::string& build) {
     std::string line = text->substr(at, end - at);
     while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
     if (line == build) return true;
+    const std::string except = build + " without ";
+    if (line.compare(0, except.size(), except) == 0) {
+      const std::string key = line.substr(except.size());
+      for (const auto& army : game.armies)  // (its options as serialized Lua: the key's text stands between zeros)
+        if (army.options.find(std::string("AIPersonality")) != std::string::npos && army.options.find(key + '\0') != std::string::npos) return false;
+      return true;
+    }
     at = end + 1;
   }
   return false;
@@ -489,9 +497,10 @@ bool SameRules(const std::string& build) {
 int l_SavedGameVersion(lua_State* L) {
   const std::string own = OwnBuild();
   std::string build;
+  bool same = false;
   if (const auto bytes = hostfs::ReadFile(luaL_checkstring(L, 1)))
-    if (const auto h = ReadReplayHeader(*bytes, nullptr)) build = h->build;
-  if (own.empty() || build.empty() || build == own || SameRules(build)) return 0;
+    if (const auto h = ReadReplayHeader(*bytes, nullptr)) build = h->build, same = SameRules(build, *h);
+  if (own.empty() || build.empty() || build == own || same) return 0;
   lua_newtable(L);
   const auto set = [&](const char* k, const std::string& v) {
     lua_pushstring(L, k);

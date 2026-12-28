@@ -524,6 +524,11 @@ void RegisterSessionBindings(lua_State* L);
 // (OnSelectionChanged) when a selected unit asked for its panels to be made again (UnitView::refreshUI).
 void RegisterUserUnitBindings(lua_State* L);
 void RefreshUserUnits(lua_State* L);
+// [saveload] The sync being given is of a beat nobody sees (a saved game catching up, GameSession::RunDueBeats): the
+// interface's scripts get it as ever (OnSync), the units' copies are only made if a script asks for a unit, and what the
+// panels do every beat waits for the next beat in full.
+bool& LightBeat();
+void UnitsAreStale(lua_State* L);
 void CheckForNecessaryUIRefresh(lua_State* L);
 // [battle-music] After the beat's copies, before OnSync: gamemain.OnFocusArmyUnitDamaged(unit) for each unit of the
 // focus army whose health the last RefreshUserUnits found lower (the original's UserEntity::UpdateEntityData).

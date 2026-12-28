@@ -1486,7 +1486,7 @@ bool WorldPicture::PrepareSession(const moho::Sim& sim) {
   return true;
 }
 
-void WorldPicture::Beat(const moho::Sim& sim) { impl_->frames.Beat(sim); }
+void WorldPicture::Beat(const moho::Sim& sim, bool light) { impl_->frames.Beat(sim, light); }
 
 const std::vector<uint32_t>& WorldPicture::Draw(const Camera& camera, int width, int height, double tick) {
   Impl& m = *impl_;

@@ -289,6 +289,7 @@ const StrategicIcons::Kind* StrategicIcons::ForBlueprint(const std::string& blue
     std::string name = s.icon;
     for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     if (!name.empty()) {
+      if (name.find("_reforged_") != std::string::npos) kind->variant = 0;  // [mapicons] a symbol of its own: no bar needed
       kind->icon = Icon(name);
       if (vfs_->Exists(kIconFolder + name + "_selected.dds")) kind->iconSelected = Icon(name + "_selected", "");
       kind->iconBlip = BlipIcon(name, readable ? bp["Physics"]["MotionType"].StringOr(std::string()) : std::string());

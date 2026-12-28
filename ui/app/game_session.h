@@ -725,6 +725,11 @@ class GameSession {
   std::string resumeData_;
   std::unique_ptr<CommandStream> resume_;
   uint32_t resumeBeats_ = 0;  // (0: this session is no continued save; [net1] a rejoining game: the beats its replay holds so far)
+  // [saveload] (TODO 152) where a continued save's catching up spends its time, in seconds, for the log
+  // ... and whether the beat in hand is one nobody sees: then the picture and the interface take only what comes once
+  bool lightBeat_ = false;
+  static constexpr uint32_t kFullBeatsAtEnd = 100;  // (the last beats before the player has the game: all in full)
+  struct CatchUpTimes { double all = 0, sim = 0, picture = 0, sound = 0, sync = 0; } catchUp_;
   std::map<std::string, SavedCallback> resumeCallbacks_;
   struct Rejoin;  // [supcom-fork] (LaunchRejoin)
   std::unique_ptr<Rejoin> rejoin_;

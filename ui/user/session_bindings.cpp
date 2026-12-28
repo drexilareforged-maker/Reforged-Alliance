@@ -1120,10 +1120,12 @@ void UserState::DeliverSync(const std::string& blob) {
   SyncProfile& prof = TheSyncProfile();  // [supcom-fork] (measuring only)
   prof.Start();
   ++syncCount;
-  RefreshUserUnits(L);
+  const bool light = LightBeat();  // [saveload]
+  if (light) UnitsAreStale(L);
+  else RefreshUserUnits(L);
   prof.Lap(0);
   CopyFromSimulation();
-  NotifyFocusArmyDamage(L);  // [battle-music] (the focus army's hurt units, as the original's sync tells them)
+  if (!light) NotifyFocusArmyDamage(L);  // [battle-music] (the focus army's hurt units, as the original's sync tells them)
   prof.Lap(1);
   int top = lua_gettop(L);
   lua_pushcfunction(L, ScriptTraceback);
@@ -1142,11 +1144,11 @@ void UserState::DeliverSync(const std::string& blob) {
   prof.Lap(3);
   // The selection after the sync (CWldSession::DoBeat: OnSync() at 0x8950a3, CheckForNecessaryUIRefresh at 0x89570a):
   // its dead units leave it, and a unit's request to make its panels again reaches the script (user_units.cpp).
-  CheckForNecessaryUIRefresh(L);
+  if (!light) CheckForNecessaryUIRefresh(L);
   prof.Lap(4);
   // Then the beat itself: gamemain.OnBeat() runs what the panels registered to do every beat
   // (the original calls it by name, FA exe 0x83dd08). Inferred: that it follows the sync.
-  if (gameInterface) {
+  if (gameInterface && !light) {
     lua_getglobal(L, "import");
     lua_pushstring(L, "/lua/ui/game/gamemain.lua");
     if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {

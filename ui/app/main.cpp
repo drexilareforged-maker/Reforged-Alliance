@@ -679,6 +679,10 @@ int main(int argc, char** argv) {
     }
     if (shared) Logf(LogLevel::Info, "moho64ui: %zu unit pictures and icons found in mods' own folders", shared);
   }
+  // [mapicons] (ours, 2026-12-27, wishes 181 and 188) Our own strategic icons (ui/data/mapicons, named in data/fixes-stock/rules/
+  // 69-map-symbols.lua), at the game's place for them, so that the map, the build menu and the unit panel all find them. After
+  // everything else: a picture of the same name in the game's files or a mod's wins.
+  if (ownMounted) vfs.Mount(ownFolder + "/mapicons", "/textures/ui/common/game/strategicicons", true);
   Logf(LogLevel::Info, "moho64ui: %zu search paths, %zu files", vfs.MountCount(), vfs.FileCount());
   // The game's and the mods' part of the report bundle's block (part (b), 2026-11-15: the machine's lines are at the
   // log's head, these come once the files are mounted): whose game files (FAF's, with the version its

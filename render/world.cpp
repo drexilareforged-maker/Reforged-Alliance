@@ -87,6 +87,13 @@ void SidePart(const char* name, double ms) {
   CpuTimes::parts.emplace_back(name, ms);
 }
 
+// [docked] How much higher a unit is drawn while a transport carries it, in the modern picture alone. The game hangs a unit
+// by its AttachPoint bone, one without it by its blueprint's SizeY. Of the units without it only the Cybran Mole is so
+// much lower than that that it floats under the clamps (in the original too): 0.116 brings its body up to them.
+float DockLift(Look look, const std::string& blueprint) {
+  return look == Look::Modern && blueprint == "url0101" ? 0.116f : 0.0f;
+}
+
 // [glitches] (World::finishedSlabFade) The UEF's build glow slab:"/effects/Entities/UEFBuildEffect/UEFBuildEffect02_proj.bp"
 // in any case (the effects' blueprints are paths as the scripts wrote them).
 bool BuildGlowSlab(const std::string& blueprint) {
@@ -500,7 +507,7 @@ bool World::UnitList::ListApart(const World& w, uint32_t index, Chunk& out) cons
     }
     if (!sidePasses && w.deepNow_ && !u.dead && u.Seen() && fractionComplete >= 1) return false;  // (its press into the deep tracks, without the side passes)
     if (!w.sidePicture && !building && MayRide(w, position)) return false;  // (it may ride the waves)
-    const Vec3 drawAt = position;
+    const Vec3 drawAt = position + Vec3{0, u.carried ? DockLift(w.look, blueprint) : 0.0f, 0};  // [docked]
     const Quat drawTurn = orientation;
     Pose pose;
     pose.now = frame.bones.data() + u.firstBone;
@@ -1831,6 +1838,22 @@ void World::AddBrackets(int kind, Vec3 position, const Quat& orientation, const 
   const float piece = 2 * f * most;
   const Vec3 forward = Rotate(orientation, {0, 0, 1});
   const float heading = std::atan2(forward.x, forward.z);
+  // [aloft] (ours, 2026-12-27, TODO 194) The original draws every frame as flat pieces at the unit's own height (its drawn place's
+  // y + 0.12), turned as the unit is. On the ground ours are laid over the ground's rises instead, which they follow; but what
+  // flies or floats was out of their reach: a selected plane or ship had no frame. Those get the original's flat pieces.
+  bool aloft = false;
+  if (haveMap_) {
+    const float ground = map.Height(Clamp(position.x, 0, static_cast<float>(map.width)), Clamp(position.z, 0, static_cast<float>(map.height)));
+    aloft = position.y - ground > (map.water.present && ground < map.water.elevation ? 0.3f : 1.0f);
+  }
+  if (aloft) {
+    const Vec3 along = Rotate(orientation, {1, 0, 0});
+    for (int c = 0; c < 4; ++c) {
+      const float sx = (c & 1) ? 1.0f : -1.0f, sz = (c >> 1) ? 1.0f : -1.0f;
+      decals.AddAloft(brackets_[kind][c], position + Rotate(orientation, {sx * hx, 0, sz * hz}) + Vec3{0, 0.12f, 0}, along * (piece * 0.5f), forward * (piece * 0.5f));
+    }
+    return;
+  }
   for (int c = 0; c < 4; ++c) {
     // (the quarter of the bracket's picture at (-X, -Z) is u 0..0.5, v 0..0.5; a mark's picture
     // has its top at the unit's back)
@@ -5033,7 +5056,7 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
     // [lift] what floats rides the waves in the picture alone (ocean.h, Ocean::BobAt; World::oceanLift): a ship or a hover
     // unit on the water rises and falls with the long waves under it and pitches and rolls with their slopes; its place in
     // the game, its picking, its icon, its life bar and its wake stay where the game has it
-    Vec3 drawAt = position;
+    Vec3 drawAt = position + Vec3{0, u.carried ? DockLift(look, blueprint) : 0.0f, 0};  // [docked]
     Quat drawTurn = orientation;
     Ocean::Bob rode;  // [hulls]
     float sunk = 0;
@@ -6067,9 +6090,25 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         const std::string& faction = EntityMeshOf(frame, f.mesh).faction;
         if (!faction.empty()) bubbles_.push_back({{f.position[0], f.position[1], f.position[2]}, faction});
       }
+  // [flashrides] OURS (a player's report, 2026-12-27: "shield hit texture doesnt stay attached to the shield"): the game's
+  // script makes the flash at the bubble's centre and leaves it there for its five seconds (shield.lua, CreateImpactEffect:
+  // a Warp, no attachment), so a shield generator on the move drove away from its own flashes, in the original too. The
+  // picture takes each flash along with the bubble it was made on; nothing in the simulation is changed.
+  bubblesNow_.clear();
+  for (const FrameEntity& f : frame.entities)
+    if (f.shield) bubblesNow_.push_back({f.id, {f.position[0], f.position[1], f.position[2]}, {f.scale[0], f.scale[1], f.scale[2]}});
   for (const FrameEntity& f : frame.entities) {
     if (!f.seen || f.mesh >= frame.blueprints->size()) continue;
     const std::string& mesh = (*frame.blueprints)[f.mesh];
+    Vec3 here{f.position[0], f.position[1], f.position[2]};
+    const auto flash = impactBorn_.find(f.id);
+    if (flash != impactBorn_.end() && flash->second.bubble != 0xffffffff) {  // [flashrides]
+      ImpactSeen& s = flash->second;
+      if (s.hint >= bubblesNow_.size() || bubblesNow_[s.hint].id != s.bubble)
+        s.hint = static_cast<size_t>(std::find_if(bubblesNow_.begin(), bubblesNow_.end(), [&](const BubbleNow& b) { return b.id == s.bubble; }) - bubblesNow_.begin());
+      if (s.hint < bubblesNow_.size()) s.at = bubblesNow_[s.hint].at;
+      here = s.at;  // (a bubble that went out: where it was last)
+    }
     const bool original = effectsLook == EffectsLook::Original || f.original;
     std::string faction;
     EntityMesh* named = nullptr;
@@ -6078,7 +6117,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       if (f.shield) {
         faction = named->faction;
       } else if (named->section) {
-        const Vec3 at{f.position[0], f.position[1], f.position[2]};
+        const Vec3 at = here;
         float best = 1.0f;  // (made at its bubble's centre)
         for (const auto& b : bubbles_)
           if (Length(b.first - at) < best) {
@@ -6103,7 +6142,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       });
     }
     if (!model || !model->ok) continue;
-    Mat4 at = Mat4::FromTRS({f.position[0], f.position[1], f.position[2]}, Quat{f.orientation[0], f.orientation[1], f.orientation[2], f.orientation[3]}, model->scale);
+    Mat4 at = Mat4::FromTRS(here, Quat{f.orientation[0], f.orientation[1], f.orientation[2], f.orientation[3]}, model->scale);
     for (int row = 0; row < 3; ++row)
       for (int k = 0; k < 3; ++k) at.m[row][k] *= f.scale[k];
     // [pings] a mesh of the CommandFeedback family (FAF's pings): drawn by that shader's rules after the water (placed.h)
@@ -6120,13 +6159,23 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
     if (!model->lods.empty() && model->lods[0].impact) {
       // a shield's flash where it is hit: drawn by its age (and, the Cybran's, a step sideways that
       // differs from hit to hit, as the original takes it from the time it was made)
-      const auto known = impactBorn_.find(f.id);
-      const double born = known == impactBorn_.end() ? clock_ : known->second;
-      impactBornNext_[f.id] = born;
+      ImpactSeen seen;
+      if (flash != impactBorn_.end()) {
+        seen = flash->second;
+      } else {  // [flashrides] new: the bubble it was made on, the nearest of its own size (it may have gone on for a beat)
+        seen.born = clock_, seen.at = here;
+        float nearest = 2.0f;
+        for (size_t i = 0; i < bubblesNow_.size(); ++i) {
+          const float away = Length(bubblesNow_[i].at - here);
+          if (away < nearest && std::fabs(bubblesNow_[i].scale.x - f.scale[0]) < 0.01f) nearest = away, seen.bubble = bubblesNow_[i].id, seen.hint = i;
+        }
+      }
+      const double born = seen.born;
+      impactBornNext_[f.id] = seen;
       meshes.Add(model, at, Vec3{static_cast<float>(clock_ - born), static_cast<float>(std::fmod(born, 100.0)) * -0.01f, 0});
       // [energy shields] a hit: the flash is made at its bubble's centre, its +z toward where it struck (shield.lua)
       if (energyHere)
-        energy.AddHit({f.position[0], f.position[1], f.position[2]},
+        energy.AddHit(here,
                       Rotate(Quat{f.orientation[0], f.orientation[1], f.orientation[2], f.orientation[3]}, Vec3{0, 0, 1}), static_cast<float>(clock_ - born));
       continue;
     }
@@ -7217,6 +7266,11 @@ void World::Render() {
     if (temporalNow_ || motionView == 5) post.KeepOpaque();
     post.ContinueScene();
     lights.Bind();
+  }
+  // [aloft] the frames of the selected and pointed-at units that fly or float: over the water, tested against what is solid
+  if (decals.AnyAloft()) {
+    Stage("frames of what flies or floats");
+    decals.DrawAloft(view, hide.find("decals") == std::string::npos);
   }
   // what is see-through (shields' bubbles, frames of light): over everything solid and the water
   if (energy.Any()) {  // [energy shields] the bubbles of energy first (energy_shields.h): they bend what is behind them

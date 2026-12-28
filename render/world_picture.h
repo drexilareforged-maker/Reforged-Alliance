@@ -324,7 +324,7 @@ class WorldPicture {
   // the first beat after SwapMap (Beat), or with the next beat of the world shown where the map is cancelled. False,
   // nothing done: no map being opened behind (or it failed), or a session handed to it already.
   bool PrepareSession(const moho::Sim& sim);
-  void Beat(const moho::Sim& sim);
+  void Beat(const moho::Sim& sim, bool light = false);  // (light: [saveload] SimFrames::Beat)
 
   // The world as `camera` sees it, `width` x `height` pixels, each 0xAARRGGBB, row by row from the
   // top (the form of the interface's moho::ui::Image). Valid until the next Draw.

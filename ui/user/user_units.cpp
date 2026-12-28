@@ -289,7 +289,16 @@ struct UnitStore : UserState::Extra {
   uint32_t copyRoundFrom = 0;
 };
 
+// [saveload] (UnitsAreStale) The copies are of an earlier beat: made anew before anything reads a unit. Asked by the only
+// two ways to one, Store and ToUnit, so that nobody holds a unit of the old copies when they change.
+bool g_unitsStale = false;
+void FreshUnits(lua_State* L) {
+  if (!g_unitsStale) return;
+  g_unitsStale = false;
+  RefreshUserUnits(L);
+}
 UnitStore& Store(lua_State* L) {
+  FreshUnits(L);
   UserState* user = UserState::From(L);
   if (!user->units) user->units = std::make_unique<UnitStore>();
   return static_cast<UnitStore&>(*user->units);
@@ -302,6 +311,7 @@ bool Builds(lua_State* L, UnitStore& store, const std::string& blueprint);  // f
 // The unit behind a script value; nullptr for anything else.
 UserUnit* ToUnit(lua_State* L, int idx) {
   if (!lua_istable(L, idx)) return nullptr;
+  FreshUnits(L);  // [saveload]
   return dynamic_cast<UserUnit*>(GetObject(L, idx));
 }
 UserUnit* CheckUnit(lua_State* L, int idx) { return CheckObject<UserUnit>(L, idx); }
@@ -6683,7 +6693,14 @@ bool SameView(const UnitView& a, const UnitView& b) {
 }  // namespace
 
 // After a beat: the interface's units follow the simulation's.
+bool& LightBeat() {
+  static bool light = false;
+  return light;
+}
+void UnitsAreStale(lua_State*) { g_unitsStale = true; }
+
 void RefreshUserUnits(lua_State* L) {
+  g_unitsStale = false;  // [saveload]
   // [supcom-fork] (the beats' thread's copy of the beat where there is one: another beat may run there already, so neither the
   // simulation nor its workers are touched then)
   const auto& config = UserState::From(L)->config();

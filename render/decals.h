@@ -289,6 +289,12 @@ class Decals {
   // A mark for this frame only, drawn in its own colours whatever the light (the ring under a
   // selected unit). Forgotten after the next Draw.
   void AddMark(gfx::Texture texture, Vec3 centre, float sizeX, float sizeZ, float heading);
+  // [aloft] (ours, 2026-12-27, TODO 194) The same for what flies or floats: a flat piece in the air, as the original draws every
+  // frame, about `centre`, `halfX` and `halfZ` its half sides as they lie in the world (along the picture's u and v). Drawn by
+  // DrawAloft after the water, tested against the scene's depth, and forgotten then.
+  void AddAloft(gfx::Texture texture, Vec3 centre, Vec3 halfX, Vec3 halfZ);
+  bool AnyAloft() const { return !aloft_.empty(); }
+  void DrawAloft(const View& view, bool shown);
   // The map's water: its depth picture and colour ramp (Terrain::WaterMap, WaterRamp) and the map's
   // size in world units. Pictures lying under water are then tinted as the ground there is.
   void SetWater(gfx::Texture waterMap, gfx::Texture waterRamp, float mapWidth, float mapHeight) {
@@ -402,6 +408,12 @@ class Decals {
   std::vector<Decal> decals_;
   std::vector<Deposit> deposits_;
   std::vector<Decal> marks_;  // this frame's
+  struct Aloft {  // [aloft] (as its shader reads it, and its picture)
+    float centre[4], halfX[4], halfZ[4];
+    uint32_t texture;
+  };
+  std::vector<Aloft> aloft_;  // this frame's
+  gfx::Pipeline aloftPipeline_;
   struct Visible {
     uint32_t texture, ramp, relief;
     int kind;  // drawn in this order: 0 pictures, 1 normal decals, 2 lights, 3 marks

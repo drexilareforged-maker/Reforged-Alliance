@@ -48,7 +48,10 @@ class SimFrames {
   bool TakeSight(std::vector<uint8_t>* grid, int* cells, std::vector<uint8_t>* fine = nullptr, uint32_t* beat = nullptr, int* army = nullptr);
   // After every beat, on the simulation's thread. For the scripts' effects the simulation must have
   // had `collectEffects` set from before its first beat, and for the scenery's changes `collectProps`.
-  void Beat(const moho::Sim& sim);
+  // `light`: [saveload] a beat that no picture shows (a saved game catching up): what comes only once is taken as ever
+  // (effects, hits, impacts, health, the scenery's and the ground's changes), the units, shells and entities are not copied
+  // and the beat is not kept.
+  void Beat(const moho::Sim& sim, bool light = false);
 
   uint32_t FirstTick() const;  // of the beats kept
   uint32_t LastTick() const;   // the newest beat

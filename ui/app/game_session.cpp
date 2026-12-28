@@ -6295,9 +6295,16 @@ bool GameSession::RunDueBeats(bool catchingUp) {
       FingerprintBeat();
       NetAfterBeat();
       MaxSimRate();
+      // [saveload] (TODO 152; measured 2026-12-27 on a campaign save of 8,000 beats, 730 units: of 12.3 s the simulation's
+      // own beats 6.7, the picture's copies 2.5, the interface's 2.8) A continued save's beats go by ten a step with no
+      // frame between them (Advance): only a step's last is copied in full. Not in a network game, nor at the save's end.
+      static const bool everyBeat = std::getenv("MOHO64UI_SAVE_EVERY_BEAT") != nullptr;  // (as before: for comparing, and a way out)
+      lightBeat_ = catchingUp && resume_ && !net_ && !rejoin_ && !everyBeat && due_ >= startAt && resume_->beats() + kFullBeatsAtEnd < resumeBeats_;
     }
     NoteBeat();
+    LightBeat() = lightBeat_;
     DeliverBeatSync();
+    LightBeat() = lightBeat_ = false;
   }
   return false;
 }
@@ -7054,7 +7061,10 @@ void GameSession::Advance(double seconds) {
     // kHeldChunkMs (in steps of up to 10, each beat's sync given to the interface's scripts as it comes), the window
     // still answering the system and the note's progress moving on between them. (Without a window, 50 a frame as
     // below: the tests' frames stay as they were.)
-    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(kHeldChunkMs);
+    const auto from = std::chrono::steady_clock::now();
+    const auto until = from + std::chrono::milliseconds(kHeldChunkMs);
+    const auto seconds = [](std::chrono::steady_clock::duration d) { return std::chrono::duration<double>(d).count(); };
+    const double sim0 = Times().simBeats, picture0 = Times().pictureBeats, sound0 = Times().soundBeats;  // [saveload]
     for (;;) {
       // ([supcom-fork] a continued save has no beat to reach, only its orders to run: as many as fit, task F. Before,
       // the subtraction wrapped for it once its first beat had run; a resumed online game runs that one here too.)
@@ -7062,6 +7072,13 @@ void GameSession::Advance(double seconds) {
       RunDueBeats(true);
       GiveBeatSync();
       if (!CatchingUp() || (play_ && play_->AtEnd()) || std::chrono::steady_clock::now() >= until) break;
+    }
+    catchUp_.sim += Times().simBeats - sim0, catchUp_.picture += Times().pictureBeats - picture0, catchUp_.sound += Times().soundBeats - sound0;
+    catchUp_.all += seconds(std::chrono::steady_clock::now() - from);
+    if (!Resuming() && resumeBeats_ && catchUp_.all > 0) {
+      Logf(LogLevel::Info, "moho64ui: the saved game's %u beats took %.1f s: the simulation %.1f, the picture's copies %.1f, the sounds %.1f, "
+           "the sync to the interface's scripts %.1f", resumeBeats_, catchUp_.all, catchUp_.sim, catchUp_.picture, catchUp_.sound, catchUp_.sync);
+      catchUp_ = {};
     }
     SeekReached();
     return;
@@ -7104,7 +7121,9 @@ void GameSession::GiveBeatSync() {
     if (onSync) onSync(sync);
     else pendingSync_.push_back(std::move(sync));
   }
-  LongFrames().Note("(beat: the sync given to the interface's scripts)", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+  const double took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  if (Resuming()) catchUp_.sync += took / 1000;  // [saveload]
+  LongFrames().Note("(beat: the sync given to the interface's scripts)", took);
 }
 
 // The tick and the picture's copy of it on the beats' thread (the renderer's viewer does the same:
@@ -7971,7 +7990,7 @@ void GameSession::NotePictureBeat() {
   }
 #ifdef MOHO64UI_WORLD_PICTURE
   if (picture_) {
-    picture_->picture.Beat(*sim_);  // (it takes the beat's effect events too)
+    picture_->picture.Beat(*sim_, lightBeat_);  // (it takes the beat's effect events too)
   } else if (sim_->collectHits) {  // (no picture to take the hits, impacts and health: dropped, or the lists grow)
     sim_->TakeHits();
     sim_->TakeImpacts();

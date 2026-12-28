@@ -36,6 +36,7 @@ struct FrameUnit {
   uint32_t layer = 0;                   // 1 land, 2 seabed, 4 sub, 8 water, 0x10 air, 0x20 orbit
   bool dead = false;
   bool beingBuilt = false;
+  bool carried = false;                 // [docked] it hangs on an aircraft and is none itself: a land unit under a transport
   // How far its work is (a build, an upgrade, an enhancement), 0..1; 0: none. And whether the
   // player has paused it.
   float workProgress = 0;

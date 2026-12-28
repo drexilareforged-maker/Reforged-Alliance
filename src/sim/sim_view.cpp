@@ -140,6 +140,7 @@ void UnitViews(const Sim& sim, std::vector<UnitView>* out, WorkerPool* pool) {
   auto fill = [&](const Unit* u, UnitView& v) {
     v.layer = layerBits(u->layer);
     v.attached = u->parentId != 0;
+    v.aircraft = u->motion.bp && u->motion.bp->motionType == kMotionAir;  // [docked]
     {
       const uint32_t me = EntityRef(u);
       auto r = std::equal_range(parents.begin(), parents.end(), me);

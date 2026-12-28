@@ -122,7 +122,7 @@ bool SameBits(const T& a, const T& b) { return std::memcmp(&a, &b, sizeof(T)) ==
 const char* LineDifference(const FrameUnit& a, const FrameUnit& b) {
 #define PAR2_FIELD(f) if (!SameBits(a.f, b.f)) return #f;
   PAR2_FIELD(id) PAR2_FIELD(blueprint) PAR2_FIELD(position) PAR2_FIELD(orientation) PAR2_FIELD(health) PAR2_FIELD(maxHealth)
-  PAR2_FIELD(fractionComplete) PAR2_FIELD(layer) PAR2_FIELD(dead) PAR2_FIELD(beingBuilt) PAR2_FIELD(workProgress)
+  PAR2_FIELD(fractionComplete) PAR2_FIELD(layer) PAR2_FIELD(dead) PAR2_FIELD(beingBuilt) PAR2_FIELD(carried) PAR2_FIELD(workProgress)
   PAR2_FIELD(hasShield) PAR2_FIELD(shieldRatio) PAR2_FIELD(paused) PAR2_FIELD(toggleCaps) PAR2_FIELD(scriptBits)
   PAR2_FIELD(intelOn) PAR2_FIELD(stealthField) PAR2_FIELD(scrollPrev) PAR2_FIELD(scroll) PAR2_FIELD(treads) PAR2_FIELD(recon)
   PAR2_FIELD(mesh) PAR2_FIELD(firstBone) PAR2_FIELD(boneCount) PAR2_FIELD(nextFirstBone) PAR2_FIELD(nextBoneCount)
@@ -133,8 +133,8 @@ const char* BoneDifference(const FrameBone& a, const FrameBone& b) {
 #undef PAR2_FIELD
   return nullptr;
 }
-[[maybe_unused]] void LineFieldsCounted(const FrameUnit& u, const FrameBone& b) {  // (27 and 4 fields: see above)
-  [[maybe_unused]] const auto& [u1, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11, u12, u13, u14, u15, u16, u17, u18, u19, u20, u21, u22, u23, u24, u25, u26, u27] = u;
+[[maybe_unused]] void LineFieldsCounted(const FrameUnit& u, const FrameBone& b) {  // (28 and 4 fields: see above)
+  [[maybe_unused]] const auto& [u1, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11, u12, u13, u14, u15, u16, u17, u18, u19, u20, u21, u22, u23, u24, u25, u26, u27, u28] = u;
   [[maybe_unused]] const auto& [b1, b2, b3, b4] = b;
 }
 
@@ -225,6 +225,16 @@ struct SimFrames::Scratch {
   // 2 its mesh). Sized on the beats' thread before the stages; a task writes only its own units' entries.
   std::vector<uint32_t> lineBones, lineFirst;
   std::vector<uint8_t> lineAsk;
+  std::vector<uint32_t> airCarriers;  // [docked] the aircraft with something hanging on them, flying or landed, by id
+  void ListAirCarriers() {
+    airCarriers.clear();
+    for (const moho::UnitView& v : views)
+      if (v.attachedCount > 0 && v.aircraft) airCarriers.push_back(v.id);
+    std::sort(airCarriers.begin(), airCarriers.end());
+  }
+  bool Carried(const moho::UnitView& v) const {
+    return v.attached && !v.beingBuilt && !v.aircraft && std::binary_search(airCarriers.begin(), airCarriers.end(), v.parent);
+  }
   // (the check: the lines made the new way from the same start, beside the old loop's)
   std::vector<SlotName> checkSlots;
   std::unordered_map<std::string, uint32_t> checkIndex;
@@ -333,6 +343,7 @@ void SimFrames::Scratch::PoolLines(const moho::Sim& sim, moho::WorkerPool& pool,
       u.dead = v.dead;
       u.layer = static_cast<uint32_t>(v.layer);
       u.beingBuilt = v.beingBuilt;
+      u.carried = Carried(v);
       u.workProgress = v.workProgress;
       u.paused = v.paused;
       u.toggleCaps = v.toggleCaps, u.scriptBits = v.scriptBits;
@@ -631,7 +642,7 @@ void SimFrames::TakeLooks(std::vector<BlueprintLook>* out) {
 }
 
 // Copies what the renderer needs of the beat just computed.
-void SimFrames::Beat(const moho::Sim& sim) {
+void SimFrames::Beat(const moho::Sim& sim, bool light) {
   Scratch& e = *scratch_;
   BeatClock& bc = beatClock;  // [supcom-fork] (measuring only: MOHO64UI_BEAT_PARTS)
   bc.Begin();
@@ -639,15 +650,19 @@ void SimFrames::Beat(const moho::Sim& sim) {
   // ([supcom-fork] G3: the views and the poses on the simulation's workers, idle right after its beat on this thread:
   // each unit's in its own place, the same lists)
   moho::WorkerPool& pool = const_cast<moho::Sim&>(sim).workers();
-  moho::UnitViews(sim, &e.views, &pool);
-  if (watchBuildable_.load()) AskBuildable(sim);  // [spikes]
-  bc.Mark(2, "poses");
-  moho::UnitPoses(sim, &e.poses, &pool);
-  bc.Mark(3, "hidden bones");
-  moho::HiddenBones(sim, &e.hidden);
-  bc.Mark(4, "shells, beams, effect events");
-  moho::ProjectileViews(sim, &e.projectiles);
-  moho::BeamViews(sim, &e.beams);
+  if (light) {  // [saveload] (nothing to copy: every list below is made of these)
+    e.views.clear(), e.poses.clear(), e.hidden.clear(), e.projectiles.clear(), e.beams.clear();
+  } else {
+    moho::UnitViews(sim, &e.views, &pool);
+    if (watchBuildable_.load()) AskBuildable(sim);  // [spikes]
+    bc.Mark(2, "poses");
+    moho::UnitPoses(sim, &e.poses, &pool);
+    bc.Mark(3, "hidden bones");
+    moho::HiddenBones(sim, &e.hidden);
+    bc.Mark(4, "shells, beams, effect events");
+    moho::ProjectileViews(sim, &e.projectiles);
+    moho::BeamViews(sim, &e.beams);
+  }
   moho::EffectEvents(sim, &e.effects);
   std::vector<FrameEffectEvent> events;
   events.reserve(e.effects.size());
@@ -796,7 +811,7 @@ void SimFrames::Beat(const moho::Sim& sim) {
   const int focus = focus_.load();
   bc.Mark(6, "sight circles");
   // what the focus army sees over the map, every beat (and once more, empty, when there is no such army any more)
-  {
+  if (!light) {
     int cells;
     bool wasOn;
     float mapWidth, mapHeight;
@@ -874,6 +889,7 @@ void SimFrames::Beat(const moho::Sim& sim) {
     }
   }
   bc.Mark(7, "the units' frame lines");
+  e.ListAirCarriers();  // [docked]
   if (linesMode == kPieceCheck) {  // [par2 P4a] (the check: the names as they stand before the lines are made)
     e.checkSlots = e.slotNames;
     e.checkIndex = e.nameIndex;
@@ -905,6 +921,7 @@ void SimFrames::Beat(const moho::Sim& sim) {
       u.dead = v.dead;
       u.layer = static_cast<uint32_t>(v.layer);  // (the same bits: a dying aircraft's or ship's debris, a submerged hull's wear)
       u.beingBuilt = v.beingBuilt;
+      u.carried = e.Carried(v);
       u.workProgress = v.workProgress;
       u.paused = v.paused;
       u.toggleCaps = v.toggleCaps, u.scriptBits = v.scriptBits;  // [pausemark]
@@ -1021,8 +1038,9 @@ void SimFrames::Beat(const moho::Sim& sim) {
   // [byunit] who fired the shells new this beat (read once, then kept by the shell's id; the simulation keeps a shell's
   // launcher allocated until it ends, sim/damage.cpp, and gives a shell a shell threw the first one's launcher)
   std::unordered_map<uint32_t, const moho::Entity*> firedBy;
-  for (const moho::Projectile* s : sim.projectiles)
-    if (!s->destroyQueued && !shellBy_.count(s->id)) firedBy.emplace(s->id, s->launcher);
+  if (!light)
+    for (const moho::Projectile* s : sim.projectiles)
+      if (!s->destroyQueued && !shellBy_.count(s->id)) firedBy.emplace(s->id, s->launcher);
   for (const moho::ProjectileView& v : e.projectiles) {
     FrameProjectile p;
     p.id = v.id;
@@ -1067,12 +1085,15 @@ void SimFrames::Beat(const moho::Sim& sim) {
     }
     beat.projectiles.push_back(p);
   }
-  shellSince_.swap(shellSinceNext_);  // (only those there this beat are kept)
-  shellSinceNext_.clear();
-  shellBy_.swap(shellByNext_);
-  shellByNext_.clear();
+  if (!light) {
+    shellSince_.swap(shellSinceNext_);  // (only those there this beat are kept)
+    shellSinceNext_.clear();
+    shellBy_.swap(shellByNext_);
+    shellByNext_.clear();
+  }
   // what scripts made that has a mesh: shields' bubbles and the like
-  moho::EntityViews(sim, &e.entities);
+  if (light) e.entities.clear();
+  else moho::EntityViews(sim, &e.entities);
   beat.entities.reserve(e.entities.size());
   for (const moho::EntityView& v : e.entities) {
     if (v.mesh.empty()) continue;
@@ -1296,6 +1317,12 @@ void SimFrames::Beat(const moho::Sim& sim) {
   }
   const size_t units = beat.units.size();
   bc.Mark(11, "the beat kept, the oldest let go");
+  if (light) {  // [saveload] (its lists' room is the next one's; the beats kept stay)
+    if (!haveSpare_) spare_ = std::move(beat), haveSpare_ = true;
+    bc.End(units);
+    viewsOffer = ViewsOffer{};
+    return;
+  }
   beats_.push_back(std::move(beat));
   while (beats_.size() > kBeatsKept) {
     if (!haveSpare_) spare_ = std::move(beats_.front()), haveSpare_ = true;  // ([supcom-fork] kept for its room)

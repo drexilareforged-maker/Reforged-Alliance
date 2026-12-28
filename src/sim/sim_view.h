@@ -111,6 +111,7 @@ struct UnitView {
   int layer = 0;
   bool attached = false;
   int attachedCount = 0;
+  bool aircraft = false;  // [docked] (ours) its kind flies (Physics.MotionType), whatever layer it is in now
   // ui request 36 (how the interface's GetAttachedUnitsList, SelectUnits and GetAssistingUnitsList use these:
   // docs/engine-answers.md "ui 36"). Entity ids, 0xffffffff = none (not 0: 0 is army 1's first unit).
   // parent: the entity it hangs on, as EntityView::parent: the original's SSTIEntityVariableData+0x64
