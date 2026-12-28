@@ -75,8 +75,9 @@ class Vfs {
     };
     std::map<std::string, Entry> entries;
   };
+  // ([uifiles] `left`: a file it says yes to is left out, by its path)
   Identity Identify(std::string_view dir, const std::vector<std::string>& exts, const std::vector<std::string>& skip,
-                    const std::atomic<bool>* stop = nullptr, HashCache* cache = nullptr) const;
+                    const std::atomic<bool>* stop = nullptr, HashCache* cache = nullptr, bool (*left)(std::string_view) = nullptr) const;
   // [supcom-fork] A 64-bit hash of bytes (not cryptographic: it tells copies apart, it does not guard against
   // someone making two files alike on purpose).
   static uint64_t HashBytes(std::string_view bytes, uint64_t seed = 0);

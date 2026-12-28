@@ -1,11 +1,15 @@
 #include "script/script_state.h"
 
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
+#include <set>
 #include <string>
 
 #include "core/hostfs.h"
+#include "core/interface_only.h"
 #include "core/log.h"
 #include "core/vfs.h"
 
@@ -164,8 +168,24 @@ const ScriptState::ExtraHook* ScriptState::OwnFile(std::string_view vpath) const
   return it == ownFiles_.end() ? nullptr : &it->second;
 }
 
+namespace {
+// [uifiles] (core/interface_only.h) The version check leaves the interface's files out, so a battle must not read one: said in
+// the log, once a file (a map's or a mod's script could), so that games that part after it can be explained.
+void SayInterfaceRead(const ScriptState* state, const std::string& name) {
+  if (state->kind() == ScriptState::Kind::User || state->kind() == ScriptState::Kind::Init) return;
+  std::string path = name;
+  for (char& c : path) c = c == '\\' ? '/' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  if (!InterfaceOnly(path) || state->vfs()->Exists("/lua/loudutilities.lua") || state->vfs()->Exists("/lua/version.lua")) return;  // (LOUD's and FAF's are counted)
+  static std::mutex lock;
+  static std::set<std::string> said;
+  std::lock_guard<std::mutex> hold(lock);
+  if (said.insert(path).second) Logf(LogLevel::Warning, "the battle reads an interface file: %s (the online version check does not compare it)", path.c_str());
+}
+}  // namespace
+
 int LoadScriptWithHooks(lua_State* L, const std::string& name) {
   ScriptState* st = ScriptState::From(L);
+  SayInterfaceRead(st, name);  // [uifiles]
   Vfs* vfs = st->vfs();
   // A script of the state's own (SetOwnFiles) where the file system has none of that path.
   const ScriptState::ExtraHook* own = vfs->Exists(name) ? nullptr : st->OwnFile(name);

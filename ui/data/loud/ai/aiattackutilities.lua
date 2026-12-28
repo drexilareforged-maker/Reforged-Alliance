@@ -45,7 +45,7 @@ local VectorCached = { 0, 0, 0 }
 --  modified to return false but report on distance of the closest one (for potential retry within limits) 
 function GetClosestPathNodeInRadiusByLayer(location, layer, distance_override)
 
-	local nodes = ScenarioInfo.PathGraphs['RawPaths'][layer] or false
+	local nodes = ScenarioInfo.LoudPathGraphs['RawPaths'][layer] or false
     
     local checkdistance = LayerLimits[layer]
     
@@ -209,15 +209,18 @@ end
 
 --	This function uses Graph Node markers in the map to fill in some global data for pathfinding - generally only runs once
 --	Returns: A table of graphs. Table format is: 
---           ScenarioInfo.PathGraphs -> Graph Layer -> Graph Name          -> Marker Name -> Marker Data
+--           ScenarioInfo.LoudPathGraphs -> Graph Layer -> Graph Name          -> Marker Name -> Marker Data
 --							ie.		  'Amphibious' -> 'DefaultAmphibious' -> 'AmphPN11'  -> various data about that node
 
 -- AUGUST 2016 - REVISION - removed the Graph Name from the data structure so we have as follows;
 --							ie.       'Amphibious' -> 'AmphPN11'  -> data about that node
 -- ceased storing the graph name in the RawPaths table since it wasn't used
+-- [supcom-fork] [pathgraphs] (2026-12-27) LOUD keeps this in ScenarioInfo.PathGraphs, where the original's scripts keep theirs, in
+-- another shape (a layer's graphs by name, each with its markers). In a battle that has a LOUD AI beside one of the original's
+-- the second one read the first one's: its engineers stopped with an error at every long way. LOUD's has its own name here.
 function GetPathGraphs()
 
-    if not ScenarioInfo.PathGraphs then 
+    if not ScenarioInfo.LoudPathGraphs then 
     
         local LOUDINSERT = table.insert
         local unpack = unpack
@@ -228,7 +231,7 @@ function GetPathGraphs()
         local InWaterCheck = LocationInWaterCheck
 
 		-- create the persistent tables --
-		ScenarioInfo.PathGraphs = { ['RawPaths'] = {}, ['Air'] = {}, ['Amphibious'] = {}, ['Land'] = {}, ['Water'] = {} }
+		ScenarioInfo.LoudPathGraphs = { ['RawPaths'] = {}, ['Air'] = {}, ['Amphibious'] = {}, ['Land'] = {}, ['Water'] = {} }
 		ScenarioInfo.BadPaths = { ['Air'] = {}, ['Amphibious'] = {}, ['Land'] = {}, ['Water'] = {} }
     
 		-- get all the marker data for the 4 layers --
@@ -247,8 +250,8 @@ function GetPathGraphs()
 		
 			for _, marker in v do
             
-				ScenarioInfo.PathGraphs[k] = ScenarioInfo.PathGraphs[k] or {}
-				ScenarioInfo.PathGraphs['RawPaths'][k] = ScenarioInfo.PathGraphs['RawPaths'][k] or {}
+				ScenarioInfo.LoudPathGraphs[k] = ScenarioInfo.LoudPathGraphs[k] or {}
+				ScenarioInfo.LoudPathGraphs['RawPaths'][k] = ScenarioInfo.LoudPathGraphs['RawPaths'][k] or {}
             
 				-- parse the marker and build table of adjacent nodes --
 				adj = STR_GetTokens(marker.adjacentTo, ' ')
@@ -272,9 +275,9 @@ function GetPathGraphs()
 				-- sort the adjacent nodes by name
 				LOUDSORT(newadj)
 
-				ScenarioInfo.PathGraphs[k][marker.name] = { marker.name, position = {marker.position[1],marker.position[2],marker.position[3]}, adjacent = LOUDCOPY(newadj), InWater = water }
+				ScenarioInfo.LoudPathGraphs[k][marker.name] = { marker.name, position = {marker.position[1],marker.position[2],marker.position[3]}, adjacent = LOUDCOPY(newadj), InWater = water }
 				
-				LOUDINSERT(ScenarioInfo.PathGraphs['RawPaths'][k], { position = { marker.position[1],marker.position[2],marker.position[3] }, node = marker.name } )
+				LOUDINSERT(ScenarioInfo.LoudPathGraphs['RawPaths'][k], { position = { marker.position[1],marker.position[2],marker.position[3] }, node = marker.name } )
 			end
 		end
 
@@ -289,7 +292,7 @@ function GetPathGraphs()
 		local badpoint,x,y,z
         local DComp
 		
-		for gk, graph in ScenarioInfo.PathGraphs do
+		for gk, graph in ScenarioInfo.LoudPathGraphs do
 		
 			if gk != 'RawPaths' then
 			
@@ -311,7 +314,7 @@ function GetPathGraphs()
 					
 					for k, adj in mdata.adjacent do
 					
-						if ScenarioInfo.PathGraphs[gk][adj] then
+						if ScenarioInfo.LoudPathGraphs[gk][adj] then
 					
 							if badpoint then
 								badpoint = false
@@ -319,9 +322,9 @@ function GetPathGraphs()
 						
 							counter = counter + 1
 						
-							DComp = LOUDFLOOR( VDist2( mdata.position[1],mdata.position[3], ScenarioInfo.PathGraphs[gk][adj].position[1], ScenarioInfo.PathGraphs[gk][adj].position[3] ) )
+							DComp = LOUDFLOOR( VDist2( mdata.position[1],mdata.position[3], ScenarioInfo.LoudPathGraphs[gk][adj].position[1], ScenarioInfo.LoudPathGraphs[gk][adj].position[3] ) )
 						
-							ScenarioInfo.PathGraphs[gk][mn].adjacent[k] = { adj, DComp }
+							ScenarioInfo.LoudPathGraphs[gk][mn].adjacent[k] = { adj, DComp }
                             
 						else
 						
@@ -338,7 +341,7 @@ function GetPathGraphs()
 		end
     end
 
-    return ScenarioInfo.PathGraphs or {}
+    return ScenarioInfo.LoudPathGraphs or {}
 end
 
 --	Checks to see if platoon can path to destination using path graphs. Used to save precious precious CPU cycles compared to CanPathTo

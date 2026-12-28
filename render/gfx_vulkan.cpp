@@ -1557,7 +1557,12 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
       VkBool32 present = VK_FALSE;
       vkGetPhysicalDeviceSurfaceSupportKHR(card, i, surface_, &present);
       if (!(fam[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) || !present) continue;
-      const int score = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 2 : 1;
+      // [cardorder] OURS (TODO 50): a card of its own, then a processor's graphics, then any other kind (a virtual machine's),
+      // and last the processor itself (a software driver: every Linux has one, and it can be listed first)
+      const int score = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU     ? 3
+                        : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2
+                        : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU            ? 0
+                                                                                 : 1;
       if (score > bestScore) {
         bestScore = score;
         physical_ = card;

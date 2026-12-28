@@ -103,7 +103,10 @@ local kStock = {  -- the archives the original game ships in gamedata (Steam), w
 }
 
 local function Gamedata(name)  -- "gamedata/xyz.scd" -> "xyz" (lower case), or nil for anything else
-    local _, _, base = string.find(string.lower(tostring(name)), "^gamedata/([^/]+)%.scd$")
+    name = string.lower(tostring(name))
+    local _, _, base = string.find(name, "^gamedata/([^/]+)%.scd$")
+    -- ([uifiles] the scripts' archive comes by its folders: "gamedata/lua.scd/sim", src/core/vfs.cpp SourceName)
+    if not base and string.find(name, "^gamedata/lua%.scd/[^/]+$") then base = "lua" end
     return base
 end
 

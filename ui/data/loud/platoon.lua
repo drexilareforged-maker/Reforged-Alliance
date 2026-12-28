@@ -1021,7 +1021,7 @@ Platoon = Class(PlatoonMethods) {
 		local stepcheck = stepsize * stepsize
 		
 		-- get all the layer markers -- table format has 5 values (posX,posY,posZ, nodeName, graph)
-		local markerlist = ScenarioInfo.PathGraphs['RawPaths'][platoonLayer] or false
+		local markerlist = ScenarioInfo.LoudPathGraphs['RawPaths'][platoonLayer] or false
 
 		
 		--** A Whole set of localized function **--
@@ -1329,7 +1329,7 @@ Platoon = Class(PlatoonMethods) {
 					end
 				end
 
-				return ScenarioInfo.PathGraphs[platoonLayer][bestMarker],bestMarker or GetPathGraphs()[platoonLayer][bestMarker],bestMarker
+				return ScenarioInfo.LoudPathGraphs[platoonLayer][bestMarker],bestMarker or GetPathGraphs()[platoonLayer][bestMarker],bestMarker
 
             end
 			

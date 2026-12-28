@@ -1,6 +1,7 @@
 #include "core/vfs.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <filesystem>
 #include <mutex>
@@ -421,13 +422,24 @@ std::string SourceName(const std::string& hostPath, bool folder, const std::stri
     const size_t slash = vpath.find('/', mountPoint.size());
     if (slash != std::string::npos) name += "/" + vpath.substr(mountPoint.size(), slash - mountPoint.size());
   }
+  // [uifiles] (2026-12-27, TODO 1) the scripts' archive by its folders ("gamedata/lua.scd/sim", "/ai"; "/lua": the files of the
+  // lua folder itself): it is the one most refusals name, and its name alone does not say what differs in it
+  constexpr std::string_view kScripts = "/lua.scd", kLua = "/lua/";
+  if (!folder && name.size() > kScripts.size() && vpath.compare(0, kLua.size(), kLua) == 0) {
+    std::string end = name.substr(name.size() - kScripts.size());
+    for (char& c : end) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (end == kScripts) {
+      const size_t slash = vpath.find('/', kLua.size());
+      name += "/" + (slash == std::string::npos ? std::string("lua") : vpath.substr(kLua.size(), slash - kLua.size()));
+    }
+  }
   return name;
 }
 }  // namespace
 
 Vfs::Identity Vfs::Identify(std::string_view dir, const std::vector<std::string>& exts,
                             const std::vector<std::string>& skip, const std::atomic<bool>* stop,
-                            HashCache* cache) const {
+                            HashCache* cache, bool (*left)(std::string_view)) const {
   Identity out;
   std::string d = Normalize(dir);
   if (d.back() != '/') d += '/';
@@ -450,7 +462,7 @@ Vfs::Identity Vfs::Identify(std::string_view dir, const std::vector<std::string>
       if (p.compare(0, d.size(), d) != 0) break;
       bool skipped = false;
       for (const std::string& s : skip) skipped = skipped || p.compare(0, s.size(), s) == 0;
-      if (skipped) continue;
+      if (skipped || (left && left(p))) continue;
       if (!exts.empty()) {
         const size_t dot = p.rfind('.'), slash = p.rfind('/');
         if (dot == std::string::npos || (slash != std::string::npos && dot < slash)) continue;

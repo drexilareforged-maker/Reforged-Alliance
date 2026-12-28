@@ -115,8 +115,14 @@ ForkThread(function()
     LOG("TEST note: this copy's code " .. tostring(mine.code) .. ", " .. table.getn(names) .. " sources: " .. table.concat(names, "; "))
     check("it lists its sources", table.getn(names) > 0, true)
     local lua_scd = false
-    for _, s in mine.sources or {} do if s.name == "gamedata/lua.scd" then lua_scd = s end end
-    check("gamedata/lua.scd is one of them, with files and a hash", lua_scd and lua_scd.files > 100 and string.len(tostring(lua_scd.id)) == 16, true)
+    -- ([uifiles] the scripts' archive comes by its folders; the interface's own files are not counted)
+    local skins = false
+    for _, s in mine.sources or {} do
+        if s.name == "gamedata/lua.scd/ai" then lua_scd = s end
+        if s.name == "gamedata/lua.scd/skins" or s.name == "gamedata/lua.scd/keymap" then skins = true end
+    end
+    check("gamedata/lua.scd/ai is one of them, with files and a hash", lua_scd and lua_scd.files > 50 and string.len(tostring(lua_scd.id)) == 16, true)
+    check("the interface's files are not among them", skins, false)
     local function Other()
         for _, p in V.peers do if p.identity then return p end end
     end

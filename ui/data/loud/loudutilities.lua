@@ -3542,7 +3542,7 @@ function PathGeneratorThread( aiBrain )
 	aiBrain.PathRequests = { ['Air'] = {}, ['Amphibious'] = {}, ['Land'] = {}, ['Replies'] = {} }
 
 	-- setup the path tables with precalculated distances
-	if not ScenarioInfo.PathGraphs then
+	if not ScenarioInfo.LoudPathGraphs then
 		import('/moho64ui/loud/ai/aiattackutilities.lua').GetPathGraphs()
 	end
 	-- the maximum possible distance you can travel on a map - corner to corner
@@ -3608,7 +3608,7 @@ function PathGeneratorAir( aiBrain )
 	local WaitTicks     = WaitTicks
 	
 	-- get the table with all the nodes for this layer
-	local graph         = ScenarioInfo.PathGraphs['Air']
+	local graph         = ScenarioInfo.LoudPathGraphs['Air']
     local Rings         = ScenarioInfo.RingSize or 0
 	local IMAPRadius    = ScenarioInfo.IMAPSize * .5
     local IMAPSize      = ScenarioInfo.IMAPSize
@@ -3869,7 +3869,7 @@ function PathGeneratorAmphibious(aiBrain)
 	local WaitTicks = WaitTicks
 	
 	-- get the table with all the nodes for this layer
-	local graph         = ScenarioInfo.PathGraphs['Amphibious']
+	local graph         = ScenarioInfo.LoudPathGraphs['Amphibious']
     local Rings         = ScenarioInfo.RingSize or 0
 	local IMAPRadius    = ScenarioInfo.IMAPSize * .5
     local IMAPSize      = ScenarioInfo.IMAPSize
@@ -4122,7 +4122,7 @@ function PathGeneratorLand(aiBrain)
 	
 	local dist_comp = aiBrain.dist_comp
     
-	local graph         = ScenarioInfo.PathGraphs['Land']
+	local graph         = ScenarioInfo.LoudPathGraphs['Land']
     local Rings         = ScenarioInfo.RingSize or 0
 	local IMAPRadius    = ScenarioInfo.IMAPSize * .5
     local IMAPSize      = ScenarioInfo.IMAPSize
@@ -4362,7 +4362,7 @@ function PathGeneratorWater(aiBrain)
 	
 	local dist_comp = aiBrain.dist_comp
     
-	local graph         = ScenarioInfo.PathGraphs['Water']
+	local graph         = ScenarioInfo.LoudPathGraphs['Water']
     local Rings         = ScenarioInfo.RingSize or 0
 	local IMAPRadius    = ScenarioInfo.IMAPSize * .5
     local IMAPSize      = ScenarioInfo.IMAPSize

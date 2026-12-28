@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "core/hostfs.h"
+#include "core/interface_only.h"
 #include "core/log.h"
 #include "core/vfs.h"
 #include "script/script_state.h"
@@ -118,7 +119,11 @@ void Make(std::vector<std::pair<std::string, std::string>> mounts, std::string c
   Vfs copy;
   for (const auto& [host, mp] : mounts) copy.Mount(host, mp, true);
   // ([fatboychoice] /reforged-art/: Reforged's own art, which only the renderer reads since ui-51: src/script/mount.cpp)
-  const Vfs::Identity code = copy.Identify("/", kSimExts, {"/maps/", "/mods/", "/loc/", "/moho64ui/", "/reforged-art/"}, &g_stop, &cache);
+  // [uifiles] The files only the interface reads are left out with the original's scripts. LOUD's own (LOUD mode) are counted
+  // whole: its simulation reads some of them (/lua/ui/maputil.lua, /lua/options/optionslogic.lua), and so are FAF's.
+  const bool originals = !copy.Exists("/lua/loudutilities.lua") && !copy.Exists("/lua/version.lua");
+  const Vfs::Identity code = copy.Identify("/", kSimExts, {"/maps/", "/mods/", "/loc/", "/moho64ui/", "/reforged-art/"}, &g_stop, &cache,
+                                           originals ? InterfaceOnly : nullptr);
   Vfs own;
   // [supcom-fork] (the fixes of the game's own scripts where the files are the original's: src/sim/sim.cpp FixesHookFolder)
   const std::string fixes = OurFolder("MOHO64_FIXES_DIR", copy.Exists("/lua/version.lua") ? "data/fixes" : "data/fixes-stock"),
