@@ -1,16 +1,5 @@
 categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
--- [loudreal] LOUD's own formations.lua has BlockFormation, LOUDClusterFormation, ScatterFormation and DMSCircleFormation; this game's has
--- not, and the game issues nothing for a formation order with a name it does not know. In this module those four names mean the
--- game's AttackFormation / GrowthFormation (see NOTICE.md); any other name is passed on as it is.
-do
-    local Same = { BlockFormation = 'AttackFormation', LOUDClusterFormation = 'AttackFormation', ScatterFormation = 'GrowthFormation', DMSCircleFormation = 'GrowthFormation' }
-    local FormMove, FormAggressiveMove, FormAttack, FormPatrol = IssueFormMove, IssueFormAggressiveMove, IssueFormAttack, IssueFormPatrol
-    function IssueFormMove( units, where, form, direction ) return FormMove( units, where, Same[form] or form, direction ) end
-    function IssueFormAggressiveMove( units, where, form, direction ) return FormAggressiveMove( units, where, Same[form] or form, direction ) end
-    function IssueFormAttack( units, where, form, direction ) return FormAttack( units, where, Same[form] or form, direction ) end
-    function IssueFormPatrol( units, where, form, direction ) return FormPatrol( units, where, Same[form] or form, direction ) end
-end
-
+-- (LOUD's six formation names: /moho64ui/loud/formations.lua)
 -- Transportutilities.lua --
 -- This module is a core module of The LOUD Project and the work in it, is a creative work of Alexander W.G. Brown
 -- Please feel free to use it, but please respect and preserve all the 'LOUD' references within
@@ -1160,7 +1149,7 @@ function ReturnTransportsToPool( aiBrain, units, move )
 
 				-- move the unit to the correct pool - pure transports to Transport Pool
 				-- all others -- including temporary transports (UEF T2 gunship) to Army Pool
-				if not v.Dead then
+				if not v.Dead and aiBrain.ArmyPool then -- (Reforged: no pool: the army was defeated meanwhile)
 				
 					if LOUDENTITY( AIRTRANSPORTS - categories.uea0203, v ) then
                     

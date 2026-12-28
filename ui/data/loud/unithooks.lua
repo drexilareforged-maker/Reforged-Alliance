@@ -17,8 +17,8 @@ local EXTRACTOR = categories.MASSEXTRACTION * categories.STRUCTURE
 local MASSFAB = categories.MASSFABRICATION * categories.STRUCTURE
 local SHIELD = categories.SHIELD * categories.STRUCTURE
 local INTEL = (categories.RADAR + categories.SONAR + categories.OMNI) * categories.STRUCTURE
-local AIRUNITS = categories.AIR * categories.MOBILE
-local TRANSPORTS = categories.TRANSPORTATION
+local AIRUNITS = categories.AIR * categories.MOBILE - categories.INSIGNIFICANTUNIT
+local TRANSPORTS = categories.TRANSPORTFOCUS - categories.uea0203 -- (the UEF gunship carries both labels)
 local AIRPADS = categories.AIRSTAGINGPLATFORM * categories.STRUCTURE
 local TECH1, TECH2 = categories.TECH1, categories.TECH2
 
@@ -62,6 +62,30 @@ function OnDamage(unit)
     end
 end
 
+local function AirProblem(unit)
+    if not unit.InRefit and not unit.EventCallbacks['OnTransportDetach'] then
+        LoudUtils.ProcessAirUnits(unit, unit:GetAIBrain())
+    end
+end
+
+-- an AI's mass fabricator rests while energy is short or the mass store is full (LOUD's MassFabricationUnit)
+local function MassFabThread(unit, brain)
+    local on = true
+    WaitTicks(50)
+    while not unit.Dead do
+        local energy, mass = brain:GetEconomyStoredRatio('ENERGY') * 100, brain:GetEconomyStoredRatio('MASS') * 100
+        local trend = brain:GetEconomyTrend('ENERGY') * 10
+        if on and (mass > 95 or (energy < 25 and trend < 700)) then
+            on = false
+            unit:OnProductionPaused()
+        elseif not on and mass <= 95 and energy > 50 and trend > 350 then
+            on = true
+            unit:OnProductionUnpaused()
+        end
+        WaitTicks(41)
+    end
+end
+
 -- called after the game's OnStopBeingBuilt
 function OnStopBeingBuilt(unit)
     local brain = unit:GetAIBrain()
@@ -79,13 +103,12 @@ function OnStopBeingBuilt(unit)
             unit:ForkThread(import('/moho64ui/loud/ai/transportutilities.lua').AssignTransportToPool, brain)
         else
             unit.SC64LoudAir = true
+            unit:AddUnitCallback(AirProblem, 'OnRunOutOfFuel') -- (a patrol sends a plane home with this when its fuel is low)
         end
     end
-end
-
-local function AirProblem(unit)
-    if not unit.InRefit and not unit.EventCallbacks['OnTransportDetach'] then
-        LoudUtils.ProcessAirUnits(unit, unit:GetAIBrain())
+    if unit.SC64LoudBuffs then import('/moho64ui/loud/buff.lua').Shield(unit) end
+    if brain.BrainType ~= 'Human' and EntityCategoryContains(MASSFAB, unit) and not EntityCategoryContains(categories.EXPERIMENTAL, unit) then
+        unit:ForkThread(MassFabThread, brain)
     end
 end
 
@@ -109,6 +132,7 @@ end
 
 function OnTransportDetach(pad, unit)
     if unit then unit.Attached = nil end
+    pad:DoUnitCallbacks('OnTransportDetach', unit) -- (LOUD's Unit does: an emptied transport goes back to its pool at once)
 end
 
 -- [ferry] an engineer that teleports: the AI waits while 'teleporting' and looks at 'teleported' right after it (LOUD's
@@ -120,8 +144,14 @@ local function TeleportWatch(unit, x, z)
     local p = unit:GetPosition()
     unit.teleported = VDist2(p[1], p[3], x, z) < 10
     unit.teleporting = nil
+    if unit.teleported then import('/moho64ui/loud/signals.lua').OnTeleported(unit, p) end
     WaitTicks(10) -- (the AI looks every third tick; an old mark must not speak for a later teleport that is refused)
     unit.teleported = false
+end
+
+-- a structure's upgrade failed: it may take orders again (LOUD's UpgradingState)
+function OnFailedToBuild(unit)
+    if unit.Upgrading and EntityCategoryContains(categories.STRUCTURE, unit) then unit.Upgrading = nil end
 end
 
 function OnTeleportUnit(unit, location)
@@ -131,21 +161,20 @@ function OnTeleportUnit(unit, location)
     unit.SC64LoudTeleport = unit:ForkThread(TeleportWatch, location[1], location[3])
 end
 
--- a weapon's callback list (the game's weapons have none): the callback runs after each OnFire of the weapon, with the
--- weapon and its unit
+-- a weapon's callback list (the game's weapons have none). LOUD's weapons run it in OnWeaponFired, after a whole salvo has
+-- left (a bomber's bombs are out); the game calls OnWeaponFired at the same place and does nothing there. OnFire would be
+-- too early, and it belongs to the weapon's state of the moment.
 function AddWeaponCallback(weapon, fn, cbtype)
     if cbtype ~= 'OnWeaponFired' then return end
     weapon.SC64LoudFired = weapon.SC64LoudFired or {}
+    for _, had in weapon.SC64LoudFired do if had == fn then return end end
     table.insert(weapon.SC64LoudFired, fn)
-    if not rawget(weapon, 'OnFire') or not weapon.SC64LoudOnFireWrapped then
-        local before = weapon.OnFire
-        weapon.SC64LoudOnFireWrapped = true
-        weapon.OnFire = function(self)
-            if before then before(self) end
-            for _, cb in self.SC64LoudFired or {} do
-                cb(self, self.unit)
-            end
-        end
+    if weapon.SC64LoudFiredHook then return end
+    weapon.SC64LoudFiredHook = true
+    local before = weapon.OnWeaponFired
+    weapon.OnWeaponFired = function(self)
+        if before then before(self) end
+        for _, cb in self.SC64LoudFired do cb(self, self.unit) end
     end
 end
 

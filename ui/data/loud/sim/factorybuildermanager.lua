@@ -1,16 +1,5 @@
 categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
--- [loudreal] LOUD's own formations.lua has BlockFormation, LOUDClusterFormation, ScatterFormation and DMSCircleFormation; this game's has
--- not, and the game issues nothing for a formation order with a name it does not know. In this module those four names mean the
--- game's AttackFormation / GrowthFormation (see NOTICE.md); any other name is passed on as it is.
-do
-    local Same = { BlockFormation = 'AttackFormation', LOUDClusterFormation = 'AttackFormation', ScatterFormation = 'GrowthFormation', DMSCircleFormation = 'GrowthFormation' }
-    local FormMove, FormAggressiveMove, FormAttack, FormPatrol = IssueFormMove, IssueFormAggressiveMove, IssueFormAttack, IssueFormPatrol
-    function IssueFormMove( units, where, form, direction ) return FormMove( units, where, Same[form] or form, direction ) end
-    function IssueFormAggressiveMove( units, where, form, direction ) return FormAggressiveMove( units, where, Same[form] or form, direction ) end
-    function IssueFormAttack( units, where, form, direction ) return FormAttack( units, where, Same[form] or form, direction ) end
-    function IssueFormPatrol( units, where, form, direction ) return FormPatrol( units, where, Same[form] or form, direction ) end
-end
-
+-- (LOUD's six formation names: /moho64ui/loud/formations.lua)
 --   /lua/sim/FactoryBuilderManager.lua
 
 -- The Factory Builder Manager (FBM) is responsible for managing which builders (tasks) are available
@@ -129,8 +118,9 @@ FactoryBuilderManager = Class(BuilderManager) {
 						
 					end
 					
-				else
+				elseif FactoryType != 'Gate' or LOUDGETN(LoudBuilders[newBuilder.BuilderName].BuilderType) == 1 then
 				
+					-- (this game's gateway builds sub commanders only: a job it shared with the factories failed there each time, and was then closed for the base's factories too for 45 seconds)
 					self:AddInstancedBuilder( newBuilder, FactoryType, brain)
 					
 				end
@@ -455,7 +445,7 @@ FactoryBuilderManager = Class(BuilderManager) {
         local trig = false
         
         --- while the factory is not dead or upgrading/enhancing --- loop here until the eco allows building again ---
-		while (not factory.Dead and not Upgrading) and ( GetEconomyStored( aiBrain, 'MASS') < masstrig or GetEconomyStored( aiBrain, 'ENERGY') < enertrig ) and not ( factory.Upgrading or IsUnitState(factory,'Enhancing') ) do
+		while (not factory.Dead and not Upgrading) and ( GetEconomyStored( aiBrain, 'MASS') < masstrig or (GetEconomyStored( aiBrain, 'ENERGY') < enertrig and aiBrain:GetEconomyStoredRatio('ENERGY') < .98) ) and not ( factory.Upgrading or IsUnitState(factory,'Enhancing') ) do
 
             -- adjacency reduction is the average of the two reductions
             adjacencyaverage = ((adjacencyreductionE + adjacencyreductionM) / 2)          

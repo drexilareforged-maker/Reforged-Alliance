@@ -305,7 +305,32 @@ do
 
         OnLayerChange = function(self, new, old)
             UnitBeforeLoud.OnLayerChange(self, new, old)
-            if ScenarioInfo.LoudBrains then self.CacheLayer = new end
+            if ScenarioInfo.LoudBrains then
+                self.CacheLayer = new
+                if new == 'Land' and self.SC64Loud then
+                    import('/moho64ui/loud/signals.lua').OnLanded(self)
+                    if old ~= 'None' then import('/moho64ui/loud/buff.lua').Landed(self) end
+                end
+            end
+        end,
+
+        -- (LOUD's ShieldIsOn, for its AI: a shield that recharges after it was shot down or lost its power still counts as on; only one that
+        -- is switched off, or none, is off. The game's own ShieldIsOn stays as it is.)
+        LoudShieldIsOn = function(self)
+            local s = self.MyShield
+            return s and (s:IsOn() or (s.OffHealth or -1) < 0) or false
+        end,
+
+        -- (a plane's sight is set back to the blueprint's when it takes off: the AI's bonus is put back on it, as in LOUD)
+        OnMotionVertEventChange = function(self, new, old)
+            UnitBeforeLoud.OnMotionVertEventChange(self, new, old)
+            if self.SC64Loud and not self.Dead and (new == 'Up' or new == 'Top') then import('/moho64ui/loud/buff.lua').Sight(self) end
+        end,
+
+        -- (any army's unit: the LOUD AIs among its enemies are told)
+        OnKilled = function(self, instigator, type, overkillRatio)
+            if ScenarioInfo.LoudBrains then import('/moho64ui/loud/signals.lua').OnKilled(self) end
+            return UnitBeforeLoud.OnKilled(self, instigator, type, overkillRatio)
         end,
 
         OnDestroy = function(self)
@@ -333,6 +358,11 @@ do
             if self.SC64LoudAir then Hooks().OnRunOutOfFuel(self) end
         end,
 
+        OnGotFuel = function(self)
+            UnitBeforeLoud.OnGotFuel(self)
+            if self.SC64LoudBuffs then import('/moho64ui/loud/buff.lua').Move(self) end
+        end,
+
         OnTransportAttach = function(self, attachBone, unit)
             UnitBeforeLoud.OnTransportAttach(self, attachBone, unit)
             if self.SC64Loud then Hooks().OnTransportAttach(self, unit) end
@@ -341,6 +371,22 @@ do
         OnTransportDetach = function(self, attachBone, unit)
             UnitBeforeLoud.OnTransportDetach(self, attachBone, unit)
             if self.SC64Loud then Hooks().OnTransportDetach(self, unit) end
+        end,
+
+        OnFailedToBuild = function(self)
+            UnitBeforeLoud.OnFailedToBuild(self)
+            if self.SC64Loud then Hooks().OnFailedToBuild(self) end
+        end,
+
+        -- (whoever reclaims it: the AI neither upgrades nor repairs a unit that is being taken apart)
+        OnStartReclaim = function(self, target)
+            UnitBeforeLoud.OnStartReclaim(self, target)
+            if ScenarioInfo.LoudBrains and target and IsUnit(target) then target.BeingReclaimed = true end
+        end,
+
+        OnStopReclaim = function(self, target)
+            UnitBeforeLoud.OnStopReclaim(self, target)
+            if ScenarioInfo.LoudBrains and target and target.BeingReclaimed and IsUnit(target) then target.BeingReclaimed = false end
         end,
 
         OnTeleportUnit = function(self, teleporter, location, orientation)

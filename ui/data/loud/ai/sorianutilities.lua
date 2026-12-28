@@ -1,4 +1,4 @@
-categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
+categories = import('/moho64ui/loud/cats.lua').View() ParseEntityCategory = import('/moho64ui/loud/cats.lua').Parse -- [ferry] the units' labels as LOUD's AI knows them
 -- LOUD AI for Reforged: the few helpers the LOUD AI calls that LOUD takes from a Sorian AI file. Written for this project
 -- from how the AI calls them (name, arguments, what it does with the answer); nothing of the Sorian file is copied, and the
 -- AI's taunt chat is left out (AISendChat does nothing). LOUD AI by Sprouto and the LOUD team; see CREDITS.
@@ -62,12 +62,23 @@ local function LeadPoint(launcher, target, speed)
     return { tpos[1] + vx * ticks, tpos[2], tpos[3] + vz * ticks }
 end
 
--- The tactical missile launchers' thread (TMLThread in aibehaviors.lua) asks this one and gives the answer to
--- IssueTactical, which takes a unit as well as a point. For a unit the answer has always been the unit itself (the
--- tests here asked type() for 'function' alone), so the launcher is ordered onto the unit. Kept so: a lead point needs
--- each tactical missile's own speed, and it would change every game with this AI from the first such shot. Not measured.
+-- The tactical missile launchers' thread (TMLThread in aibehaviors.lua) asks this one where to aim at a unit that moves:
+-- the place it will have reached when the missile comes down. Its way is taken over one second; the missile needs about five
+-- seconds to climb and turn, then flies 12 a second. No answer (hold fire) when the unit is gone or that place is off the map.
 function LeadTarget(launcher, target, speed)
-    return target or nil
+    local from = target:GetPosition()
+    local x, z = from[1], from[3]
+    WaitTicks(10)
+    if target.Dead or target:BeenDestroyed() then return false end
+    local now = target:GetPosition()
+    local vx, vz = now[1] - x, now[3] - z
+    local ax, az = now[1], now[3]
+    for _ = 1, 2 do
+        local seconds = 5 + VDist2(launcher[1], launcher[3], ax, az) / 12
+        ax, az = now[1] + vx * seconds, now[3] + vz * seconds
+    end
+    if ax <= 0 or az <= 0 or ax >= ScenarioInfo.size[1] or az >= ScenarioInfo.size[2] then return false end
+    return { ax, GetSurfaceHeight(ax, az), az }
 end
 
 -- The strategic missile launchers' thread (NukeAI in aibehaviors.lua) reads the answer as a point ([1] and [3]) and
@@ -77,19 +88,20 @@ function UnitLeadTarget(launcher, target)
     return LeadPoint(launcher, target, 4)
 end
 
--- A shield of ours near the base `location` (a base name of the brain, or a position) that is down on health, from
+-- A friendly shield inside the base `location` (a base name of the brain, or a position) that is not at full health, from
 -- the categories given: the unit to guard, or false.
 function FindDamagedShield(aiBrain, location, cat)
-    local pos = location
+    local pos, radius = location, 70
     if type(location) == 'string' then
         local base = aiBrain.BuilderManagers and aiBrain.BuilderManagers[location]
         pos = base and base.Position
+        radius = base and base.Radius or radius
     end
     if not pos then return false end
     if type(cat) == 'string' then cat = ParseEntityCategory(cat) end
-    local best, bestFrac = false, 0.8
-    for _, u in aiBrain:GetUnitsAroundPoint(cat or categories.SHIELD, pos, 70, 'Ally') do
-        if not u.Dead and u:GetAIBrain() == aiBrain and u.MyShield and u:ShieldIsOn() then
+    local best, bestFrac = false, 1
+    for _, u in aiBrain:GetUnitsAroundPoint(cat or categories.SHIELD, pos, radius, 'Ally') do
+        if not u.Dead and u.MyShield and u:LoudShieldIsOn() then
             local max = u.MyShield:GetMaxHealth()
             if max and max > 0 then
                 local frac = u.MyShield:GetHealth() / max
@@ -100,29 +112,36 @@ function FindDamagedShield(aiBrain, location, cat)
     return best
 end
 
--- Among the enemy units near the platoon, in the order of the category list `atkPri`, the one least defended (its
--- surroundings hold the fewest defensive structures); the first category with any candidate decides. Returns a unit or false.
+-- Among the enemy units near the platoon that it can attack, in the order of the category list `atkPri`: the nearest one with
+-- few shields around it (within 46: fewer than one for every seven units of the platoon); where shields cover them all, the
+-- shield nearest to the first of them. The first category with any candidate decides. Returns a unit or false.
 function AIFindUndefendedBrainTargetInRangeSorian(aiBrain, platoon, squad, maxRange, atkPri)
     local pos = platoon:GetPlatoonPosition()
     if not pos then return false end
     local enemies = aiBrain:GetUnitsAroundPoint(categories.ALLUNITS - categories.WALL, pos, maxRange or 50, 'Enemy')
     if not enemies[1] then return false end
-    local defence = categories.STRUCTURE * categories.DEFENSE
+    local most = math.ceil(table.getn(platoon:GetPlatoonUnits()) / 7)
+    local shields = categories.SHIELD * categories.STRUCTURE - categories.ANTIARTILLERY
     for _, name in atkPri or {} do
         local cat = name
         if type(cat) == 'string' then cat = ParseEntityCategory(cat) end
-        local best, bestCount, bestDist = false, 1000000, 0
+        local best, bestDist, cover, coverDist = false, 0, false, 0
         for _, u in enemies do
-            if not u.Dead and EntityCategoryContains(cat, u) then
+            if not u.Dead and EntityCategoryContains(cat, u) and platoon:CanAttackTarget(squad, u) then
                 local up = u:GetPosition()
-                local guards = table.getn(aiBrain:GetUnitsAroundPoint(defence, up, 40, 'Enemy'))
                 local d = VDist2Sq(pos[1], pos[3], up[1], up[3])
-                if guards < bestCount or (guards == bestCount and d < bestDist) then
-                    best, bestCount, bestDist = u, guards, d
+                local over, on = false, 0
+                for _, s in aiBrain:GetUnitsAroundPoint(shields, up, 46, 'Enemy') do
+                    if not s.Dead and s.MyShield and s:LoudShieldIsOn() then over, on = over or s, on + 1 end
+                end
+                if on < most then
+                    if not best or d < bestDist then best, bestDist = u, d end
+                elseif not cover or d < coverDist then
+                    cover, coverDist = over, d
                 end
             end
         end
-        if best then return best end
+        if best or cover then return best or cover end
     end
     return false
 end

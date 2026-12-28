@@ -9,7 +9,8 @@ used under that permission; ask the LOUD project before using it anywhere else. 
 supporter perk or paid tier is tied to it.
 
 **Our own files** in this folder are under the MIT licence (see the repository's LICENSE): `adaptive.lua`, `audit.lua`,
-`basetemplates.lua`, `brain.lua`, `buff.lua`, `core.lua`, `enhancedlobby.lua`, `extrasai.lua`, `game.lua`,
+`basetemplates.lua`, `brain.lua`, `buff.lua`, `core.lua`, `enhancedlobby.lua`, `extrasai.lua`, `formations.lua` (its rows of places are
+LOUD's), `game.lua`,
 `registry.lua`, `setup.lua`, `unithooks.lua`, `utilities.lua`, `ai/aiarchetype-managerloader.lua`,
 `ai/platoontemplates/structureplatoontemplates.lua`, `ai/sorianutilities.lua`, `editor/miscbuildconditions.lua` and
 `sim/builder.lua`.
@@ -21,8 +22,15 @@ and its cheat buffs, have names of their own (`Loud...`) so that they cannot col
 unit hooks are in `unithooks.lua`; a pick of a rally point past the end of a short list is kept inside the list (one
 line in `loudutilities.lua`); the adaptive bonus skips the buff effects this game has not got (a few lines in
 `ai/aiutilities.lua`); a platoon returning to a base with no rally point goes to the base centre and stays there (a few
-lines in `platoon.lua`), and the four formation names that only LOUD's own game has are given the game's nearest ones for
-the orders that move units (a block of ten lines at the start of four files). In five files (`ai/aiattackutilities.lua`,
+lines in `platoon.lua`), and one that comes to help a group wiped out meanwhile looks round the place it was called to (one word there).
+What LOUD's own game scripts do for its AI besides is done here for the armies of this AI only: `signals.lua` (adapted from
+LOUD's: where the enemies' commanders start, the threat of killed units, teleports, planes that land away from a base),
+`unithooks.lua` (emptied transports, fuel, mass fabricators that rest, failed upgrades), `buff.lua` (its bonuses), `cats.lua` (its labels,
+in lists written as text too), `threat.lua` (its threat numbers) and `formations.lua` (the six shapes its groups take). The thresholds for
+stored energy also accept a full store, because this game's stores are smaller; planes in the AI's refit heal at LOUD's rate, because this
+game's planes do not heal and the refit waits for full health; jobs are left out that name a unit this game has not got, that would put a
+land building on water, or that this game's gateway cannot build; and a start too close to the map's edge for every base layout gets a second try with a
+smaller margin. In five files (`ai/aiattackutilities.lua`,
 `ai/aibuildstructures.lua`, `loudutilities.lua`, `platoon.lua`, `sim/buildermanager.lua`) the hottest sorts, one terrain check, the
 search for enemy units in a rectangle and three waits first ask the engine's own C++ (`Remastered.*`, src/sim/script_natives.cpp), which gives the
 same answers; LOUD's lines stay beside it and run when the engine has no answer. `markers.lua` and `canplay.lua` are ours (MIT): they make path markers for maps that lack them

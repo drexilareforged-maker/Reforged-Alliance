@@ -1223,7 +1223,7 @@ LoudBuilderGroup {BuilderGroupName = 'Naval Formations', BuildersType = 'Platoon
 		
         BuilderData = {
         
-            BombardRange = 30,
+            BombardRange = 24, -- (LOUD: 30, for frigates' guns of 36; 28 in this game)
             
             MergeLimit = 12,
             
@@ -1281,7 +1281,7 @@ LoudBuilderGroup {BuilderGroupName = 'Naval Formations', BuildersType = 'Platoon
 		
         BuilderData = {
         
-            BombardRange = 32,
+            BombardRange = 26, -- (LOUD: 32)
             
             MergeLimit = 12,
             

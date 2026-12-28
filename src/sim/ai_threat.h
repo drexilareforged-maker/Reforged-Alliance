@@ -28,6 +28,7 @@ class Army;
 
 // [loudthreat] whether the army's brain weighs units by the LOUD AI's threat numbers (sim/ai_platoon.cpp).
 bool UsesLoudThreat(Sim& sim, const Army* army);
+bool UsesLoudThreat(lua_State* L, const Army* army);
 
 // The armies' maps, made with the armies (CArmyImpl ctor): call after the armies exist and the map is loaded.
 void InitThreatMaps(Sim& sim);

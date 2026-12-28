@@ -14,6 +14,7 @@
 #include "core/log.h"
 #include "core/workers.h"
 #include "script/script_state.h"
+#include "sim/ai_threat.h"
 #include "sim/air.h"
 #include "sim/blueprints.h"
 #include "sim/collision.h"
@@ -103,10 +104,24 @@ int FormationType(const std::vector<Unit*>& units) {
 }
 const char* kTypeTables[] = {"SurfaceFormations", "AirFormations", "ComboFormations"};
 
-// pushes the formations module (or nothing); returns the stack index or 0
-int PushModule(lua_State* L) {
+// pushes the formations module (or nothing); returns the stack index or 0. The units of an army played by LOUD's AI take
+// LOUD's list of shapes (ui/data/loud/formations.lua: six names, the game has two), but only among themselves: a guard group
+// holds units of any army, and one with a player's unit in it keeps the game's shape. (Reforged)
+int PushModule(lua_State* L, const std::vector<Unit*>& units) {
+  const char* file = "/lua/formations.lua";
+  bool loud = !units.empty();
+  const Army* seen = nullptr;
+  for (const Unit* u : units) {
+    if (u->army == seen && seen) continue;
+    seen = u->army;
+    if (!UsesLoudThreat(L, seen)) {
+      loud = false;
+      break;
+    }
+  }
+  if (loud) file = "/moho64ui/loud/formations.lua";
   lua_getglobal(L, "import");
-  lua_pushstring(L, "/lua/formations.lua");
+  lua_pushstring(L, file);
   if (lua_pcall(L, 1, 1, 0) != 0 || !lua_istable(L, -1)) {
     lua_pop(L, 1);
     return 0;
@@ -118,7 +133,7 @@ int PushModule(lua_State* L) {
 std::string ScriptName(lua_State* L, int index, const std::vector<Unit*>& units) {
   int top = lua_gettop(L);
   std::string out;
-  if (int m = PushModule(L)) {
+  if (int m = PushModule(L, units)) {
     lua_pushstring(L, kTypeTables[FormationType(units)]);
     GetTableProtected(L, m);
     if (lua_istable(L, -1)) {
@@ -144,7 +159,7 @@ struct ScriptSlot {
 bool RunScript(lua_State* L, const std::string& name, const std::vector<Unit*>& units, std::vector<ScriptSlot>* out,
                bool* rotate) {
   int top = lua_gettop(L);
-  int m = PushModule(L);
+  int m = PushModule(L, units);
   if (!m) return false;
   lua_pushstring(L, name.c_str());
   GetTableProtected(L, m);
@@ -1039,7 +1054,7 @@ bool FormationIsForm(const Formation& f) {
 int FormationScriptIndex(lua_State* L, const std::string& name, const std::vector<Unit*>& units) {
   int top = lua_gettop(L);
   int idx = -1;
-  if (int m = PushModule(L)) {
+  if (int m = PushModule(L, units)) {
     lua_pushstring(L, kTypeTables[FormationType(units)]);
     GetTableProtected(L, m);
     if (lua_istable(L, -1)) {

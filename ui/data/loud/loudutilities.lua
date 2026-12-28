@@ -2198,6 +2198,8 @@ function AirUnitRefitThread( unit, aiBrain )
     --- this will trap units until they get to an airpad or are fully serviced (ie. - transports, or no airpad)
     --- if an airpad appears during this trap, it will then be sent to it, thru the AirStagingThread
     while (not unit.Dead) and ( ( GetFuelRatio(unit) < fuellimit and GetFuelRatio(unit) != -1) or GetHealthPercent(unit) < healthlimit ) do
+
+        import('/moho64ui/loud/buff.lua').Heal( unit, aiBrain.MinorCheatModifier or 1 ) -- (at every pass: a bonus or a new rank sets the rate anew)
         
         airpad = false
 
@@ -2213,6 +2215,8 @@ function AirUnitRefitThread( unit, aiBrain )
 
 	--- return repaired/refuelled unit to pool
 	if not unit.Dead then
+
+        import('/moho64ui/loud/buff.lua').Heal( unit, false )
 
         if RefitDialog then
             LOG( dialog.." unit "..unit.Sync.id.." leaves RefitThread on tick "..GetGameTick() )

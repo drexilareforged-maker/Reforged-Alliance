@@ -1,4 +1,4 @@
-categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
+categories = import('/moho64ui/loud/cats.lua').View() ParseEntityCategory = import('/moho64ui/loud/cats.lua').Parse -- [ferry] the units' labels as LOUD's AI knows them
 --  File     :  /lua/altaiutilities.lua
 
 local import = import
@@ -1354,11 +1354,11 @@ function AIFindDefensiveAreaSorian( aiBrain, unit, category, range, runShield )
 				
                 for _,v in units do
 				
-                    if ( LOUDENTITY( TECH3, v ) and not runShield ) or ( LOUDENTITY( TECH3, v ) and runShield and v:ShieldIsOn() ) then
+                    if ( LOUDENTITY( TECH3, v ) and not runShield ) or ( LOUDENTITY( TECH3, v ) and runShield and v:LoudShieldIsOn() ) then
 					
                         tempNum = tempNum + 7
 						
-                    elseif ( LOUDENTITY( TECH2, v ) and not runShield ) or ( LOUDENTITY( TECH2, v ) and runShield and v:ShieldIsOn() ) then
+                    elseif ( LOUDENTITY( TECH2, v ) and not runShield ) or ( LOUDENTITY( TECH2, v ) and runShield and v:LoudShieldIsOn() ) then
 					
                         tempNum = tempNum + 4
 						

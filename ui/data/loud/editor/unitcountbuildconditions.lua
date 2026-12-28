@@ -1,4 +1,4 @@
-categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
+categories = import('/moho64ui/loud/cats.lua').View() ParseEntityCategory = import('/moho64ui/loud/cats.lua').Parse -- [ferry] the units' labels as LOUD's AI knows them
 --  /lua/editor/UnitCountBuildConditions.lua
 --  AI Platoon Build Conditions
 
@@ -1027,7 +1027,8 @@ local UpgradesFromCategories = {}
 
 function GetGuards(aiBrain, Unit)
 
-	local engs = GetUnitsAroundPoint(aiBrain, ENGINEER, GetPosition(Unit), 15, 'Ally' )
+	-- (Reforged: 20 as in the job itself, altaiutilities.lua; with 15 the builder of a tech 3 power plant or a shipyard was not seen here)
+	local engs = GetUnitsAroundPoint(aiBrain, ENGINEER, GetPosition(Unit), 20, 'Ally' )
 	local count = 0
     
 	local UpgradesFrom = __blueprints[Unit.BlueprintID].General.UpgradesFrom
@@ -1251,7 +1252,7 @@ function ShieldDamaged(aiBrain, locationType)
 	
 	for num, unit in shields do
 	
-		if not unit.Dead and unit:ShieldIsOn() then
+		if not unit.Dead and unit:LoudShieldIsOn() then
 		
 			local shieldPercent = (unit.MyShield:GetHealth() / unit.MyShield:GetMaxHealth())
 			

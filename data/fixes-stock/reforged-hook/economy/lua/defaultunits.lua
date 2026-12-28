@@ -61,7 +61,7 @@ do
         end
         if not book.on[1] and not book.off[1] then return end
         local brain = ArmyBrains[army]
-        if not brain then return end
+        if not brain or brain.SC64Loud then return end -- (the LOUD AI rests its own, by LOUD's rule: ui/data/loud/unithooks.lua)
         local stored = brain:GetEconomyStored('ENERGY')
         local most = math.max(brain:GetArmyStat('Economy_MaxStorage_Energy', 0).Value or 0, 100)
         local ratio = stored / most

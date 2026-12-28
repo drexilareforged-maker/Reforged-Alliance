@@ -29,6 +29,11 @@ end
 function SetupMainBase(aiBrain)
     local key, _, kind = GetBestBasePlan(aiBrain)
     if not key then
+        -- (LOUD's AI gives up where every layout is too close to the map's edge; some of this game's maps start there)
+        aiBrain.LoudNearEdge = true
+        key, _, kind = GetBestBasePlan(aiBrain)
+    end
+    if not key then
         WARN("LOUD AI: " .. aiBrain.Nickname .. " cannot select a base for this start position - AI disabled")
         ForkThread(Sorian.AISendChat, 'enemies', aiBrain.Nickname, " I cannot play this position - Self Destruct ")
         ForkThread(Sorian.AISendChat, 'allies', aiBrain.Nickname, " Sorry - I can't play this position - Self Destruct ")

@@ -358,7 +358,7 @@ end
 
 -- modified to be altered by AI Cheat --
 function LessThanEconEnergyStorageCurrent(aiBrain, eStorage)
-	return GetEconomyStored( aiBrain, 'ENERGY') < (eStorage * (1/LOUDMAX( 1, aiBrain.CheatValue)))
+	return GetEconomyStored( aiBrain, 'ENERGY') < (eStorage * (1/LOUDMAX( 1, aiBrain.CheatValue))) and GetEconomyStoredRatio( aiBrain, 'ENERGY') < .98 -- (Reforged: a full store is enough, see above)
 end
 
 function LessThanEconEnergyStorageRatio(aiBrain, eStorageRatio)

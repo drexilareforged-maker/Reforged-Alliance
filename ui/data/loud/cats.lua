@@ -13,7 +13,7 @@
 local Differences = {
     { 'AIR', [[ura0001]], [[]] },
     { 'AMPHIBIOUS', [[
-        ual0101 ual0201 ual0205 ual0307 ual0401 uel0203 uel0401 url0203 url0402 xal0203 xel0305 xrl0305 xrl0403 xsl0103
+        dal0310 ual0101 ual0201 ual0205 ual0307 ual0401 uel0203 uel0401 url0203 url0402 xal0203 xel0305 xrl0305 xrl0403 xsl0103
         xsl0203 xsl0205 xsl0303 xsl0307 xsl0401 xsl0402]], [[]] },
     { 'ANTIAIR', [[]], [[
         uaa0310 uas0202 uas0303 ues0202 ues0401 urs0103 urs0202 urs0303 xaa0305 xsa0402 xss0202 xss0303 xss0304]] },
@@ -27,8 +27,8 @@ local Differences = {
     { 'ARTILLERY', [[]], [[uel0401]] },
     { 'BATTLESHIP', [[]], [[uas0401 xas0306 xes0307]] },
     { 'BOMBARDMENT', [[uas0302 ues0302 urs0302 xas0306 xss0302]], [[]] },
-    { 'BOMBER', [[]], [[uaa0204 uea0204 ura0204 xaa0306 xsa0204]] },
-    { 'CANNOTUSEAIRSTAGING', [[xsa0402]], [[]] },
+    { 'BOMBER', [[]], [[dea0202 uaa0204 uea0204 ura0204 xaa0306 xsa0204]] },
+    { 'CANNOTUSEAIRSTAGING', [[daa0206 xsa0402]], [[]] },
     { 'CARRIER', [[]], [[uas0401]] },
     { 'CONSTRUCTION', [[]], [[uel0401]] },
     { 'COUNTERINTELLIGENCE', [[]], [[ues0103 ues0305 ura0302 ura0303 ura0304 ura0401 url0402 xra0305 xrb2308 xrs0205 xsl0101]] },
@@ -36,7 +36,7 @@ local Differences = {
     { 'DEFENSE', [[]], [[uab5101 ual0307 ueb5101 uel0307 urb5101 xes0205 xsb5101 xsl0307]] },
     { 'DEFENSIVEBOAT', [[uas0102]], [[]] },
     { 'DIRECTFIRE', [[]], [[
-        uaa0310 ual0001 ual0101 uas0103 uas0201 uas0202 uas0401 uel0001 uel0101 ues0202 ues0203 url0001 urs0203 xsl0001
+        dal0310 uaa0310 ual0001 ual0101 uas0103 uas0201 uas0202 uas0401 uel0001 uel0101 ues0202 ues0203 url0001 urs0203 xsl0001
         xsl0101 xsl0401 xss0103 xss0201 xss0203]] },
     { 'DRAGBUILD', [[uab3101 uab4203 ueb4203 urb4203 xsb4203]], [[
         uab0201 uab0202 uab0203 uab0301 uab0302 uab0303 uab1103 uab1202 uab1302 ueb0201 ueb0202 ueb0203 ueb0301 ueb0302
@@ -107,6 +107,7 @@ local function OtherAmphibious(known)
 end
 
 local view
+local parsed = {}
 
 -- The table the AI's files use as 'categories'
 function View()
@@ -126,4 +127,22 @@ function View()
     end
     setmetatable(view, { __index = categories })
     return view
+end
+
+-- The AI's files use this as 'ParseEntityCategory': categories written as text ('ECONOMIC', 'STRUCTURE -ECONOMIC, NAVAL MOBILE'),
+-- which its lists of targets are. The engine's own reads the game's labels, where a commander is ECONOMIC and a wall is DEFENSE.
+-- Read as the engine reads them: names between commas are cut with each other, the pieces are added, a name nobody knows is skipped.
+function Parse(text)
+    if parsed[text] then return parsed[text] end
+    local known, sum = View(), nil
+    for piece in string.gfind(text, '[^,]+') do
+        local part
+        for name in string.gfind(piece, '[^ ]+') do
+            local c = known[name]
+            if c then part = part and (part * c) or c end
+        end
+        if part then sum = sum and (sum + part) or part end
+    end
+    parsed[text] = sum or (categories.ALLUNITS - categories.ALLUNITS)
+    return parsed[text]
 end

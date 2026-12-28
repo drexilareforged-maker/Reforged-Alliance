@@ -1,4 +1,4 @@
-categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
+categories = import('/moho64ui/loud/cats.lua').View() ParseEntityCategory = import('/moho64ui/loud/cats.lua').Parse -- [ferry] the units' labels as LOUD's AI knows them
 --  File     :  /lua/AI/aibuildstructures.lua
 
 local import = import

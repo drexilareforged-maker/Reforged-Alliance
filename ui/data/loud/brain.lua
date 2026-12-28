@@ -106,6 +106,12 @@ function Own.AbandonedByPlayer(self)
     return self.LoudBaseAbandoned(self)
 end
 
+-- The original's scripts mark the place where a unit of this army dies as dangerous (MobileUnit.OnKilled in defaultunits.lua), up to
+-- a hundred turns of the map long. LOUD's do not: they take a killed enemy's threat away instead (signals.lua). LOUD's own scripts
+-- and signals.lua use the engine's method itself, not this one.
+function Own.AssignThreatAtPosition(self)
+end
+
 -- Start the LOUD AI on this brain (the army the lobby gave the key 'loud').
 function Start(self, planName)
     import('/moho64ui/loud/core.lua').Prepare()

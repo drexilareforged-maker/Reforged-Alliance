@@ -1,22 +1,11 @@
-categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
--- [loudreal] LOUD's own formations.lua has BlockFormation, LOUDClusterFormation, ScatterFormation and DMSCircleFormation; this game's has
--- not, and the game issues nothing for a formation order with a name it does not know. In this module those four names mean the
--- game's AttackFormation / GrowthFormation (see NOTICE.md); any other name is passed on as it is.
+categories = import('/moho64ui/loud/cats.lua').View() ParseEntityCategory = import('/moho64ui/loud/cats.lua').Parse -- [ferry] the units' labels as LOUD's AI knows them
+-- (LOUD's six formation names: /moho64ui/loud/formations.lua)
 -- The engine's own C++ for the hot loops below (src/sim/script_natives.cpp): each answers as the lines beside it do, or
 -- answers nothing and those lines run. (Reforged)
 local WaitWhile = (rawget(_G, 'Remastered') or {}).WaitWhile
 local TerrainBlocked = (rawget(_G, 'Remastered') or {}).TerrainBlocked
 local SortByField = (rawget(_G, 'Remastered') or {}).SortByField
 local SortPathNodes = (rawget(_G, 'Remastered') or {}).SortPathNodes
-
-do
-    local Same = { BlockFormation = 'AttackFormation', LOUDClusterFormation = 'AttackFormation', ScatterFormation = 'GrowthFormation', DMSCircleFormation = 'GrowthFormation' }
-    local FormMove, FormAggressiveMove, FormAttack, FormPatrol = IssueFormMove, IssueFormAggressiveMove, IssueFormAttack, IssueFormPatrol
-    function IssueFormMove( units, where, form, direction ) return FormMove( units, where, Same[form] or form, direction ) end
-    function IssueFormAggressiveMove( units, where, form, direction ) return FormAggressiveMove( units, where, Same[form] or form, direction ) end
-    function IssueFormAttack( units, where, form, direction ) return FormAttack( units, where, Same[form] or form, direction ) end
-    function IssueFormPatrol( units, where, form, direction ) return FormPatrol( units, where, Same[form] or form, direction ) end
-end
 
 -- Platoon Lua Module    #
 
@@ -1002,7 +991,7 @@ Platoon = Class(PlatoonMethods) {
                 
 			else
 			
-                if (not LOUDFIND(platoon, 'AttackPlanner')) or (platoon and platoon.BuilderName != nil) then
+                if type(platoon) != 'string' or not LOUDFIND(platoon, 'AttackPlanner') then -- (Reforged: a platoon that died meanwhile stopped its script here)
                     LoudDebug("*AI DEBUG "..aiBrain.Nickname.." "..repr(platoon.BuilderName or platoon).." Generate Safe Path "..platoonLayer.." had a bad start "..repr(start))
                 end
                 
@@ -2388,10 +2377,25 @@ Platoon = Class(PlatoonMethods) {
 
         local function AssignArtilleryPriorities( priorities )
 	
+            -- (text is read the way LOUD's engine reads it, with LOUD's labels: the game's own weapon script would subtract '-TECH2')
+            local list = {}
+
+            for _,p in priorities do
+
+                if type(p) == 'string' then
+                    p = LOUDPARSE(p)
+                end
+
+                if p then
+                    LOUDINSERT( list, p )
+                end
+
+            end
+
             for _,v in GetPlatoonUnits(self) do
             
                 if v != nil then
-                    v:SetTargetPriorities( priorities )
+                    v:SetTargetPriorities( list )
                 end
                 
             end
@@ -6845,7 +6849,7 @@ Platoon = Class(PlatoonMethods) {
 
                                                     --- find a target within range of the distress and prosecute it
                                                     if distressbrain and (distressplatoon != 'Commander') and (distressplatoon != 'BaseAlert') and PlatoonExists(distressbrain, distressplatoon) then 
-                                                        target = PlatoonFindTarget( self, aiBrain, targetingsquad, GetPlatoonPosition(distressplatoon), targetingrange, categoryList )
+                                                        target = PlatoonFindTarget( self, aiBrain, targetingsquad, GetPlatoonPosition(distressplatoon) or moveLocation, targetingrange, categoryList )
                                                     else
                                                         target = PlatoonFindTarget( self, aiBrain, targetingsquad, moveLocation, targetingrange, categoryList )
                                                     end

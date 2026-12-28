@@ -416,8 +416,8 @@ std::vector<Unit*> SquadUnits(const Squad* s) { return s->units; }
 
 // [loudthreat] whether this army's brain weighs units by the LOUD AI's threat numbers: its script sets the brain's
 // LoudThreat field (ui/data/loud/brain.lua).
-bool UsesLoudThreat(Sim& sim, const Army* army) {
-  lua_State* L = sim.L();
+bool UsesLoudThreat(Sim& sim, const Army* army) { return UsesLoudThreat(sim.L(), army); }
+bool UsesLoudThreat(lua_State* L, const Army* army) {
   if (!L || !army || !army->brain) return false;
   const int top = lua_gettop(L);
   PushObject(L, army->brain);

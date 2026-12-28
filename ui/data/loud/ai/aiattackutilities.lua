@@ -1,4 +1,4 @@
-categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
+categories = import('/moho64ui/loud/cats.lua').View() ParseEntityCategory = import('/moho64ui/loud/cats.lua').Parse -- [ferry] the units' labels as LOUD's AI knows them
 --**  File     :  /lua/AI/aiattackutilities.lua
 
 local GetTerrainHeight  = GetTerrainHeight
@@ -1124,7 +1124,7 @@ function AIFindTargetInRangeInCategoryWithThreatFromPosition( aiBrain, position,
                                     for _,s in enemyshields do
                                 
                                         -- if the shield is On and it covers the target
-                                        if s:ShieldIsOn() and VDist3( GetPosition(s), unitposition ) < s.MyShield.Size then
+                                        if s:LoudShieldIsOn() and VDist3( GetPosition(s), unitposition ) < s.MyShield.Size then
                                             enemythreat = enemythreat + (s.MyShield:GetHealth() * .0225)	-- threat plus 2.25% of shield strength
                                         end
                                     end

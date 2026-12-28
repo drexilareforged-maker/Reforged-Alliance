@@ -48,6 +48,16 @@ local function MassPoints()
         math.floor(ScenarioInfo.MassPointDeposits / ScenarioInfo.Options.PlayerCount) - 1) * ScenarioInfo.ExtractorsPerDeposit
 end
 
+-- a map whose script closes a part of it: LOUD's own ScenarioFramework tells its AI, this game's keeps the area in MapData
+local function PlayableArea()
+    local area, size = ScenarioInfo.MapData and ScenarioInfo.MapData.PlayableRect, ScenarioInfo.size
+    if area and (area[1] > 0 or area[2] > 0 or area[3] < size[1] or area[4] < size[2]) then
+        ScenarioInfo.Playablearea = area
+    else
+        ScenarioInfo.Playablearea = nil
+    end
+end
+
 -- Run once, from the end of BeginSession, when the game has LOUD brains.
 function Run()
     local loud = ScenarioInfo.LoudBrains
@@ -61,6 +71,8 @@ function Run()
     end
     ScenarioInfo.biggestTeamSize = 0
     for _, brain in ArmyBrains do EnsureFields(brain) end
+    PlayableArea()
+    ForkThread(function() while true do WaitTicks(50) PlayableArea() end end)
     MassPoints()
 
     -- teams first (all of them: the sizes need every army), then each AI's own systems
@@ -71,6 +83,8 @@ function Run()
         end
     end
     for _, brain in loud do
+        local told, reason = pcall(import('/moho64ui/loud/signals.lua').Commanders, brain)
+        if not told then WARN("LOUD AI: start signals of " .. tostring(brain.Nickname) .. ": " .. tostring(reason)) end
         local ok, why = pcall(Parts.InitializeSkirmishSystems, brain)
         if not ok then WARN("LOUD AI: start-up of " .. tostring(brain.Nickname) .. ": " .. tostring(why)) end
     end
@@ -109,7 +123,7 @@ function Run()
                     end
                 end
                 brain.StartingMassPointList = {}
-                if brain.OutnumberedRatio >= 1.5 and options['PrebuiltUnits'] == 'Off' then
+                if brain.OutnumberedRatio >= 1.5 and brain.VeterancyMult < brain.OutnumberedRatio and options['PrebuiltUnits'] == 'Off' then
                     brain:OnSpawnPreBuiltUnits(math.max(1, brain.OutnumberedRatio))
                 end
                 brain.WaveThread = ForkThread(LU.SpawnWaveThread, brain)

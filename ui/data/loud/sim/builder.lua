@@ -191,7 +191,27 @@ EngineerBuilder = Class(PlatoonBuilder) {
         PlatoonBuilderCreate(self, manager, brain, data, locationType)
         return true
     end,
+
+    -- (the list of kinds this army can build: the shared entry in LoudBuilders stays whole for the other armies)
+    GetBuilderData = function(self, locationType, builderData)
+        local out = ResolveData(self, locationType, builderData)
+        if out and not builderData and self.BuildStructures and out.Construction then
+            out.Construction.BuildStructures = table.copy(self.BuildStructures)
+        end
+        return out
+    end,
 }
+
+-- May the structure stand on or in water? Air pads, power plants, fabricators, anti-nukes and the tech 2 guns may in LOUD, here
+-- on land only: LOUD's layouts of naval bases put them on water, where such a job would be tried again and again.
+-- (the engine gives the layers as one name or as bits: 1 land, 2 seabed, 4 below the surface, 8 water)
+local function OnWater(id)
+    local caps = __blueprints[id].Physics.BuildOnLayerCaps
+    if caps == 'Seabed' or caps == 'Sub' or caps == 'Water' then return true end
+    local bits = tonumber(caps)
+    return bits ~= nil and math.mod(math.floor(bits / 2), 8) > 0
+end
+local WaterLayouts = { NavalExpansionBase = true, NavalDefensivePoint = true, NavalPerimeterDefenseTemplate = true }
 
 -- The structures an engineer task lists are kinds ('T1Resource'); they become, for this army's faction, the real unit ids
 -- the army may build (restricted ones left out, and the faction's own replacement added). A task with no unit it can
@@ -207,11 +227,12 @@ function CreateEngineerBuilder(manager, brain, data, locationType)
         local table_of_kinds = import('/moho64ui/loud/buildingtemplates.lua').BuildingTemplates[brain.FactionIndex]
         local custom = ScenarioInfo.CustomUnits
         local idLists, kinds = {}, {}
+        local wet = WaterLayouts[data.BuilderData.Construction.BaseTemplate or false]
 
         for _, kind in wanted do
             local ids = {}
             for _, row in table_of_kinds do
-                if row[1] == kind and row[2] ~= nil and not Game.UnitRestricted(false, row[2]) then
+                if row[1] == kind and row[2] ~= nil and __blueprints[row[2]] and not Game.UnitRestricted(false, row[2]) and (not wet or OnWater(row[2])) then
                     table.insert(ids, row[2])
                 end
             end
@@ -228,7 +249,8 @@ function CreateEngineerBuilder(manager, brain, data, locationType)
         end
 
         if not idLists[1] then return false end
-        data.BuilderData.Construction.BuildStructures = table.copy(kinds)
+        if wanted[1] == 'T4EconExperimental' and kinds[1] ~= wanted[1] then return false end -- (its shields and guns alone are no job)
+        made.BuildStructures = kinds
     end
 
     if made:Create(manager, brain, data, locationType) then return made end

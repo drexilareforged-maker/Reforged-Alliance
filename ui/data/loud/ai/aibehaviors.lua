@@ -1,16 +1,5 @@
-categories = import('/moho64ui/loud/cats.lua').View() -- [ferry] the units' labels as LOUD's AI knows them
--- [loudreal] LOUD's own formations.lua has BlockFormation, LOUDClusterFormation, ScatterFormation and DMSCircleFormation; this game's has
--- not, and the game issues nothing for a formation order with a name it does not know. In this module those four names mean the
--- game's AttackFormation / GrowthFormation (see NOTICE.md); any other name is passed on as it is.
-do
-    local Same = { BlockFormation = 'AttackFormation', LOUDClusterFormation = 'AttackFormation', ScatterFormation = 'GrowthFormation', DMSCircleFormation = 'GrowthFormation' }
-    local FormMove, FormAggressiveMove, FormAttack, FormPatrol = IssueFormMove, IssueFormAggressiveMove, IssueFormAttack, IssueFormPatrol
-    function IssueFormMove( units, where, form, direction ) return FormMove( units, where, Same[form] or form, direction ) end
-    function IssueFormAggressiveMove( units, where, form, direction ) return FormAggressiveMove( units, where, Same[form] or form, direction ) end
-    function IssueFormAttack( units, where, form, direction ) return FormAttack( units, where, Same[form] or form, direction ) end
-    function IssueFormPatrol( units, where, form, direction ) return FormPatrol( units, where, Same[form] or form, direction ) end
-end
-
+categories = import('/moho64ui/loud/cats.lua').View() ParseEntityCategory = import('/moho64ui/loud/cats.lua').Parse -- [ferry] the units' labels as LOUD's AI knows them
+-- (LOUD's six formation names: /moho64ui/loud/formations.lua)
 --**  File     :  /lua/AIBehaviors.lua
 
 local import = import
@@ -314,7 +303,7 @@ function CDROverCharge( aiBrain, cdr )
 	local totalPercent = 0;
 	
 	-- get status of Bobs Shield (if he has one)
-	if cdr:ShieldIsOn() then
+	if cdr:LoudShieldIsOn() then
 
 		totalPercent = ((cdr:GetHealth() + cdr.MyShield:GetHealth()) / (cdr:GetMaxHealth() + cdr.MyShield:GetMaxHealth()))
 	else
@@ -573,7 +562,7 @@ function CDROverCharge( aiBrain, cdr )
 				totalPercent = 1
 				
 				-- should Bob keep fighting ?
-				if cdr:ShieldIsOn() then
+				if cdr:LoudShieldIsOn() then
 					totalPercent = ((cdr:GetHealth() + cdr.MyShield:GetHealth()) / (cdr:GetMaxHealth() + cdr.MyShield:GetMaxHealth()))
 				else
 					totalPercent = cdr:GetHealthPercent();
@@ -605,7 +594,7 @@ function CDRRunAway( aiBrain, cdr )
 
 	-- note: ShieldIsOn will return false if the commander doesn't have a shield or it's off
 	-- this replaced a whole series of specific checks to see if he actually has a shield upgrade
-	if cdr:ShieldIsOn() then
+	if cdr:LoudShieldIsOn() then
 		totalPercent = ((cdr:GetHealth() + cdr.MyShield:GetHealth()) / (cdr:GetMaxHealth() + cdr.MyShield:GetMaxHealth()))
 	else 
 		totalPercent = cdr:GetHealthPercent()
@@ -705,7 +694,7 @@ function CDRRunAway( aiBrain, cdr )
 					
 					totalPercent = 1	-- default if no shield upgrade
 
-					if cdr:ShieldIsOn() then
+					if cdr:LoudShieldIsOn() then
 						totalPercent = ((cdr:GetHealth() + cdr.MyShield:GetHealth()) / (cdr:GetMaxHealth() + cdr.MyShield:GetMaxHealth()))
 					else 
 						totalPercent = cdr:GetHealthPercent()
@@ -3739,7 +3728,7 @@ function AirForceAI_Bomber_LOUD( self, aiBrain )
 
                 local weapon = v:GetWeapon(i)
 
-                if weapon.bp.Label == 'Bomb' or weapon.bp.NeedToComputeBombDrop then
+                if weapon:GetBlueprint().Label == 'Bomb' or weapon:GetBlueprint().NeedToComputeBombDrop then -- (the game's weapons have no .bp field: LOUD's have)
                 
                     weapon:SetTargetingPriorities( categoryList )
 
@@ -4521,7 +4510,8 @@ function AirForceAI_Torpedo_LOUD( self, aiBrain )
 
                 local weapon = v:GetWeapon(i)
 
-                if weapon.bp.Label == 'Torpedo' then
+                local label = weapon:GetBlueprint().Label -- (this game's torpedo planes: 'Bomb', but for the UEF one)
+                if label == 'Torpedo' or label == 'Bomb' then
                 
                     weapon:SetTargetingPriorities( categoryList )
 
@@ -7205,7 +7195,7 @@ function EyeBehavior( unit, aiBrain )
     
         WaitSeconds(30)
         
-        if (GetEconomyTrend( aiBrain, 'ENERGY' ) *10) > 100 and GetEconomyStored( aiBrain, 'ENERGY' ) > 7000 and IsIdleState(unit) then
+        if (GetEconomyTrend( aiBrain, 'ENERGY' ) *10) > 100 and (GetEconomyStored( aiBrain, 'ENERGY' ) > 7000 or aiBrain:GetEconomyStoredRatio('ENERGY') >= .98) and IsIdleState(unit) then
 		
             targetArea = false
 
@@ -8246,6 +8236,7 @@ function SCUSelfEnhanceThread ( unit, faction, aiBrain )
     local SCUEnhanceDialog = ScenarioInfo.SCUEnhanceDialog
     
     local econ = aiBrain.EcoData.OverTime
+    if not econ then unit.EnhanceThread = nil return end -- (Reforged: the army was defeated meanwhile)
     
     while (not unit.Dead) and not unit.EnhancementsComplete do
 
@@ -8279,7 +8270,7 @@ function SCUSelfEnhanceThread ( unit, faction, aiBrain )
 
 				-- note that storage requirements for enhancements are just a little higher than those for factories building units
 				-- this is to insure that unit building and upgrading take priority over enhancements
-				if GetEconomyStored( aiBrain, 'MASS') >= 450 and GetEconomyStored( aiBrain, 'ENERGY') >= 4500 then
+				if GetEconomyStored( aiBrain, 'MASS') >= 450 and (GetEconomyStored( aiBrain, 'ENERGY') >= 4500 or aiBrain:GetEconomyStoredRatio('ENERGY') >= .98) then -- (Reforged: smaller stores here)
 			
                     for _,v in unit:GetGuards() do
 			
@@ -8451,6 +8442,7 @@ function FactorySelfEnhanceThread ( unit, faction, aiBrain, manager )
     local FactoryEnhanceDialog = ScenarioInfo.FactoryEnhanceDialog
     
     local econ = aiBrain.EcoData.OverTime
+    if not econ then unit.EnhanceThread = nil return end -- (Reforged: the army was defeated meanwhile)
     local body = "*AI DEBUG "..aiBrain.Nickname.." FACTORYEnhance "..unit.EntityID.." "..__blueprints[unit.BlueprintID].Description
   
     while EBP and (not unit.Dead) and not unit.EnhancementsComplete do
@@ -8481,7 +8473,7 @@ function FactorySelfEnhanceThread ( unit, faction, aiBrain, manager )
 			
 					-- note that storage requirements for enhancements are just a little higher than those for factories building units
 					-- this is to insure that unit building and upgrading take priority over enhancements
-					if GetEconomyStored( aiBrain, 'MASS') >= 450 and GetEconomyStored( aiBrain, 'ENERGY') >= 4500 then
+					if GetEconomyStored( aiBrain, 'MASS') >= 450 and (GetEconomyStored( aiBrain, 'ENERGY') >= 4500 or aiBrain:GetEconomyStoredRatio('ENERGY') >= .98) then -- (Reforged: smaller stores here)
 				
 						IssueStop({unit})
 						IssueClearCommands({unit})
@@ -8728,7 +8720,7 @@ function SelfUpgradeThread ( unit, faction, aiBrain, masslowtrigger, energylowtr
         estored = false
 		
 		--- uses the same base values as factories do for units
-		if GetEconomyStored( aiBrain, 'MASS') >= baseM and GetEconomyStored( aiBrain, 'ENERGY') >= baseE and GetFractionComplete(unit) == 1 then
+		if GetEconomyStored( aiBrain, 'MASS') >= baseM and (GetEconomyStored( aiBrain, 'ENERGY') >= baseE or aiBrain:GetEconomyStoredRatio('ENERGY') >= .98) and GetFractionComplete(unit) == 1 then
 
 			init_delay = init_delay + 10
             
@@ -8773,6 +8765,7 @@ function SelfUpgradeThread ( unit, faction, aiBrain, masslowtrigger, energylowtr
     end
 
     local econ  = aiBrain.EcoData.OverTime
+    if not econ then unit.UpgradeThread = nil return end -- (Reforged: the army was defeated during the delay)
 
 	local EnergyStorage, MassStorage
 	
@@ -8790,7 +8783,7 @@ function SelfUpgradeThread ( unit, faction, aiBrain, masslowtrigger, energylowtr
 			MassStorage     = GetEconomyStored( aiBrain, 'MASS')
 
             --- base resource requirement for ALL things (except bypassecon things)
-            if (MassStorage < baseM or EnergyStorage < baseE) and not bypassecon then
+            if (MassStorage < baseM or (EnergyStorage < baseE and aiBrain:GetEconomyStoredRatio('ENERGY') < .98)) and not bypassecon then
 
                 if StructureUpgradeDialog then
                     LOG( body.." fails base storage M "..MassStorage.."  E "..EnergyStorage )
@@ -8874,7 +8867,7 @@ function SelfUpgradeThread ( unit, faction, aiBrain, masslowtrigger, energylowtr
                 --- TRENDS PASSED
 
                 --- last check - we must have 25% of the necessary resources, in storage -- 'bypassecon' ignores this final check
-				if (MassStorage >= ( MassNeeded * .25 * masslowtrigger) and EnergyStorage >= ( EnergyNeeded * .25 * energylowtrigger)) or bypassecon then
+				if (MassStorage >= ( MassNeeded * .25 * masslowtrigger) and (EnergyStorage >= ( EnergyNeeded * .25 * energylowtrigger) or aiBrain:GetEconomyStoredRatio('ENERGY') >= .98)) or bypassecon then
 
 					if not unit.Dead then
                         
@@ -9550,7 +9543,7 @@ CzarBehaviorSorian = function(self, aiBrain)
 	local platoonUnits = GetPlatoonUnits(self)
     
     for _, czar in platoonUnits do
-        czar.EventCallbacks['OnHealthChanged'] = nil
+        czar.EventCallbacks['OnHealthChanged'] = nil czar.SC64LoudAir = nil -- (our mark for the same)
     end
 	
 	local cmd

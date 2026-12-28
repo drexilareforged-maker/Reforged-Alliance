@@ -26,6 +26,8 @@ function Prepare()
     if not math.clamp then
         math.clamp = function(n, lo, hi) if n < lo then return lo elseif n > hi then return hi end return n end
     end
+    -- the commander's thoughts over its head (LOUD's SimSync): the AI calls this in the middle of its fights and flights
+    if rawget(_G, 'FloatingEntityText') == nil then rawset(_G, 'FloatingEntityText', function(id, text) end) end
     -- the categories the AI's scripts name that this game's blueprints never use (LOUD's own units carry some): empty
     -- categories, so that the scripts' sums and differences of categories work and match nothing; the names are logged
     local missing = {}
