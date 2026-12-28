@@ -154,3 +154,24 @@ do
         if not ok then WARN("Reforged fabricator status: " .. tostring(why)) end
     end
 end
+
+-- [enemystate] (ours, 2026-12-27, TODO 169) What an enemy's unit is doing (its upgrade's per cent, income, missiles, order) stays out
+-- of the panel (/moho64ui/reforged/enemystate.lua; Reforged games only).
+do
+    local GetRolloverInfoBeforeTheirs = GetRolloverInfo
+    function GetRolloverInfo()
+        local info = GetRolloverInfoBeforeTheirs()
+        if not info then return info end
+        local ok, shown = pcall(function() return import('/moho64ui/reforged/enemystate.lua').Shown(info) end)
+        if ok then return shown end
+        WARN("Reforged unit panel: an enemy's unit: " .. tostring(shown))
+        return info
+    end
+
+    local UpdateWindowBeforeTheirs = UpdateWindow
+    function UpdateWindow(info)
+        UpdateWindowBeforeTheirs(info)
+        local ok, why = pcall(function() import('/moho64ui/reforged/enemystate.lua').Update(controls, info) end)
+        if not ok then WARN("Reforged unit panel: an enemy's order: " .. tostring(why)) end
+    end
+end

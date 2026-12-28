@@ -32,8 +32,12 @@ function Received(list)
     if type(list) ~= 'table' then return end
     if State.count > MostKept then State.units, State.count = {}, 0 end
     for id, v in list do
-        if State.units[id] == nil then State.count = State.count + 1 end
-        State.units[id] = v
+        if v == false then   -- ([vetfresh] a new unit with a dead one's id)
+            if State.units[id] ~= nil then State.units[id], State.count = nil, State.count - 1 end
+        else
+            if State.units[id] == nil then State.count = State.count + 1 end
+            State.units[id] = v
+        end
     end
 end
 
@@ -42,8 +46,12 @@ function ReclaimedReceived(list)
     if type(list) ~= 'table' then return end
     if State.reclaimedCount > MostKept then State.reclaimed, State.reclaimedCount = {}, 0 end
     for id, v in list do
-        if State.reclaimed[id] == nil then State.reclaimedCount = State.reclaimedCount + 1 end
-        State.reclaimed[id] = v
+        if v == false then
+            if State.reclaimed[id] ~= nil then State.reclaimed[id], State.reclaimedCount = nil, State.reclaimedCount - 1 end
+        else
+            if State.reclaimed[id] == nil then State.reclaimedCount = State.reclaimedCount + 1 end
+            State.reclaimed[id] = v
+        end
     end
 end
 
@@ -172,6 +180,7 @@ end
 -- the fitted upgrades of the unit, as texture names in the order left arm, right arm, back
 local function Upgrades(info, bp)
     local out = {}
+    if info.ReforgedTheirs then return out end   -- ([enemystate] an enemy's: seen on the unit itself, as in the original)
     local ok = pcall(function()
         local fitted = import('/lua/enhancementcommon.lua').GetEnhancements(info.entityId)
         local id = info.blueprintId or (bp and bp.BlueprintId)
@@ -220,7 +229,9 @@ local function Extras(controls, info, bp, barShown)
             table.insert(texts, string.format('Shield  %d / %d  %s/s', math.floor(info.shieldRatio * shield.ShieldMaxHealth + 0.5),
                 shield.ShieldMaxHealth, Signed(shield.ShieldRegenRate or 0)))
         end
-        local rate = bp.Economy and bp.Economy.BuildRate
+        -- (a unit that builds, repairs or assists: the blueprints give every unit a build rate)
+        local caps = bp.General and bp.General.CommandCaps or {}
+        local rate = bp.Economy and (bp.Economy.BuildableCategory or caps.RULEUCC_Repair or caps.RULEUCC_Reclaim) and bp.Economy.BuildRate
         if rate and rate > 0 then table.insert(texts, string.format('Build rate  %s', Short(rate))) end
     end
     local ls = Lines(controls)

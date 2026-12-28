@@ -2421,6 +2421,7 @@ struct GameSession::Rejoin {
   uint32_t lead = 0;             // the lockstep's RejoinLead
   uint32_t cutAt = 0;            // the stream's beats to play before the lockstep takes over (0: no mark seen yet)
   uint32_t fromBeat = 0;         // the lockstep's beat this player comes back at
+  std::map<uint8_t, uint32_t> marks;  // [twoback] the other clients' marks in the replay: the game's beat each was last let back in at (then + lead)
   bool active = false;
   std::vector<int> current;      // per command source: the source the game's last beat left its client with (0xff none)
   std::chrono::steady_clock::time_point looked{}, started{};
@@ -2732,6 +2733,11 @@ bool GameSession::RejoinBeatOrders(std::string* orders) {
       Logf(LogLevel::Info, "moho64ui: rejoining: the others let this player back in at their beat %u (marked at their beat %u, the "
            "replay's beat %u): %u more beats to catch up (%.1f s after the start)", r.fromBeat, b, at, r.lead - 1,
            std::chrono::duration<double>(std::chrono::steady_clock::now() - r.started).count());
+    } else if (type == kReforgedRejoinMark && len >= 8 && static_cast<unsigned char>(d[p + 3]) != net_->local) {
+      // [twoback] (TODO 174: another player on their way back at the same time)
+      uint32_t b = 0;
+      std::memcpy(&b, d.data() + p + 4, 4);
+      r.marks[static_cast<unsigned char>(d[p + 3])] = b;
     }
     p += len;
   }
@@ -2749,9 +2755,15 @@ void GameSession::ActivateRejoin() {
     if (!c.local && ended[c.client]) gone.push_back(c.client);
     current[c.client] = c.client < r.current.size() ? r.current[c.client] : 0xff;
   }
+  // [twoback] (TODO 174) another player who is out as well, but whose way back is set (their mark is in the replay, their beat still to come): this
+  // game waits for them from that beat, as every other player's does; without it this one played on alone and the others stood still for good
+  std::vector<std::pair<uint8_t, uint32_t>> coming;
+  for (const auto& [who, b] : r.marks)
+    if (who < ended.size() && ended[who] && b + r.lead >= r.fromBeat) coming.emplace_back(who, b + r.lead);
   net_->exchange->BeginRejoin(gone);
-  net_->lockstep->BeginRejoin(gone, current, r.fromBeat);
+  net_->lockstep->BeginRejoin(gone, current, r.fromBeat, coming);
   net_->exchange->Activate(r.fromBeat);
+  for (const auto& [who, at] : coming) net_->exchange->Readmit(who, at);
   net_->lockstep->StartAt(r.fromBeat);
   r.active = true;
   Logf(LogLevel::Info, "moho64ui: rejoining: caught up (the replay's %u beats, tick %u): back in the game from beat %u (%.1f s after the start)",

@@ -16,3 +16,18 @@ do
         return CreateLoadDialogBefore(parent, exitBehavior, Kind(fileType))
     end
 end
+-- [oldsave] (2026-12-27, TODO 183) A save of an older version with other rules: asked first (/moho64ui/reforged/oldsave.lua). Both modes.
+do
+    local CreateDialogBefore = CreateDialog
+    CreateDialog = function(over, isLoad, callback, exitBehavior, fileType)
+        if not isLoad then return CreateDialogBefore(over, isLoad, callback, exitBehavior, fileType) end
+        return CreateDialogBefore(over, isLoad, function(fileInfo, parent, killBehavior)
+            local function Load() callback(fileInfo, parent, killBehavior) end
+            local ok, why = pcall(function() import('/moho64ui/reforged/oldsave.lua').Ask(fileInfo.fspec, parent, Load) end)
+            if not ok then
+                WARN("Reforged old saves: " .. tostring(why))
+                Load()
+            end
+        end, exitBehavior, fileType)
+    end
+end

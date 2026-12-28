@@ -26,13 +26,51 @@ local kFactions = { 'uef', 'aeon', 'cybran', 'seraphim' }
 
 local function Clock() return (rawget(_G, 'moho64ui_WallSeconds') or GetSystemTimeSeconds)() end
 
+-- [waitlist] the starting screen's words in Russian for a Russian game (locru.lua's Russian()); the log and the launcher keep the English
+local kRu = {
+    ["STARTING THE ONLINE BATTLE"] = "СЕТЕВОЙ БОЙ НАЧИНАЕТСЯ",
+    ["Not here yet: their game is still starting"] = "Ещё нет: игра запускается",
+    ["Connected, getting ready"] = "На связи, готовится",
+    ["Connecting to the other players"] = "Подключается к остальным",
+    ["Ready"] = "Готов",
+    ["Host"] = "Хост",
+    ["%s (you)"] = "%s (вы)",
+    ["%d ms"] = "%d мс",
+    ["Waiting for %d:%02d"] = "Прошло %d:%02d",
+    [". If somebody never comes, everyone goes back to the lobby after %d minutes."] = ". Если кто-то не подключится, через %d мин. все вернутся в лобби.",
+    ["Connecting"] = "Подключение",
+    ["This PC's version check is being made (once after an install or an update)"] = "Проверяется версия игры на этом компьютере (один раз после установки или обновления)",
+    ["Everyone is connected: the battle starts"] = "Все на связи, бой начинается",
+    ["Waiting for the other players' games"] = "Ждём игры остальных игроков",
+    ["Connected to the host's game: waiting for the setup"] = "Есть связь с игрой хоста, ждём настройки боя",
+    ["Connected: the host's game starts the battle when everyone is"] = "Есть связь: игра хоста начнёт бой, когда подключатся все",
+    ["You don't have this map: the host's game will say so"] = "У вас нет этой карты: игра хоста сообщит об этом",
+    ["The battle starts"] = "Бой начинается",
+    ["Catching up with the saved game: every player's game alike"] = "Сохранённая игра догоняется, у всех одинаково",
+}
+local kRuNames = { { "^Waiting for (.+) to connect$", "Ждём подключения: " }, { "^Connecting to (.+)$", "Подключение к игрокам: " } }
+local russian = nil
+local function Words(en)
+    if russian == nil then
+        russian = false
+        pcall(function() russian = import('/moho64ui/reforged/locru.lua').Russian() end)
+    end
+    if not russian then return en end
+    if kRu[en] then return kRu[en] end
+    for _, p in kRuNames do
+        local _, _, names = string.find(en, p[1])
+        if names then return p[2] .. names end
+    end
+    return en
+end
+
 local function Status(text)
     if S.status == text then return end
     S.status = text
     LOG("SupCom 64 online: " .. text)
     table.insert(S.said, text)
     local screen = S.screen
-    if screen and not IsDestroyed(screen) and screen.line then pcall(function() screen.line:SetText(text) end) end
+    if screen and not IsDestroyed(screen) and screen.line then pcall(function() screen.line:SetText(Words(text)) end) end
 end
 
 -- what stops the battle, to the launcher (once): it calls the start off for everyone
@@ -210,28 +248,154 @@ local function SetSkin(config)
     pcall(function() import('/lua/ui/uiutil.lua').SetCurrentSkin(skin) end)
 end
 
+-- [waitlist] (2026-12-27, TODO 167, a player: "There's not enough information here about connections") The screen while the
+-- games connect: every person of the battle on a line of their own, with where their game is, the ping to it, the time
+-- waited and when the start is given up. Before, its title stood off the screen and its one line was cut in half: both were
+-- centred in the plain background, whose own width and height are 0 (now: in the window's frame).
+local kWait = {
+    away = { "Not here yet: their game is still starting", 'FFFFB43C' },
+    here = { "Connected, getting ready", 'FF8FC7FF' },
+    linking = { "Connecting to the other players", 'FF8FC7FF' },
+    ready = { "Ready", 'FF5BE38A' },
+    host = { "Host", 'FF5BE38A' },
+}
+
+-- the battle's people in the setup's order: { id, name, colour }; before a joiner has the setup, whoever the connections name
+local function People()
+    local out, seen = {}, {}
+    local function Add(id, name, colour)
+        if id and not seen[id] then seen[id] = true table.insert(out, { id = id, name = name or id, colour = colour }) end
+    end
+    local palette = {}
+    pcall(function() palette = import('/lua/gamecolors.lua').GameColors.PlayerColors end)
+    for _, p in (S.config and S.config.PlayerOptions) or {} do
+        if p.Human then Add(p.OwnerID, p.PlayerName, palette[p.PlayerColor or 0]) end
+    end
+    for _, o in (S.config and S.config.Observers) or {} do Add(o.OwnerID, o.PlayerName) end
+    if not S.config and S.comm then
+        pcall(function() Add(S.myId, S.comm:GetLocalPlayerName()) end)
+        for _, p in S.comm:GetPeers() or {} do Add(p.id, p.name) end
+    end
+    return out
+end
+
+-- where a person's game is, one of kWait's: the host knows it of everyone and tells the others (SC64Wait)
+local function StateOf(id)
+    if id == S.hostId then return 'host' end
+    if S.isHost then
+        local p = S.peers[id]
+        return p and p.ready and 'ready' or p and p.here and 'here' or 'away'
+    end
+    local told = S.states and S.states[id]
+    return kWait[told] and told or (id == S.myId and 'here' or 'away')
+end
+
+local function DrawScreen()
+    local bg = S.screen
+    if not bg or IsDestroyed(bg) or not bg.rows then return end
+    local UIUtil = import('/lua/ui/uiutil.lua')
+    local LayoutHelpers = import('/lua/maui/layouthelpers.lua')
+    local pings, linked = {}, {}
+    if S.comm then
+        pcall(function()
+            for _, p in S.comm:GetPeers() or {} do pings[p.id], linked[p.id] = p.ping, p.status == 'Established' end
+        end)
+    end
+    local people = (not S.isHost or S.hostId) and People() or {}  -- (nobody's state is known before the host's own game is up)
+    local missing = 0
+    for k, who in people do
+        local row = bg.rows[k]
+        if not row then
+            row = {}
+            row.name = UIUtil.CreateText(bg, "", 16, UIUtil.bodyFont)
+            row.state = UIUtil.CreateText(bg, "", 16, UIUtil.bodyFont)
+            row.ping = UIUtil.CreateText(bg, "", 16, UIUtil.bodyFont)
+            row.colour = import('/lua/maui/bitmap.lua').Bitmap(bg)  -- (a square in the army's colour: a dark name could not be read)
+            row.colour.Width:Set(12)
+            row.colour.Height:Set(12)
+            row.colour.Left:Set(function() return math.floor(bg.table.Left()) end)
+            row.colour.Top:Set(function() return math.floor(row.name.Top() + (row.name.Height() - 12) / 2) end)
+            local y = (k - 1) * 26
+            row.name.Left:Set(function() return math.floor(bg.table.Left() + 22) end)
+            row.state.Left:Set(function() return math.floor(bg.table.Left() + 230) end)
+            row.ping.Right:Set(function() return math.floor(bg.table.Right()) end)
+            for _, t in { row.name, row.state, row.ping } do t.Top:Set(function() return math.floor(bg.table.Top() + y) end) end
+            bg.rows[k] = row
+        end
+        local state = StateOf(who.id)
+        if state == 'away' or state == 'here' or state == 'linking' then missing = missing + 1 end
+        local me = who.id == S.myId
+        row.name:SetText(me and string.format(Words("%s (you)"), who.name) or who.name)
+        row.name:SetColor('FFEFEAFF')
+        row.colour:SetSolidColor(who.colour or '00000000')
+        row.state:SetText(Words(kWait[state][1]))
+        row.state:SetColor(kWait[state][2])
+        row.ping:SetText(not me and linked[who.id] and pings[who.id] and string.format(Words("%d ms"), pings[who.id]) or "")
+        row.ping:SetColor('FF9AA4C0')
+    end
+    for k = table.getn(people) + 1, table.getn(bg.rows) do
+        for _, t in { bg.rows[k].name, bg.rows[k].state, bg.rows[k].ping } do t:SetText("") end
+        bg.rows[k].colour:SetSolidColor('00000000')
+    end
+    bg.count = math.max(1, table.getn(people))
+    bg.high:Set(bg.count * 26)
+    local waited = math.floor(Clock() - S.since)
+    local text = string.format(Words("Waiting for %d:%02d"), math.floor(waited / 60), math.mod(waited, 60))
+    if missing > 0 and not S.problem then
+        text = text .. string.format(Words(". If somebody never comes, everyone goes back to the lobby after %d minutes."), math.floor(kConnectSeconds / 60))
+    end
+    bg.foot:SetText(S.problem and "" or text)
+end
+
 local function ShowScreen()
     if S.screen and not IsDestroyed(S.screen) then return end
+    S.since = S.since or Clock()
     local ok, why = pcall(function()
         local UIUtil = import('/lua/ui/uiutil.lua')
         local LayoutHelpers = import('/lua/maui/layouthelpers.lua')
         local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
+        local Group = import('/lua/maui/group.lua').Group
         local root = GetFrame(0)
         local bg = Bitmap(root)
         bg:SetSolidColor('FF05040B')
         LayoutHelpers.FillParent(bg, root)
         bg.Depth:Set(function() return root.Depth() + 50 end)
-        local title = UIUtil.CreateText(bg, "STARTING THE ONLINE BATTLE", 30, UIUtil.titleFont)
+        bg.high = import('/lua/lazyvar.lua').Create(26)
+        bg.table = Group(bg)
+        bg.table.Width:Set(640)
+        bg.table.Height:Set(function() return bg.high() end)
+        LayoutHelpers.AtCenterIn(bg.table, root, 10)
+        local title = UIUtil.CreateText(bg, Words("STARTING THE ONLINE BATTLE"), 30, UIUtil.titleFont)
         title:SetColor('FF00E8FF')
-        LayoutHelpers.AtCenterIn(title, bg, -40)
-        local line = UIUtil.CreateText(bg, S.status or "Connecting", 16, UIUtil.bodyFont)
+        LayoutHelpers.AtHorizontalCenterIn(title, root)
+        title.Bottom:Set(function() return math.floor(bg.table.Top() - 62) end)
+        local line = UIUtil.CreateText(bg, Words(S.status or "Connecting"), 16, UIUtil.bodyFont)
         line:SetColor('FFEFEAFF')
-        LayoutHelpers.Below(line, title, 18)
-        LayoutHelpers.AtHorizontalCenterIn(line, bg)
-        bg.line = line
+        LayoutHelpers.AtHorizontalCenterIn(line, root)
+        line.Bottom:Set(function() return math.floor(bg.table.Top() - 24) end)
+        local foot = UIUtil.CreateText(bg, "", 14, UIUtil.bodyFont)
+        foot:SetColor('FF9AA4C0')
+        LayoutHelpers.AtHorizontalCenterIn(foot, root)
+        foot.Top:Set(function() return math.floor(bg.table.Bottom() + 24) end)
+        bg.line, bg.title, bg.foot, bg.rows = line, title, foot, {}
         S.screen = bg
     end)
-    if not ok then WARN("SupCom 64 online: the starting screen: " .. tostring(why)) end
+    if not ok then WARN("SupCom 64 online: the starting screen: " .. tostring(why)) return end
+    ForkThread(function()
+        local told = 0
+        while S.screen and not IsDestroyed(S.screen) do
+            local ok, why = pcall(DrawScreen)
+            if not ok then WARN("SupCom 64 online: the starting screen: " .. tostring(why)) return end
+            -- (the host tells every game that has come where the others are)
+            if S.isHost and S.comm and S.config and not S.launching and not S.problem and Clock() - told >= 1 then
+                told = Clock()
+                local states = {}
+                for _, who in People() do states[who.id] = StateOf(who.id) end
+                pcall(function() S.comm:BroadcastData({ Type = 'SC64Wait', States = states, Waited = Clock() - S.since }) end)
+            end
+            WaitSeconds(0.25)
+        end
+    end)
 end
 
 local function SendTo(id, data)
@@ -379,7 +543,7 @@ local Comm = Class(moho.lobby_methods) {
         if data.Type == 'SC64Hello' and S.isHost then
             local p = S.peers[from] or {}
             S.peers[from] = p
-            p.name = data.SenderName
+            p.name, p.here = data.SenderName, true
             if S.config then SendTo(from, { Type = 'SC64Setup', GameConfig = S.config }) end
         elseif data.Type == 'SC64Ready' and S.isHost then
             local p = S.peers[from] or {}
@@ -392,6 +556,9 @@ local Comm = Class(moho.lobby_methods) {
                 S.config = data.GameConfig
                 ForkThread(JoinerThread)
             end
+        elseif data.Type == 'SC64Wait' and from == S.hostId and not S.isHost and type(data.States) == 'table' then
+            S.states = data.States  -- ([waitlist] where everyone's game is, as the host sees it)
+            if type(data.Waited) == 'number' then S.since = Clock() - data.Waited end
         elseif data.Type == 'Launch' and from == S.hostId and not S.isHost and type(data.GameConfig) == 'table' then
             Status("The battle starts")
             Launch(data.GameConfig)
@@ -401,7 +568,7 @@ local Comm = Class(moho.lobby_methods) {
     PeerDisconnected = function(self, peerName, peerID)
         if S.launching or S.launched then return end
         if S.isHost then Problem(tostring(peerName) .. " left before the battle.") end
-        if S.peers[peerID] then S.peers[peerID].ready = false end
+        if S.peers[peerID] then S.peers[peerID].ready, S.peers[peerID].here = false, false end
     end,
 
     Ejected = function(self, reason)
@@ -502,3 +669,7 @@ end
 function DisconnectFromPeer(id)
     if S.comm then S.comm:DisconnectFromPeer(id) end
 end
+
+-- (for the tests: the screen and its line without a lobby)
+function ShowForTests() ShowScreen() end
+function StatusForTests(text) Status(text) end

@@ -152,12 +152,15 @@ function QuickLoad()
         Say("No quick save yet")
         return
     end
-    SetFrontEndData('NextOpBriefing', nil)
-    local worked, err, detail = LoadSavedGame(path)
-    if not worked then
-        local UIUtil = import('/lua/ui/uiutil.lua')
-        UIUtil.ShowInfoDialog(GetFrame(0), "Quick load failed: " .. tostring(detail or err), "<LOC _Ok>")
-    end
+    -- ([oldsave] a quick save of an older version with other rules: asked first)
+    import('/moho64ui/reforged/oldsave.lua').Ask(path, GetFrame(0), function()
+        SetFrontEndData('NextOpBriefing', nil)
+        local worked, err, detail = LoadSavedGame(path)
+        if not worked then
+            local UIUtil = import('/lua/ui/uiutil.lua')
+            UIUtil.ShowInfoDialog(GetFrame(0), "Quick load failed: " .. tostring(detail or err), "<LOC _Ok>")
+        end
+    end)
 end
 
 -- the key actions: name, heading ('camera' or 'ui'), what Key Bindings says, what it does

@@ -32,6 +32,12 @@
 namespace render {
 
 namespace {
+// [wreckfirst] Whether a prop's blueprint is a wreck's: a unit's (DefaultWreckage) or one the map's maker laid (/env/wreckage/).
+bool WreckName(const std::string& blueprint) {
+  std::string low = blueprint;
+  for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return low.find("wreck") != std::string::npos;
+}
 // [supcom-fork] (G3's frame rate, measuring only) MOHO64UI_RENDER_UNITPARTS with MOHO64UI_RENDER_PARTS: the unit loop of
 // AddFrame in its own parts, each added up over the frame and given to CpuTimes' list as "units listed: <part>"
 struct UnitLoopClock {
@@ -483,7 +489,8 @@ bool World::UnitList::ListApart(const World& w, uint32_t index, Chunk& out) cons
   bool pickBox = false;
   Vec3 pickLo, pickHi;
   if (blip) {
-    // (its blip alone, which can be pointed at)
+    // (its blip alone, which can be pointed at: [fogsize128] where its mark is drawn, close in too)
+    centre = position;
   } else if (PlacedMeshes::Feedback(model)) {
     return false;  // (drawn by CommandFeedback4: the placed meshes')
   } else if (model && model->ok) {
@@ -1266,6 +1273,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
                      {p.axisX.z * s.x, p.axisY.z * s.y, p.axisZ.z * s.z, p.position.z},
                      {0, 0, 0, 1}}};
       props_.push_back({model, world});
+      props_.back().pickFirst = WreckName(p.blueprint);  // [wreckfirst]
     }
     if (lifted > 0) printf("render: %d of the map's props stored below the ground, drawn on it as the game lifts them (Prop.lua)\n", lifted);
     step("props' models made");
@@ -1370,6 +1378,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
   if (haveMap_) {  // [restart] (the map as opened, for RestartGame)
     wetMade_ = false;  // [gpudrive3] (WaterInView: a map's water is looked at anew)
     heightsAtOpen_ = map.heights;
+    hiddenGround_.clear(), groundNow_.clear();  // [groundhid]
     propsAtOpen_ = props_;
     decalsAtOpen_ = decals.LastAdded();
     depositsAtOpen_ = decals.Deposits().size();
@@ -1429,6 +1438,7 @@ void World::RestartGame() {
   if (heightsAtOpen_.size() == map.heights.size()) {
     map.heights = heightsAtOpen_;
     heightsRestored_ = true;
+    hiddenGround_.clear(), groundNow_.clear();  // [groundhid]
   }
   raysGround_ = false;
   // the props: the map's as opened, each listed in its square again (each square's group kept, filled anew); nothing made
@@ -1563,6 +1573,8 @@ void World::Keep(Kept* out, uint32_t tick) const {
   out->looks = looksKept_;
   // (the ground only where the game changed it: else the map's own, which the world made anew has)
   if (heightsAtOpen_.size() == map.heights.size() && map.heights != heightsAtOpen_) out->heights = map.heights;
+  for (const GroundRect& r : hiddenGround_) out->hiddenGround.insert(out->hiddenGround.end(), {r.x0, r.z0, r.x1, r.z1});  // [groundhid]
+  if (!hiddenGround_.empty()) out->groundNow = groundNow_;
   out->props.reserve(propsKept_.size());
   for (const auto& [key, event] : propsKept_) {
     Kept::Prop p;
@@ -1616,6 +1628,11 @@ void World::Give(const Kept& kept) {
     map.heights = kept.heights;
     heightsRestored_ = true;
     raysGround_ = false;
+  }
+  hiddenGround_.clear(), groundNow_.clear();  // [groundhid]
+  if (kept.groundNow.size() == map.heights.size()) {
+    for (size_t i = 0; i + 3 < kept.hiddenGround.size(); i += 4) hiddenGround_.push_back({kept.hiddenGround[i], kept.hiddenGround[i + 1], kept.hiddenGround[i + 2], kept.hiddenGround[i + 3]});
+    if (!hiddenGround_.empty()) groundNow_ = kept.groundNow;
   }
   // the scenery: each prop as the simulation last had it, laid at once (not at its beat: those are long past); a wreck
   // keeps the beat it was made at, by which it cools
@@ -2604,7 +2621,8 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   barAnchors.clear();
   if (heightsRestored_) {  // [restart] (RestartGame: the ground's heights as the map was opened, drawn so; within a frame)
     heightsRestored_ = false;
-    // ([terraform] with the file's heights: the stored normals back to the file's, or after a lost device changed anew)
+    // ([terraform] with the file's heights: the stored normals back to the file's, or after a lost device changed anew;
+    // [groundhid] what is still hidden is in map.heights as it was)
     terrain.HeightsChanged(0, 0, map.width, map.height, heightsAtOpen_.size() == map.heights.size() ? &heightsAtOpen_ : nullptr);
     lights.GroundChanged(0, 0, static_cast<float>(map.width), static_cast<float>(map.height));  // [lightshade]
   }
@@ -3958,11 +3976,10 @@ void World::ReleaseClearings() {
 void World::ChangeGround(const std::vector<FrameGroundChange>& changes) {
   // (the game's scripts lay a structure's ground flat a grid point at a time: the changes near each
   // other are sent to the ground in one rectangle, a few rectangles a frame instead of hundreds)
-  struct Rect {
-    int x0, z0, x1, z1;
-  };
+  using Rect = GroundRect;
   std::vector<Rect> dirty;
   constexpr int kNear = 8;  // grid points apart that still join one rectangle
+  if (!changes.empty() && groundNow_.size() != map.heights.size()) groundNow_ = map.heights;  // [groundhid]
   for (const FrameGroundChange& c : changes) {
     // (the map's grid points, as the simulation keeps them: whole steps of the height scale)
     const int x0 = std::max(c.x0, 0), z0 = std::max(c.z0, 0), x1 = std::min(c.x1, map.width), z1 = std::min(c.z1, map.height);
@@ -3971,7 +3988,7 @@ void World::ChangeGround(const std::vector<FrameGroundChange>& changes) {
     for (int z = z0; z <= z1; ++z)
       for (int x = x0; x <= x1; ++x) {
         const float h = c.heights[static_cast<size_t>(z - c.z0) * static_cast<size_t>(across) + static_cast<size_t>(x - c.x0)];
-        map.heights[static_cast<size_t>(z) * static_cast<size_t>(map.width + 1) + static_cast<size_t>(x)] =
+        groundNow_[static_cast<size_t>(z) * static_cast<size_t>(map.width + 1) + static_cast<size_t>(x)] =
             static_cast<uint16_t>(std::clamp(h / map.heightScale, 0.0f, 65535.0f));
       }
     bool joined = false;
@@ -3985,11 +4002,57 @@ void World::ChangeGround(const std::vector<FrameGroundChange>& changes) {
     ++groundChanges;
   }
   for (const Rect& d : dirty) {
-    // ([terraform] with the file's heights: the ground's stored normals follow the change, terrain.h's normalsFollow)
-    terrain.HeightsChanged(d.x0, d.z0, d.x1, d.z1, heightsAtOpen_.size() == map.heights.size() ? &heightsAtOpen_ : nullptr);
-    // [lightshade] (the ground tables kept of lights that reach there are of the ground as it was)
-    lights.GroundChanged(static_cast<float>(d.x0), static_cast<float>(d.z0), static_cast<float>(d.x1), static_cast<float>(d.z1));
+    if (GroundSeen(d)) {  // [groundhid]
+      ShowGround(d);
+      continue;
+    }
+    bool listed = false;  // (one that holds it already is enough)
+    for (const Rect& h : hiddenGround_) listed = listed || (d.x0 >= h.x0 && d.z0 >= h.z0 && d.x1 <= h.x1 && d.z1 <= h.z1);
+    if (!listed) hiddenGround_.push_back(d);
   }
+  if (hiddenGround_.empty()) groundNow_.clear();
+}
+
+void World::ShowGround(const GroundRect& r) {
+  for (int z = r.z0; z <= r.z1; ++z) {
+    const ptrdiff_t from = static_cast<ptrdiff_t>(z) * static_cast<ptrdiff_t>(map.width + 1);
+    std::copy(groundNow_.begin() + from + r.x0, groundNow_.begin() + from + r.x1 + 1, map.heights.begin() + from + r.x0);
+  }
+  // ([terraform] with the file's heights: the ground's stored normals follow the change, terrain.h's normalsFollow)
+  terrain.HeightsChanged(r.x0, r.z0, r.x1, r.z1, heightsAtOpen_.size() == map.heights.size() ? &heightsAtOpen_ : nullptr);
+  // [lightshade] (the ground tables kept of lights that reach there are of the ground as it was)
+  lights.GroundChanged(static_cast<float>(r.x0), static_cast<float>(r.z0), static_cast<float>(r.x1), static_cast<float>(r.z1));
+}
+
+// [groundhid] Whether the army the picture is for sees any of that ground now (no army's sight: all is seen): looked at every
+// other cell of the sight's, a step of four of the map's.
+bool World::GroundSeen(const GroundRect& r) const {
+  if (!sight.On()) return true;
+  for (int z = r.z0;; z = std::min(z + 4, r.z1)) {
+    for (int x = r.x0;; x = std::min(x + 4, r.x1)) {
+      // (the map's last grid points are of its last cells: beyond them all counts as seen)
+      const float u = static_cast<float>(std::min(x, map.width - 1)) / static_cast<float>(map.width), v = static_cast<float>(std::min(z, map.height - 1)) / static_cast<float>(map.height);
+      if (sight.SeenAt(u, v)) return true;
+      if (x >= r.x1) break;
+    }
+    if (z >= r.z1) break;
+  }
+  return false;
+}
+
+void World::RevealGround() {
+  if (hiddenGround_.empty() || groundNow_.size() != map.heights.size()) return;
+  for (size_t i = 0; i < hiddenGround_.size();) {
+    const GroundRect r = hiddenGround_[i];
+    if (!GroundSeen(r)) {
+      ++i;
+      continue;
+    }
+    hiddenGround_[i] = hiddenGround_.back();
+    hiddenGround_.pop_back();
+    ShowGround(r);
+  }
+  if (hiddenGround_.empty()) groundNow_.clear();
 }
 
 void World::AddCombat(FrameCombat&& combat) {
@@ -4239,6 +4302,7 @@ void World::ApplyPropEvent(const FramePropEvent& e) {
   }
   const Model* model = PropModel(e.blueprint, e.mesh);
   PlacedProp placed{model && model->ok ? model : nullptr, Mat4::Identity()};
+  placed.pickFirst = WreckName(e.blueprint);  // [wreckfirst]
   if (placed.model) {
     placed.world = Mat4::FromTRS({e.position[0], e.position[1], e.position[2]}, Quat{e.orientation[0], e.orientation[1], e.orientation[2], e.orientation[3]}, model->scale);
     for (int row = 0; row < 3; ++row)
@@ -4814,14 +4878,16 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
                                  ? Known(unitModels_, u.blueprint, frame.blueprints->size(), [&] { return models.Unit(blueprint); })
                                  : nullptr;
     // [fogsize128] (ours, 2026-12-26, a player: "From this, you can immediately figure out what's coming your way based on the
-    // unit's size") a radar mark never seen has one frame for every kind, laid straight: it must not tell what stands there
+    // unit's size") a radar mark never seen has one frame for every kind, laid straight: it must not tell what stands there.
+    // (2026-12-27, TODO 190, "unit sizes are still visible through the fog of war (on radar)": every mark not in sight now, also
+    // one seen before - its symbol and its name say what the player knows, the frame nothing)
     static const StrategicIcons::Kind unidentified = [] {
       StrategicIcons::Kind k;
       k.selectionX = k.selectionZ = 1.0f;
       k.selectionGiven = true;
       return k;
     }();
-    const bool frameOfMark = blip && !known;
+    const bool frameOfMark = blip;
     const StrategicIcons::Kind& framed = frameOfMark ? unidentified : *kind;
     const Quat turned = frameOfMark ? Quat{} : orientation;
     if (!selectionMarks) {
@@ -4941,7 +5007,8 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
   bool pickBox = false;  // [pick]
   Vec3 pickLo, pickHi;
   if (blip) {
-    // (its blip alone, which can be pointed at)
+    // (its blip alone, which can be pointed at: [fogsize128] where its mark is drawn, close in too)
+    centre = position;
   } else if (PlacedMeshes::Feedback(model)) {
     // [pings] a unit whose mesh is drawn by CommandFeedback4 (the ferry beacons): by that shader's rules after the water
     // (placed.h), unlit, casting no shadow; none of a unit's other looks

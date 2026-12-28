@@ -83,7 +83,7 @@ function DistributeNearest(shift)
         return false
     end
     Say("Distributing orders")
-    return Send('ReforgedDistributeOrders', { Source = source:GetEntityId(), Clear = true })
+    return Send('ReforgedDistributeOrders', { Source = source:GetEntityId(), Clear = true, Fresh = true })
 end
 
 function DistributeHovered()
@@ -95,7 +95,7 @@ function DistributeHovered()
         return false
     end
     Say("Distributing orders")
-    return Send('ReforgedDistributeOrders', { Source = source:GetEntityId(), Clear = true })
+    return Send('ReforgedDistributeOrders', { Source = source:GetEntityId(), Clear = true, Fresh = true })
 end
 
 function CopyHovered()

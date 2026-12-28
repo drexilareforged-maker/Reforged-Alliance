@@ -95,7 +95,9 @@ class Lockstep {
   // sources ended: no termination is written for them again), each client's command source now as the game's last
   // merged beat had it (`current`: client -> source, 0xff none), and this client comes back at `fromBeat`; then
   // StartAt sends this client's first beats (fromBeat .. fromBeat + delay - 1, empty) instead of Start.
-  void BeginRejoin(const std::vector<uint8_t>& gone, const std::vector<int>& current, uint32_t fromBeat);
+  // `coming`: clients among the gone whose way back is set already (their mark was in the replay): (client, the beat).
+  void BeginRejoin(const std::vector<uint8_t>& gone, const std::vector<int>& current, uint32_t fromBeat,
+                   const std::vector<std::pair<uint8_t, uint32_t>>& coming = {});
   void StartAt(uint32_t beat);
 
   uint32_t inputDelay() const { return delay_; }  // [net1] (the beats an order written now waits for, GameSession::OrderEchoLead)

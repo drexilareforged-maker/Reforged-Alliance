@@ -81,7 +81,8 @@ std::string Lockstep::RejoinMark(uint8_t client) {
   return m;
 }
 
-void Lockstep::BeginRejoin(const std::vector<uint8_t>& gone, const std::vector<int>& current, uint32_t fromBeat) {
+void Lockstep::BeginRejoin(const std::vector<uint8_t>& gone, const std::vector<int>& current, uint32_t fromBeat,
+                           const std::vector<std::pair<uint8_t, uint32_t>>& coming) {
   for (size_t i = 0; i < clients_.size(); ++i) {
     const uint8_t id = clients_[i].client;
     if (std::find(gone.begin(), gone.end(), id) != gone.end()) {
@@ -97,6 +98,11 @@ void Lockstep::BeginRejoin(const std::vector<uint8_t>& gone, const std::vector<i
       current_[i] = kNoSource;
       rejoinAt_[i] = fromBeat;
     }
+    for (const auto& [who, at] : coming)  // [twoback]
+      if (who == id && id != local_ && gone_[i]) {
+        rejoinAt_[i] = at;
+        Logf(LogLevel::Info, "lockstep: client %d is coming back too: from beat %u", id, at);
+      }
   }
   Logf(LogLevel::Info, "lockstep: rejoining: this client (%d) comes back at beat %u; %zu client(s) out of the game", local_,
        fromBeat, gone.size());

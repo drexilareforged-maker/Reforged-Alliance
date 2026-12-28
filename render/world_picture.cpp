@@ -1973,6 +1973,7 @@ void WorldPicture::PrepareWorld(const Camera& camera, int width, int height, dou
       std::vector<FrameGroundChange> ground;
       m.frames.TakeGroundChanges(&ground);
       if (!ground.empty()) m.world->ChangeGround(ground);
+      m.world->RevealGround();  // [groundhid]
     }
     {  // hits, impacts and health changes (when the host's simulation keeps them: see the header)
       FrameCombat combat;

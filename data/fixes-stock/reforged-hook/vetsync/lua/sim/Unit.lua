@@ -8,6 +8,10 @@
 -- GetFocusArmy is each player's own, and the check that the games stay the same leaves out the scripts' memory, so
 -- what each game is told may differ; nothing in the simulation changes.
 -- ([ui3] the second part, below: what a unit has reclaimed, Sync.ReforgedReclaimed, told the same way.)
+-- ([vetfresh] 2026-12-27, TODO 180, a player: "it shows that veteran status exists, but it's actually not there (the unit has just
+-- been built at the factory)": a dead unit's entity id is given to a new unit later, and the panel showed the dead one's
+-- figures for it. A new unit whose id figures were told of before is told of as new: false.)
+local ReforgedVetTold, ReforgedReclaimedTold = {}, {}
 do
     local UnitBeforeVetSync = Unit
 
@@ -20,6 +24,7 @@ do
             or import('/lua/victory.lua').gameOver) then return end
         local level = unit.VeteranLevel or 0
         if not Sync.ReforgedVet then Sync.ReforgedVet = {} end
+        ReforgedVetTold[tostring(unit:GetEntityId())] = true
         Sync.ReforgedVet[tostring(unit:GetEntityId())] = {
             l = level, m = unit.ReforgedVetMass or 0,
             lo = level > 0 and thresholds[level] or 0, hi = level < 5 and thresholds[level + 1] or nil,
@@ -27,6 +32,21 @@ do
     end
 
     Unit = Class(UnitBeforeVetSync) {
+        OnCreate = function(self)
+            local id = tostring(self:GetEntityId())
+            if ReforgedVetTold[id] then
+                ReforgedVetTold[id] = nil
+                if not Sync.ReforgedVet then Sync.ReforgedVet = {} end
+                Sync.ReforgedVet[id] = false
+            end
+            if ReforgedReclaimedTold[id] then
+                ReforgedReclaimedTold[id] = nil
+                if not Sync.ReforgedReclaimed then Sync.ReforgedReclaimed = {} end
+                Sync.ReforgedReclaimed[id] = false
+            end
+            return UnitBeforeVetSync.OnCreate(self)
+        end,
+
         ReforgedAddVetMass = function(self, mass)
             local result = UnitBeforeVetSync.ReforgedAddVetMass(self, mass)
             Tell(self)
@@ -57,6 +77,7 @@ do
         if not (focus == -1 or army == focus or IsAlly(focus, army) or SessionIsReplay() or IsGameOver()
             or import('/lua/victory.lua').gameOver) then return end
         if not Sync.ReforgedReclaimed then Sync.ReforgedReclaimed = {} end
+        ReforgedReclaimedTold[tostring(unit:GetEntityId())] = true
         Sync.ReforgedReclaimed[tostring(unit:GetEntityId())] = { m = unit.ReforgedReclaimedMass or 0, e = unit.ReforgedReclaimedEnergy or 0 }
     end
 

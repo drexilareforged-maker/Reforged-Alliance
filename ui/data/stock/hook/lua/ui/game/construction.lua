@@ -983,9 +983,37 @@ do
         return out
     end
 
+    -- [supportchain] (ours, 2026-12-27, TODO 168; a player: "When you order a support factory to go straight from T1 to T3, it
+    -- offers to build a new T3 factory instead of upgrading the existing one") While a factory upgrades, the menu has what it
+    -- will build then, its next stage too. The game takes a click on that for an upgrade when the stage follows on the unit's
+    -- own UpgradesTo; a tech 1 factory's is the HQ, so the stage after the SUPPORT factory became a new building to place.
+    -- What follows on the stage the factory is upgrading to now is its upgrade as well.
+    local function NextAfterRunning(id)
+        local bp = __blueprints[id]
+        local from = Plain(bp and bp.General and bp.General.UpgradesFrom)
+        if not from or not bp.ReforgedFactory then return false end
+        for _, u in (sortedOptions and sortedOptions.selection) or {} do
+            if u and not IsDestroyed(u) and not u:IsDead() and u:IsInCategory('FACTORY') and u:IsInCategory('STRUCTURE') then
+                local focus = u:GetFocus()
+                if focus and not IsDestroyed(focus) and Plain(focus:GetBlueprint().BlueprintId) == from then return true end
+            end
+        end
+        return false
+    end
+
     local OnClickHandlerBeforeChain = OnClickHandler
     function OnClickHandler(button, modifiers)
         local item = button and button.Data
+        if item and item.type == 'item' and item.id and modifiers and modifiers.Left and Reforged() then
+            local ok, runs = pcall(NextAfterRunning, string.lower(item.id))
+            if not ok then WARN("Reforged build menu: the support factory's next stage: " .. tostring(runs)) end
+            if ok and runs then
+                PlaySound(Sound({ Cue = "UI_MFD_Click", Bank = "Interface" }))
+                ClearBuildTemplates()
+                IssueBlueprintCommand("UNITCOMMAND_Upgrade", item.id, 1, false)
+                return
+            end
+        end
         if item and item.type == 'item' and modifiers and modifiers.Left and Reforged() then
             local done = false
             local ok, why = pcall(function()

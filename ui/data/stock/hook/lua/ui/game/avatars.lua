@@ -179,3 +179,119 @@ do
         return bg
     end
 end
+
+-- [mobilefactories182] (ours, 2026-12-27, TODO 182, a player: "Fatboys and Atlantis aren't included in the list here but are still
+-- counted. Would it be possible to add space for Experimentals that produce units?") The list the idle factory button opens has
+-- places for land, air and naval factories of tech 1 to 3 only. A row under it now shows the idle units that build units and move:
+-- one picture for each kind with its number, the same clicks as the others; no such unit, no row. A carrier stands there too, no
+-- longer among the naval factories of tech 3. Reforged games only.
+do
+    local function Reforged()
+        local ok, vanilla = pcall(function() return import('/moho64ui/reforged/mode.lua').Vanilla() end)
+        return ok and not vanilla
+    end
+    local kSize, kGap, kEdge = 40, 4, 8
+
+    local function CreateRow(bg)
+        local row = Bitmap(bg)
+        row:SetSolidColor('c0060c0e')
+        row.icons = {}
+        row.shown = 0
+        row.Right:Set(bg.Right)
+        row.Top:Set(function() return bg.Bottom() + 2 end)
+        row.Height:Set(kSize + 2 * kEdge)
+        row.Width:Set(kSize + 2 * kEdge)
+        for _, edge in { 'Top', 'Bottom' } do
+            local line = Bitmap(row)
+            line:SetSolidColor('ff7fb4b4')
+            line.Left:Set(row.Left)
+            line.Right:Set(row.Right)
+            line.Height:Set(1)
+            line[edge]:Set(row[edge])
+            line:DisableHitTest()
+        end
+        return row
+    end
+
+    local function CreateRowIcon(row, index)
+        local icon = Bitmap(row)
+        icon.Width:Set(kSize)
+        icon.Height:Set(kSize)
+        icon.Top:Set(function() return row.Top() + kEdge end)
+        icon.Right:Set(function() return row.Right() - kEdge - (index - 1) * (kSize + kGap) end)
+        icon.count = UIUtil.CreateText(icon, '', 20, UIUtil.bodyFont)
+        icon.count:SetColor('ffffffff')
+        LayoutHelpers.AtRightIn(icon.count, icon)
+        LayoutHelpers.AtBottomIn(icon.count, icon)
+        icon.countBG = Bitmap(icon)
+        icon.countBG:SetSolidColor('77000000')
+        icon.countBG.Top:Set(function() return icon.count.Top() - 1 end)
+        icon.countBG.Left:Set(function() return icon.count.Left() - 1 end)
+        icon.countBG.Right:Set(function() return icon.count.Right() + 1 end)
+        icon.countBG.Bottom:Set(function() return icon.count.Bottom() + 1 end)
+        icon.countBG.Depth:Set(function() return icon.Depth() + 1 end)
+        icon.count.Depth:Set(function() return icon.countBG.Depth() + 1 end)
+        icon.count:DisableHitTest()
+        icon.countBG:DisableHitTest()
+        icon.curIndex = 1
+        icon.HandleEvent = ClickFunc
+        return icon
+    end
+
+    local function UpdateRow(row, units)
+        local kinds, order = {}, {}
+        for _, unit in units or {} do
+            local id = unit:GetBlueprint().BlueprintId
+            if not kinds[id] then
+                kinds[id] = {}
+                table.insert(order, id)
+            end
+            table.insert(kinds[id], unit)
+        end
+        table.sort(order)
+        row.shown = table.getn(order)
+        if row.shown == 0 then
+            row:Hide()
+            return
+        end
+        row:Show()
+        row.Width:Set(2 * kEdge + row.shown * kSize + (row.shown - 1) * kGap)
+        for i, id in order do
+            local icon = row.icons[i]
+            if not icon then
+                icon = CreateRowIcon(row, i)
+                row.icons[i] = icon
+            end
+            if icon.unitId ~= id then
+                icon.unitId = id
+                icon:SetTexture(ReforgedExperimentalIcon(kinds[id][1]))
+            end
+            icon.units = kinds[id]
+            icon.count:SetText(table.getn(kinds[id]))
+            icon:Show()
+        end
+        for i = row.shown + 1, table.getn(row.icons) do
+            row.icons[i].units = nil
+            row.icons[i]:Hide()
+        end
+    end
+
+    local CreateIdleFactoryListBeforeRow = CreateIdleFactoryList
+    function CreateIdleFactoryList(parent, units)
+        local bg = CreateIdleFactoryListBeforeRow(parent, units)
+        if not Reforged() then return bg end
+        local ok, why = pcall(function() bg.reforgedRow = CreateRow(bg) end)
+        if not ok then
+            WARN("Reforged avatars: " .. tostring(why))
+            return bg
+        end
+        local UpdateBefore = bg.Update
+        bg.Update = function(self, unitData)
+            UpdateBefore(self, EntityCategoryFilterDown(categories.ALLUNITS - categories.MOBILE, unitData))
+            local done, reason = pcall(UpdateRow, self.reforgedRow, EntityCategoryFilterDown(categories.MOBILE, unitData))
+            if not done then WARN("Reforged avatars: " .. tostring(reason)) end
+        end
+        bg:Update(units)
+        return bg
+    end
+end

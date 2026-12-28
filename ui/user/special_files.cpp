@@ -22,6 +22,7 @@
 #include "core/log.h"
 #include "net/gpgnet.h"  // [supcom-fork]
 #include "script/lua.hpp"
+#include "sim/replay.h"  // [oldsave] (the build a saved game names)
 #include "user/bindings.h"
 #include "user/replay_timeline.h"
 #include "user/user_state.h"
@@ -34,6 +35,7 @@
 #endif
 
 namespace moho::ui {
+const std::string& OwnBuild();  // [replaybuild] (machine_info.cpp)
 namespace {
 
 namespace fs = std::filesystem;
@@ -442,9 +444,90 @@ int l_LoadSavedGame(lua_State* L) {
   return 1;
 }
 
+// [oldsave] (ours, 2026-12-27, TODO 183; two players: a campaign saved before an update went another way after it, the commander
+// dead while it loaded) A saved game is the game's record so far (InternalSaveGame) and loading it plays that record again, so it
+// needs the rules it was played with. The record names its build ([replaybuild]); the builds whose rules are this one's stand in
+// data/same_rules.txt of the game's folder, one a line. A launcher that is still open can continue a save with the build that wrote
+// it: it gives SC64_REOPEN, a file to write the save's name in, and SC64_LAUNCHER_PID.
+std::string EnvText(const char* name) {
+  const char* v = std::getenv(name);
+  return v ? v : "";
+}
+
+bool LauncherOpen() {
+  const long pid = std::atol(EnvText("SC64_LAUNCHER_PID").c_str());
+  if (pid <= 0 || EnvText("SC64_REOPEN").empty()) return false;
+#ifdef _WIN32
+  HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(pid));
+  if (!h) return false;
+  const bool runs = WaitForSingleObject(h, 0) == WAIT_TIMEOUT;
+  CloseHandle(h);
+  return runs;
+#else
+  std::error_code ec;
+  return std::filesystem::exists("/proc/" + std::to_string(pid), ec);
+#endif
+}
+
+bool SameRules(const std::string& build) {
+  const auto text = hostfs::ReadFile(hostfs::ProgramFolder() + "/../data/same_rules.txt");
+  if (!text) return false;
+  size_t at = 0;
+  while (at < text->size()) {
+    size_t end = text->find('\n', at);
+    if (end == std::string::npos) end = text->size();
+    std::string line = text->substr(at, end - at);
+    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+    if (line == build) return true;
+    at = end + 1;
+  }
+  return false;
+}
+
+// moho64ui_SavedGameVersion(file) -> nil when the save goes on here as it was played (this build's, one with the same rules, one
+// that names no build, or this program is in no release), else { save =, own =, launcher = can it be opened with its own build? }
+int l_SavedGameVersion(lua_State* L) {
+  const std::string own = OwnBuild();
+  std::string build;
+  if (const auto bytes = hostfs::ReadFile(luaL_checkstring(L, 1)))
+    if (const auto h = ReadReplayHeader(*bytes, nullptr)) build = h->build;
+  if (own.empty() || build.empty() || build == own || SameRules(build)) return 0;
+  lua_newtable(L);
+  const auto set = [&](const char* k, const std::string& v) {
+    lua_pushstring(L, k);
+    lua_pushstring(L, v.c_str());
+    lua_settable(L, -3);
+  };
+  set("save", build);
+  set("own", own);
+  lua_pushstring(L, "launcher");
+  lua_pushboolean(L, LauncherOpen() ? 1 : 0);
+  lua_settable(L, -3);
+  return 1;
+}
+
+// moho64ui_ReopenSavedGame(file) -> true: the launcher continues it with its own build once this program has closed
+int l_ReopenSavedGame(lua_State* L) {
+  const std::string file = luaL_checkstring(L, 1);
+  bool ok = false;
+  if (LauncherOpen()) {
+    std::string text = "{ \"save\": \"";
+    for (char c : file) {
+      if (c == '"' || c == '\\') text += '\\';
+      if (static_cast<unsigned char>(c) >= 32) text += c;
+    }
+    ok = hostfs::WriteFile(EnvText("SC64_REOPEN"), text + "\" }\n");
+  }
+  Logf(LogLevel::Info, "moho64ui: the launcher is asked to continue %s with the game version that saved it: %s", file.c_str(), ok ? "yes" : "no");
+  lua_pushboolean(L, ok ? 1 : 0);
+  return 1;
+}
+
 }  // namespace
 
 void RegisterSpecialFileBindings(lua_State* L) {
+  SetGlobal(L, "moho64ui_SavedGameVersion", l_SavedGameVersion);  // [oldsave]
+  SetGlobal(L, "moho64ui_ReopenSavedGame", l_ReopenSavedGame);    // [oldsave]
   SetGlobal(L, "GetSpecialFiles", l_GetSpecialFiles);
   SetGlobal(L, "GetSpecialFolder", l_GetSpecialFolder);
   SetGlobal(L, "GetSpecialFilePath", l_GetSpecialFilePath);

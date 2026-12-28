@@ -13,6 +13,23 @@ do
         return path
     end
 
+    -- [modpictures] (TODO 162) a picture the game does not have, from the folders of the mods that are on (/moho64ui/reforged/modpictures.lua)
+    local FileInfo = rawget(_G, 'ReforgedFileInfoOfGame') or rawget(_G, 'DiskGetFileInfo')
+    rawset(_G, 'ReforgedFileInfoOfGame', FileInfo)
+    local MappedToGame = Mapped
+    local Pictures = false
+    Mapped = function(path)
+        path = MappedToGame(path)
+        if type(path) ~= 'string' or not FileInfo then return path end
+        if not Pictures then
+            local ok, m = pcall(import, '/moho64ui/reforged/modpictures.lua')
+            if not ok then return path end
+            Pictures = m
+        end
+        local ok, out = pcall(Pictures.Path, path, FileInfo)
+        return ok and out or path
+    end
+
     local BitmapBeforePresets = Bitmap
     Bitmap = Class(BitmapBeforePresets) {
         SetTexture = function(self, texture, border)

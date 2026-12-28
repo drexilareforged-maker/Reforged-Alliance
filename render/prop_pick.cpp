@@ -83,7 +83,7 @@ bool World::PropAt(float x, float y, float tolerance, Vec3* place) const {
     const float dx = ax + sx * u - mx, dz = az + sz * u - mz;
     return dx * dx + dz * dz <= cellReach * cellReach;
   };
-  bool found = false, foundInside = false;
+  bool found = false, foundInside = false, foundWreck = false;
   float bestAlong = 1e30f;
   Vec3 best;
   const auto consider = [&](const PlacedProp& p, const Mat4& drawn) {
@@ -109,10 +109,17 @@ bool World::PropAt(float x, float y, float tolerance, Vec3* place) const {
     float e2, l2;
     const bool inside = RayBox(ray, drawn, m->boundsMin, m->boundsMax, 0, &e2, &l2) && e2 <= far + 0.5f;
     if (inside) enter = e2;
-    // (a box the line passes through before one it only comes near; of the same kind the nearer)
-    if (found && (foundInside && !inside)) return;
-    if (found && foundInside == inside && enter >= bestAlong) return;
-    found = true, foundInside = inside, bestAlong = enter;
+    // [wreckfirst] (TODO 173, 2026-12-27, a player: a tank's wreck between trees could not be clicked, "it takes the group of
+    // trees") a group of trees is one prop whose box is mostly air: a wreck under the pointer comes before any tree or rock,
+    // however near the eye their boxes begin.
+    const bool wreck = p.pickFirst;
+    if (found && foundWreck && !wreck) return;
+    if (!found || wreck == foundWreck) {
+      // (a box the line passes through before one it only comes near; of the same kind the nearer)
+      if (found && (foundInside && !inside)) return;
+      if (found && foundInside == inside && enter >= bestAlong) return;
+    }
+    found = true, foundInside = inside, foundWreck = wreck, bestAlong = enter;
     best = {p.world.m[0][3], p.world.m[1][3], p.world.m[2][3]};  // (its own place, also when drawn in its pose elsewhere)
   };
   for (int cz = cz0; cz <= cz1; ++cz)

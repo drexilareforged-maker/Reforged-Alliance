@@ -237,7 +237,11 @@ local function Sorted(units, place)
 end
 
 -- the transport loads: the land units shared out over the transports by size, in turn; the units given a seat
-local function Load(units, group)
+-- `fresh` (2026-12-27, TODO 184, a player: "the command is issued to only one transport ... the others remain where they are"): the
+-- transports' own halves of the old loads are cleared too. Without it each transport went on waiting for the load order it had
+-- shared with the units, whose half was gone, and never took the new one: nobody boarded. The interface asks for it (data.Fresh),
+-- so an order recorded before does in a replay or a saved game what it did then.
+local function Load(units, group, fresh)
     local transports = {}
     for _, e in group.orders do
         if e.target and Live(e.target) and e.target.GetArmy and EntityCategoryContains(Cat('TRANSPORTATION') or categories.ALLUNITS, e.target) then
@@ -245,10 +249,13 @@ local function Load(units, group)
         end
     end
     if not transports[1] then return {} end
+    if fresh then IssueClearCommands(transports) end
     local air, carrier = Cat('AIR'), Cat('TRANSPORTATION')
     local riders = {}
     for _, u in units do
-        if not ((air and EntityCategoryContains(air, u)) or (carrier and EntityCategoryContains(carrier, u))) then
+        if fresh and u:IsUnitState('Attached') then
+            -- (aboard already)
+        elseif not ((air and EntityCategoryContains(air, u)) or (carrier and EntityCategoryContains(carrier, u))) then
             table.insert(riders, u)
         end
     end
@@ -301,7 +308,7 @@ local function SourceOf(data)
 end
 
 -- Spread a queue (its runs, Groups) over the units; the count of orders given out
-function SpreadQueue(units, groups, clear, army)
+function SpreadQueue(units, groups, clear, army, fresh)
     local place = nil
     for _, g in groups do
         for _, e in g.orders do
@@ -318,7 +325,7 @@ function SpreadQueue(units, groups, clear, army)
     end
     local first = 1
     if lastLoad then
-        units = Load(units, groups[lastLoad])
+        units = Load(units, groups[lastLoad], fresh)
         first = lastLoad + 1
     end
     local given = 0
@@ -327,6 +334,28 @@ function SpreadQueue(units, groups, clear, army)
         if Kinds[g.kind] and Kinds[g.kind].how ~= 'load' then given = given + Spread(units, g, army) end
     end
     return given, lastLoad ~= nil
+end
+
+-- (data.Fresh, TODO 184) The transports of every unit's own loads join the source's last run of them: the units a full transport left
+-- out have it no longer on their list, and the source may be one of those.
+local function JoinLoads(groups, receivers)
+    local last = nil
+    for _, g in groups do
+        if g.kind == CT.TransportLoadUnits then last = g end
+    end
+    if not last then return end
+    local have = {}
+    for _, e in last.orders do
+        if e.targetId then have[e.targetId] = true end
+    end
+    for _, u in receivers do
+        for _, entry in u:GetCommandQueue() or {} do
+            if entry.commandType == CT.TransportLoadUnits and entry.targetId and entry.targetId ~= '' and not have[entry.targetId] then
+                have[entry.targetId] = true
+                table.insert(last.orders, Read(entry))
+            end
+        end
+    end
 end
 
 -- ReforgedDistributeOrders
@@ -347,7 +376,8 @@ function Distribute(units, data)
         Say(army, "No orders to distribute")
         return 0
     end
-    local given = SpreadQueue(receivers, groups, data.Clear ~= false, army)
+    if data.Fresh then JoinLoads(groups, receivers) end
+    local given = SpreadQueue(receivers, groups, data.Clear ~= false, army, data.Fresh)
     Say(army, "Distributed " .. given .. " orders")
     return given
 end

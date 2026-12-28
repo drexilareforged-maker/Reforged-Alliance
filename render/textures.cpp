@@ -42,6 +42,9 @@ void DropLargest(DdsImage* image, int drop) {
   size_t skip = 0;
   int k = 0;
   while (k < drop && image->mips - k > 1 && std::max(image->width >> k, image->height >> k) > 256) {
+    // [cutsize] (TODO 172) a picture in blocks of 4 x 4 begins at a size in fours, or the card refuses it: the game's trail colours
+    // are 508 wide, 254 was refused, and at Textures Medium and Low the UEF's plasma flew as plain white bars
+    if (blocks && (((image->width >> (k + 1)) | (image->height >> (k + 1))) & 3)) break;
     const size_t w = static_cast<size_t>(std::max(1, image->width >> k)), h = static_cast<size_t>(std::max(1, image->height >> k));
     skip += (blocks ? (w + 3) / 4 * ((h + 3) / 4) : w * h) * unit;
     ++k;

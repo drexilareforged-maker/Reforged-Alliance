@@ -931,6 +931,14 @@ int l_GetIdleFactories(lua_State* L) {
     for (UserUnit* u : list)
       if ((!u->view.attached && InCategory(L, u, "STRUCTURE")) || u->view.attached || InCategory(L, u, "EXPERIMENTAL"))
         structures.push_back(u);
+    // [mobilefactories182] (2026-12-27, a player: "add space for Experimentals that produce units") the Megalith builds units too, but
+    // is no FACTORY by its blueprint: an experimental that builds and is no engineer
+    list.clear();
+    FocusUnits(L, "EXPERIMENTAL", [](const UserUnit& u) { return !u.view.beingBuilt && u.view.queueLength == 0; }, &list);
+    for (UserUnit* u : list)
+      if (!u->view.attached && InCategory(L, u, "MOBILE") && InCategory(L, u, "CONSTRUCTION") && InCategory(L, u, "SHOWQUEUE") &&
+          !InCategory(L, u, "FACTORY") && !InCategory(L, u, "ENGINEER"))
+        structures.push_back(u);
   }
   PushUnitList(L, structures, true);
   return 1;
@@ -1870,6 +1878,10 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
   // patrol (patrolEnds) get the new point alone; the others get a first point too, by the same rule among
   // themselves (startEnd, else startMean). In the original a unit without a patrol, selected beside one that has
   // one, got a single patrol point: a patrol of one place. A selection of one kind behaves as the original's.)
+  // [ferrystart] (2026-12-27, TODO 185, a player: "it's supposed to place a beacon on the ground at the transport location, as well as
+  // at the spot where I clicked") A Ferry is a route in the same way: one click makes a beacon where the transports are, the
+  // pick-up place, and one at the click. Ours sent the click alone, so the transports loaded and unloaded at one place.
+  const bool ferry = type == CommandType::Ferry;
   std::vector<uint32_t> patrolEnds;
   bool hasStartEnd = false;
   float startEnd[2] = {0, 0}, startMean[2] = {0, 0};
@@ -1885,7 +1897,8 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
           at[0] = q.back().position[0], at[1] = q.back().position[2];
           hasEnd = true;
         }
-        endsInPatrol = !q.empty() && (q.back().type == static_cast<int>(CommandType::Patrol) || q.back().type == static_cast<int>(CommandType::FormPatrol));
+        endsInPatrol = !q.empty() && (ferry ? q.back().type == static_cast<int>(CommandType::Ferry)
+                                            : q.back().type == static_cast<int>(CommandType::Patrol) || q.back().type == static_cast<int>(CommandType::FormPatrol));
       }
     }
     if (endsInPatrol) {
@@ -1988,14 +2001,15 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
   // units are (on the ground), clearing the queue unless Shift; then the target, queued. With Shift, a unit whose
   // queue ends in a patrol gets only the target (per unit: the note at patrolEnds above).
   std::vector<uint32_t> startOthers, startFactories;
-  if (type == CommandType::Patrol || type == CommandType::FormPatrol) {
+  const bool route = ferry || type == CommandType::Patrol || type == CommandType::FormPatrol;
+  if (route) {
     auto fresh = [&](uint32_t id) { return std::find(patrolEnds.begin(), patrolEnds.end(), id) == patrolEnds.end(); };
     for (uint32_t id : others)
       if (fresh(id)) startOthers.push_back(id);
     for (uint32_t id : factories)
       if (fresh(id)) startFactories.push_back(id);
   }
-  if ((type == CommandType::Patrol || type == CommandType::FormPatrol) && (patrolEnds.empty() || !startOthers.empty() || !startFactories.empty())) {
+  if (route && (patrolEnds.empty() || !startOthers.empty() || !startFactories.empty())) {
     StreamIssueData start = d, startRally = rally;
     float ground = y;
     // (hasStartEnd only with Shift; without, startMean = the mean of the units' places, as `mean`)
@@ -2392,6 +2406,23 @@ bool IssueTransportOrderAt(lua_State* L, const std::string& order, uint32_t enti
   for (UserUnit* u : store.selection)
     if (!u->gone && !u->view.dead && u->view.army == focusArmy + 1) units.push_back(u);
   if (units.empty()) return false;
+  // [ferrystart] (2026-12-27, TODO 185) A transport that is on a ferry waits on top of its beacon, so a click meant for the beacon meets
+  // the transport, and boarding it as a plain transport would end its route. The order goes to the beacon: the ferry flies them.
+  if (order == "CallTransport" && InCategory(L, hover, "TRANSPORTATION") && !InCategory(L, hover, "FERRYBEACON")) {
+    UnitStateView st;
+    if (StateOf(L, hover, &st) && !st.queue.empty() && st.queue.front().type == static_cast<int>(CommandType::Ferry) && st.queue.front().hasPosition) {
+      const float* at = st.queue.front().position;
+      UserUnit* beacon = nullptr;
+      float best = 3.0f * 3.0f;
+      for (auto& [id, u] : store.units) {
+        if (u->gone || u->view.dead || u->view.army != hover->view.army) continue;
+        const float dx = u->view.position[0] - at[0], dz = u->view.position[2] - at[2];
+        const float dist = dx * dx + dz * dz;
+        if ((dist < best || (beacon && dist == best && id < beacon->view.id)) && InCategory(L, u.get(), "FERRYBEACON")) beacon = u.get(), best = dist;
+      }
+      if (beacon) hover = beacon, entity = beacon->view.id;
+    }
+  }
   StreamIssueData d;
   d.target.type = 1;
   d.target.entity = entity;
@@ -4445,6 +4476,7 @@ bool MayBePointedAt(lua_State* L, const UserUnit* u) {
 // corners' bounds on the screen (INFERRED stand-in for the mesh's box). True when it cannot be told (no size, a
 // corner behind the camera).
 bool BoxNearPoint(lua_State* L, const UserUnit* u, float sx, float sy, float tolerance, const PointProjector& project) {
+  if (const uint32_t recon = ReconBitsOf(L, u); recon && !(recon & kReconSeenNow) && !(recon & kReconSeenEver)) return true;  // [fogsize128] (a mark never seen: its box would tell its size; the picture found it by its mark)
   const std::string& bp = u->view.blueprint;
   const float hx = BlueprintNumber(L, bp, "SizeX", 0) * 0.5f * 1.25f, hz = BlueprintNumber(L, bp, "SizeZ", 0) * 0.5f * 1.25f;
   const float sy3 = BlueprintNumber(L, bp, "SizeY", 0) * 1.25f;

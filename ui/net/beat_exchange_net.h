@@ -180,6 +180,12 @@ class NetBeatExchange final : public BeatExchange {
     uint32_t joinFrom = 0;                  // (ours) back in the game from this beat: none of its beats before it
     bool rejoining = false;                 // (ours) a rejoin connection made, not yet let back in
     bool based = true;                      // (ours, the rejoining game) its BEAT BASE has come
+    // [twoback] (TODO 174) two players coming back at the same time: `linked`: its connection now is one that can be used (a new one
+    // after it left); `out`: out of the game as this rejoining game started, but it may be on its way back too; `open`: its BEAT BASE came
+    // while it is still out here, its beats since are kept for Readmit; `noLink`: let back in while it had no connection here
+    // (`baseAt`: the beat before its first, as its BEAT BASE said)
+    bool linked = false, out = false, open = false, noLink = false;
+    uint32_t baseAt = 0;
     uint32_t rejoinAt = 0, rejoinHead = 0;  // ([net1] a rejoining client's message 63)
     bool rejoinAsking = false;
     std::chrono::steady_clock::time_point heard = std::chrono::steady_clock::now();  // last message from it
@@ -194,6 +200,8 @@ class NetBeatExchange final : public BeatExchange {
   bool ReadyForBeat(const Client& c, uint32_t beat) const;
   void UpdateAvailable();
   void EjectLocked(Client& c);                   // (under mu_) RequestEject's work
+  void BackIn(Client& c);                        // (under mu_) [twoback] a client that was out is in the game again
+  void Introduce(const Client& c, uint32_t base);  // (under mu_) what a client that comes back needs first
   Client* ByConn(int conn);
   Client* ByIndex(uint8_t client);
   Client& Local() { return *ByIndex(local_); }

@@ -259,6 +259,12 @@ class World {
   // How the simulation changed the ground's heights (SimFrames::TakeGroundChanges): drawn so at once.
   // Within a frame (the ground's height texture is written).
   void ChangeGround(const std::vector<FrameGroundChange>& changes);
+  // [groundhid] (TODO 176, 2026-12-27, a player: "we can see enemy buildings on mapgen") Ground laid flat where the army the
+  // picture is for does not see is drawn as it was, its height (TODO 190; the original's shows at once) and its light, until
+  // the army sees the place: a level square in a slope, or rising from the water, showed every enemy building and its size
+  // through the fog. Until then groundNow_ holds the simulation's heights and map.heights what is drawn. Called each frame,
+  // after ChangeGround; within a frame.
+  void RevealGround();
   // The hits, impacts and health changes the simulation had since the last call (SimFrames::TakeCombat: render
   // REQUESTS 36), for the looks that answer them (marks on units, ripples, blast waves). A host gives them every
   // frame it takes them, before AddFrame, even when there are none (they also say whether the simulation keeps
@@ -1419,6 +1425,7 @@ class World {
     // while it glows, hotProps_)
     double born = -1;
     bool wreck = false, hot = false;
+    bool pickFirst = false;  // [wreckfirst] a wreck, a unit's or the map's own: PropAt takes it before the trees round it
     bool unitWreck = false;  // [groundfix] a unit's wreck (the game's DefaultWreckage): it presses the plants under it
     // [debrispile] a unit's wreck whose kind has a baked set (baked_debris.h): drawn as its pile with the debris on, else as
     // its model; on its own either way, never in its square's group (pileProps_)
@@ -1464,6 +1471,13 @@ class World {
   // [restart] (RestartGame) the map's heights and props as Open left them, the number of the last of the map's own decals
   // then (Decals::LastAdded) and how many deposits' marks there were; the heights put back, drawn so by the next Begin
   std::vector<uint16_t> heightsAtOpen_;
+  struct GroundRect {
+    int x0, z0, x1, z1;
+  };
+  std::vector<GroundRect> hiddenGround_;  // [groundhid] (laid flat out of sight, not drawn so yet: RevealGround)
+  std::vector<uint16_t> groundNow_;       // [groundhid] (the simulation's heights while hiddenGround_ has any; else empty)
+  void ShowGround(const GroundRect& r);   // [groundhid] (groundNow_'s heights there into the picture)
+  bool GroundSeen(const GroundRect& r) const;
   std::vector<PlacedProp> propsAtOpen_;
   uint32_t decalsAtOpen_ = 0;
   size_t depositsAtOpen_ = 0;
@@ -2005,6 +2019,8 @@ class World {
     uint32_t tick = 0;
     std::vector<BlueprintLook> looks;
     std::vector<uint16_t> heights;
+    std::vector<int> hiddenGround;  // [groundhid] (four numbers each)
+    std::vector<uint16_t> groundNow;  // [groundhid] (with any of them: the simulation's heights)
     struct Prop {
       FramePropEvent event;   // (what the simulation last said of it; one made in the game: as its making, at its own beat)
       bool glowKnown = true;  // ([fogglow] a wreck's)
