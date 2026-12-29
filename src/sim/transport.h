@@ -95,7 +95,8 @@ BuildTask* MakeRefuelTask(Sim& sim, Unit* u, Unit* P);
 void TransportResetReservation(Unit* P);  // the patrol's and the guard's, before MakeRefuelTask
 // The task of an AssistCommander order: CUnitPodAssist, a drone or assist station (pod_assist.md).
 BuildTask* StartPodTask(Sim& sim, Unit* u, const UnitCommand& c);
-Unit* FindPlatform(Sim& sim, Unit* plane);
+// ownLeader: also for a plane that leads its own formation, which the original refuses ([formrefuel], Reforged games)
+Unit* FindPlatform(Sim& sim, Unit* plane, bool ownLeader = false);
 // Command caps of a unit's blueprint (RULEUCC_* bits).
 uint32_t UnitCommandCaps(lua_State* L, const BlueprintInfo& bp);
 // A General.CommandCaps value at idx as RULEUCC_* bits: a number, one cap's name or the mask in decimal (as

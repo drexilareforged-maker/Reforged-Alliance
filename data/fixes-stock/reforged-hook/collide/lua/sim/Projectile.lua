@@ -69,6 +69,7 @@ do
             self:TrackTarget(true)
             local unit = IsBlip(t) and t:GetSource() or t
             self.ReforgedTarget = unit
+            if unit then w:ReforgedEasyToMeet(self, unit) end  -- (TODO 249: a nuke it turns to, as the one it was fired at)
         else
             self:SetLifetime(phys.OnLostTargetLifetime or 0.5)
         end

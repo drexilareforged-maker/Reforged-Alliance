@@ -966,10 +966,24 @@ inline int CertModeValue() {
 // made only when the certificate is off (MOHO64_CANPATH_CERT=off), or with MOHO64_CANPATH_FIELD=1. Not made, ReachKnown
 // says -1 (not known) for the cases that would have needed them, as it does while they are not made yet: the answer is the
 // search's, as before.
+// [path107] ... and for one start that is asked about over and over: X1CA_002's scout platoons ask for about 210 points
+// from one place in one beat (PR-03 again, from ui-85 on: 210 certificates, 0.5 to 2.2 s in that beat). Once ReachCert's
+// searches from one start, the grid unchanged, have popped kFieldRepeat times the start's cells (cw below, repeat_), the
+// distances are made after all. Measured (1,024 x 1,024 cells, busy PC): 52 ns a pop, 34 ns a cell for the distances, so
+// what is lost at worst is less than what was spent already. The answer stays the search's.
+constexpr uint64_t kFieldRepeat = 1;
 inline bool FieldWanted() {
   static const bool v = [] {
     const char* e = std::getenv("MOHO64_CANPATH_FIELD");
     return CertModeValue() == 1 || (e && *e == '1');
+  }();
+  return v;
+}
+// [path107] MOHO64_CANPATH_REPEAT=off: never made for a start asked over and over (as ui-85 to ui-106; a test's switch)
+inline bool FieldRepeatOn() {
+  static const bool v = [] {
+    const char* e = std::getenv("MOHO64_CANPATH_REPEAT");
+    return !(e && std::strcmp(e, "off") == 0);
   }();
   return v;
 }
@@ -1000,10 +1014,16 @@ struct Navigation::ReachField {
 int Navigation::ReachKnown(const PathGrid* g, int sx, int sz, int gx, int gz) {
   const int W = g->width(), H = g->height();
   const uint64_t stamp = g->PassStamp();
+  // [path107] the certificates' work from this very start on this very grid (the regions are then worth making too:
+  // the start's cells number at most W * H)
+  const int64_t s = static_cast<int64_t>(sz) * W + sx;
+  const uint64_t asked =
+      FieldRepeatOn() && repeat_.g == g && repeat_.stamp == stamp && repeat_.start == s ? repeat_.work : 0;
   if (!g->RegionsValid()) {
     // (made once the searches since the grid's last change cost about as much as a flood fill of it)
     if (g->regionDebtStamp != stamp) g->regionDebtStamp = stamp, g->regionDebt = 0;
-    if (g->regionDebt < static_cast<uint64_t>(W) * H / 32) return -1;
+    if (g->regionDebt < static_cast<uint64_t>(W) * H / 32 && asked < static_cast<uint64_t>(W) * H * kFieldRepeat)
+      return -1;
     const double t0 = prof::NowMs();
     g->MakeRegions();
     regionMs += prof::NowMs() - t0;
@@ -1037,15 +1057,18 @@ int Navigation::ReachKnown(const PathGrid* g, int sx, int sz, int gx, int gz) {
     return 1;  // (it expands at most cells - 1 others than the goal)
   }
   // many cells: the start's distances
-  if (!FieldWanted()) return -1;  // [fl3]
+  // [path107] asked over and over, or made for it already (another start asked about in between ends the count)
+  const bool again = asked >= static_cast<uint64_t>(cells) * kFieldRepeat ||
+                     (FieldRepeatOn() && field_ && field_->made && field_->g == g && field_->stamp == stamp &&
+                      field_->start == s);
+  if (!FieldWanted() && !again) return -1;  // [fl3]
   if (!field_) field_ = std::make_unique<ReachField>();
   ReachField& F = *field_;
-  const int64_t s = static_cast<int64_t>(sz) * W + sx;
   if (F.g != g || F.stamp != stamp || F.start != s) {
     F.g = g, F.stamp = stamp, F.start = s, F.debt = 0, F.made = false;
   }
   if (!F.made) {
-    if (F.debt < static_cast<uint64_t>(cells) / 16) return -1;
+    if (!again && F.debt < static_cast<uint64_t>(cells) / 16) return -1;
     const double t0 = prof::NowMs();
     const size_t N = static_cast<size_t>(W) * H;
     const uint32_t kNone = std::numeric_limits<uint32_t>::max();
@@ -1407,6 +1430,11 @@ bool Navigation::CanReach(const NamedFootprint& fp, const Vec3& from, const Vec3
     int64_t cw = 0;
     cert = ReachCert(g, r, sx, sz, gx, gz, ReachCapValue(), &cw);
     certMs += prof::NowMs() - c0;
+    // [path107] counted per start and grid (ReachKnown: when the start's distances are worth making)
+    const int64_t from1 = static_cast<int64_t>(sz) * W + sx;
+    if (repeat_.g != g || repeat_.stamp != g->PassStamp() || repeat_.start != from1)
+      repeat_ = {g, g->PassStamp(), from1, 0};
+    repeat_.work += static_cast<uint64_t>(std::max<int64_t>(cw, 0));
     ++reachExits[cert < 0 ? 11 : cert == 1 ? 9 : 10];
     if (cert >= 0 && certMode == 0) {
       // (not counted towards the regions' and distances' making: their time is only worth it for searches that cost

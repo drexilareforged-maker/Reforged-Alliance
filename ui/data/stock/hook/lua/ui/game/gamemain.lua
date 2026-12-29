@@ -680,3 +680,20 @@ do
         if not ok then WARN("Target Priority Menu: " .. tostring(why)) end
     end
 end
+
+-- (ours, 2026-12-29; TODO 250) The commander's name. The game's OnFirstUpdate gives the player's commander the player's name; a name the
+-- player gave it before (a saved game, a rejoined one) stays. And the enemies' names as "Show Player Names" has them
+-- (/moho64ui/reforged/armynames.lua; not in a Vanilla game, which has no such option).
+do
+    local OnFirstUpdateBeforeNames = OnFirstUpdate
+    function OnFirstUpdate()
+        local cdr = (GetArmyAvatars() or {})[1]
+        local name = cdr and cdr:IsInCategory('COMMAND') and cdr:GetCustomName()
+        OnFirstUpdateBeforeNames()
+        local ok, why = pcall(function()
+            if name and cdr:GetCustomName() ~= name then cdr:SetCustomName(name) end
+            if not import('/moho64ui/reforged/mode.lua').Vanilla() then import('/moho64ui/reforged/armynames.lua').Start() end
+        end)
+        if not ok then WARN("Reforged commander names: " .. tostring(why)) end
+    end
+end

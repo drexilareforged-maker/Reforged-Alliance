@@ -344,6 +344,22 @@ do
         if controls and controls.selectionTab and not controls.selectionTab:IsChecked() then SetSecondaryDisplay('buildQueue') end
     end
 
+    -- (TODO 256) a right click on a queued upgrade takes it out of the queue, as it takes a queued building out
+    local OnClickHandlerBeforeStrip = OnClickHandler
+    function OnClickHandler(button, modifiers)
+        local item = button and button.Data
+        if item and item.type == 'reforgedenh' and Reforged() then
+            if not modifiers.Right then return end
+            local ok, why = pcall(function()
+                PlaySound(Sound({ Cue = "UI_MFD_Click", Bank = "Interface" }))
+                if import('/moho64ui/reforged/enhance.lua').Cancel(sortedOptions.selection[1], item.cmd) then ReforgedEnhanceRefresh() end
+            end)
+            if not ok then WARN("Reforged upgrades: taking one back: " .. tostring(why)) end
+            return
+        end
+        return OnClickHandlerBeforeStrip(button, modifiers)
+    end
+
     -- the upgrade's own details on the mouse over it
     local OnRolloverHandlerBeforeStrip = OnRolloverHandler
     function OnRolloverHandler(button, state)
@@ -351,7 +367,7 @@ do
         if item and item.type == 'reforgedenh' and state == 'enter' then
             local ok, why = pcall(function()
                 button.Glow:SetNeedsFrameUpdate(true)
-                UnitViewDetail.ShowEnhancement(item.enhTable, item.unitID, item.icon, GetEnhancementPrefix(item.unitID, item.icon), sortedOptions.selection[1])
+                UnitViewDetail.ShowEnhancement(item.enhTable, item.unitID, item.icon, GetEnhancementPrefix(item.unitID, item.icon), sortedOptions.selection[1], true)
             end)
             if not ok then WARN("Reforged upgrades: the queue strip's details: " .. tostring(why)) end
             return

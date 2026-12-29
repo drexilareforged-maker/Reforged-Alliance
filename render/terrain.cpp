@@ -369,7 +369,7 @@ void DeepTracksOn(float2 xz, float2 stepX, float2 stepY, float4 low, float4 high
   float3 c0 = 0, c1 = 0;
   [branch] if (w0 > 0) c0 = TrackTap(0, xz);
   [branch] if (w0 < 1 && max(w1, wd1) > 0) c1 = TrackTap(1, xz);
-  float3 c2 = TrackTap(2, xz);
+  float3 c2 = TrackTap(2, xz) * MarksPastEdge(xz);  // (TODO 248)
   [branch] if (tracksInfo.w > 0.5 && tracksInfo.w < 1.5) {  // (a view for checking them: MOHO64_DEBUG_TRACKS=2)
     albedo = float3(saturate(lerp(c1.x, c0.x, w0)), saturate(lerp(c1.y, c0.y, w0)), w0 > 0 ? 0.6 : w1 > 0 ? 0.3 : 0) + float3(c2.x, 0, 0);
     albedo += float3(1, 0, 1) * saturate(-lerp(c1.z, c0.z, w0) * 4);  // ([dents] the holes magenta)
@@ -839,7 +839,7 @@ void SnowMakeUp(float2 xz, float2 stepX, float2 stepY, float3 base, float3 N, fl
     // where it is trodden: packed (the deep tracks' troughs; else the snow tracks' picture, as lighting.h reads it)
     float trodden = deepTrack.w > 0.5 ? deepTrack.x : 0;
 #ifdef SURFACE_TRACKS
-    [branch] if (deepTrack.w < 0.5 && tracksArea.z > 0.5) trodden = tracksMap.SampleLevel(samplerLinearClamp, saturate(xz * tracksArea.xy), 0).r;
+    [branch] if (deepTrack.w < 0.5 && tracksArea.z > 0.5) trodden = tracksMap.SampleLevel(samplerLinearClamp, saturate(xz * tracksArea.xy), 0).r * MarksPastEdge(xz);
 #endif
     [branch] if (trodden > 0.004 && snowSlice[2].x >= 0) {
       float3 pc, pa;

@@ -646,6 +646,20 @@ void SimFrames::Beat(const moho::Sim& sim, bool light) {
   Scratch& e = *scratch_;
   BeatClock& bc = beatClock;  // [supcom-fork] (measuring only: MOHO64UI_BEAT_PARTS)
   bc.Begin();
+  {  // (who is allied with whom: whom a stealth field covers, World::Veiled)
+    std::vector<uint64_t> allies;
+    for (const moho::ArmyView& a : moho::ArmyViews(sim)) {
+      uint64_t with = 0;
+      for (size_t i = 0; i < a.alliance.size() && i < 64; ++i)
+        if (a.alliance[i] == 2) with |= uint64_t{1} << i;
+      if (a.index >= 1) {
+        if (allies.size() < static_cast<size_t>(a.index)) allies.resize(static_cast<size_t>(a.index), 0);
+        allies[static_cast<size_t>(a.index - 1)] = with;
+      }
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    armyAllies_ = std::move(allies);
+  }
   bc.Mark(1, "unit views");
   // ([supcom-fork] G3: the views and the poses on the simulation's workers, idle right after its beat on this thread:
   // each unit's in its own place, the same lists)
@@ -1781,6 +1795,11 @@ void SimFrames::CompactEffectEvents(uint32_t tick) {
 std::vector<Vec3> SimFrames::ArmyColors() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return armyColors_;
+}
+
+std::vector<uint64_t> SimFrames::ArmyAllies() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return armyAllies_;
 }
 
 }  // namespace render

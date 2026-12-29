@@ -430,6 +430,21 @@ bool LoadScm(gfx::Device* device, const std::string& given, const std::vector<Mo
   lod->indexCount = static_cast<uint32_t>(indexCount);
   lod->vertexCount = static_cast<uint32_t>(vertexCount);
   lod->indexBytes = static_cast<uint32_t>(indexBytes);
+  if (!trees && skeleton.size() > 1 && device->RayTracing()) {  // (TODO 258: what the rays leave out with a hidden bone)
+    auto shape = std::make_shared<RayShape>();
+    const size_t triangles = static_cast<size_t>(indexCount / 3), corner = static_cast<size_t>(indexBytes);
+    const char* from = file.data() + indexOffset;
+    shape->indices.assign(from, from + indexCount * indexBytes);
+    shape->bones.resize(triangles);
+    for (size_t t = 0; t < triangles; ++t) {
+      uint32_t v = 0;  // (its first corner: a triangle follows one bone)
+      std::memcpy(&v, from + t * 3 * corner, corner);
+      const uint8_t bone = v < static_cast<uint64_t>(vertexCount) ? static_cast<uint8_t>(vertices[v * sizeof(ScmVertex) + offsetof(ScmVertex, bones)]) : uint8_t{0};
+      shape->bones[t] = bone;
+      shape->used[bone >> 6] |= uint64_t{1} << (bone & 63);
+    }
+    lod->rayShape = std::move(shape);
+  }
   if (ahead) {  // [spikes] (made ahead: the buffers prepared, here, off the frames' thread)
     ahead->vertices = device->PrepareBuffer(vb);
     ahead->indices = device->PrepareBuffer(ib);
@@ -2043,6 +2058,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
         lod.vertexCount = pre->lod.vertexCount;
         lod.indexBytes = pre->lod.indexBytes;
         lod.treeStep = pre->lod.treeStep;
+        lod.rayShape = std::move(pre->lod.rayShape);
         lod.vertices = device_->FinishBuffer(std::move(pre->vertices));
         lod.indices = device_->FinishBuffer(std::move(pre->indices));
         loaded = lod.vertices && lod.indices;
@@ -2155,6 +2171,11 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
       l.swayHeight = std::max(m->boundsMax.y, 1e-3f);
     }
   m->ok = !m->lods.empty();
+  bool kept = false;  // (RayShape: only the level the rays see, the coarsest solid one, keeps it)
+  for (auto l = m->lods.rbegin(); l != m->lods.rend(); ++l) {
+    if (kept || !SeenByRays(*l)) l->rayShape.reset();
+    else kept = true;
+  }
   // the four-level standard (LOD0 above 250 pixels, LOD1 to 100, LOD2 to 30, LOD3 below)
   if (previewed && m->lods.size() == 4) m->levelPixels = {250, 100, 30};
 }

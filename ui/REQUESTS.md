@@ -2167,6 +2167,8 @@ What the original does (CWldSession::RenderStrategicIcons 0x85b6e0, the part at 
   default OFF) or its army is the focus army;
 - AND (0x85c058) not in category 0x25 (a vfunc +0x3c with 0x25: a category test, which one I
   did not read), and its blueprint's byte +0x275 is 0 (a "no life bar" flag, I take it).
+(Corrected 2026-12-29, TODO 250: the last test is not the focus army. It compares the unit itself with the session's +0x4d4, which
+GetRolloverInfo reads too: the unit under the mouse. So a hovered enemy HAS its bar and name, as request 23 says; ours does it now.)
 So with the default options an enemy unit NEVER gets a life bar, hovered, selected or damaged:
 the player learns its health from the rollover panel. FAF added the option to show them.
 

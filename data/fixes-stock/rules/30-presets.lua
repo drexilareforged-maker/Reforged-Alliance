@@ -88,11 +88,39 @@ local function InOrder(list, all)
     return out
 end
 
+-- What a preset costs, from the plain one's blueprint as it stands: writes into bp.Economy and bp.Reforged
+local function Costs(bp, base, fitted)
+    local all, econ = base.Enhancements or {}, base.Economy or {}
+    -- the cost: the plain one's and its enhancements'
+    local mass, energy, time = econ.BuildCostMass or 0, econ.BuildCostEnergy or 0, econ.BuildTime or 0
+    for _, name in fitted do
+        local e = all[name]
+        mass = mass + (e.BuildCostMass or 0)
+        energy = energy + (e.BuildCostEnergy or 0)
+        time = time + (e.BuildTime or 0)
+    end
+    bp.Economy = bp.Economy or {}
+    bp.Economy.BuildCostMass = mass
+    bp.Economy.BuildCostEnergy = energy
+    bp.Economy.BuildTime = time
+    -- a teleport as cheap as the plain one's (the cost is the unit's cost times these factors)
+    if mass > 0 then bp.Economy.TeleportMassMod = (econ.TeleportMassMod or 0.01) * (econ.BuildCostMass or 0) / mass end
+    if energy > 0 then bp.Economy.TeleportEnergyMod = (econ.TeleportEnergyMod or 0.01) * (econ.BuildCostEnergy or 0) / energy end
+    -- veterancy as a plain one's with the same upgrades fitted by hand: the Reforged balance's veterancy goes by
+    -- mass killed, its levels its Reforged.VetMassMult times the unit's mass (2 for a support commander that
+    -- names none), so the factor is scaled down by plain cost over its cost (levels given as masses stay)
+    if mass > 0 and (econ.BuildCostMass or 0) > 0 then
+        bp.Reforged = bp.Reforged or {}
+        if not bp.Reforged.VetMassLevels then
+            bp.Reforged.VetMassMult = ((base.Reforged and base.Reforged.VetMassMult) or 2) * econ.BuildCostMass / mass
+        end
+    end
+end
+
 -- The presets of one plain support commander: the new blueprints, made with `store` (ReforgedNewUnit in a game)
 local function Make(baseId, base, list, store)
     local made = {}
     local all = base.Enhancements or {}
-    local econ = base.Economy or {}
     for _, p in list do
         local fitted = {}
         for _, name in p.enhancements do
@@ -113,32 +141,9 @@ local function Make(baseId, base, list, store)
             bp.Display = bp.Display or {}
             bp.Display.MeshBlueprint = '/units/' .. baseId .. '/' .. baseId .. '_mesh'
             bp.Display.Mesh = nil
-            -- the cost: the plain one's and its enhancements'
-            local mass, energy, time = econ.BuildCostMass or 0, econ.BuildCostEnergy or 0, econ.BuildTime or 0
+            Costs(bp, base, fitted)
             local names = {}
-            for _, name in fitted do
-                local e = all[name]
-                mass = mass + (e.BuildCostMass or 0)
-                energy = energy + (e.BuildCostEnergy or 0)
-                time = time + (e.BuildTime or 0)
-                table.insert(names, Plain(e.Name))
-            end
-            bp.Economy = bp.Economy or {}
-            bp.Economy.BuildCostMass = mass
-            bp.Economy.BuildCostEnergy = energy
-            bp.Economy.BuildTime = time
-            -- a teleport as cheap as the plain one's (the cost is the unit's cost times these factors)
-            if mass > 0 then bp.Economy.TeleportMassMod = (econ.TeleportMassMod or 0.01) * (econ.BuildCostMass or 0) / mass end
-            if energy > 0 then bp.Economy.TeleportEnergyMod = (econ.TeleportEnergyMod or 0.01) * (econ.BuildCostEnergy or 0) / energy end
-            -- veterancy as a plain one's with the same upgrades fitted by hand: the Reforged balance's veterancy goes by
-            -- mass killed, its levels its Reforged.VetMassMult times the unit's mass (2 for a support commander that
-            -- names none), so the factor is scaled down by plain cost over its cost (levels given as masses stay)
-            if mass > 0 and (econ.BuildCostMass or 0) > 0 then
-                bp.Reforged = bp.Reforged or {}
-                if not bp.Reforged.VetMassLevels then
-                    bp.Reforged.VetMassMult = ((base.Reforged and base.Reforged.VetMassMult) or 2) * econ.BuildCostMass / mass
-                end
-            end
+            for _, name in fitted do table.insert(names, Plain(all[name].Name)) end
             -- the categories: the plain one's, each enhancement's, all presets', this preset's
             bp.Categories = bp.Categories or {}
             for _, name in fitted do table.insert(bp.Categories, name) end
@@ -176,6 +181,28 @@ local function ReforgedMakePresets(bps, store)
     end
     return made
 end
+
+-- TODO 246 A mission lays the original's mod "Campaign Branch" over these rules: the plain support commanders get the mission's
+-- numbers (health, damage, cost ...), and it does not know our presets. The parts of a unit that mod has are taken over from the
+-- plain one as it then is; the upgrades' cost comes on top as always. Called by the loader after that mod (package "core"),
+-- so in no other game. Returns the ids changed.
+local MissionParts = { 'AI', 'Defense', 'Economy', 'Intel', 'Physics', 'Weapon' }
+local function ReforgedPresetsAsPlain(bps)
+    local done = {}
+    for _, baseId in { 'uel0301', 'ual0301', 'url0301', 'xsl0301' } do
+        local base = bps.Unit[baseId]
+        for _, p in Presets[baseId] do
+            local bp = bps.Unit[baseId .. '_rf_' .. p.key]
+            if base and bp and bp.ReforgedPreset then
+                for _, part in MissionParts do bp[part] = Copy(base[part]) end
+                Costs(bp, base, bp.ReforgedPreset.Enhancements)
+                table.insert(done, bp.BlueprintId)
+            end
+        end
+    end
+    return done
+end
+rawset(_G, 'ReforgedPresetsAsPlain', ReforgedPresetsAsPlain)
 
 -- (for the tests: the entry function as a global; rawset, as these states' globals are strict)
 rawset(_G, 'ReforgedMakePresets', ReforgedMakePresets)

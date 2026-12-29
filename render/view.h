@@ -504,6 +504,10 @@ float OutsideMap(float3 world) {
   if (beyond.z <= 0) return 0;
   return length(max(max(-world.xz, world.xz - beyond.xy), 0));
 }
+// (TODO 248) How much of what a map-wide picture of marks (tracks, shell holes) holds at its edge is left at a place past it:
+// such a picture ends with the map, and read clamped out there its last texels ran on as a dark band to the horizon. All of
+// it on the map, nothing from two world units outside.
+float MarksPastEdge(float2 xz) { return saturate(1 - 0.5 * OutsideMap(float3(xz.x, 0, xz.y))); }
 // The colour of thick air, and a colour seen through `distance` of it.
 // (the light that reaches the ground from the sky, greyed: thick air is lit like the ground under
 // it, and is not as bright or as coloured as the sky at the horizon, or a dawn's fog would be orange)

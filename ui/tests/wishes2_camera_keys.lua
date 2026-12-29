@@ -88,6 +88,7 @@ ForkThread(function()
     check("WASD: S Move Camera Down", o.S, 'reforged_camera_move_down')
     check("WASD: D Move Camera Right", o.D, 'reforged_camera_move_right')
     check("WASD: Attack on G", o.G, 'attack')
+    check("WASD: Distribute orders on Shift-Z", o['Shift-Z'], 'reforged_distribute_orders')
     check("WASD: Shift Attack on Shift-G", o['Shift-G'], 'shift_attack')
     check("WASD: Stop on X", o.X, 'stop')
     check("WASD: Shift Stop on Shift-X", o['Shift-X'], 'shift_stop')
@@ -101,7 +102,8 @@ ForkThread(function()
     end
     -- every other key as in Reforged (Alt)
     local moved = { W = true, A = true, S = true, D = true, G = true, X = true, K = true, J = true, ['Shift-W'] = true, ['Shift-A'] = true,
-        ['Shift-S'] = true, ['Shift-D'] = true, ['Shift-G'] = true, ['Shift-X'] = true, ['Shift-K'] = true, ['Shift-J'] = true }
+        ['Shift-S'] = true, ['Shift-D'] = true, ['Shift-G'] = true, ['Shift-X'] = true, ['Shift-K'] = true, ['Shift-J'] = true,
+        ['Shift-Z'] = true }  -- (TODO 256: Distribute orders, G being Attack here)
     local differs = {}
     for k, a in alt do if not moved[k] and o[k] ~= a then table.insert(differs, k .. '=' .. tostring(o[k])) end end
     for k, a in o do if not moved[k] and alt[k] ~= a then table.insert(differs, k .. '=' .. tostring(a)) end end

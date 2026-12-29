@@ -1081,6 +1081,9 @@ int FormationScriptIndex(lua_State* L, const std::string& name, const std::vecto
 
 void GenerateFormation(Sim& sim, UnitCommand& c, Unit* u) {
   if (c.units.size() <= 1 || c.formIndex <= -1) return;
+  // [formrefuel] a plane away to refuel or repair is in none (formAway is never set in a Vanilla game)
+  const bool patrol = c.type == CommandType::FormPatrol || c.type == CommandType::FormAggressiveMove;
+  if (patrol && u->formAway) return;
   if (c.form) {
     if (!Contains(*c.form, u, true) && !Gone(u)) {
       c.form->units.push_back(EntityRef(u));
@@ -1089,6 +1092,7 @@ void GenerateFormation(Sim& sim, UnitCommand& c, Unit* u) {
     return;
   }
   std::vector<Unit*> units(c.units.begin(), c.units.end());
+  if (patrol) units.erase(std::remove_if(units.begin(), units.end(), [](const Unit* x) { return x->formAway; }), units.end());
   std::sort(units.begin(), units.end(), [](const Unit* a, const Unit* b) { return a->id < b->id; });
   std::string name = ScriptName(sim.L(), c.formIndex, units);
   if (name.empty()) return;

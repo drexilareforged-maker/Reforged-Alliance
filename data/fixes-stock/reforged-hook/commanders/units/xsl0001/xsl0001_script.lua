@@ -4,7 +4,7 @@
 -- AdvancedRegenAura) work so (their values: the balance rows and rules/40-commanders.lua's new fields):
 --   - every 51 ticks the commander finds the units within the aura's Radius that are its own or its allies', finished,
 --     and in one of the categories its ReforgedUnitCategories names (a name the game lacks is passed over);
---   - each gets a buff for 5 s: regeneration of its max health times the aura's RegenPerSecond, at most the ceiling
+--   - each gets a buff until a little after the next search: regeneration of its max health (without this aura) times the aura's RegenPerSecond, at most the ceiling
 --     for its kind (ReforgedRegenCaps: SUBCOMMANDER, EXPERIMENTAL, TECH3, TECH2, TECH1, the first that fits), its whole
 --     regeneration never below the aura's RegenFloor; and its max health times the aura's MaxHealthFactor, the new
 --     health not filled. The two auras' buffs are of two kinds of their own;
@@ -34,13 +34,28 @@ do
         return nil
     end
 
-    -- the 5 s buff of an aura for `amount` regeneration (rounded to a whole number: one buff per amount)
+    -- (TODO 239) The buff lasts longer than the 51 ticks to the next search, so the new copy takes the old one's place. With 5 s it ran
+    -- out in between: every 5 s a full unit's raised maximum fell back for a moment and cut its health, and a Hive or an engineer beside
+    -- it repaired the same missing part for ever, for mass and energy.
+    local LASTS = 5.5
+
+    local function KindName(enh) return 'REFORGEDSERAPHIM' .. string.upper(enh) end
+
+    -- a unit's max health without this aura (the buff may still be on: its own rise must not raise the regeneration)
+    local function PlainMax(unit, enh, aura)
+        local on = unit.Buffs and unit.Buffs.BuffTable and unit.Buffs.BuffTable[KindName(enh)]
+        local max = unit:GetMaxHealth()
+        if on and next(on) then max = math.floor(max / (aura.MaxHealthFactor or 1) + 0.5) end
+        return max
+    end
+
+    -- the buff of an aura for `amount` regeneration (rounded to a whole number: one buff per amount)
     local function AuraBuff(enh, aura, amount)
         local name = 'ReforgedSeraphim' .. enh .. '_' .. amount
         if not Buffs[name] then
             BuffBlueprint {
-                Name = name, DisplayName = name, BuffType = 'REFORGEDSERAPHIM' .. string.upper(enh),
-                Stacks = 'REPLACE', Duration = 5,
+                Name = name, DisplayName = name, BuffType = KindName(enh),
+                Stacks = 'REPLACE', Duration = LASTS,
                 Affects = {
                     Regen = { Add = amount, Mult = 1.0, Floor = aura.RegenFloor },
                     MaxHealth = { Add = 0, Mult = aura.MaxHealthFactor or 1.0, DoNoFill = true },
@@ -59,7 +74,7 @@ do
             if cat then
                 for _, unit in brain:GetUnitsAroundPoint(cat, self:GetPosition(), aura.Radius or 0, 'Ally') or {} do
                     if not unit.Dead and unit:GetFractionComplete() >= 1 then
-                        local amount = unit:GetMaxHealth() * (aura.RegenPerSecond or 0)
+                        local amount = PlainMax(unit, enh, aura) * (aura.RegenPerSecond or 0)
                         local cap = caps[KindOf(unit) or '']
                         if cap and amount > cap then amount = cap end
                         BuffModule.ApplyBuff(unit, AuraBuff(enh, aura, math.floor(amount + 0.5)))

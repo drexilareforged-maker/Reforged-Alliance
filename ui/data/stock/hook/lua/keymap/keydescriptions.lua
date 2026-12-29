@@ -23,14 +23,14 @@ keyDescriptions['reforged_target_hovered'] = 'Target priority: the type of unit 
 keyDescriptions['shift_reforged_target_hovered'] = 'Target priority: the type of unit under the cursor first (Shift)'
 keyDescriptions['reforged_target_default'] = 'Target priority: back to default'
 -- [supcom-fork] Reforged's orders spread over a selection (ours, 2026-12-11; /moho64ui/reforged/distribute.lua)
-keyDescriptions['reforged_distribute_orders'] = 'Distribute the orders of the selected unit nearest the mouse over the selection'
-keyDescriptions['reforged_distribute_orders_shift'] = 'Distribute the orders of the selected unit nearest the mouse over the selection (Shift)'
-keyDescriptions['reforged_distribute_hovered'] = 'Distribute the orders of the unit under the cursor over the selection'
-keyDescriptions['reforged_copy_orders'] = 'Copy the orders of the unit under the cursor to the selection'
-keyDescriptions['reforged_distribute_assisters'] = 'Spread shields, stealth fields and scouts over the selection as guards'
-keyDescriptions['shift_reforged_distribute_hovered'] = 'Distribute the orders of the unit under the cursor over the selection (Shift)'
-keyDescriptions['shift_reforged_copy_orders'] = 'Copy the orders of the unit under the cursor to the selection (Shift)'
-keyDescriptions['shift_reforged_distribute_assisters'] = 'Spread shields, stealth fields and scouts over the selection as guards (Shift)'
+keyDescriptions['reforged_distribute_orders'] = 'Distribute orders among the selected units'
+keyDescriptions['reforged_distribute_orders_shift'] = 'Distribute orders among the selected units (Shift)'
+keyDescriptions['reforged_distribute_hovered'] = 'Distribute orders of the unit under the cursor'
+keyDescriptions['reforged_copy_orders'] = 'Copy orders of the unit under the cursor'
+keyDescriptions['reforged_distribute_assisters'] = 'Shields, stealth fields and scouts guard the other selected units'
+keyDescriptions['shift_reforged_distribute_hovered'] = 'Distribute orders of the unit under the cursor (Shift)'
+keyDescriptions['shift_reforged_copy_orders'] = 'Copy orders of the unit under the cursor (Shift)'
+keyDescriptions['shift_reforged_distribute_assisters'] = 'Shields, stealth fields and scouts guard the other selected units (Shift)'
 -- (the re-test panel's: only in a program started with --retest, as its action in keyactions.lua)
 if rawget(_G, 'moho64ui_RetestList') and moho64ui_RetestList() then
     keyDescriptions['remaster_retest'] = 'Re-test list (open / close)'

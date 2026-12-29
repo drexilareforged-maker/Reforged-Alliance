@@ -802,6 +802,71 @@ BuildTask* StartPatrolTask(Sim& sim, Unit* u, const UnitCommand& c) {
   return r;
 }
 
+// The patrol task's goal asked anew of its order, and given to the navigator when the leg is under way
+void PatrolGoalAgain(Sim& sim, Unit* u, UnitCommand& c, PatrolData& p) {
+  p.goal = TargetPos(sim, c, u);
+  if (!p.goalIssued) return;
+  // [flowfield] step S0d, the goal tag (DESIGN.md 4.1): as PatrolSetGoal's
+  const GoalTag tag = LandNavTagOrder(sim, c, c.form ? kGoalFormCell : kGoalOrder);
+  if (u->motion.bp->motionType == kMotionAir) MotionSetGoal(sim, u, std::vector<Vec3>{p.goal}, u->motion.passThrough, sim.tick(), tag);
+  else if (u->motion.nav) LandNavSetGoal(sim, u, p.goal, u->motion.nav->speedThroughGoal, tag);
+}
+
+// [formrefuel] (2026-12-29, TODO 256, Reforged games only) In the original only a plain patrol or attack-move sends its low planes to
+// refuel and repair; one given in formation never asks. Here it asks too. The plane leaves the formations of all its
+// patrol orders, as a unit that dies does, so nobody follows it, waits for it or leaves a place for it. Its state is one
+// byte in the simulation, set from the simulation alone (a save is the game played again: nothing more to keep).
+namespace {
+constexpr float kFormRejoin = 40.0f;  // this near to one of the others a plane that comes back takes its place again
+
+bool IsFormPatrolType(CommandType t) { return t == CommandType::FormPatrol || t == CommandType::FormAggressiveMove; }
+
+// One more in the formation moves every place in it: all who are on this leg get theirs anew. Without it the leader stood
+// at its old place, never at its new one, and the whole group stood with it.
+void PatrolPlacesAgain(Sim& sim, UnitCommand& c) {
+  std::vector<Unit*> all(c.units.begin(), c.units.end());
+  std::sort(all.begin(), all.end(), [](const Unit* a, const Unit* b) { return a->id < b->id; });
+  for (Unit* m : all)
+    if (IsAlive(m) && !m->formAway && !m->commands.empty() && m->commands.front().get() == &c && m->headState == kRunning &&
+        m->task && m->task->pdata && m->motion.bp && m->motion.bp->mobile())
+      PatrolGoalAgain(sim, m, c, *m->task->pdata);
+}
+
+void FormRefuelLeave(Unit* u) {
+  u->formAway = true;
+  for (const auto& c : u->commands)
+    if (IsFormPatrolType(c->type)) FormationRemoveUnit(*c, u);
+}
+
+// A plane back from the platform (or that found it full): true when this leg is over for it, the others being on another
+// one of its orders. On their leg it flies alone at its own speed until it is near one of them, then it is in the formation
+// again. With no other aircraft on these orders it goes on by itself: land units may be long on their way or never get to the
+// leg's end, and the plane hovered there for good. (c.units is ordered by address: the least id decides.)
+bool FormRefuelReturn(Sim& sim, Unit* u, PatrolData& p) {
+  const UnitCommand* head = u->commands.front().get();
+  const Unit* guide = nullptr;  // the aircraft with the least id
+  bool near = false;
+  for (const auto& c : u->commands) {
+    if (!IsFormPatrolType(c->type)) continue;
+    for (const Unit* m : c->units) {
+      if (m == u || !m->motion.air || m->formAway || !IsAlive(m) || m->commands.empty() || m->commands.front().get() != c.get()) continue;
+      if (!guide || m->id < guide->id) guide = m;
+      const float dx = m->position.x - u->position.x, dz = m->position.z - u->position.z;
+      if (c.get() == head && dx * dx + dz * dz < kFormRejoin * kFormRejoin) near = true;
+    }
+  }
+  if (guide && guide->commands.front().get() != head) return true;
+  if (guide && !near) return false;
+  u->formAway = false;
+  UnitCommand& c = *u->commands.front();
+  GenerateFormation(sim, c, u);
+  p.goalIssued = false;
+  AirSpeedThroughEvent(sim, u);
+  PatrolPlacesAgain(sim, c);
+  return false;
+}
+}  // namespace
+
 int TickPatrol(Sim& sim, Unit* u, BuildTask& t) {
   PatrolData& p = *t.pdata;
   if (p.child) {  // the child runs; when it ends the patrol runs again in the same tick
@@ -843,8 +908,9 @@ int TickPatrol(Sim& sim, Unit* u, BuildTask& t) {
   {
     const UnitCommand* hc = u->commands.empty() ? nullptr : u->commands.front().get();
     const bool ownForm = hc && hc->form && (t.type == CommandType::FormPatrol || t.type == CommandType::FormAggressiveMove);
-    if (!ownForm)
-      if (Unit* P = FindPlatform(sim, u)) {
+    const bool formAsks = ownForm && sim.ReforgedRules();  // [formrefuel]
+    if (!ownForm || formAsks)
+      if (Unit* P = FindPlatform(sim, u, formAsks)) {
         TransportResetReservation(P);  // 0x61c1a5..0x61c1b7
         if (BuildTask* c = MakeRefuelTask(sim, u, P)) {
           u->dispatchResult = 0;  // (its CCommandTask ctor clears the parent's result, 0x5f095f)
@@ -852,9 +918,24 @@ int TickPatrol(Sim& sim, Unit* u, BuildTask& t) {
           p.childFrom = next;
           p.goalIssued = false;
           t.waitUntil = next;
+          // [formrefuel] It takes its place on the platform in this beat (the original's plain patrol a few beats later, so
+          // hundreds of low planes set out for one free place), and leaves the formation only when it has one.
+          if (formAsks) {
+            p.childFrom = sim.tick();
+            if (TickBuildTask(sim, u, *c) == kTaskRunning) FormRefuelLeave(u);
+            else p.child = nullptr;
+          }
           return kTaskRunning;
         }
       }
+  }
+  if (u->formAway) {  // [formrefuel]
+    if (!IsFormPatrolType(t.type) || u->commands.empty()) {
+      u->formAway = false;
+    } else if (FormRefuelReturn(sim, u, p)) {
+      u->dispatchResult = 1;  // (this leg is done: the next order a beat later)
+      return kTaskDone;
+    }
   }
   // (b) enemies
   if (Unit* e = PatrolFindTarget(sim, u, p.box)) {
@@ -897,6 +978,10 @@ int TickPatrol(Sim& sim, Unit* u, BuildTask& t) {
   if (u->unitStates.Has(US("NeedToTerminateTask"))) return kTaskDone;
   UnitCommand* c = u->commands.empty() ? nullptr : u->commands.front().get();
   if (p.goalIssued && p.ticks > 3 && AtPatrolGoal(sim, u, p)) {
+    if (u->formAway) {  // [formrefuel] here before the others: it meets them here
+      t.waitUntil = next;
+      return kTaskRunning;
+    }
     // the task's formation (+0x58): DispatchTask gives one only to FormPatrol / FormAggressiveMove (0x60984e ->
     // 0x61c4e0 with GetFormation 0x6e8a00); Patrol and AggressiveMove make their task with none (0x6097c2 /
     // 0x6097f8 -> 0x61c480, push 0), so they end on arrival with no wait for the others. Seen: MP2 3132, army 1's
@@ -984,14 +1069,7 @@ void RetargetPatrolTasks(Sim& sim, UnitCommand& c) {
     if (!IsAlive(u) || u->commands.empty() || u->commands.front().get() != &c) continue;
     if (u->headState != kRunning || !u->task || !u->task->pdata || !u->motion.bp || !u->motion.bp->mobile()) continue;
     PatrolData& p = *u->task->pdata;
-    p.goal = TargetPos(sim, c, u);  // (OnEvent 0x61c3e0 stores it, +0x5c)
-    if (p.goalIssued) {
-      const Vec3 goal = p.goal;
-      // [flowfield] step S0d, the goal tag (DESIGN.md 4.1): as PatrolSetGoal's
-      const GoalTag tag = LandNavTagOrder(sim, c, c.form ? kGoalFormCell : kGoalOrder);
-      if (u->motion.bp->motionType == kMotionAir) MotionSetGoal(sim, u, std::vector<Vec3>{goal}, u->motion.passThrough, sim.tick(), tag);
-      else if (u->motion.nav) LandNavSetGoal(sim, u, goal, u->motion.nav->speedThroughGoal, tag);
-    }
+    PatrolGoalAgain(sim, u, c, p);  // (OnEvent 0x61c3e0 stores it, +0x5c)
     PatrolSearchBox(sim, u, p);
     BuildTask* ch = p.child;
     if (ch && ch->type == CommandType::Reclaim && !ch->pdata && !ch->gdata && !ch->adata) {
@@ -1222,8 +1300,13 @@ void StartHead(Sim& sim, Unit* u) {
       case CommandType::FormAggressiveMove:
       case CommandType::AggressiveMove:
       case CommandType::AssistMove:
+      {
+        // [formrefuel] a plane that joins a leg's formation the others are already flying in (it was away when that was made)
+        const bool joins = sim.ReforgedRules() && IsFormPatrolType(c.type) && u->motion.air && c.form && !FormationHas(c, u);
         GenerateFormation(sim, c, u);
+        if (joins && FormationHas(c, u)) PatrolPlacesAgain(sim, c);
         break;
+      }
       case CommandType::Guard:
         if (!c.targetId) GenerateFormation(sim, c, u);  // (entity guards use the guard formation)
         break;
@@ -1475,6 +1558,7 @@ bool FormMoveTaskOf(const Unit* u, const void* form) {
 }
 
 void ForgetUnitCommands(Unit* u) {
+  u->formAway = false;  // [formrefuel]
   NoteHeadLeaving(*Sim::From(u->luaState()), u);  // (ClearCommandQueue 0x6ee2da; ui REQUESTS 54)
   EndMoveTaskRect(u);
   if (u->engageId) ClearEngagement(*Sim::From(u->luaState()), u);

@@ -76,6 +76,8 @@ class SimFrames {
   void TakeLooks(std::vector<BlueprintLook>* out);
   // Each army's colour, by army index from 0; empty until ReadArmies.
   std::vector<Vec3> ArmyColors() const;
+  // Each army's allies as of the last beat, by army index from 0 (bit n: army n).
+  std::vector<uint64_t> ArmyAllies() const;
   // The session's seed (the same for every player of a game and in its replay); 0 until ReadArmies.
   uint32_t Seed() const;
   // [spikes] What the armies can build, for a host that makes unit kinds ahead of their first drawing (World::MakeAhead,
@@ -147,6 +149,7 @@ class SimFrames {
   std::vector<std::string> names_;     // blueprint ids, by FrameUnit::blueprint and FrameProjectile::blueprint
                                        // (0: unknown); only grows
   std::vector<Vec3> armyColors_;
+  std::vector<uint64_t> armyAllies_;
   std::vector<BlueprintLook> looks_;
   uint32_t seed_ = 0;
   std::atomic<int> focus_{0};

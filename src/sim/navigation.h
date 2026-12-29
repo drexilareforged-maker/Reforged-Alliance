@@ -323,6 +323,14 @@ class Navigation {
   std::unique_ptr<ReachScratch> reach_;
   struct ReachField;                      // [pr03] the start's distances (navigation.cpp; one thread)
   std::unique_ptr<ReachField> field_;
+  // [path107] the certificates' work (cells popped) from the last start asked about, while the grid stays: a start asked
+  // about over and over gets its distances made (navigation.cpp ReachKnown).
+  struct ReachRepeat {
+    const PathGrid* g = nullptr;
+    uint64_t stamp = 0;
+    int64_t start = -1;
+    uint64_t work = 0;
+  } repeat_;
   // [pr03] CanReach's answer without the search where it is certain: 1 / 0, else -1 (navigation.h CanReach).
   int ReachKnown(const PathGrid* g, int sx, int sz, int gx, int gz);
   // [fl2] CanReach's answer without the A* where it is certain, from a search of the same graph with whole-number costs

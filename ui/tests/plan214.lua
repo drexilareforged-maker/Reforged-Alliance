@@ -102,10 +102,10 @@ ForkThread(function()
         -- another line in a slot (a shield with its field on the back; the teleporter): still asks and replaces
         Sim('shield') WaitSeconds(2) asked = 0
         E.Click({ id = 'Shield' }, {}, { u }) WaitSeconds(0.5)
-        WaitSeconds(0.3) check("the shield field fitted: the personal shield can be chosen, as in the original", asked .. ' ' .. tostring(E.Last[tostring(u:GetEntityId())]), '1 ShieldGeneratorFieldRemove Shield')
+        WaitSeconds(0.3) check("the shield field fitted: the personal shield before it is not asked for (TODO 239)", asked .. ' ' .. tostring(E.Last[tostring(u:GetEntityId())]), '0 nil')
         asked = 0
         E.Click({ id = 'Teleporter' }, {}, { u }) WaitSeconds(0.7)
-        check("the personal shield on its way: the teleporter still asks", asked .. ' ' .. tostring(E.Last[tostring(u:GetEntityId())]), '1 ShieldRemove Teleporter')
+        check("the shield field fitted: the teleporter still asks", asked .. ' ' .. tostring(E.Last[tostring(u:GetEntityId())]), '1 ShieldGeneratorFieldRemove Teleporter')
     end
     LOG("TEST done: " .. failed .. " failed")
 end)

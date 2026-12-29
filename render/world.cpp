@@ -557,13 +557,7 @@ bool World::UnitList::ListApart(const World& w, uint32_t index, Chunk& out) cons
     w.meshes.AddTo(&out.meshes, model, Mat4::FromTRS(drawAt, drawTurn, model->scale), color, built, &pose, hitAt,
                    model->scrolls && !hitAt ? u.treads : nullptr, u.id + 1);
     if (allHidden) MeshRenderer::NoRaysIn(&out.meshes);  // [hidden hull]
-    bool veiled = w.stealthLook && fractionComplete >= 1 && u.Seen() && OurSide(w, u) && (u.intelOn & 1) != 0;
-    if (w.stealthLook && !veiled && fractionComplete >= 1 && u.Seen() && OurSide(w, u))
-      for (const StealthField& f : w.stealthFields_)
-        if ((u.position[0] - f.x) * (u.position[0] - f.x) + (u.position[2] - f.z) * (u.position[2] - f.z) < f.radius * f.radius) {
-          veiled = true;
-          break;
-        }
+    const bool veiled = w.stealthLook && fractionComplete >= 1 && u.Seen() && OurSide(w, u) && w.Veiled(u);
     // its wear: the side pass's, laid on after the listing
     if (sidePasses) {
       if (const int32_t slot = w.sideWearSlot_[index]; slot >= 0) out.wears.push_back({slot, static_cast<uint32_t>(entry)});
@@ -4971,7 +4965,11 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
     const uint32_t army = (u.id >> 20) & 0xff;
     const bool friendly = own || (army < 64 && ((alliedArmies >> army) & 1) != 0);
     const bool barsHidden = kind->lifeBarNone || (kind->drone && droneMode > 0 && !isSelected && u.id != hover);  // [ui8] (a drone's bars only while selected or pointed at)
-    const bool life = !barsHidden && lifeBars && !photo && maxHealth > 0 && (friendly || lifeBarsOnEnemies) && (isSelected || u.id == hover || icons.Measure(position) < kind->fadeIn * 0.9f);  // ([iconzoom] as the icons)
+    const bool inRange = icons.Measure(position) < kind->fadeIn * 0.9f;  // ([iconzoom] as the icons)
+    // (TODO 250: an enemy's unit under the mouse has its bar and name without lifeBarsOnEnemies too, within the bars' range, as the original:
+    // the unit its CWldSession::RenderStrategicIcons compares with there is the one GetRolloverInfo reads, session +0x4d4)
+    const bool life = !barsHidden && lifeBars && !photo && maxHealth > 0 &&
+                      (friendly || lifeBarsOnEnemies ? isSelected || u.id == hover || inRange : u.id == hover && inRange);
     // (a firing cycle only on the unit under the mouse or selected: 2026-10-14, the Summit's
     // reload bar "should only show if I put my cursor over it instead of at all times")
     const bool work = !barsHidden && workBars && own && !photo && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock || isSelected || u.id == hover);
@@ -5179,13 +5177,7 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
     // [stealthlook] hidden from radar (its stealth on, or within an allied stealth field), the player's side alone: a faint
     // shimmering veil a little out from its body
     lc.Mark(8, "units listed: stealth fields, wear");
-    bool veiled = stealthLook && !cloaked && !asRemembered && fractionComplete >= 1 && u.Seen() && ourSide(u) && (u.intelOn & 1) != 0;
-    if (stealthLook && !veiled && !cloaked && !asRemembered && fractionComplete >= 1 && u.Seen() && ourSide(u))
-      for (const StealthField& f : stealthFields_)
-        if ((u.position[0] - f.x) * (u.position[0] - f.x) + (u.position[2] - f.z) * (u.position[2] - f.z) < f.radius * f.radius) {
-          veiled = true;
-          break;
-        }
+    const bool veiled = stealthLook && !cloaked && !asRemembered && fractionComplete >= 1 && u.Seen() && ourSide(u) && Veiled(u);
     // (its battle scars and snow: unit_wear.h; [groundfix] its dirt from the first frame it is drawn: its box from the
     // model drawn, which WatchWear, before the models are made, finds only from the next frame)
     lc.Mark(20, "units listed: wear looked up");
@@ -5758,7 +5750,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   cloakedNow_ = 0;
   if (stealthLook)
     for (const FrameUnit& u : frame.units)
-      if (!u.dead && u.stealthField > 0 && ourSide(u)) stealthFields_.push_back({u.position[0], u.position[2], u.stealthField});
+      if (!u.dead && u.stealthField > 0 && ourSide(u)) stealthFields_.push_back({u.position[0], u.position[2], u.stealthField, u.Army()});
   // [supcom-fork] (the side passes: their units found and the passes begun here, after the watch, where they were not
   // begun before it - above; the wear's options handed over as before, after the units are found)
   if (sidePasses) {

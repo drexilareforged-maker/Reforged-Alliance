@@ -13,6 +13,12 @@ do
     end
 end
 
+-- (TODO 239) The mode stays while Shift is held and ends when it is let go, as after an order given with Shift (the game's own
+-- OnCommandModeBeat; issuedOneCommand is the game file's local). For the area reclaim's small boxes, which are no engine order.
+function ReforgedKeepWithShift()
+    if commandMode then issuedOneCommand = true end
+end
+
 -- [cmd] (2026-12-11, task AQ item 4) Assist to cap: an assist order on one of the player's structures may be followed
 -- by a ring of structures round it (/moho64ui/reforged/ring.lua; never in a Vanilla game).
 do

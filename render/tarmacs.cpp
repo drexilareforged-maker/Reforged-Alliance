@@ -195,7 +195,7 @@ void PadTracks(float2 xz, float2 stepX, float2 stepY, inout float3 albedo, inout
   float2 c0 = 0, c1 = 0;
   [branch] if (w0 > 0) c0 = TrackTap(0, xz);
   [branch] if (w0 < 1 && w1 > 0) c1 = TrackTap(1, xz);
-  float2 c2 = TrackTap(2, xz);
+  float2 c2 = TrackTap(2, xz) * MarksPastEdge(xz);  // (TODO 248)
   if (max(max(c0.x + c0.y, c1.x + c1.y), c2.x) < 0.004) return;  // (nothing pressed here: most of it)
   float2 shape = 0, s1 = 0;
   float4 slope = 0, g1 = 0;

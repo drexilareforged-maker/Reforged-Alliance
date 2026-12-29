@@ -125,7 +125,16 @@ do
                 if self:IsIntelEnabled(k) then any = true end
             end
             if any then self:OnIntelEnabled() end
-            if ReforgedIntelUsesEnergy(bp) then ReforgedIntelNeedsEnergy(self) end
+            -- (TODO 243: not within the unit's own OnStopBeingBuilt. In a shortage the intel would go off at once, before the
+            -- unit's script, a mod's too, has made what its OnIntelDisabled uses: the Cybran radars' dishes are made by threads
+            -- that OnIntelEnabled starts, and those have not run yet. Five ticks later they have: the shortest time the original
+            -- waits before it takes intel away, IntelWatchThread.)
+            if ReforgedIntelUsesEnergy(bp) then
+                self:ForkThread(function(self)
+                    WaitTicks(5)
+                    ReforgedIntelNeedsEnergy(self)
+                end)
+            end
             return true
         end,
 

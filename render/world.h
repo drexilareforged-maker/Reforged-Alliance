@@ -202,7 +202,7 @@ class World {
   float upscale = 1;
   // Life bars go over the units of the army the picture is for and of its allies (bit n of
   // `alliedArmies`: army n, counted from 0), as the original's; over the enemy units the army sees
-  // now only with `lifeBarsOnEnemies` (the console's ui_ForceLifbarsOnEnemy, FAF's "Always Show
+  // now only under the mouse or with `lifeBarsOnEnemies` (the console's ui_ForceLifbarsOnEnemy, FAF's "Always Show
   // Enemy Lifebars", off in the original). With no one army (focusArmy -1): over every unit.
   uint64_t alliedArmies = 0;
   bool lifeBarsOnEnemies = false;
@@ -379,8 +379,23 @@ class World {
   bool cloakLook = true, stealthLook = true;
   struct StealthField {  // [stealthlook] (a radar stealth field of the player's side, this frame)
     float x, z, radius;
+    uint32_t army;  // whose
   };
   std::vector<StealthField> stealthFields_;
+  // Each army's allies (by index from 0; bit n: army n): whom an army's stealth field covers (TODO 257: seen by no one army -
+  // a replay, an observer - every field veiled every unit in it, its enemies' too). Empty: not known, its own units alone.
+  std::vector<uint64_t> armyAllies;
+  bool Veiled(const FrameUnit& u) const {  // (of a unit of the side the picture is for)
+    if (u.intelOn & 1) return true;
+    for (const StealthField& f : stealthFields_) {
+      const float dx = u.position[0] - f.x, dz = u.position[2] - f.z;
+      if (dx * dx + dz * dz < f.radius * f.radius && Covers(f.army, u.Army())) return true;
+    }
+    return false;
+  }
+  bool Covers(uint32_t owner, uint32_t army) const {
+    return owner == army || (owner < armyAllies.size() && army < 64 && ((armyAllies[owner] >> army) & 1) != 0);
+  }
   int cloakedNow_ = 0;  // [stealthlook] cloaked units listed this frame
   // [glitches] The interface's wide lines (`width` over 1.25 pixels: a building's site outline, the guide while it is placed)
   // drawn this many world units nearer the eye, where they show on the screen the same, so that they lie over the ground

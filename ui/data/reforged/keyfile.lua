@@ -64,7 +64,9 @@ function Make()
         if l.type == 'header' then table.insert(t.list, 'H|' .. Plain(l.text))
         else
             local layer = HK.LayerOf(l.action)
-            local keys = by[layer][l.action] or {}
+            local keys = {}
+            for _, key in by[layer][l.action] or {} do table.insert(keys, key) end
+            for _, key in HK.Same[l.action] and by[layer][HK.Same[l.action]] or {} do table.insert(keys, key) end  -- (one line for both)
             table.sort(keys, function(a, b)
                 if string.len(a) ~= string.len(b) then return string.len(a) < string.len(b) end
                 return a < b

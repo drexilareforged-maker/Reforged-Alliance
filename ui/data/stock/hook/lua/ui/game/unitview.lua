@@ -196,3 +196,21 @@ do
         if not ok then WARN("Reforged unit panel: an enemy's order: " .. tostring(why)) end
     end
 end
+
+-- (ours, 2026-12-29; TODO 250) The owner's name in the panel of another army's unit, as "Show Player Names" has it: with Allies Only an
+-- enemy is "Player <n>" (/moho64ui/reforged/chat.lua ShownName; a Vanilla game has no such option).
+do
+    local UpdateWindowBeforeOwner = UpdateWindow
+    function UpdateWindow(info)
+        UpdateWindowBeforeOwner(info)
+        local ok, why = pcall(function()
+            if not info or not info.armyIndex or info.blueprintId == 'unknown' or import('/moho64ui/reforged/mode.lua').Vanilla() then return end
+            local army = GetArmiesTable().armiesTable[info.armyIndex + 1]
+            local owner = controls.statGroups[1].value
+            if not army or owner:GetText() ~= army.nickname then return end  -- (its mass is there, or nothing)
+            local shown = import('/moho64ui/reforged/chat.lua').ShownName(info.armyIndex + 1, army.nickname)
+            if shown ~= army.nickname then owner:SetText(shown) end
+        end)
+        if not ok then WARN("Reforged unit panel: the owner's name: " .. tostring(why)) end
+    end
+end

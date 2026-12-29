@@ -18,8 +18,24 @@ do
     end
 
     local ShowEnhancementBeforeWeapons = ShowEnhancement
-    function ShowEnhancement(bp, bpID, iconID, iconPrefix, userUnit)
+    -- (TODO 256; a player selected his commander again for every upgrade: nothing said that they can be queued) one line under
+    -- the upgrade's description, in the colour of the queue's numbers. `queued`: the details of an upgrade in the queue strip.
+    local function QueueHint(bp, bpID, iconID, queued)
+        if import('/moho64ui/reforged/mode.lua').Vanilla() or not View or not View.Description or View.Description:IsHidden() then return end
+        local description = UnitDescriptions[bpID .. "-" .. iconID]
+        if not description or string.find(bp.Name or '', 'Remove') then return end
+        local first = View.Description.Value[1]
+        local lines = import('/lua/maui/text.lua').WrapText(LOC(description), first.Width(), function(text) return first:GetStringAdvance(text) end)
+        local hint = queued and "Right click: take it out of the queue." or "Click more upgrades: they are done one after another."
+        WrapAndPlaceText(lines, LOC(hint), View.Description)
+        local n = table.getn(lines)
+        for i, line in View.Description.Value do line:SetColor(i <= n and UIUtil.fontColor or 'ffffd060') end
+    end
+
+    function ShowEnhancement(bp, bpID, iconID, iconPrefix, userUnit, queued)
         ShowEnhancementBeforeWeapons(bp, bpID, iconID, iconPrefix, userUnit)
+        local ok, why = pcall(QueueHint, bp, bpID, iconID, queued)
+        if not ok then WARN("Reforged upgrades: the queue's line: " .. tostring(why)) end
         pcall(function() import('/moho64ui/reforged/iconbadge.lua').Mark(View.UnitImg, View.UnitImg, nil, 10) end)
         pcall(function() import('/moho64ui/reforged/weapondetail.lua').Hide() end)
     end

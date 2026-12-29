@@ -737,6 +737,16 @@ void StrategicIcons::Draw() {
     for (const Vertex& v : {a, b, c, a, c, d}) vertices_.push_back(v);
   };
   for (const Shot& s : shots_) {
+    if (s.icon < 0 && shotScale > 1.01f) {
+      // (TODO 256: the original's 1 to 3 pixels are lost on pale ground, at 1.5 times too) the larger marks a pixel more
+      // across, on a dark edge: two bars crossed, so that its corners are off and the mark looks round
+      const float wide = std::round((s.size + 1) * pixel_ * shotScale), edge = std::max(1.0f, std::round(pixel_));
+      const float x0 = std::floor(s.x - wide * 0.5f + 0.5f), y0 = std::floor(s.y - wide * 0.5f + 0.5f);
+      rect(x0 - edge, y0, x0 + wide + edge, y0 + wide, 0xc0000000u);
+      rect(x0, y0 - edge, x0 + wide, y0 + wide + edge, 0xc0000000u);
+      rect(x0, y0, x0 + wide, y0 + wide, s.color);
+      continue;
+    }
     if (s.icon < 0) {
       const float wide = std::max(1.0f, std::round(s.size * pixel_ * shotScale));
       const float x0 = std::floor(s.x - wide * 0.5f + 0.5f), y0 = std::floor(s.y - wide * 0.5f + 0.5f);

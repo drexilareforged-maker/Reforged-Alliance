@@ -302,20 +302,21 @@ class MeshRenderer {
   }
   // [mcrec] The same list in pieces, for going through it on several threads: AddedPieces() of them in the list's order
   // (each listed group, then the frame's own list in stretches of kPieceModels); ForEachAddedIn(k, f) goes through the k-th.
+  // ForEachAddedIn gives f the model's pose too (null: at rest): the rays leave out its hidden bones' parts (TODO 258).
   size_t AddedPieces() const { return groupsListed_.size() + (entries_.size() + kPieceModels - 1) / kPieceModels; }
   template <class F>
   void ForEachAddedIn(size_t piece, F&& f) const {
     if (piece < groupsListed_.size()) {
       const uint32_t g = groupsListed_[piece];
       if (g < groups_.size())
-        for (const Entry& e : groups_[g].entries) f(e.model, e.instance.row0, e.instance.row1, e.instance.row2, e.instance.color, true);
+        for (const Entry& e : groups_[g].entries) f(e.model, e.instance.row0, e.instance.row1, e.instance.row2, e.instance.color, true, nullptr);
       return;
     }
     const size_t from = (piece - groupsListed_.size()) * kPieceModels, to = std::min(from + kPieceModels, entries_.size());
     for (size_t i = from; i < to; ++i) {
       const Entry& e = entries_[i];
       if (e.flags & (kGhost | kNoRays)) continue;  // [glitches] (a see-through ghost is not there)
-      f(e.model, e.instance.row0, e.instance.row1, e.instance.row2, e.instance.color, e.scenery);
+      f(e.model, e.instance.row0, e.instance.row1, e.instance.row2, e.instance.color, e.scenery, e.posed ? &e.pose : nullptr);
     }
   }
 

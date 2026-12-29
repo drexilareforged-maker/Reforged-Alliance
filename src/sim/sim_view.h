@@ -127,6 +127,9 @@ struct UnitView {
   uint32_t creator = 0xffffffff;
   // the mesh blueprint its script set on it with SetMesh (a personal shield's, a build mesh's); "" = its own
   std::string mesh;
+  // (TODO 250) the name the simulation's scripts or its player gave it (Unit:SetCustomName; the game's InitializeArmies names
+  // each commander after its army's player), "" = none
+  std::string customName;
   // A shield: hasShield while a shield entity hangs on the unit (a generator's bubble, a personal shield; the
   // script makes it when the unit is finished or the upgrade is, and destroys it with the unit or the upgrade),
   // and shieldRatio as the shield's script last gave Unit:SetShieldRatio, the same number as

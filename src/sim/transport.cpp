@@ -4037,7 +4037,7 @@ int l_TransportDetachAllUnits(lua_State* L) {
 // complete) and takes the old one's pose and health; the old one is destroyed. A transport's stored units and
 // its mobile cargo change sides first, one by one, and are put back on the new transport. nullptr: the unit is
 // dead, or the army's unit cap refuses it (the brain's OnFailedUnitTransfer; the old unit stays, its cargo has
-// changed sides by then). Not carried over here: the custom name (this engine does not keep it yet). The
+// changed sides by then). The custom name goes with it. The
 // original walks the cargo in the order it was attached; this walks it in unit order.
 Unit* TransferUnit(Sim& sim, lua_State* L, Unit* u, Army* army) {
   if (!u || u->dead || u->destroyQueued) return nullptr;
@@ -4086,6 +4086,7 @@ Unit* TransferUnit(Sim& sim, lua_State* L, Unit* u, Army* army) {
   n->poseBaseOri = u->poseBaseOri;
   n->prevPoseBasePos = u->prevPoseBasePos;
   n->prevPoseBaseOri = u->prevPoseBaseOri;
+  n->customName = u->customName;  // (TODO 250; the view's alone)
   if (u->health != n->health) EntityAdjustHealth(L, n, nullptr, u->health - n->health);  // Entity::SetHealth
   if (n->transport) {
     TransportObj& NT = *n->transport;
@@ -4586,22 +4587,44 @@ BuildTask* MakeRefuelTask(Sim& sim, Unit* u, Unit* P) {
 
 // Unit::FindPlatform 0x62f030 (fuel.md 5.1): an aircraft with the Dock cap that needs fuel (< 0.2) or
 // repair (< 75 %) goes to the first idle staging platform (entity-id order) whose scan radius reaches it.
-Unit* FindPlatform(Sim& sim, Unit* plane) {
+Unit* FindPlatform(Sim& sim, Unit* plane, bool ownLeader) {
   if (!plane || plane->dead || !plane->motion.bp || plane->motion.bp->motionType != kMotionAir) return nullptr;
   lua_State* L = sim.L();
   if (!GetAirBp(L, *plane->blueprint).canFly) return nullptr;
   // 0x62f0ae..0x62f0d7: a plane that is its own formation leader (u+0x584 resolves to itself) finds none (READ,
   // not run: order audit D2.7; inferred to bite seldom: the link is set for form commands only)
-  if (plane->formLeader && plane->formLeader == EntityRef(plane)) return nullptr;
+  if (!ownLeader && plane->formLeader && plane->formLeader == EntityRef(plane)) return nullptr;
   if (plane->fuelRatio < 0) return nullptr;
   if (!(LiveCommandCaps(L, plane) & 0x400000u)) return nullptr;  // RULEUCC_Dock
   bool need = 0.2f > plane->fuelRatio || 0.75f > plane->health / plane->maxHealth;
   if (!need) return nullptr;
-  std::vector<Unit*> ps;
-  for (Unit* P : sim.units())
-    if (P->army == plane->army && InCat(sim, P, "AIRSTAGINGPLATFORM")) ps.push_back(P);
-  std::sort(ps.begin(), ps.end(), [](Unit* a, Unit* b) { return a->id < b->id; });
+  // [formrefuel] In a Reforged game the platforms are looked up once a beat, not for each low plane anew (500 low planes in
+  // formation patrols: 1.3 ms a beat). The pointers are good for this beat: units are deleted at its end. The list is made
+  // by the first plane that asks, at the same place on every machine.
+  struct BeatPlatforms {
+    uint32_t tick = 0xffffffffu;
+    size_t units = 0;
+    std::vector<Unit*> list;
+  };
+  static const SimCache<BeatPlatforms> platformsSlot;
+  std::vector<Unit*> own;
+  const bool kept = sim.ReforgedRules();
+  std::vector<Unit*>& ps = kept ? platformsSlot.For(sim).list : own;
+  bool fresh = true;
+  if (kept) {
+    BeatPlatforms& b = platformsSlot.For(sim);
+    fresh = b.tick != sim.tick() || b.units != sim.units().size();
+    b.tick = sim.tick();
+    b.units = sim.units().size();
+  }
+  if (fresh) {
+    ps.clear();
+    for (Unit* P : sim.units())
+      if ((kept || P->army == plane->army) && InCat(sim, P, "AIRSTAGINGPLATFORM")) ps.push_back(P);
+    std::sort(ps.begin(), ps.end(), [](Unit* a, Unit* b) { return a->id < b->id; });
+  }
   for (Unit* P : ps) {
+    if (P->army != plane->army) continue;
     if (P->dead || P->beingBuilt || P->destroyQueued || !P->transport) continue;
     float dx = plane->position.x - P->position.x, dz = plane->position.z - P->position.z;
     // float: dz^2 + dx^2 (0x62f23f..0x62f24e), the root 0x40eaf0 at PC_24 (0x62f257)

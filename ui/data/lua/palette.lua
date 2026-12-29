@@ -160,13 +160,16 @@ end
 -- Everything searched, as it stands now (the key map and the options may have changed since the last time).
 local function Gather()
     local entries = {}
+    -- (TODO 256) a Shift twin that does the same as its action is not listed twice
+    local okHK, HK = pcall(import, '/moho64ui/reforged/hotkeys.lua')
+    local function SameTwin(id) return okHK and HK and HK.IsSameTwin(id) end
     -- the key map's actions, each with the key it is bound to now
     local ok, err = pcall(function()
         local KeyMapper = import("/lua/keymap/keymapper.lua")
         local categories = import("/lua/keymap/keycategories.lua").keyCategories
         local keyOf = KeyMapper.GetKeyLookup()
         for id, action in KeyMapper.GetKeyActions() do
-            if id ~= 'remaster_palette' and type(action) == 'table' and type(action.action) == 'string' then
+            if id ~= 'remaster_palette' and not SameTwin(id) and type(action) == 'table' and type(action.action) == 'string' then
                 local name = ActionName(KeyMapper, id)
                 local category = action.category and categories[action.category] and LOC(categories[action.category]) or nil
                 Add(entries, { kind = 'action', id = 'action:' .. id, name = name, action = action.action,

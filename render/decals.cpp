@@ -86,7 +86,7 @@ float HoleInside(int level, float2 xz) {
 float MarkOverHoles(float2 xz, float2 perMap) {
   [branch] if (holeInfo.z < 0.5) return 1;
   float w0 = saturate((HoleInside(0, xz) - 8) / 96), w1 = saturate((HoleInside(1, xz) - 8) / 96);
-  float hole = HoleTap(2, xz);
+  float hole = HoleTap(2, xz) * MarksPastEdge(xz);  // (TODO 248)
   [branch] if (w1 > 0) hole = lerp(hole, HoleTap(1, xz), w1);
   [branch] if (w0 > 0) hole = lerp(hole, HoleTap(0, xz), w0);
   [branch] if (hole > -0.03) return 1;

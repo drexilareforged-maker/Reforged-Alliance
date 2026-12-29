@@ -159,7 +159,7 @@ struct WorldScene {
   bool lifeBars = false;
   // And over the enemy units the army sees now too: the player's option "Always Show Enemy
   // Lifebars" (the console's UI_ForceLifbarsOnEnemy). Off, as the original's: then only the
-  // army's own and its allies' units have life bars.
+  // army's own and its allies' units have life bars, and an enemy's under the mouse (TODO 250).
   bool lifeBarsOnEnemies = false;
   // The icons on the mass and hydrocarbon deposits from far up: the view's EnableResourceRendering (FA exe: the
   // world view's drawing calls CWldSession::RenderResources, 0x862a80, at 0x86ee44 while it is on, +0x136, and the

@@ -52,10 +52,32 @@
 -- finds them again. The game's own UserKeyMap holds the active preset's orders, as the game's key mapper reads it.
 -- A Vanilla game (mode.lua) has none of this: the game's keys as they shipped (GetKeyMappings in our keymapper hook).
 
+--
+-- (TODO 256, 2026-12-29; players press G or Shift-G for it) Distribute orders is on G and Shift-G in every preset, under the
+-- family where G is a build key (the single-key preset has it on Alt-G too, as its other orders); WASD has Attack on G: Shift-Z
+-- there. A saved map of the player's own gets it as well (Landed), unless G is his (an order's or a build key's) or he gave the action a key himself. A key the
+-- game's own map has (only a mod puts one there) stays the mod's (PresetKeys).
+
 local Prefs = import('/lua/user/prefs.lua')
 local HB = import('/moho64ui/reforged/hotbuild.lua')
 
 PresetOrder = { 'original', 'community', 'alt', 'single', 'hotbuild', 'alternative', 'wasd' }
+
+-- (TODO 256) Actions whose Shift twin does exactly the same: one line in Key Bindings (the twin's keys beside its own),
+-- bound and taken off together. action -> twin
+Same = {
+    reforged_distribute_orders = 'reforged_distribute_orders_shift',
+    reforged_distribute_hovered = 'shift_reforged_distribute_hovered',
+    reforged_copy_orders = 'shift_reforged_copy_orders',
+    reforged_distribute_assisters = 'shift_reforged_distribute_assisters',
+}
+function IsSameTwin(action)
+    for _, twin in Same do if twin == action then return true end end
+    return false
+end
+local function Distributes(action)
+    return action == 'reforged_distribute_orders' or action == Same.reforged_distribute_orders
+end
 
 -- Normalized key names: "Ctrl-Shift-Alt-E" (the modifiers in that order; the game's files write them so)
 function Normalize(key)
@@ -96,8 +118,9 @@ end
 Presets = {
     original = {
         name = 'Original',
-        tip = "The game's own keys only: no hotbuild keys.",
+        tip = "The game's own keys, no hotbuild keys. G distributes orders.",
         build = {}, unit = {},
+        orders = { G = 'reforged_distribute_orders', ['Shift-G'] = 'reforged_distribute_orders_shift' },
     },
     -- ([Q3-keys] 2026-12-11) the community's default keys: see the top of this file. `orders`: each only while the game
     -- has its action (PresetKeys); `unbind`: keys left without an order once the action named beside them is there.
@@ -114,6 +137,7 @@ Presets = {
             ['Shift-F9'] = 'reforged_quick_load',
             F12 = 'reforged_objectives',
         },
+        later = {},  -- (TODO 256: this preset had distribute orders on G before; none of its keys is new)
         unbind = { ['Ctrl-Tab'] = 'reforged_cycle_templates' },
     },
     alt = {
@@ -121,6 +145,7 @@ Presets = {
         tip = "Alt and a letter builds, as Reforged had it first: Alt-E an extractor, Alt-R power, Alt-F a land factory. The game's own keys stay as they are.",
         onlyFree = true,  -- (each only where the key is free in the player's map, as at first)
         build = {}, unit = {},
+        orders = { G = 'reforged_distribute_orders', ['Shift-G'] = 'reforged_distribute_orders_shift' },
     },
     single = {
         name = 'Reforged (single key)',
@@ -139,6 +164,10 @@ Presets = {
             J = 'reforged_hotunit_scout', F = 'reforged_hotunit_transport',
         },
         alternates = true,  -- (the orders whose keys the families take, also on Alt and the letter)
+        orders = {
+            G = 'reforged_distribute_orders', ['Shift-G'] = 'reforged_distribute_orders_shift',
+            ['Alt-G'] = 'reforged_distribute_orders', ['Shift-Alt-G'] = 'reforged_distribute_orders_shift',
+        },
     },
     hotbuild = {
         name = 'Hotbuild',
@@ -171,7 +200,9 @@ Presets = {
             ['Ctrl-Q'] = 'reforged_select_fighters', F9 = 'reforged_network_stats',
             ['Alt-Period'] = 'reforged_select_idle_t1_engineer', ['Ctrl-Alt-F1'] = 'reforged_notify_settings',
             ['Shift-F9'] = 'reforged_quick_load', F12 = 'reforged_objectives',
+            G = 'reforged_distribute_orders', ['Shift-G'] = 'reforged_distribute_orders_shift',
         },
+        later = { G = true, ['Shift-G'] = true },  -- (TODO 256: keys added to an action the preset had on another key; Landed)
         -- ([Q3-keys] land units and the nearest land factory moved to Ctrl-D and Ctrl-Shift-D)
         unbind = { ['Ctrl-L'] = true, ['Ctrl-Shift-L'] = true },
         alternates = true,
@@ -205,7 +236,9 @@ Presets = {
             ['Ctrl-Q'] = 'reforged_select_fighters', F9 = 'reforged_network_stats',
             ['Alt-Period'] = 'reforged_select_idle_t1_engineer', ['Ctrl-Alt-F1'] = 'reforged_notify_settings',
             ['Shift-F9'] = 'reforged_quick_load', F12 = 'reforged_objectives',
+            G = 'reforged_distribute_orders', ['Shift-G'] = 'reforged_distribute_orders_shift',
         },
+        later = { G = true, ['Shift-G'] = true },  -- (TODO 256, as in Hotbuild)
         -- (the game's orders this preset has on no key, and the keys it moved away)
         unbind = {
             A = true, ['Shift-A'] = true, C = true, ['Shift-C'] = true, S = true, ['Shift-S'] = true,
@@ -230,13 +263,14 @@ end
 -- (Alt and a letter, each only where that key is free).
 Presets.wasd = {
     name = 'WASD camera',
-    tip = "W A S D move the camera. Their orders moved: Attack to G, Stop to X, Dive to K, Zoom Out to J (and their Shift twins). Otherwise Reforged (Alt).",
+    tip = "W A S D move the camera. Their orders moved: Attack to G, Stop to X, Dive to K, Zoom Out to J (and their Shift twins). Shift-Z distributes orders. Otherwise Reforged (Alt).",
     onlyFree = true,
     build = Copy(Presets.alt.build), unit = Copy(Presets.alt.unit),
     orders = {
         W = 'reforged_camera_move_up', A = 'reforged_camera_move_left', S = 'reforged_camera_move_down', D = 'reforged_camera_move_right',
         G = 'attack', ['Shift-G'] = 'shift_attack', X = 'stop', ['Shift-X'] = 'shift_stop',
         K = 'dive', ['Shift-K'] = 'shift_dive', J = 'zoom_out', ['Shift-J'] = 'zoom_out_fast',
+        ['Shift-Z'] = 'reforged_distribute_orders',  -- (TODO 256: G is Attack here)
     },
     unbind = { ['Shift-W'] = true, ['Shift-A'] = true, ['Shift-S'] = true, ['Shift-D'] = true },
 }
@@ -349,6 +383,31 @@ local function Alternates(def, base)
     return out
 end
 
+-- (TODO 256) The keys with a build key of the player's own (not the preset's) from before distribute orders came onto them:
+-- he set that key to do nothing else, so distribute stays off it, and off its Shift twin, which builds too. Noted
+-- (`yielded`) when his build keys are next written: one bound from then on was asked about, and keeps the order below it.
+local function Yielded(name)
+    local def, p = Presets[name], Record().presets[name] or {}
+    local out = {}
+    local function His(layer, k)
+        local own = p[layer] and p[layer][k]
+        if not own then return false end
+        for key, a in def[layer] or {} do
+            if a == own and Normalize(key) == k then return false end
+        end
+        return true
+    end
+    for key, action in def.orders or {} do
+        local k = Normalize(key)
+        if k and Distributes(action) and not (p.yielded and not p.yielded[k]) then
+            for _, layer in { 'build', 'unit' } do
+                if His(layer, k) or (HasShift(k) and His(layer, Unshift(k))) then out[k] = true end
+            end
+        end
+    end
+    return out
+end
+
 -- ([Q3-keys] 2026-12-11) A preset's own order keys (`orders`: in place of what the game has on them) and the keys it
 -- leaves free (`unbind`: true always, or an action's name: once the game has that action), as they are now: each order
 -- only while the game has its action. So the key actions other work adds come onto their keys by their names when they
@@ -357,10 +416,25 @@ function PresetKeys(name, includeDebugKeys, actions)
     local def = Presets[name]
     local put, off = {}, {}
     if not def then return put, off end
-    actions = actions or import('/lua/keymap/keymapper.lua').GetKeyActions(includeDebugKeys)
+    local KM = import('/lua/keymap/keymapper.lua')
+    actions = actions or KM.GetKeyActions(includeDebugKeys)
     for key, action in def.orders or {} do
         local k = Normalize(key)
         if k and actions[action] then put[k] = action end
+    end
+    -- (TODO 256) The keys distribute orders came onto are only those nobody has: not one of the game's own map (a mod's; nor
+    -- the Alt twin such an order gets), not one with a build key the player put there before (Yielded)
+    local base, yielded = {}, Yielded(name)
+    for key, a in KM.RemasterGameDefaultKeyMap(includeDebugKeys) do
+        local k = Normalize(key)
+        if k then base[k] = a end
+    end
+    local alternates = Alternates(def, base)
+    for key, action in def.orders or {} do
+        local k = Normalize(key)
+        if k and put[k] and Distributes(action) and (not def.later or def.later[k]) and (base[k] or alternates[k] or yielded[k]) then
+            put[k] = nil
+        end
     end
     for key, when in def.unbind or {} do
         local k = Normalize(key)
@@ -434,11 +508,27 @@ local function Landed(name, raw, debug)
         local k = Normalize(key)
         if k then have[k] = a; bound[a] = true end
     end
+    -- (TODO 256) Distribute orders comes onto two keys, and in some presets onto new ones beside the key it had (`later`): onto
+    -- each that is free, unless the player has it on a key of his own or took it off the preset's
+    local later, seenLater, chosen = def.later or {}, {}, false
+    for _, k in (Record().presets[name] or {}).seenLater or {} do seenLater[k] = true end
+    for k, a in have do
+        if Distributes(a) and put[k] ~= a then chosen = true end
+    end
+    for k, a in put do
+        if Distributes(a) and seen[a] and not later[k] and have[k] ~= a then chosen = true end
+    end
     for k, action in put do
-        if not seen[action] and not bound[action] and (have[k] == nil or have[k] == game[k]) then
+        local new
+        if Distributes(action) then
+            if later[k] then new = not seenLater[k] else new = not seen[action] end
+            new = new and not chosen
+        else
+            new = not seen[action] and not bound[action]
+        end
+        if new and (have[k] == nil or have[k] == game[k]) then
             Clear(raw, k)
             raw[k] = action
-            bound[action] = true
         end
     end
     for key, when in def.unbind or {} do
@@ -467,6 +557,11 @@ function NoteSeenOrders()
     local r = Record()
     r.presets[name] = r.presets[name] or {}
     r.presets[name].seenOrders = list
+    if def.later then
+        local keys = {}
+        for k in def.later do if actions[def.orders[k]] then table.insert(keys, k) end end
+        r.presets[name].seenLater = keys
+    end
     SaveRecord(r)
 end
 
@@ -514,7 +609,12 @@ local function TakeImported(name)
     -- (the preset's own order keys only where the map brought has nothing: E stays that client's Reclaim in every preset)
     local orders = Landed(name, map, false)
     for k, a in map do orders[k] = a end
-    for k in families do orders[k] = nil end
+    for k in families do
+        orders[k] = nil
+        -- (TODO 256: nor distribute orders under the Shift twin of a build key brought along)
+        local shift = ShiftOf(k)
+        if Distributes(orders[shift]) and not map[shift] then orders[shift] = nil end
+    end
     local note = Prefs.GetFromCurrentProfile(NOTE)
     if type(note) ~= 'table' then note = {} end
     if moving then
@@ -900,7 +1000,7 @@ function KeysOf(action)
     local L = Current()
     local out = {}
     for key, a in L[LayerOf(action)] do
-        if a == action then table.insert(out, key) end
+        if a == action or a == Same[action] then table.insert(out, key) end
     end
     table.sort(out, function(a, b)
         if string.len(a) ~= string.len(b) then return string.len(a) < string.len(b) end
@@ -928,6 +1028,11 @@ end
 -- an action's name in a sentence: a family's own name ("Mass extractor"), an order's description
 local function Name(action)
     local f = HB.Family(action)
+    if f and import('/moho64ui/reforged/locru.lua').Russian() then
+        -- (the families' names are Russian in their descriptions only: "Постройка: экстрактор массы (...)")
+        local text = string.gsub(string.gsub(Describe(action), '^[^:]*: ', ''), ' %(.*$', '')
+        return text
+    end
     if f and f.name then return f.name end
     return Describe(action)
 end
@@ -944,19 +1049,19 @@ function Conflicts(action, key)
     local order = L.orders[key]
     if layer == 'orders' then
         if order and order ~= action then
-            table.insert(out, key .. " gives " .. Describe(order) .. " now: it will give " .. desc .. " instead.")
+            table.insert(out, string.format(LOC("%s gives %s now: it will give %s instead."), key, Describe(order), desc))
         end
         local fam = L.build[key] or L.unit[key]
         if fam then
-            table.insert(out, key .. " builds " .. Describe(fam) .. " while the selection can build one; " .. desc .. " will be what it gives otherwise.")
+            table.insert(out, string.format(LOC("%s builds %s while the selection can build one; %s will be what it gives otherwise."), key, Describe(fam), desc))
         end
     else
         local other = L[layer][key]
         if other and other ~= action then
-            table.insert(out, key .. " builds " .. Describe(other) .. " now: it will build " .. desc .. " instead.")
+            table.insert(out, string.format(LOC("%s builds %s now: it will build %s instead."), key, Describe(other), desc))
         end
         if order then
-            table.insert(out, key .. " gives " .. Describe(order) .. ": it still will, whenever the selection cannot build " .. desc .. ".")
+            table.insert(out, string.format(LOC("%s gives %s: it still will, whenever the selection cannot build %s."), key, Describe(order), desc))
         end
     end
     return out
@@ -972,6 +1077,9 @@ local function WriteLayer(layer, t)
     local r = Record()
     local name = Preset()
     r.presets[name] = r.presets[name] or {}
+    local yielded = Yielded(name)
+    yielded.noted = true  -- (so the table is never empty)
+    r.presets[name].yielded = yielded
     r.presets[name][layer] = t
     SaveRecord(r)
 end
@@ -985,12 +1093,14 @@ function Bind(action, key)
     local L = Current(false)
     if layer == 'orders' then
         local map = Copy(L.orders)
-        local twin = (not HasShift(key)) and TwinOf(action) or nil
+        local same = Same[action]
+        local twin = same or (not HasShift(key)) and TwinOf(action) or nil
         for k, a in L.orders do
             if a == action or (twin and a == twin) then map[k] = nil end
         end
         map[key] = action
-        if twin then map[ShiftOf(key)] = twin end
+        -- (TODO 256: a twin that does the same never takes a key that has an order)
+        if twin and not HasShift(key) and not (same and map[ShiftOf(key)]) then map[ShiftOf(key)] = twin end
         WriteOrders(map)
     else
         local t = Copy(L[layer])
@@ -1010,7 +1120,7 @@ function Unbind(action)
     local L = Current(false)
     if layer == 'orders' then
         local map = Copy(L.orders)
-        local twin = TwinOf(action)
+        local twin = Same[action] or TwinOf(action)
         for k, a in L.orders do
             if a == action or (twin and a == twin) then map[k] = nil end
         end

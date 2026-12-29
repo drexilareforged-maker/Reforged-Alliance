@@ -1833,6 +1833,7 @@ void WorldPicture::PrepareWorld(const Camera& camera, int width, int height, dou
   m.armyColors = m.armyColorsOverride.empty() ? m.simArmyColors : m.armyColorsOverride;
   m.world->focusArmy = m.focusArmy > 0 ? m.focusArmy - 1 : -1;
   m.world->alliedArmies = m.allies;
+  m.world->armyAllies = m.frames.ArmyAllies();
   m.world->lifeBarsOnEnemies = m.lifeBarsOnEnemies;
   m.world->pauseMarksOnAllies = m.alliesPauseMarks;  // [pausemark2]
   m.world->wrecksOnceSeen = m.wrecksOnceSeen;

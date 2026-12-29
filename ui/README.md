@@ -942,11 +942,13 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   queued order is; a group's Patrol goes as two points, first where the group stands (clearing the queue
   unless Shift), then the target, as the replays hold it (only the target when a patrol is already queued);
   one unit's Patrol carries no formation; Ctrl with more than one unit makes an attack on a unit a
-  FormAttack (FAF's exe leaves a Move as it is: it took the original's Ctrl-FormMove out). Alt and a right
-  click stay FAF's scripted attack-move, as the replays show. A right click's order goes when the button is
+  FormAttack and a move a FormMove, as the Steam program (TODO 252; FAF's took the second out). Alt and a right
+  click stay FAF's scripted attack-move, as the replays show; with Ctrl too a group's is a FormAggressiveMove (TODO 252;
+  in Reforged Ctrl, Alt and the right button draw on the map, so only with Map Painting off). A right click's order goes when the button is
   let go, as the original's (CUIWorldView::HandleEvent); held half a second, a group's Move, Attack on a unit
   or Patrol goes as the formation's (FormMove and the like) at the press point, and dragged it turns the
-  formation to face from the press point towards the pointer (CFormation::UpdateOrientation 0x838860). The console command `StartCommandMode`, which the order
+  formation to face from the press point towards the pointer (CFormation::UpdateOrientation 0x838860). A left click
+  while it is held takes the formation's next shape (wide, deep), which stays for the next orders (TODO 252). The console command `StartCommandMode`, which the order
   keys use, is built. So are the orders that need no click: `IssueCommand`, `IssueUnitCommand`
   (Stop is checked in a game), `IssueBlueprintCommand` (a factory's build order: in a scripted
   run the finished land factory built two engineers), `SimCallback` and the unit switches

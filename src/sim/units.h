@@ -392,6 +392,7 @@ class Unit : public Entity {
   int ogridRect[4] = {0, 0, 0, 0}; // a ground unit's reserved o-grid rect (ReserveOgridRect)
   int parentBone = -1, ownBone = -1;
   float shieldRatio = 0;
+  std::string customName;  // Unit:SetCustomName's last text, kept for the unit view alone (TODO 250): nothing in the simulation reads it
   bool overchargePaused = false;  // Unit:SetOverchargePaused's last value, kept for the unit view (ui request 60)
   // AimMuzzlesAhead's walk of this beat (MOHO64_PAR_AIM): its beat and what it walked from
   uint32_t aimAheadTick = 0xffffffffu, aimAheadPoseVersion = 0;
@@ -443,6 +444,9 @@ class Unit : public Entity {
   Vec3 formSlot;                     // u+0x59c
   float formRank = 0;                // u+0x598
   bool formAllAtGoal = false;        // u+0x590
+  // [formrefuel] (TODO 256, Reforged games only) a plane that left its formation patrol / attack-move to refuel or repair:
+  // in no formation of these orders until it is back with the others (commands.cpp FormRefuelReturn)
+  bool formAway = false;
   std::shared_ptr<struct Formation> guardForm;  // G+0x520: the guard formation of its guards
   Vec3 armAim;                     // CAiBuilderImpl +0xc: the build arm's aim target (zero: none)
   bool armReady = true;            // CAiBuilderImpl +9: the arm is on target (no arm: always)

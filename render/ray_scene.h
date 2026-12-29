@@ -27,6 +27,8 @@
 // sun's shadow with another, and shows what they meet lit simply: the ground by its own normals and a colour of
 // its own, models by the triangles they meet (their colours and the way they face).
 #pragma once
+#include <array>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -246,6 +248,7 @@ inline std::string RayShaders() { return (gRayShadersHere >= 0 ? gRayShadersHere
 class MeshRenderer;
 struct MapData;
 struct ModelLod;
+struct Pose;
 struct Model;  // [session]
 
 class RayScene {
@@ -319,6 +322,16 @@ class RayScene {
   int pictureWidth_ = 0, pictureHeight_ = 0;
   gfx::Buffer instanceData_;
   std::unordered_map<uint32_t, Level> levels_;  // by ModelLod::serial
+  // (TODO 258) A level without the parts on bones a script has hidden (a commander's upgrades not bought): a structure of its
+  // own, by the level's serial and those bones (a bit each). Its triangles keep their numbers, so the level's table serves.
+  using PartKey = std::array<uint64_t, 5>;
+  struct Part {
+    gfx::Structure structure;
+    gfx::Buffer indices;
+  };
+  static constexpr size_t kMostParts = 1024;  // (past it: the whole level, as before)
+  std::map<PartKey, Part> parts_;
+  gfx::Structure PartOf(const ModelLod& lod, const PartKey& key);
   std::unordered_map<uint32_t, gfx::Structure> premade_;  // [session] (PrepareModel's, by ModelLod::serial: Build takes them)
   uint32_t nextColour_ = 0;
   std::vector<gfx::SceneInstance> instances_;
@@ -333,6 +346,9 @@ class RayScene {
     const Level* level;
     const float *row0, *row1, *row2, *color;
     bool scenery;
+    gfx::Structure structure;          // (none yet: made after, with the level's record or its part)
+    const Model* model = nullptr;      // (these two: only where bones of its level are hidden)
+    const Pose* pose = nullptr;
   };
   std::vector<std::vector<Seen>> seen_;
   std::vector<size_t> seenAt_;

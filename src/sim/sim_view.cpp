@@ -185,6 +185,7 @@ void UnitViews(const Sim& sim, std::vector<UnitView>* out, WorkerPool* pool) {
     v.toggleCaps = ViewToggleCaps(u);
     v.scriptBits = u->scriptBits;
     v.mesh = u->mesh;
+    v.customName = u->customName;
     for (int k = 0; k < 2; ++k) {
       v.scrollPrev[k] = u->scrollPrev[k];
       v.scroll[k] = u->scroll[k];

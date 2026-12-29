@@ -797,7 +797,7 @@ float3 ModernLight(float3 albedo, float metallic, float roughness, float occlusi
       // along every track that runs aslant)
       float2 at = saturate(world.xz * tracksArea.xy), half = 0.5 / 2048.0;
       float trodden = (tracksMap.SampleLevel(samplerLinearClamp, at + float2(half.x, half.y), 0).r + tracksMap.SampleLevel(samplerLinearClamp, at + float2(-half.x, half.y), 0).r +
-                       tracksMap.SampleLevel(samplerLinearClamp, at + float2(half.x, -half.y), 0).r + tracksMap.SampleLevel(samplerLinearClamp, at - float2(half.x, half.y), 0).r) * 0.25;
+                       tracksMap.SampleLevel(samplerLinearClamp, at + float2(half.x, -half.y), 0).r + tracksMap.SampleLevel(samplerLinearClamp, at - float2(half.x, half.y), 0).r) * 0.25 * MarksPastEdge(world.xz);
 #ifdef SURFACE_DEEP_TRACKS
       // (with deep tracks on, the trough is theirs - each tread's own print, its cleats packed into the snow: this coarse map
       // of where units went, half a world unit a texel, only packs the snow a little more round them. Taking it away as

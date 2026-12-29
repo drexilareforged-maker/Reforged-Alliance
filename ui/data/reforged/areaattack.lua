@@ -23,6 +23,32 @@ DotSize = 3
 -- For the tests: the drag's state, the last area sent, whether the ring is on the screen
 State = { dragging = false, sent = nil, shown = false, radius = 0 }
 
+-- (TODO 239, a player's video) An attack order on ground that a standing gun cannot reach ends at once in the simulation, and as every
+-- order without Shift it has taken the gun's other orders away first: the gun fell idle instead of firing on at its old target. (The original
+-- does the same; a Vanilla game keeps it.) True when all the selected units are artillery that stands, and none of them has a gun
+-- that reaches the place: the click is then not given at all. A place about on the edge is left to the simulation. Only this interface's
+-- decision whether to send the order: nothing of it reaches the simulation.
+Edge = 1  -- world units
+-- Only the original's own standing guns: their range is the blueprint's. A mod's gun may get another one by its script, and the
+-- interface can't see that; its click goes to the simulation as before.
+local Guns = { ueb2303 = true, uab2303 = true, urb2303 = true, xsb2303 = true, ueb2302 = true, uab2302 = true, urb2302 = true, xsb2302 = true,
+    ueb2401 = true, xab2307 = true }
+function OutOfReach(selection, at)
+    for _, u in selection do
+        if not Guns[u:GetBlueprint().BlueprintId] or not u:IsInCategory('STRUCTURE') then return false end
+        local p, guns = u:GetPosition(), 0
+        local d = VDist2(p[1], p[3], at[1], at[3])
+        for _, w in u:GetBlueprint().Weapon or {} do
+            if w.MaxRadius and not w.ManualFire and not w.CannotAttackGround and w.WeaponCategory ~= 'Death' then
+                guns = guns + 1
+                if d <= w.MaxRadius + Edge and d >= (w.MinRadius or 0) - Edge then return false end
+            end
+        end
+        if guns == 0 then return false end
+    end
+    return true
+end
+
 local function Ground(view, x, y)
     local at = UnProject(view, { x, y })
     if not at or not at[1] or not at[3] then return nil end
@@ -107,6 +133,17 @@ AreaAttackDragger = Class(Dragger) {
         self:Cleanup()
         self:Destroy()
         if IsDestroyed(view) then return end
+        if radius < MinRadius and not shift then  -- (TODO 239) the old order and the attack mode stay
+            local ok, out = pcall(function()
+                local units = GetSelectedUnits()
+                return units and units[1] and OutOfReach(units, self.Centre)
+            end)
+            if ok and out then
+                print("Attack: out of range, the order before it stays")
+                return
+            end
+            if not ok then WARN("attack out of range: " .. tostring(out)) end
+        end
         -- the click itself: the engine's attack on the ground there (it ends the mode, or keeps it with Shift)
         view:LeftClickOrder(x0, y0, shift, ctrl)
         if radius >= MinRadius then

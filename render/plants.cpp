@@ -14,8 +14,8 @@ namespace render {
 const char kPlantsShaderBlock[] = R"hlsl(
 Texture2D plantsPress : register(PLANTS_PRESS);  // (PlantLife::Press) x, z which way laid x how hard; how hard; seconds since x how hard
 Texture2D plantsBurnt : register(PLANTS_BURN);   // (PlantLife::Burnt) how hard burnt; how fresh x how hard
-// k0: the field's first texel's x, z, 1 / its width, a free place; k1: 1 / the map's width and height, 1 when there is a
-// burnt picture, 1 when the field is there
+// k0: the field's first texel's x, z, 1 / its width, a free place; k1: 1 / the burnt picture's width and height (world units:
+// the map and kBurntMargin round it), 1 when there is a burnt picture, 1 when the field is there
 float4 PlantsPressAt(float2 xz, float4 k0, float4 k1) {
   [branch] if (k1.w < 0.5) return 0;
   float2 uv = (xz - k0.xy) * k0.z;
@@ -27,7 +27,10 @@ float4 PlantsPressAt(float2 xz, float4 k0, float4 k1) {
 // (PlantsBurnt: the burnt picture at xz, how hard and how fresh x how hard; PlantsBurnLookOf: the look of that)
 float2 PlantsBurnt(float2 xz, float4 k1) {
   [branch] if (k1.z < 0.5) return 0;
-  return plantsBurnt.SampleLevel(samplerLinearClamp, saturate(xz * k1.xy), 0).rg;
+  // (TODO 248: the picture reaches 40 world units past the map's edge, kBurntMargin, so that a burn there is whole; at its own
+  // end it is let go within 4. It ended with the map and was read clamped: every burn at the edge ran on as a dark band)
+  float2 uv = (xz + 40) * k1.xy, inside = min(uv, 1 - uv) / k1.xy;
+  return plantsBurnt.SampleLevel(samplerLinearClamp, uv, 0).rg * saturate(min(inside.x, inside.y) * 0.25);
 }
 float4 PlantsBurnLookOf(float2 b, float random) {
   if (b.r < 0.02) return 0;
@@ -65,6 +68,7 @@ constexpr int kPressSize = 512;        // texels a side of the field
 constexpr float kPressTexel = 0.25f;   // world units a texel
 constexpr int kMostBoxes = PlantLife::kMostBoxes;
 constexpr int kBurnsADraw = 256;
+constexpr float kBurntMargin = 40;     // world units of the burnt picture past each of the map's edges (the shaders' 40 too)
 
 // The field (a thread a texel): what was here (the last field, at this place: it lies a whole number of texels away),
 // and what presses now: the most of the boxes over this place (full inside, nothing a fifth of a unit outside), laid the
@@ -117,13 +121,13 @@ struct PressConstants {
   float boxes[2 * kMostBoxes][4];
 };
 
-// The burns drawn into the burnt picture (over the whole map): a soft round patch with a ragged edge each, blended over
+// The burns drawn into the burnt picture (over the whole map and kBurntMargin round it): a soft round patch with a ragged edge each, blended over
 // what is there by its strength: (how hard, how fresh x how hard) over the same. How fresh: e to the minus the age over 100
 // seconds; the picture is faded every half second of the game, how hard by the growing back, how fresh by the time gone
 // (so no clock is kept in half floats, which would lose seconds within the first hour).
 const char kBurn[] = R"hlsl(
 cbuffer Burns : register(b1) {
-  float4 info;        // x, y: 1 / the map's width, height; z: how many; (the fade's pass: x what is left of how hard, y of how fresh)
+  float4 info;        // x, y: 1 / the picture's width, height (world units); z: how many; (the fade's pass: x what is left of how hard, y of how fresh)
   float4 burns[512];  // two each: (x, z, radius, strength), (how hard, how fresh x how hard: one laid as if earlier; a number of its own, 0)
 };
 struct VOut {
@@ -138,7 +142,7 @@ VOut VS(uint id : SV_VertexID) {
   uint k = id / 6;
   float4 a = burns[k * 2], b = burns[k * 2 + 1];
   float2 xz = a.xy + kCorner[id % 6] * (a.z * 1.3);  // (room for the ragged edge)
-  o.position = float4(xz.x * info.x * 2 - 1, 1 - xz.y * info.y * 2, 0, 1);
+  o.position = float4((xz.x + 40) * info.x * 2 - 1, 1 - (xz.y + 40) * info.y * 2, 0, 1);
   o.at = xz;
   o.burn = a;
   o.when = b.xyz;
@@ -381,12 +385,13 @@ void PlantLife::Prepare(const View& view, const Camera& camera, const std::vecto
   }
   const float dt = lastClock_ >= 0 ? static_cast<float>(std::clamp(clock - lastClock_, 0.0, 0.5)) : 0.0f;
   lastClock_ = clock;
-  // the burnt picture: as fine as two texels a world unit, at most 2048 a side
+  // the burnt picture: as fine as two texels a world unit, at most 2048 a side for the map (and its margin besides)
+  const float burntWide = mapWidth_ + 2 * kBurntMargin, burntHigh = mapHeight_ + 2 * kBurntMargin;
   if (!burnt_) {
     const float perUnit = std::min(2.0f, 2048.0f / std::max(mapWidth_, mapHeight_));
     gfx::TargetDesc td;
-    td.width = std::max(16, static_cast<int>(std::ceil(mapWidth_ * perUnit)));
-    td.height = std::max(16, static_cast<int>(std::ceil(mapHeight_ * perUnit)));
+    td.width = std::max(16, static_cast<int>(std::ceil(burntWide * perUnit)));
+    td.height = std::max(16, static_cast<int>(std::ceil(burntHigh * perUnit)));
     td.format = gfx::Format::RG16F;
     burnt_ = device_->CreateTarget(td);
     burntFresh_ = true;
@@ -407,8 +412,8 @@ void PlantLife::Prepare(const View& view, const Camera& camera, const std::vecto
     burntFresh_ = false;
     device_->BeginPass(pass);
     auto k = std::make_unique<BurnConstants>();
-    k->info[0] = 1 / mapWidth_;
-    k->info[1] = 1 / mapHeight_;
+    k->info[0] = 1 / burntWide;
+    k->info[1] = 1 / burntHigh;
     device_->SetConstants(0, &view.constants, sizeof view.constants);
     if (fade) {
       const double gone = clock - fadedAt_;
@@ -458,8 +463,8 @@ void PlantLife::Prepare(const View& view, const Camera& camera, const std::vecto
     burnsLaid = static_cast<int>(burns_.size());
     burns_.clear();
   }
-  constants_[4] = 1 / mapWidth_;
-  constants_[5] = 1 / mapHeight_;
+  constants_[4] = 1 / burntWide;
+  constants_[5] = 1 / burntHigh;
   // (nothing burnt for half an hour, nothing pressed for forty seconds: the shaders read neither, and cost nothing more)
   constants_[6] = Burning() ? 1.0f : 0.0f;
   constants_[7] = 0;

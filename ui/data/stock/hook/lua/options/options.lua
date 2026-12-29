@@ -2413,7 +2413,7 @@ do
         local rows = {
             {
                 title = "Show Player Names", key = 'reforged_show_names', type = 'toggle', default = 1,
-                tip = "On: every player's name as it is. Allies Only: every enemy player is called Player and a number in the score board and in the chat (for streaming).",
+                tip = "On: every player's name as it is. Allies Only: every enemy player is called Player and a number in the score list and board, in the unit panel, in the chat and at his commander (for streaming).",
                 set = function(key, value, startup) end,
                 custom = { states = { { text = "<LOC _On>", key = 1 }, { text = "Allies Only", key = 2 } } },
             },
@@ -2425,7 +2425,7 @@ do
             },
             {
                 title = "Always Show Custom Names", key = 'reforged_custom_names', type = 'toggle', default = 1,
-                tip = "The names players gave their units, shown over them on the map.",
+                tip = "The names of the commanders (their players') and of the units players named, shown under them on the map.",
                 set = function(key, value, startup) ConExecute("ui_RenderCustomNames " .. tostring(value)) end,
                 custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
             },
@@ -2643,7 +2643,7 @@ do
                 "The small build drones (the Cybran and UEF ones) in large numbers cover the screen. Faded: their symbols are half see-through and their life and build bars show only while a drone is selected or under the mouse. Hidden: no symbol or bar until selected or under the mouse. Normal: as the original game.",
                 { { text = "Normal", key = 0 }, { text = "Faded", key = 1 }, { text = "Hidden", key = 2 } }),
             Row("Projectile Marks", 'reforged_shot_marks', 150,
-                "The marks that show shells and missiles in flight when the camera is far out (artillery shells are hard to see otherwise): their size, and with the larger ones a soft glow round the picture marks. Normal: as the original game.",
+                "The marks that show shells and missiles in flight when the camera is far out (artillery shells are hard to see otherwise): their size, and with the larger ones a dark edge, and a soft glow round the picture marks. Normal: as the original game.",
                 { { text = "Normal", key = 100 }, { text = "Larger", key = 150 }, { text = "Largest", key = 200 } }),
             -- (fix-ui2, 2026-12-21; sheet No. 112 / PR-40 "the mex icons are very hard to see, they blend into the ground, worse with a wreck on top";
             -- Discord 14.12 / PR-80 "a planned building is hard to see when no builder is selected, without Shift nothing shows")

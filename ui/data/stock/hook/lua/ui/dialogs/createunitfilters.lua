@@ -14,7 +14,30 @@ do
         return nil
     end
 
+    -- (TODO 239) (players' wish) the search does not tell capitals from small letters, the Russian ones too. The original did so for the
+    -- Latin letters of the description only: an id typed in capitals, or a Russian word without its capital, found nothing.
+    -- (string.lower knows only the Latin letters; UTF-8)
+    local function Fold(text)
+        text = string.gsub(string.lower(tostring(text or '')), '\208([\144-\175])', function(c)
+            local b = string.byte(c)
+            if b < 160 then return '\208' .. string.char(b + 32) end
+            return '\209' .. string.char(b - 32)
+        end)
+        text = string.gsub(text, '\208\129', '\208\181')   -- (the two forms of ye are one)
+        text = string.gsub(text, '\209\145', '\208\181')
+        return text
+    end
+
     for _, filter in Filters do
+        if filter.key == 'custominput' then
+            local byText = filter.sortFunc
+            filter.sortFunc = function(id, text)
+                local want = Fold(text)
+                if byText(id, want) then return true end
+                local desc = Fold(LOC(__blueprints[id].Description))
+                return want ~= '' and string.sub(desc, 1, string.len(want)) == want
+            end
+        end
         if filter.key == 'tech' then
             for _, choice in filter.choices do
                 local key, byId = choice.key, choice.sortFunc
@@ -28,4 +51,10 @@ do
             end
         end
     end
+
+    -- (TODO 239) (players' wish) the units tests are made with: the Paragon, the Hive in its three levels, every commander
+    local Testing = { xab1401 = true, xrb0104 = true, xrb0204 = true, xrb0304 = true }
+    table.insert(Filters, { title = 'Testing', key = 'testing', choices = { { title = 'Usual', key = 'usual', sortFunc = function(id)
+        return Testing[id] or EntityCategoryContains(categories.COMMAND, id)
+    end } } })
 end

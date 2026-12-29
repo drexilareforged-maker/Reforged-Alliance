@@ -6449,7 +6449,8 @@ function GetAlliedBases(self)
         
             for _,base in brain.BuilderManagers do
             
-                if base.EngineerManager.Active then
+                -- (the game's own classic AIs give their bases no name: one of them as an ally ended the attack plan's thread. In LOUD every AI is LOUD's)
+                if base.EngineerManager.Active and base.BaseName then
                     usedmarkercounter = usedmarkercounter + 1
                     usedmarkerlist[base.BaseName] = { Position = { base.Position[1], base.Position[3] } }
                 end

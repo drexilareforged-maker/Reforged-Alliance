@@ -126,7 +126,16 @@ function LoadBlueprints()
             LOG("applying blueprint mod " .. file)
             safecall("loading mod blueprint " .. file, doscript, file)
         end
-        if restore then safecall('keeping the weapon target rules', restore) end
+        if restore then
+            safecall('keeping the weapon target rules', restore)
+            -- (TODO 246: the support commanders' presets get the mission's numbers too, rules/30-presets.lua)
+            local AsPlain = rawget(_G, 'ReforgedPresetsAsPlain')
+            if AsPlain then
+                safecall('support commander presets in a mission', function()
+                    LOG('Reforged presets: a mission: ', table.getn(AsPlain(original_blueprints)), ' support commander presets take its numbers')
+                end)
+            end
+        end
     end
 
     BlueprintLoaderUpdateProgress()

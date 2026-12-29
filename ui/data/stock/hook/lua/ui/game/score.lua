@@ -195,12 +195,27 @@ local function ReforgedHiddenScores()
     end
 end
 
+-- (ours, 2026-12-29; TODO 250) the enemies' names in the lines as "Show Player Names" has them (a Vanilla game has no such option)
+local function ReforgedLineNames()
+    if ReforgedVanilla then return end
+    local armies = GetArmiesTable().armiesTable or {}
+    local Chat = import('/moho64ui/reforged/chat.lua')
+    for _, line in controls.armyLines or {} do
+        local a = armies[line.armyID]
+        if a and line.name then
+            local shown = Chat.ShownName(line.armyID, a.nickname)
+            if line.name:GetText() ~= shown then line.name:SetText(shown) end
+        end
+    end
+end
+
 local ReforgedGameOnBeat = _OnBeat
 function _OnBeat()
     ReforgedGameOnBeat()
     ReforgedHiddenScores()
     ReforgedClock()
     ReforgedSteadyLines()
+    ReforgedLineNames()
     ReforgedUnitCount()
 end
 

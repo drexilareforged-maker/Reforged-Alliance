@@ -98,7 +98,8 @@ function ReforgedKeyLines()
     for _, c in order do byCat[c] = {}; known[c] = true end
     for action, a in actions do
         local c = a.category
-        if type(c) == 'string' then
+        -- (TODO 256: a Shift twin that does the same has no line of its own, its keys stand beside its action's)
+        if type(c) == 'string' and not RKHotkeys().IsSameTwin(action) then
             if not known[c] then table.insert(order, c); byCat[c] = {}; known[c] = true end
             table.insert(byCat[c], { action = action, order = tonumber(a.order) or 1000, text = RKHotkeys().Describe(action) })
         end
@@ -124,7 +125,11 @@ end
 -- ([ui-58]) text made comparable for the search: lower case, "+" a space, runs of spaces one space
 local function RKFold(text)
     text = string.lower(tostring(text or ''))
-    text = string.gsub(text, '%+', ' ')
+    -- (TODO 256) Russian capitals too (UTF-8; string.lower leaves them), and an action's name word by word
+    text = string.gsub(text, '\208([\144-\159])', function(c) return '\208' .. string.char(string.byte(c) + 32) end)
+    text = string.gsub(text, '\208([\160-\175])', function(c) return '\209' .. string.char(string.byte(c) - 32) end)
+    text = string.gsub(text, '\208\129', '\209\145')
+    text = string.gsub(text, '[%+_]', ' ')
     text = string.gsub(text, '%s+', ' ')
     return text
 end
@@ -135,12 +140,19 @@ function ReforgedKeyFilterLines(lines, text)
     local want = RKFold(text)
     if string.find(want, '^%s*$') then return lines end
     local function Has(s) return s and string.find(RKFold(s), want, 1, true) ~= nil end
+    -- (an action's name as it is typed, or word by word without its "shift_": "Shift+G" asks for a key, not for shift_guard)
+    local typed = string.lower(tostring(text or ''))
+    local function Named(action)
+        action = string.lower(action or '')
+        local words = string.gsub(action, '^shift_', '')
+        return string.find(action, typed, 1, true) ~= nil or Has(words)
+    end
     local out = {}
     local header = nil
     for _, line in lines do
         if line.type == 'header' then
             header = line
-        elseif Has(line.text) or Has(line.keys) or Has(line.action) or Has(line.category) then
+        elseif Has(line.text) or Has(line.keys) or Named(line.action) or Has(line.category) then
             if header then
                 table.insert(out, header)
                 header = nil
@@ -155,8 +167,8 @@ local function RKCountText()
     local n = 0
     for _, line in ReforgedKB.lines do if line.type == 'entry' then n = n + 1 end end
     if ReforgedKB.filter == '' or string.find(RKFold(ReforgedKB.filter), '^%s*$') then return '' end
-    if n == 0 then return "No action has that name or key." end
-    return n == 1 and "1 action" or (n .. " actions")
+    if n == 0 then return LOC("No action has that name or key.") end
+    return n == 1 and LOC("1 action") or string.format(LOC("%d actions"), n)
 end
 
 local function RKRefresh()
@@ -172,7 +184,7 @@ local function RKRefresh()
         b.lit = (b.preset == hk.Preset())
         b:Paint(false)
     end
-    if ReforgedKB.tip then ReforgedKB.tip:SetText(hk.Presets[hk.Preset()].tip or '') end
+    if ReforgedKB.tip then ReforgedKB.tip:SetText(LOC(hk.Presets[hk.Preset()].tip or '')) end
     local list = ReforgedKB.list
     if list then
         -- (a shorter list after a search: its top kept inside it)
@@ -250,12 +262,21 @@ function ReforgedKeyCaptureKey(key)
     c.key = hk.Normalize(key)
     c.keyText:SetText(formatkeyname(c.key))
     c.lines = hk.Conflicts(c.action, c.key)
+    c.note3:SetText('')
     if c.lines[1] then
-        c.note:SetText(c.lines[1])
-        c.note2:SetText(c.lines[2] or '')
+        -- (TODO 256: long names wrapped, not cut off)
+        local all = {}
+        for _, line in c.lines do
+            for _, part in import('/lua/maui/text.lua').WrapText(line, c.note.Width(), function(text) return c.note:GetStringAdvance(text) end) do
+                table.insert(all, part)
+            end
+        end
+        c.note:SetText(all[1])
+        c.note2:SetText(all[2] or '')
+        c.note3:SetText(all[3] or '')
         c.note:SetColor('ffffd27a')
     else
-        c.note:SetText(c.key .. " is free.")
+        c.note:SetText(string.format(LOC("%s is free."), c.key))
         c.note2:SetText('')
         c.note:SetColor('ffa8e6a0')
     end
@@ -285,7 +306,7 @@ function ReforgedKeyAssign()
     LayoutHelpers.AtCenterIn(c, panel)
     c.Depth:Set(function() return panel.Depth() + 50 end)
     c.action = line.action
-    local ask = UIUtil.CreateText(c, "Press the key for: " .. line.text, 14, UIUtil.bodyFont)
+    local ask = UIUtil.CreateText(c, string.format(LOC("Press the key for: %s"), line.text), 14, UIUtil.bodyFont)
     LayoutHelpers.AtTopIn(ask, c, 10)
     LayoutHelpers.AtHorizontalCenterIn(ask, c)
     ask:SetClipToWidth(true)
@@ -303,6 +324,11 @@ function ReforgedKeyAssign()
     LayoutHelpers.Below(c.note2, c.note, 2)
     c.note2:SetClipToWidth(true)
     c.note2.Width:Set(536)
+    c.note3 = UIUtil.CreateText(c, "", 12, UIUtil.bodyFont)
+    c.note3:SetColor('ffffd27a')
+    LayoutHelpers.Below(c.note3, c.note2, 0)
+    c.note3:SetClipToWidth(true)
+    c.note3.Width:Set(536)
     local ok = RKButton(c, "OK", function() ReforgedKeyCaptureOK() end)
     LayoutHelpers.AtBottomIn(ok, c, 8)
     LayoutHelpers.AtLeftIn(ok, c, 180)
@@ -422,6 +448,11 @@ function CreateUI()
             -- (six presets: 6 px between the buttons keeps the row inside the panel)
             LayoutHelpers.RightOf(b, prev, (prev == label) and 10 or 6)
             LayoutHelpers.AtTopIn(b, panel, nextTop)
+            if b.Right() > panel.Right() - 12 then
+                -- (TODO 256: the Russian names are longer: the rest on a second row)
+                nextTop = nextTop + 26
+                LayoutHelpers.AtLeftTopIn(b, panel, 16, nextTop)
+            end
             table.insert(ReforgedKB.presetButtons, b)
             prev = b
         end
@@ -465,11 +496,12 @@ function CreateUI()
     LayoutHelpers.AtLeftIn(ReforgedKB.placeholder, field, 8)
     LayoutHelpers.AtVerticalCenterIn(ReforgedKB.placeholder, field)
     ReforgedKB.placeholder.Depth:Set(function() return field.Depth() + 1 end)
-    local clear = RKButton(panel, "Clear", function() ReforgedKeySearch('') end)
+    local clear = RKButton(panel, "Clear Search", function() ReforgedKeySearch('') end)
     LayoutHelpers.AtLeftTopIn(clear, panel, 420, nextTop + 1)
     ReforgedKB.count = UIUtil.CreateText(panel, '', 12, UIUtil.bodyFont)
     ReforgedKB.count:SetColor('ffa9b8c0')
-    LayoutHelpers.AtLeftTopIn(ReforgedKB.count, panel, 490, nextTop + 5)
+    LayoutHelpers.AtTopIn(ReforgedKB.count, panel, nextTop + 5)
+    ReforgedKB.count.Left:Set(function() return clear.Right() + 10 end)
     edit.OnTextChanged = function(self, newText, oldText)
         if newText ~= ReforgedKB.filter then ReforgedKeySearch(newText) end
     end
@@ -563,12 +595,14 @@ function CreateUI()
                 row.desc:SetText('')
             elseif line.type == 'header' then
                 row:SetSolidColor('ff3a4d55')
+                row.key.Width:Set(list.Width() - 12)
                 row.key:SetText(line.text)
                 row.key:SetColor('ffe9e45f')
                 row.desc:SetText('')
             else
                 local selected = line.action == ReforgedKB.selected
                 row:SetSolidColor(selected and 'ff6a2a1a' or (math.mod(i + self.top, 2) == 1 and 'ff1e262b' or 'ff11171b'))
+                row.key.Width:Set(200)
                 row.key:SetText(line.keys or '')
                 row.key:SetColor('ffffffff')
                 row.desc:SetText(line.text or '')
@@ -596,7 +630,7 @@ function CreateUI()
         LayoutHelpers.AtBottomIn(unbind, panel, 12)
         LayoutHelpers.RightOf(unbind, assign, 10)
         local reset = RKButton(panel, "Reset to Preset", function()
-            UIUtil.QuickDialog(panel, "Put every key back as the preset " .. hk.Presets[hk.Preset()].name .. " gives it? Your own changes to this preset go.",
+            UIUtil.QuickDialog(panel, string.format(LOC("Put every key back as the preset %s gives it? Your own changes to this preset go."), LOC(hk.Presets[hk.Preset()].name)),
                 "<LOC _Yes>", function() ReforgedKeyReset() end, "<LOC _No>", nil, nil, nil, true,
                 { escapeButton = 2, enterButton = 1, worldCover = false })
         end)

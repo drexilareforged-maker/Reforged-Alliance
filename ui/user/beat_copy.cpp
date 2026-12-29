@@ -49,7 +49,7 @@ const char* ViewDifference(const UnitView& a, const UnitView& b) {
   PAR2_FIELD(maxHealth) PAR2_FIELD(fractionComplete) PAR2_FIELD(workProgress) PAR2_FIELD(dead) PAR2_FIELD(beingBuilt)
   PAR2_FIELD(selectable) PAR2_FIELD(paused) PAR2_FIELD(refreshUI) PAR2_FIELD(queueLength) PAR2_FIELD(headCommand)
   PAR2_FIELD(commandCaps) PAR2_FIELD(toggleCaps) PAR2_FIELD(scriptBits) PAR2_FIELD(layer) PAR2_FIELD(attached)
-  PAR2_FIELD(attachedCount) PAR2_FIELD(aircraft) PAR2_FIELD(parent) PAR2_VALUE(attachedUnits) PAR2_FIELD(creator) PAR2_VALUE(mesh)
+  PAR2_FIELD(attachedCount) PAR2_FIELD(aircraft) PAR2_FIELD(parent) PAR2_VALUE(attachedUnits) PAR2_FIELD(creator) PAR2_VALUE(mesh) PAR2_VALUE(customName)
   PAR2_FIELD(hasShield) PAR2_FIELD(shieldRatio) PAR2_FIELD(stealthOn) PAR2_FIELD(scrollPrev) PAR2_FIELD(scroll)
   PAR2_FIELD(intel) PAR2_FIELD(categoryIndex) PAR2_FIELD(autoSurfaceMode)
   if (a.weapons.size() != b.weapons.size()) return "weapons (their count)";
@@ -64,8 +64,8 @@ const char* ViewDifference(const UnitView& a, const UnitView& b) {
 #undef PAR2_VALUE
   return nullptr;
 }
-[[maybe_unused]] void ViewFieldsCounted(const UnitView& v, const WeaponView& w) {  // (36 and 6 fields: see above)
-  [[maybe_unused]] const auto& [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31, v32, v33, v34, v35, v36] = v;
+[[maybe_unused]] void ViewFieldsCounted(const UnitView& v, const WeaponView& w) {  // (37 and 6 fields: see above)
+  [[maybe_unused]] const auto& [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31, v32, v33, v34, v35, v36, v37] = v;
   [[maybe_unused]] const auto& [w1, w2, w3, w4, w5, w6] = w;
 }
 

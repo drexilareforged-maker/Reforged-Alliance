@@ -21,6 +21,9 @@ StepPixels = 6         -- a point of the stroke each time the mouse has moved th
 MaxPoints = 400        -- (the simulation's limit too)
 Width = 3              -- pixels
 PieceSize = 40         -- points in a watcher's message
+Lift = 0.5             -- how far above the ground a line is drawn
+Slack = 0.2            -- how far a drawn line may leave that height before it gets another point
+MostLines = 1500       -- drawn for one stroke (the engine takes 20000 in all)
 
 -- for the tests: the strokes shown, the last one sent, whether a stroke is being drawn, the painters hidden, the
 -- watchers' messages that came (their own too), the last of them sent
@@ -83,6 +86,54 @@ local function Faded(color, share)
     return string.format('%02x', math.floor(a * share)) .. string.sub(color, 3)
 end
 
+-- (TODO 239; report "drawing on the map suffers from hills") A stroke's points are far apart (the mouse moved fast, Thin), and the
+-- straight lines between them went through every hill on the way. For the picture only, each viewer's game lays them on its own
+-- ground (or the water): between two points the place farthest off the line gets a point of its own, until none is off by more
+-- than `slack`. What is sent and kept in a replay stays the few points.
+local function Ground(x, z)
+    local ground, surface = moho64ui_TerrainHeightAt(x, z)
+    return ground and math.max(ground, surface or ground) + Lift
+end
+
+local function Lay(out, ax, ay, az, bx, by, bz, slack)
+    local n = math.floor(math.max(math.abs(bx - ax), math.abs(bz - az)))   -- (the ground has a height at each whole unit)
+    local worst, wx, wy, wz = slack, nil, nil, nil
+    for i = 1, n - 1 do
+        local f = i / n
+        local x, z = ax + (bx - ax) * f, az + (bz - az) * f
+        local y = Ground(x, z)
+        local off = y and math.abs(y - (ay + (by - ay) * f)) or 0
+        if off > worst then worst, wx, wy, wz = off, x, y, z end
+    end
+    if wx then
+        Lay(out, ax, ay, az, wx, wy, wz, slack)
+        Lay(out, wx, wy, wz, bx, by, bz, slack)
+    else
+        table.insert(out, bx) table.insert(out, by) table.insert(out, bz)
+    end
+end
+
+-- the points to draw for stroke `s`, kept in it: the one being drawn only gets its new part laid
+local function OnGround(s)
+    if not rawget(_G, 'moho64ui_TerrainHeightAt') then return s.points end
+    local p, slack = s.points, s.slack or Slack
+    local n = table.getn(p)
+    if not s.laid then
+        s.laid, s.done = { p[1], Ground(p[1], p[3]) or p[2], p[3] }, 3
+    end
+    local out = s.laid
+    while s.done < n do
+        local k, m = s.done, table.getn(out)
+        Lay(out, out[m - 2], out[m - 1], out[m], p[k + 1], Ground(p[k + 1], p[k + 3]) or p[k + 2], p[k + 3], slack)
+        s.done = k + 3
+    end
+    if table.getn(out) > MostLines * 3 and slack < 10 then   -- (a very long one over rough ground: coarser)
+        s.slack, s.laid = slack * 3, nil
+        return OnGround(s)
+    end
+    return out
+end
+
 local function Show()
     local list = {}
     local now = CurrentTime()
@@ -90,10 +141,10 @@ local function Show()
         local left = s.life - (now - s.born)
         local fade = math.min(FadeSeconds, s.life / 2)
         local share = left < fade and math.max(0, left / fade) or 1
-        table.insert(list, { color = Faded(s.color, share), width = Width, points = s.points })
+        table.insert(list, { color = Faded(s.color, share), width = Width, points = OnGround(s) })
     end
     if local_ and table.getn(local_.points) >= 6 then
-        table.insert(list, { color = local_.color, width = Width, points = local_.points })
+        table.insert(list, { color = local_.color, width = Width, points = OnGround(local_) })
     end
     if moho64ui_SetPaint then moho64ui_SetPaint(list) end
 end

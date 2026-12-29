@@ -135,14 +135,14 @@ ForkThread(function()
         check("...and gives its reclaim order", issued[table.getn(issued)], "Reclaim+")
         release()
     end
-    -- a real box still ends the mode, as the user asked
+    -- a real box still ends the mode, as the user asked (90 px: a small one with Shift is a slip of the hand, TODO 239)
     setup(true)
     do
         local s = view:Project(gens[6]:GetPosition())
         moho64ui_MouseMove(s.x, s.y) WaitSeconds(0.1)
         moho64ui_MouseButton("Left", true, s.x, s.y, "Shift")
-        moho64ui_MouseMove(s.x + 40, s.y + 40) WaitSeconds(0.1)
-        moho64ui_MouseButton("Left", false, s.x + 40, s.y + 40, "Shift")
+        moho64ui_MouseMove(s.x + 90, s.y + 90) WaitSeconds(0.1)
+        moho64ui_MouseButton("Left", false, s.x + 90, s.y + 90, "Shift")
         WaitSeconds(0.5)
     end
     check("a real box ends the mode (with Shift too)", mode(), "none")

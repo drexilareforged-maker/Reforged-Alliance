@@ -51,6 +51,11 @@ OnUnitFactor = 3
 -- much ground and hold many wrecks: the larger limit counts while it is at most ClickGround map units.
 ClickReach = 14
 ClickGround = 8
+-- (TODO 239, a player's video: Shift held, wrecks clicked quickly one after the other) A press that misses the wreck while the hand is on its
+-- way already is a small box WITH the wreck in it: the hunt was given, and the mode ended in the middle of the clicks. With Shift held a box
+-- narrower and lower than this many times the units' limit (108 pixels at 1080) keeps the mode, as a click does; it ends when Shift is let go.
+-- A larger box ends it, Shift or not, as the user asked.
+SlipFactor = 2
 EdgeColor = 'ff9cf06a'
 FillColor = '229cf06a'
 OneKindEdge, OneKindFill = 'ff6ac8f0', '226ac8f0'
@@ -188,6 +193,8 @@ AreaReclaimDragger = Class(Dragger) {
                 big = false
             end
         end
+        local slip = self.Shift and not self.Only  -- (TODO 239)
+            and math.abs(self.X1 - self.X0) < self.Sure * SlipFactor and math.abs(self.Y1 - self.Y0) < self.Sure * SlipFactor
         local view, shift, ctrl = self.View, self.Shift, self.Ctrl
         local x0, y0, only = self.X0, self.Y0, self.Only
         local l, r = math.min(self.X0, self.X1), math.max(self.X0, self.X1)
@@ -196,8 +203,9 @@ AreaReclaimDragger = Class(Dragger) {
         self:Destroy()
         if big then
             Send(view, { { l, t }, { r, t }, { r, b }, { l, b } }, shift, only)
-            -- back to selecting, Shift or not (the mode may have ended already: no harm)
-            import("/lua/ui/game/commandmode.lua").EndCommandMode(true)
+            -- back to selecting, Shift or not, unless it was a slip of the hand with Shift (the mode may have ended already: no harm)
+            local cm = import("/lua/ui/game/commandmode.lua")
+            if slip then cm.ReforgedKeepWithShift() else cm.EndCommandMode(true) end
         elseif not IsDestroyed(view) then
             -- a click: the engine's one order there, as at a press (it ends the mode, or keeps it with Shift)
             view:LeftClickOrder(x0, y0, shift, ctrl)

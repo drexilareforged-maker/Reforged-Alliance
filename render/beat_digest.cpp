@@ -55,7 +55,7 @@ DIGEST_SIZE(FrameHit, 160);
 DIGEST_SIZE(FrameImpact, 128);
 DIGEST_SIZE(FrameHealth, 20);
 DIGEST_SIZE(FrameCombat, 80);
-DIGEST_SIZE(moho::UnitView, 280);
+DIGEST_SIZE(moho::UnitView, 304);
 DIGEST_SIZE(moho::WeaponView, 24);
 DIGEST_SIZE(moho::BonePose, 32);
 DIGEST_SIZE(moho::UnitPose, 32);
@@ -674,6 +674,7 @@ Value Views(const char* name, const std::vector<moho::UnitView>& views) {
     h.Numbers(v.attachedUnits);
     h.U(v.creator);
     h.S(v.mesh);
+    h.S(v.customName);
     h.B(v.hasShield);
     h.F(v.shieldRatio);
     h.U(v.stealthOn);

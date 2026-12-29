@@ -54,6 +54,14 @@ struct ModelLight {
   bool head = false;     // Kind 'head': a head lamp (its colour by World::headLampColour) [headcolour]
 };
 
+// Which bone each triangle of a level follows, and its indices, kept in memory (TODO 258): the rays' scene leaves out what
+// follows a bone the unit's script has hidden (ray_scene.cpp). Only of the level the rays see (KeepRayShape).
+struct RayShape {
+  std::vector<uint8_t> bones;      // a triangle each
+  std::vector<uint8_t> indices;    // as the file has them (ModelLod::indexBytes each)
+  uint64_t used[4] = {0, 0, 0, 0};  // the bones that have a triangle, a bit each
+};
+
 struct ModelLod {
   // its number in the order levels were made (a wreck's copy gets its own): what the model
   // renderer sorts a pass's meshes by, so the order they are drawn in does not hang on where in
@@ -155,7 +163,14 @@ struct ModelLod {
   // wreck's texture places too), which it takes on as it cools (BakedDebris: the instance's burn); none where the unit has
   // no remastered wreck (then its own textures throughout).
   gfx::Texture burntAlbedo, burntNormals, burntSpecular, burntSecondary;
+  std::shared_ptr<const RayShape> rayShape;  // (none: one bone, no ray tracing, or not the level the rays see)
 };
+
+// What the rays see of a level: solid surfaces only (not glass, shields, effects' shapes and the like).
+inline bool SeenByRays(const ModelLod& l) {
+  return !l.glass && !l.shield && !l.hidden && !l.blend && l.unlit == 0 && l.nuke == 0 && !l.frame && !l.shell && l.impact == 0 &&
+         !l.fades && !l.remasteredEffect && !l.chrome;
+}
 
 struct HitShape;  // (unit_wear.h)
 struct MachinerySpec;  // ([machinery] machinery.h)

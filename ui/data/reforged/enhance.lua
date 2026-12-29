@@ -6,7 +6,7 @@
 --   - without Shift it replaces the unit's orders, unless the unit is busy with an upgrade now (its first order is one
 --     of the upgrades queued here): then it goes behind, so a click never cancels an upgrade under way;
 --   - the steps before it (its Prerequisite, and theirs) that the unit has neither fitted nor queued come first, in
---     order; an upgrade fitted or queued already adds nothing, nor does a step before the fitted one (TODO 214);
+--     order; an upgrade fitted or queued already adds nothing, nor does a step before the fitted one (TODO 214, 239);
 --   - a slot holding (or about to hold) another upgrade, not a step of the clicked one's line: the game's question,
 --     "Choosing this enhancement will destroy the existing enhancement in this slot. Are you sure?"; Yes queues the
 --     old one's removal (the game's own "<name>Remove" upgrade), then the line; No leaves that unit out. A unit with
@@ -108,6 +108,13 @@ function Line(u, id)
     return line
 end
 
+-- (TODO 239) whether `id` is a step before `later` in its line: whoever has `later` is past it
+local function Before(u, id, later)
+    if id == later then return false end
+    for _, step in Line(u, later) do if step == id then return true end end
+    return false
+end
+
 local function Restricted(id)
     for _, r in EnhanceCommon.GetRestricted() or {} do
         if r == id then return true end
@@ -140,14 +147,10 @@ function Plan(u, id, base)
             if step == now then at = i end
         end
         if not at then
-            -- (TODO 214) an engineering suite the unit is already past (tier 2 with tier 3 fitted) is not asked for: the
-            -- question's Yes would take the later one off, both paid for again. (Other lines hold choices, as a personal shield
-            -- under a bubble shield: the original's question stays.)
-            if e.BuildableCategoryAdds then
-                for _, step in Line(u, now) do
-                    if step == id then return {} end
-                end
-            end
+            -- (TODO 214, 239) a step the unit is already past (the first drone with both, the plain resource upgrade under the
+            -- advanced one) is not asked for, in any line of any unit: the question's Yes would take the later one off, both
+            -- paid for again.
+            if Before(u, id, now) then return {} end
             local removal = now .. 'Remove'
             if not all[removal] then return nil end
             return line, removal
@@ -349,15 +352,53 @@ function Adjust(items, u, units)
                 for _, step in Line(u, item.id) do if step == coming then inLine = true end end
                 ruledOut = not inLine
             end
-            if coming and coming == fitted[slot] and coming ~= item.id and e and e.BuildableCategoryAdds then
-                -- (TODO 214) an engineering suite before the fitted one: done already, not to be chosen again
-                for _, step in Line(u, coming) do if step == item.id then ruledOut = true end end
+            if coming and item.id ~= fitted[slot] and not place[item.id] and Before(u, item.id, coming) then
+                -- (TODO 214, 239) a step before the fitted one: done already, not to be chosen again
+                ruledOut = true
             end
             item.Disabled = ruledOut
             item.ReforgedQueued = place[item.id]
         end
     end
     return items
+end
+
+-- (TODO 256) One queued upgrade taken back (a right click on it in the strip under the build menu): its order goes, and with it
+-- the queued ones that can no longer start without it (a later step of its line). True when it was one of ours.
+function Cancel(u, cmd)
+    if Vanilla() or not u or u:IsDead() then return false end
+    Queued(u)
+    local all, keep, gone = List(u) or {}, {}, {}
+    local state = {}
+    for slot, id in EnhanceCommon.GetEnhancements(u:GetEntityId()) or {} do state[slot] = id end
+    local found = false
+    for _, e in issued[Key(u)] or {} do
+        local bp = all[e.id] or {}
+        local slot = bp.Slot or ''
+        if e.cmd == cmd then
+            found = true
+            table.insert(gone, e)
+        elseif found and state[slot] ~= bp.Prerequisite then
+            table.insert(gone, e)  -- (as the simulation's check: the slot holds just the step before it, or nothing)
+        else
+            table.insert(keep, e)
+            if bp.RemoveEnhancements then
+                for _, r in bp.RemoveEnhancements do
+                    for s, v in state do if v == r then state[s] = nil end end
+                end
+            else
+                state[slot] = e.id
+            end
+        end
+    end
+    if not found then return false end
+    for _, c in u:GetCommandQueue() or {} do
+        for _, e in gone do
+            if tostring(c.ID) == e.cmd then DeleteCommand(c.ID) end
+        end
+    end
+    issued[Key(u)] = keep
+    return true
 end
 
 -- (for the tests) the queued upgrades of a unit as "Up1 Up2 ..."
@@ -380,11 +421,11 @@ function Strip(u, stacks)
     if not any then return nil end
     local bpId = u:GetBlueprint().BlueprintId
     local all = List(u) or {}
-    local function Enh(id)
+    local function Enh(id, cmd)
         local e = {}
         for k, v in all[id] or {} do e[k] = v end
         e.ID, e.UnitID = id, bpId
-        return { type = 'reforgedenh', id = bpId, unitID = bpId, enhancement = id, enhTable = e, icon = e.Icon }
+        return { type = 'reforgedenh', id = bpId, unitID = bpId, enhancement = id, enhTable = e, icon = e.Icon, cmd = cmd }
     end
     stacks = stacks or {}
     local builds, total = 0, 0
@@ -403,7 +444,7 @@ function Strip(u, stacks)
         for _, c in q do
             local enh = mine[tostring(c.ID)]
             if enh then
-                table.insert(out, Enh(enh))
+                table.insert(out, Enh(enh, tostring(c.ID)))
             elseif c.type and string.find(c.type, 'Build') and stacks[si] then
                 if left == 0 then
                     Stack(si)
@@ -420,13 +461,13 @@ function Strip(u, stacks)
         for _, c in q do
             local enh = mine[tostring(c.ID)]
             if enh then
-                if front then table.insert(out, Enh(enh)) else table.insert(later, enh) end
+                if front then table.insert(out, Enh(enh, tostring(c.ID))) else table.insert(later, { enh, tostring(c.ID) }) end
             elseif c.type and string.find(c.type, 'Build') then
                 front = false
             end
         end
         for i = 1, table.getn(stacks) do Stack(i) end
-        for _, enh in later do table.insert(out, Enh(enh)) end
+        for _, l in later do table.insert(out, Enh(l[1], l[2])) end
     end
     return out
 end

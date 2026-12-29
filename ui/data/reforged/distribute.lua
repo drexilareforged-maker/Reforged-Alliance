@@ -2,7 +2,7 @@
 -- only from the clean-room notes ui-p1.md F-ui-010 and F-ui-011 and sim-p1.md F-sim-015 to
 -- F-sim-017). The simulation's half, and how a queue is spread, is /moho64ui/reforged/distribute_sim.lua.
 --
---   - Distribute orders (keys G and Shift-G; Shift-Z in the Hotbuild preset): the orders of the selected unit nearest
+--   - Distribute orders (keys G and Shift-G; Shift-Z in the Hotbuild and WASD presets): the orders of the selected unit nearest
 --     the mouse are spread over the whole selection, each unit's own orders cleared first.
 --   - Distribute the orders of the unit under the cursor (no key at first): the same with that unit's orders (one of
 --     your own).

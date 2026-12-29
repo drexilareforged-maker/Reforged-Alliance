@@ -12,6 +12,7 @@
 #include "mesh_renderer.h"
 #include "models.h"
 #include "scmap.h"
+#include "machinery.h"
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
 namespace render {
@@ -169,10 +170,30 @@ cbuffer RayCheck : register(b1) {
 }
 )hlsl";
 
-// What the rays see of a level: solid surfaces only (not glass, shields, effects' shapes and the like).
-bool Solid(const ModelLod& l) {
-  return !l.glass && !l.shield && !l.hidden && !l.blend && l.unlit == 0 && l.nuke == 0 && !l.frame && !l.shell && l.impact == 0 &&
-         !l.fades && !l.remasteredEffect && !l.chrome;
+bool Solid(const ModelLod& l) { return SeenByRays(l); }  // (models.h)
+
+// (TODO 258) The bones of a level that have triangles and are hidden in a pose, a bit each, in key[1..4]; false: none. As
+// MeshRenderer::BuildRows hides them, the remaster's own parts with the bone they ride on.
+bool HiddenParts(const Model& model, const ModelLod& lod, const Pose& pose, std::array<uint64_t, 5>* key) {
+  const RayShape& shape = *lod.rayShape;
+  uint64_t bits[4] = {0, 0, 0, 0};
+  bool any = false;
+  const FrameBone* bones = pose.nowCount ? pose.now : pose.next;
+  for (size_t i = 0, n = pose.nowCount ? pose.nowCount : pose.nextCount; i < n; ++i)
+    if (bones[i].hidden && bones[i].bone < 256) bits[bones[i].bone >> 6] |= uint64_t{1} << (bones[i].bone & 63), any = true;
+  if (!any) return false;
+  if (model.machinery)
+    for (size_t i = model.machinery->simBones; i < model.bones.size() && i < 256; ++i) {
+      const int on = model.bones[i].parent;
+      if (on >= 0 && static_cast<size_t>(on) < i && ((bits[on >> 6] >> (on & 63)) & 1)) bits[i >> 6] |= uint64_t{1} << (i & 63);
+    }
+  (*key)[0] = lod.serial;
+  any = false;
+  for (int k = 0; k < 4; ++k) {
+    (*key)[static_cast<size_t>(k) + 1] = bits[k] & shape.used[k];
+    any = any || (bits[k] & shape.used[k]) != 0;
+  }
+  return any;
 }
 
 uint32_t Pack(const float* c) {
@@ -192,6 +213,7 @@ RayScene::~RayScene() {
     printf("render: the ray tracing scene: %llu frames refitted, %llu built to be refitted\n",  // ([logsink] information)
             static_cast<unsigned long long>(refitted), static_cast<unsigned long long>(rebuilt));
   for (auto& [serial, level] : levels_) device_->Destroy(level.structure);
+  for (auto& [key, part] : parts_) device_->Destroy(part.structure), device_->Destroy(part.indices);
   for (gfx::Structure s : {scene_, ground_, water_}) device_->Destroy(s);
   for (gfx::Buffer b : {groundVertices_, groundIndices_, waterVertices_, instanceData_}) device_->Destroy(b);
   for (gfx::Texture t : {colours_, picture_, instancesPicture_}) device_->Destroy(t);
@@ -315,6 +337,38 @@ void RayScene::PrepareModel(const Model* model) {
   if (gfx::Structure made = device_->CreateGeometry(&part, 1)) premade_[chosen->serial] = made;
 }
 
+gfx::Structure RayScene::PartOf(const ModelLod& lod, const PartKey& key) {
+  const auto known = parts_.find(key);
+  if (known != parts_.end()) return known->second.structure;
+  if (parts_.size() >= kMostParts) return {};
+  const RayShape& shape = *lod.rayShape;
+  std::vector<uint8_t> indices = shape.indices;
+  const size_t corner = lod.indexBytes;
+  for (size_t t = 0; t < shape.bones.size(); ++t) {
+    const uint8_t bone = shape.bones[t];
+    if (!((key[1 + (bone >> 6)] >> (bone & 63)) & 1)) continue;
+    uint8_t* at = indices.data() + t * 3 * corner;  // (its three corners in one place: nothing meets it)
+    std::copy(at, at + corner, at + corner);
+    std::copy(at, at + corner, at + 2 * corner);
+  }
+  gfx::BufferDesc bd;
+  bd.kind = gfx::BufferKind::Index;
+  bd.stride = lod.indexBytes;
+  bd.size = static_cast<uint32_t>(indices.size());
+  bd.data = indices.data();
+  Part part;
+  part.indices = device_->CreateBuffer(bd);
+  gfx::GeometryPart g;
+  g.vertices = lod.vertices;
+  g.positionOffset = offsetof(ScmVertex, position);
+  g.vertexCount = lod.vertexCount;
+  g.indices = part.indices;
+  g.indexCount = lod.indexCount;
+  g.opaque = !(lod.alphaCut > 0 || lod.leaves);
+  if (part.indices) part.structure = device_->CreateGeometry(&g, 1);
+  return parts_.emplace(key, part).first->second.structure;
+}
+
 void RayScene::Build(const MeshRenderer& meshes) {
   if (!available_) return;
   instances_.clear();
@@ -347,7 +401,7 @@ void RayScene::Build(const MeshRenderer& meshes) {
   Jobs::Shared().Run(static_cast<int>(pieces), [&](int k) {
     std::vector<Seen>& out = seen_[static_cast<size_t>(k)];
     out.clear();
-    meshes.ForEachAddedIn(static_cast<size_t>(k), [&](const Model* model, const float* r0, const float* r1, const float* r2, const float* color, bool scenery) {
+    meshes.ForEachAddedIn(static_cast<size_t>(k), [&](const Model* model, const float* r0, const float* r1, const float* r2, const float* color, bool scenery, const Pose* pose) {
       if (!model) return;
       // its coarsest solid level (a tree's coarsest is a card that faces the camera: the one before it)
       const ModelLod* chosen = nullptr;
@@ -356,12 +410,21 @@ void RayScene::Build(const MeshRenderer& meshes) {
       if (!chosen) return;
       if (chosen->stream && meshes.divertStream) return;  // [stream] (a stream drawn as water: stream_water.h; no ribbon to cast)
       const auto known = levels_.find(chosen->serial);  // (only read here: nothing is made while the threads look)
-      out.push_back({chosen, known == levels_.end() ? nullptr : &known->second, r0, r1, r2, color, scenery});
+      Seen seen{chosen, known == levels_.end() ? nullptr : &known->second, r0, r1, r2, color, scenery, {}, nullptr, nullptr};
+      PartKey key;
+      if (pose && chosen->rayShape && HiddenParts(*model, *chosen, *pose, &key)) {
+        const auto part = parts_.find(key);
+        if (part != parts_.end()) seen.structure = part->second.structure;
+        if (!seen.structure) seen.model = model, seen.pose = pose;
+      } else if (seen.level) {
+        seen.structure = seen.level->structure;
+      }
+      out.push_back(seen);
     });
   });
   for (size_t k = 0; k < pieces; ++k)
     for (Seen& seen : seen_[k]) {
-      if (seen.level) continue;
+      if (seen.level && seen.structure) continue;
       const ModelLod& lod = *seen.lod;
       auto it = levels_.find(lod.serial);
       if (it == levels_.end()) {  // (a level seen the first time: its structure, and its colour worked out)
@@ -407,12 +470,15 @@ void RayScene::Build(const MeshRenderer& meshes) {
         it = levels_.emplace(lod.serial, level).first;
       }
       seen.level = &it->second;  // (a map's records stay where they are as it grows)
+      PartKey key;
+      if (!seen.structure && seen.pose && seen.level->structure && HiddenParts(*seen.model, lod, *seen.pose, &key)) seen.structure = PartOf(lod, key);
+      if (!seen.structure) seen.structure = seen.level->structure;
     }
   seenAt_.resize(pieces + 1);
   size_t total = instances_.size();
   for (size_t k = 0; k < pieces; ++k) {
     seenAt_[k] = total;
-    for (const Seen& seen : seen_[k]) total += seen.level->structure ? 1 : 0;
+    for (const Seen& seen : seen_[k]) total += seen.structure ? 1 : 0;
   }
   seenAt_[pieces] = total;
   instances_.resize(total);
@@ -421,12 +487,12 @@ void RayScene::Build(const MeshRenderer& meshes) {
     size_t i = seenAt_[static_cast<size_t>(k)];
     for (const Seen& seen : seen_[static_cast<size_t>(k)]) {
       const Level& level = *seen.level;
-      if (!level.structure) continue;
+      if (!seen.structure) continue;
       gfx::SceneInstance& o = instances_[i];
       std::memcpy(o.transform, seen.row0, 4 * sizeof(float));
       std::memcpy(o.transform + 4, seen.row1, 4 * sizeof(float));
       std::memcpy(o.transform + 8, seen.row2, 4 * sizeof(float));
-      o.geometry = level.structure;
+      o.geometry = seen.structure;
       o.id = static_cast<uint32_t>(i);
       o.mask = level.leaves ? 0x11 : 0x05;
       uint32_t* to = info_.data() + i * 4;

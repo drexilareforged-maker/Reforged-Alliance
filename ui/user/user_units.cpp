@@ -43,13 +43,21 @@
 #include "maui/clipboard.h"  // [engine] (moho64ui_CopyToClipboard)
 
 namespace moho::ui {
+CommandWriter& Writer(lua_State* L);  // (further down, "orders")
 namespace {
 
 class UserUnit : public ScriptObject {
  public:
   UnitView view;
   bool gone = false;  // the simulation no longer has it
-  std::string customName;
+  // (TODO 250) Its name is the simulation's (view.customName), as in the original; one given by this interface's scripts
+  // (nameHere) shows at once, until the simulation's is another than when it was given (nameWas): its own answer.
+  mutable bool nameHere = false;
+  std::string nameGiven, nameWas;
+  const std::string& Name() const {
+    if (nameHere && view.customName != nameWas) nameHere = false;
+    return nameHere ? nameGiven : view.customName;
+  }
   std::vector<std::string> selectionSets;
   // Its blueprint's record as last looked up, and for which blueprint (BlueprintOf): a category
   // test over thousands of units looks each up once, not each time.
@@ -172,6 +180,7 @@ struct OrderGraph {
 
 struct UnitStore : UserState::Extra {
   std::map<uint32_t, std::unique_ptr<UserUnit>> units;
+  std::map<int, std::string> armyShownAs;  // (TODO 250: l_ShowArmyAs)
   // [supcom-fork] (G3: 50,000 units; RefreshStoreOnWorkers) The units of `units` and their ids in the order of the last
   // refresh's views (the ids' order: the map's own). Kept only by RefreshUserUnits, the one place that puts units into
   // the map or takes them out; empty: not kept (made anew from the map when next wanted).
@@ -181,6 +190,9 @@ struct UnitStore : UserState::Extra {
   // (RefreshUserUnits); handed to gamemain.OnFocusArmyUnitDamaged by NotifyFocusArmyDamage.
   std::vector<uint32_t> damaged;
   std::vector<UserUnit*> selection;
+  // The formation shape the player chose (CFormation +0x3c, an index into the layout script's list; kept from order to
+  // order: its Reset 0x83dc80 leaves it): NextFormationShape. (TODO 252; this and 0x83e620 are the Steam program's addresses)
+  int formationShape = 0;
   std::vector<UserUnit*> capsOwn;  // (RightClickOrder's list of the selection's own units, kept for its room)
   // GetRolloverInfo's last answer (a registry reference, LUA_NOREF for none) and for which unit.
   int rolloverRef = LUA_NOREF;
@@ -1388,14 +1400,49 @@ int l_GetBuildRate(lua_State* L) {
   lua_pushnumber(L, rate);
   return 1;
 }
+// The name to show for a unit ("": none): its own; a name that is its army's player's as l_ShowArmyAs would have it. A unit handed to
+// another army keeps its first owner's name, so any other hidden army's player's name is looked for too.
+const std::string& ShownName(lua_State* L, const UserUnit* u) {
+  const std::string& name = u->Name();
+  const std::map<int, std::string>& as = Store(L).armyShownAs;
+  if (name.empty() || as.empty()) return name;
+  UserState* user = UserState::From(L);
+  if (!user->economyCopied && !user->HasSim()) return name;
+  const std::string* others = nullptr;
+  for (const ArmyView& a : user->economyCopied ? user->armiesCopy : ArmyViews(*TheSim(L))) {
+    if (a.nickname != name) continue;
+    auto shown = as.find(a.index);
+    if (a.index == u->view.army) return shown != as.end() ? shown->second : name;
+    if (!others && shown != as.end()) others = &shown->second;
+  }
+  return others ? *others : name;
+}
 int l_GetCustomName(lua_State* L) {
   UserUnit* u = CheckUnit(L, 1);
-  if (u->customName.empty()) lua_pushnil(L);
-  else lua_pushstring(L, u->customName.c_str());
+  const std::string& name = ShownName(L, u);
+  if (name.empty()) lua_pushnil(L);
+  else lua_pushstring(L, name.c_str());
   return 1;
 }
+// UserUnit:SetCustomName(name) (TODO 250): the player's own unit's name goes to the simulation (the info pair CustomName, as
+// recordings of the original hold it), so every player and the replay have it; a name the simulation has already is not sent
+// (the game's opening gives the commander the name it has). Any other unit's name stays with this interface.
 int l_SetCustomName(lua_State* L) {
-  CheckUnit(L, 1)->customName = lua_isstring(L, 2) ? lua_tostring(L, 2) : "";
+  UserUnit* u = CheckUnit(L, 1);
+  const std::string name = lua_isstring(L, 2) ? lua_tostring(L, 2) : "";
+  const bool changed = name != u->Name();
+  u->nameHere = true, u->nameGiven = name, u->nameWas = u->view.customName;
+  if (changed && UserState::From(L)->HasSim() && !u->gone && !u->view.dead && u->view.army == FocusArmyNow(L) + 1)
+    Writer(L).ProcessInfoPair(u->view.id, "CustomName", name);
+  return 0;
+}
+// moho64ui_ShowArmyAs(army [, text]) (ours, TODO 250): the units named after the army's player show `text` in the name's place
+// (the Options' "Show Player Names: Allies Only"); without a text the name as it is.
+int l_ShowArmyAs(lua_State* L) {
+  std::map<int, std::string>& as = Store(L).armyShownAs;
+  const int army = static_cast<int>(luaL_checknumber(L, 1));
+  if (lua_isstring(L, 2)) as[army] = lua_tostring(L, 2);
+  else as.erase(army);
   return 0;
 }
 // GetStat(name [, default]): a statistic the unit's script keeps; {Value = default} without a
@@ -1615,12 +1662,14 @@ void UserUnitIds(lua_State* L, bool selectedOnly, std::vector<uint32_t>* ids) {
 const std::string* CustomNameOf(lua_State* L, uint32_t id) {
   UnitStore& store = Store(L);
   auto it = store.units.find(id);
-  return it == store.units.end() || it->second->gone || it->second->customName.empty() ? nullptr : &it->second->customName;
+  if (it == store.units.end() || it->second->gone) return nullptr;
+  const std::string& name = ShownName(L, it->second.get());
+  return name.empty() ? nullptr : &name;
 }
 
 bool AnyCustomNames(lua_State* L) {
   for (const auto& [id, u] : Store(L).units)
-    if (!u->gone && !u->customName.empty()) return true;
+    if (!u->gone && !u->Name().empty()) return true;
   return false;
 }
 
@@ -1921,19 +1970,22 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
   }
   if (!units.empty()) mean[0] /= static_cast<float>(units.size()), mean[1] /= static_cast<float>(units.size());
   if (startCount > 0) startMean[0] /= static_cast<float>(startCount), startMean[1] /= static_cast<float>(startCount);
-  // Ctrl with more than one unit: an attack on a unit goes as FormAttack (SCommandModeData::HandleEvent 0x81fe4c;
-  // FAF's exe leaves a Move as it is: its 0x82074d skips the original's FormMove).
+  // Ctrl with more than one unit: a move goes as the formation's, at once (the Steam program: 0x8262e8, Ctrl, or 0x8262ef,
+  // held), and an attack on a unit as FormAttack (SCommandModeData::HandleEvent 0x81fe4c). (Until TODO 252 a Move with Ctrl
+  // stayed a Move here, as FAF's program has it.)
+  if (ctrl && (type == CommandType::Move || type == CommandType::AggressiveMove)) form = true;
   if (ctrl && units.size() > 1 && type == CommandType::Attack && entity != 0xffffffffu) {
     type = CommandType::FormAttack;
     d.type = static_cast<int>(type);
     name = "FormAttack";
   }
   // The right button held half a second (the formation's "drag held", 0x820767 / 0x81fe53 / 0x8209e5): a group's
-  // Move, Attack on a unit or Patrol goes as its formation order.
+  // Move, attack-move, Attack on a unit or Patrol goes as its formation order: the units keep to one speed.
   if (form && units.size() > 1) {
     if (type == CommandType::Move) type = CommandType::FormMove, name = "FormMove";
     else if (type == CommandType::Attack && entity != 0xffffffffu) type = CommandType::FormAttack, name = "FormAttack";
     else if (type == CommandType::Patrol) type = CommandType::FormPatrol, name = "FormPatrol";
+    else if (type == CommandType::AggressiveMove) type = CommandType::FormAggressiveMove, name = "FormAggressiveMove";  // (0x826241..0x826259)
     d.type = static_cast<int>(type);
   }
   if (forms) {
@@ -1943,7 +1995,7 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
       if (it != Store(L).units.end()) to[0] = it->second->view.position[0], to[1] = it->second->view.position[2];
     }
     const float heading = std::isnan(headingGiven) ? std::atan2(to[0] - mean[0], to[1] - mean[1]) : headingGiven;
-    d.formIndex = 0;
+    d.formIndex = Store(L).formationShape;  // (0x8260d4: every such order, held or not; past the list's end the simulation takes the first)
     d.scale = 1;
     d.qw = std::cos(heading * 0.5f), d.qx = 0, d.qy = std::sin(heading * 0.5f), d.qz = 0;
   }
@@ -2083,12 +2135,14 @@ struct FormMember {
 // The layout script's answer for the units last asked about: it depends on the units alone, not on the place or facing.
 struct FormLayout {
   std::vector<uint32_t> ids;
+  int shape = -1;
   std::vector<FormSlot> slots;
   bool rotate = false;
 };
 
 void AskLayout(lua_State* L, const char* family, const std::vector<UserUnit*>& units, const std::vector<uint32_t>& ids, FormLayout* out) {
-  out->ids = ids, out->slots.clear(), out->rotate = false;
+  const int shape = Store(L).formationShape;
+  out->ids = ids, out->shape = shape, out->slots.clear(), out->rotate = false;
   const int top = lua_gettop(L);
   if (!lua_checkstack(L, 16)) return;
   lua_pushcfunction(L, ScriptTraceback);
@@ -2097,9 +2151,9 @@ void AskLayout(lua_State* L, const char* family, const std::vector<UserUnit*>& u
   lua_pushstring(L, "/lua/formations.lua");
   if (lua_pcall(L, 1, 1, trace) != 0 || !lua_istable(L, -1)) return lua_settop(L, top);
   const int module = lua_gettop(L);
-  lua_pushstring(L, family);  // (the first layout of the family: the order's formation 0)
+  lua_pushstring(L, family);  // (the family's layout of the order's formation index; past the end the first, as the simulation)
   lua_rawget(L, module);
-  if (lua_istable(L, -1)) lua_rawgeti(L, -1, 1);
+  if (lua_istable(L, -1)) lua_rawgeti(L, -1, shape < luaL_getn(L, -1) ? shape + 1 : 1);
   if (!lua_isstring(L, -1)) return lua_settop(L, top);
   lua_pushvalue(L, -1);
   lua_rawget(L, module);
@@ -2170,6 +2224,31 @@ bool FormationBody(lua_State* L, const std::string& blueprint, bool* flies, int*
 }
 }  // namespace
 
+// CFormation's next shape (0x83e620): the next of the list for the selection (land and sea, air, or both; the game's
+// lists hold AttackFormation, wide, and GrowthFormation, deep), after the last the first again. False: no other shape.
+bool NextFormationShape(lua_State* L) {
+  bool has[2] = {false, false};
+  for (UserUnit* u : Store(L).selection) {
+    bool flies = false;
+    int size = 1;
+    if (!u->gone && !u->view.dead && FormationBody(L, u->view.blueprint, &flies, &size)) has[flies] = true;
+  }
+  if (!has[0] && !has[1]) return false;
+  int shapes = 0;
+  const int top = lua_gettop(L);
+  lua_getglobal(L, "import");
+  lua_pushstring(L, "/lua/formations.lua");
+  if (lua_pcall(L, 1, 1, 0) == 0 && lua_istable(L, -1)) {
+    lua_pushstring(L, !has[1] ? "SurfaceFormations" : !has[0] ? "AirFormations" : "ComboFormations");
+    lua_rawget(L, -2);
+    if (lua_istable(L, -1)) shapes = luaL_getn(L, -1);
+  }
+  lua_settop(L, top);
+  if (shapes <= 1) return false;
+  Store(L).formationShape = (Store(L).formationShape + 1) % shapes;
+  return true;
+}
+
 void FormationPlacesForWorld(lua_State* L, float x, float z, bool clear, float heading, std::vector<WorldGhost>* out) {
   SimBlueprints* bps = SimBlueprints::From(L);
   if (!bps || !UserState::From(L)->HasSim()) return;
@@ -2206,7 +2285,7 @@ void FormationPlacesForWorld(lua_State* L, float x, float z, bool clear, float h
   for (int k = 0; k < 2; ++k) {
     if (units[k].empty()) continue;
     FormLayout& layout = layouts[k];
-    if (layout.ids != ids[k]) AskLayout(L, family, units[k], ids[k], &layout);
+    if (layout.ids != ids[k] || layout.shape != Store(L).formationShape) AskLayout(L, family, units[k], ids[k], &layout);
     if (layout.slots.empty()) continue;
     float cx = 0, cz = 0;
     for (const UserUnit* u : units[k]) cx += u->view.position[0], cz += u->view.position[2];
@@ -3813,7 +3892,7 @@ void PushRollover(lua_State* L, UserUnit* u, bool withFocus) {
   str("entityId", std::to_string(u->view.id));
   num("armyIndex", u->view.army - 1);
   str("teamColor", ArmyColorOf(L, u->view.army));
-  if (!u->customName.empty()) str("customName", u->customName);
+  if (const std::string& name = ShownName(L, u); !name.empty()) str("customName", name);
   // A unit that works on itself (a commander's enhancement: work under way and nothing it works
   // on): `focusUpgrade`, by which the game's unit panel shows the work's per cent. INFERRED: the
   // original's table for it is not read (0x8421f0); the script only asks whether it is there.
@@ -3892,9 +3971,9 @@ int RolloverInfoNow(lua_State* L) {
     lua_pushstring(L, "teamColor");
     lua_pushstring(L, ArmyColorOf(L, u->view.army).c_str());
     lua_rawset(L, -3);
-    if (!u->customName.empty()) {
+    if (const std::string& name = ShownName(L, u); !name.empty()) {
       lua_pushstring(L, "customName");
-      lua_pushstring(L, u->customName.c_str());
+      lua_pushstring(L, name.c_str());
       lua_rawset(L, -3);
     }
     return 1;
@@ -6686,7 +6765,7 @@ bool SameView(const UnitView& a, const UnitView& b) {
          a.dead == b.dead && a.beingBuilt == b.beingBuilt && a.selectable == b.selectable && a.paused == b.paused && a.refreshUI == b.refreshUI &&
          a.queueLength == b.queueLength && a.headCommand == b.headCommand && a.commandCaps == b.commandCaps && a.toggleCaps == b.toggleCaps &&
          a.scriptBits == b.scriptBits && a.layer == b.layer && a.attached == b.attached && a.attachedCount == b.attachedCount && a.parent == b.parent &&
-         a.attachedUnits == b.attachedUnits && a.creator == b.creator && a.mesh == b.mesh && a.hasShield == b.hasShield && bits(a.shieldRatio, b.shieldRatio) &&
+         a.attachedUnits == b.attachedUnits && a.creator == b.creator && a.mesh == b.mesh && a.customName == b.customName && a.hasShield == b.hasShield && bits(a.shieldRatio, b.shieldRatio) &&
          bits(a.scrollPrev, b.scrollPrev) && bits(a.scroll, b.scroll) && bits(a.intel, b.intel) && a.categoryIndex == b.categoryIndex &&
          a.autoSurfaceMode == b.autoSurfaceMode && a.stealthOn == b.stealthOn;  // ([supcom-fork] draw4 U1: stealthOn, a field newer than the check)
 }
@@ -7212,6 +7291,7 @@ void RegisterUserUnitBindings(lua_State* L) {
   SetMethod(L, cls, "GetBuildRate", l_GetBuildRate);
   SetMethod(L, cls, "GetCustomName", l_GetCustomName);
   SetMethod(L, cls, "SetCustomName", l_SetCustomName);
+  lua_register(L, "moho64ui_ShowArmyAs", l_ShowArmyAs);
   SetMethod(L, cls, "GetStat", l_GetStat);
   SetMethod(L, cls, "GetEconData", l_GetEconData);
   SetMethod(L, cls, "GetMissileInfo", l_GetMissileInfo);

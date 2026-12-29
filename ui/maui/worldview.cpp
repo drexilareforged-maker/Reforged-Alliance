@@ -2057,6 +2057,10 @@ class WorldView : public Control {
         return true;
       if (IssueReclaimAtPlace(L, leftAt_, std::max(1.0f, MapUnitsOf(L, 14)), clear)) return true;
     }
+    // (left and right clicks run through one function in the original, 0x825870: Ctrl makes a group's Move the formation's
+    // here too, 0x8262e8. TODO 252)
+    if (order == "Move" && leftCtrl_)
+      return IssueFormationOrder(L, order, leftAt_[0], leftAt_[1], leftAt_[2], 0xffffffffu, clear, true, false, NAN);
     return IssueToSelection(L, order, leftAt_[0], leftAt_[1], leftAt_[2], clear);
   }
   // A left press's order in the command mode "order" (`name` its RULEUCC_ name): kept (above) and given. `press`: a
@@ -2495,8 +2499,10 @@ class WorldView : public Control {
     // factory selected its rally, IssueFactoryCommand, its build queue untouched; with Shift added, without it the
     // rally orders replaced). Not the attack-move button's Script order (TaskName AttackMove, the sim callback that
     // skips structures), so that a factory selected gets its attack-move rally too.
-    if (order == "Move" && rightAlt_ && !rightCtrl_ &&
-        IssueFormationOrder(L, "AggressiveMove", rightAt_[0], rightAt_[1], rightAt_[2], 0xffffffffu, clear, false, false, heading))
+    // Alt alone chooses the attack-move, in the original too (0x82623f..0x826259); Ctrl or the held button then make a
+    // group's the formation's, FormAggressiveMove (0x8262e3..0x826307). TODO 252
+    if (order == "Move" && rightAlt_ &&
+        IssueFormationOrder(L, "AggressiveMove", rightAt_[0], rightAt_[1], rightAt_[2], 0xffffffffu, clear, rightCtrl_, held, heading))
       return true;
     // An Attack (on the unit under the cursor, or with no unit there over an attack's waypoint on the ground there): on
     // a double click the first click's goes, and one on a unit may join the hovered attack (0x81fdad; user_units.cpp).
@@ -2779,7 +2785,13 @@ class WorldView : public Control {
     // (another button pressed while a drag of this view is open: not taken, nor shown to the script's handler, which
     // may post a dragger of its own and so cancel the open one; the reasons are at the press's handling below)
     if (!dead() && (e.type == EventType::ButtonPress || e.type == EventType::ButtonDClick))
-      if (UiManager& uim = UserState::From(L)->ui(); uim.engineDragger == this && uim.draggerKey != e.keyCode) return true;
+      if (UiManager& uim = UserState::From(L)->ui(); uim.engineDragger == this && uim.draggerKey != e.keyCode) {
+        // The left button pressed while the right one is held for an order: the formation's next shape, shown at once and
+        // kept for the next orders, as the original's (0x8767a9..0x8767cf, press and double click; 0x83e620 also ends the
+        // half second's wait). The middle button does not (TODO 252; addresses of the Steam program).
+        if (rightHeld_ && e.left && !inputLocked && NextFormationShape(L)) rightSince_ = UserState::From(L)->clockNow() - 2 * kFormationHold;
+        return true;
+      }
     if (Control::HandleEvent(L, e)) return true;
     if (dead() || inputLocked) return false;
     // Each event the script leaves to the view works out again whether the selection's moves could become a patrol
