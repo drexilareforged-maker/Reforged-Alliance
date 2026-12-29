@@ -61,7 +61,7 @@ local function Clamp(x)
 end
 
 function Text(c)
-    return string.format(LOC("<LOC reforged_fab_line>Fabricators   %d on   %d off   needs %d energy/s   using %d   making %.1f mass/s"),
+    return string.format(LOC("Fabricators   %d on   %d off   needs %d energy/s   using %d   making %.1f mass/s"),
         c.on or 0, c.off or 0, math.floor((c.need or 0) + 0.5), math.floor((c.use or 0) + 0.5), c.mass or 0)
 end
 

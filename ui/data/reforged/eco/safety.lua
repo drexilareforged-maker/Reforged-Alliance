@@ -32,6 +32,8 @@ local kHomeMargin = 10           -- in the home zone
 local kRichMarginStrong = 26     -- a rich reclaim zone where our army is the stronger (kRichRatio)
 local kRichMarginStrongest = 16  -- ... much the stronger (kRichRatioHigh)
 local kDefMargin = 5             -- under a long-range defence of ours
+local kFrontMargin = 8           -- (round 20) within eco/front.lua's reach of a point the army covers
+local kFrontWay, kFrontZone, kFrontRest = 60, 90, 100
 local kRichReclaim = 1000        -- a zone holding this much reclaim mass (zone.reclaimMass, reclaim.lua) is rich
 local kRichRatio = 1.5
 local kRichRatioHigh = 3
@@ -410,6 +412,8 @@ local function Margin(st, A, s, e)
         if r and r < m then m = r end
     end
     if kDefMargin < m and UnderDefence(s, e.x, e.z) then m = kDefMargin end
+    -- (round 20, r20Point: at a point the army covers)
+    if st.front and not e.home and kFrontMargin < m and import('/moho64ui/reforged/eco/front.lua').Cover(st, e.x, e.z) then m = kFrontMargin end
     return m
 end
 
@@ -421,6 +425,8 @@ local function Staying(st, s, eng)
     local frac = f:GetFractionComplete()
     if frac >= 1 then return false end
     if frac >= kAlmostDone then return true end
+    -- (round 20: a point given up is left, but for a building four fifths done)
+    if st.front and st.front.state == 'drop' and frac < 0.8 and import('/moho64ui/reforged/eco/front.lua').Crew(eng) then return false end
     return EntityCategoryContains(s.defCat, f) and true or false
 end
 
@@ -785,6 +791,9 @@ local function SafeBody(st, A, s, x, z, isHome)
     if c ~= nil then return c end
     local margin = isHome and kHomeMargin or kOuterMargin
     local ok = true
+    -- (round 20, r20Point: a point the army covers: nearer, and against half the army's mass, not kDangerLimit)
+    local fort = st.front and not isHome and import('/moho64ui/reforged/eco/front.lua').Cover(st, x, z)
+    if fort then margin = math.min(margin, kFrontMargin) end
     local found = st.brain:GetUnitsAroundPoint(s.fightCat, Ground(x, z), kLook, 'Enemy') or {}
     s.calls = s.calls + 1
     for _, u in found do
@@ -799,7 +808,7 @@ local function SafeBody(st, A, s, x, z, isHome)
             end
         end
     end
-    if ok and DangerAt(st, A, x, z, isHome and kSafeRadiusHome or kSafeRadius) > DangerLimit(st) then ok = false end
+    if ok and DangerAt(st, A, x, z, isHome and kSafeRadiusHome or kSafeRadius) > (fort and math.max(DangerLimit(st), 0.5 * (fort.mass or 0)) or DangerLimit(st)) then ok = false end
     s.safeCache[key] = ok
     return ok
 end
@@ -809,6 +818,13 @@ local function RouteBody(st, A, s, x0, z0, x1, z1)
     local c = s.routeCache[key]
     if c ~= nil then return c end
     local d = Dist(x0, z0, x1, z1)
+    -- (round 20, r20Point: the last 60 of the way to a point the army covers are the army's, and so are the zones round it)
+    local fort = st.front and import('/moho64ui/reforged/eco/front.lua').Cover(st, x1, z1)
+    if fort then
+        if d <= kFrontWay then s.routeCache[key] = true return true end
+        x1, z1 = x1 + (x0 - x1) * kFrontWay / d, z1 + (z0 - z1) * kFrontWay / d
+        d = d - kFrontWay
+    end
     -- the danger along it, past the first stretch (where the engineer stands)
     local sx, sz = x1, z1
     if d > kRouteSkip then
@@ -844,7 +860,7 @@ local function RouteBody(st, A, s, x0, z0, x1, z1)
             local zone = ZoneAt(st, x0 + (x1 - x0) * f, z0 + (z1 - z0) * f)
             if zone and zone.id ~= lastId then
                 lastId = zone.id
-                if zone.enemyCombat and not (startZone and zone.id == startZone.id) then
+                if zone.enemyCombat and not (startZone and zone.id == startZone.id) and not (fort and zone.x and Dist(zone.x, zone.z, fort.x, fort.z) < kFrontZone) then
                     ok = false
                     break
                 end
@@ -863,6 +879,11 @@ local function MayGoBody(st, A, s, eng, x, z)
     local live = eng and not GoneU(eng)
     local ex, ez
     if live then ex, ez = PosOf(eng) else ex, ez = st.x, st.z end
+    -- (round 20, r20Point: to a point the army covers: 10 s after a run, not 30)
+    if st.front and not tHome and import('/moho64ui/reforged/eco/front.lua').Cover(st, x, z) then
+        if live and eng.EcoRunTick and tick - eng.EcoRunTick < kFrontRest then return false end
+        return RouteBody(st, A, s, ex, ez, x, z) and SafeBody(st, A, s, x, z, false)
+    end
     -- an engineer that ran does not go back
     if live and eng.EcoRunUntil and eng.EcoRunUntil > tick and eng.EcoRunX then
         if tick - (eng.EcoRunTick or 0) < kRunCommit then

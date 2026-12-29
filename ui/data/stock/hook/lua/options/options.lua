@@ -2692,3 +2692,68 @@ do
         end
     end
 end
+
+-- [language] (ours, 2026-12-28; TODO 233 "there is no language selection option in the game settings") The language of the game's texts,
+-- first on the Interface tab, both modes. The game itself follows the preference options_overrides.language (its userInit.lua reads it when a
+-- game state starts; its Localization.lua takes that language where /loc/<language>/strings_db.lua is there, else English, else what is
+-- there), and had no row for it. Offered: the languages this copy of the game has the texts of, no other. The preference is what counts:
+-- the row shows it, whoever wrote it. The texts already on the screen stay as they are, so it is for the next start.
+do
+    local names = { us = "English", ru = "Русский", de = "Deutsch", fr = "Français", es = "Español", it = "Italiano", pl = "Polski", cz = "Čeština", cs = "Čeština" }
+    local function Installed()
+        local found, seen = {}, {}
+        local ok, files = pcall(DiskFindFiles, '/loc', '*strings_db.lua')
+        for _, file in (ok and files) or {} do
+            local _, _, la = string.find(string.lower(tostring(file)), '/loc/([^/]+)/strings_db%.lua$')
+            if la and not seen[la] then
+                seen[la] = true
+                table.insert(found, la)
+            end
+        end
+        table.sort(found)
+        return found, seen
+    end
+    local ok, why = pcall(function()
+        local found, seen = Installed()
+        if table.getn(found) == 0 then return end
+        local function Chosen()  -- (the row's key for the preference: an unset one, or a language that is not there, is 'auto')
+            local la = string.lower(tostring(GetPreference('options_overrides.language', '') or ''))
+            return seen[la] and la or 'auto'
+        end
+        local auto = seen.us and 'us' or found[1]
+        local states = {}
+        if table.getn(found) == 1 then
+            states = { { text = names[auto] or string.upper(auto), key = 'auto' } }
+        else
+            states = { { text = LOC("Automatic") .. " (" .. (names[auto] or string.upper(auto)) .. ")", key = 'auto' } }
+            for _, la in found do table.insert(states, { text = names[la] or string.upper(la), key = la }) end
+        end
+        local function Shown()
+            local now = Chosen()
+            return table.getn(found) > 1 and now or 'auto'
+        end
+        -- (the profile's own copy of the value, which the Options show, follows the preference. A profile without one would be given the
+        -- row's default, Automatic, and choosing that profile would then undo the preference: it is given what is in use now)
+        local profiles, current, changed = GetPreference('profile.profiles'), GetPreference('profile.current'), false
+        for i, profile in type(profiles) == 'table' and profiles or {} do
+            local kept = type(profile.options) == 'table' and profile.options.reforged_language or nil
+            if (kept or 'auto') ~= Shown() and (kept == nil or i == current) then
+                profile.options = profile.options or {}
+                profile.options.reforged_language = Shown()
+                changed = true
+            end
+        end
+        if changed then SetPreference('profile.profiles', profiles) end
+        table.insert(options.ui.items, 1, {
+            title = "Language", key = 'reforged_language', type = 'toggle', default = 'auto',
+            tip = "The language of the game's texts and voices, from the next start of the game. Only languages your copy of the game has are listed. To add one, choose it in Steam (the game's Properties, Language) and let Steam download it. The launcher has its own language setting.",
+            set = function(key, value, startup)
+                if startup or value == Shown() then return end
+                SetPreference('options_overrides.language', value == 'auto' and '' or value)
+                SavePreferences()
+            end,
+            custom = { states = states },
+        })
+    end)
+    if not ok then WARN('Reforged: the language row: ' .. tostring(why)) end
+end

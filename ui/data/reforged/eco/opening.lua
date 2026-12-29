@@ -979,7 +979,42 @@ end
 -- ---------------------------------------------------------------------------------------------------------------
 -- the decision
 
+-- (round 18, with eco/grow.lua: the factory must never wait for energy, its engineers are the growth: three extractors, then
+-- the commander itself builds the hydro (100 energy for the mass of two small generators), one generator at a time, and
+-- the second factory once the first has made its first engineers)
+function R18Opening(st, A, o, acu, F)
+    local mexes, land, air, doneLand, doneAir = F.Census(st, A)
+    local factories = land + air
+    if factories == 0 then
+        return F.FirstFactory(st, A, o, acu)
+    elseif doneLand + doneAir == 0 then
+        return F.FinishNear(st, A, o, acu, st.cats.factory, 1, 60, 'finishes the first factory')
+    end
+    local E = (st.energyIn or 0) + F.Coming(st, A, o)
+    local h = F.HydroAt(st, A, o)
+    local hydro = (h == 'open' or h == 'coming' or h == 'part')
+    if mexes < 3 and F.TryMex(st, A, o, acu, 'reach') then return true end
+    if hydro and F.HelpHydro(st, A, o, acu) then return true end
+    if E < 60 and F.TryPower(st, A, o, acu) then return true end
+    if mexes < 4 and F.TryMex(st, A, o, acu, 'reach') then return true end
+    if E < math.max(100, R18OpenE * mexes) and F.TryPower(st, A, o, acu) then return true end
+    if (st.tick or 0) < R18Second and (st.massRatio or 0) < 0.6 then
+        if F.TryMex(st, A, o, acu, 'home') then return true end
+        if E < 60 + R18OpenE * mexes and F.TryPower(st, A, o, acu) then return true end
+        return false
+    end
+    return nil
+end
+R18OpenE, R18Second = 20, 1800
+
 local function Decide(st, A, o, acu)
+    if st.L and st.L.r18Grow then
+        local r = R18Opening(st, A, o, acu, { Census = Census, FirstFactory = FirstFactory, FinishNear = FinishNear, Coming = Coming, HydroAt = HydroAt,
+            TryMex = TryMex, HelpHydro = HelpHydro, TryPower = TryPower })
+        if r then return end
+        -- (nothing of that due before its time: the rest below only once the second factory's time has come)
+        if r == false and (st.tick or 0) < R18Second and (st.massRatio or 0) < 0.6 then return end
+    end
     local mexes, land, air, doneLand, doneAir = Census(st, A)
     local factories = land + air
     local stored = st.brain:GetEconomyStored('MASS') or 0
@@ -1091,6 +1126,7 @@ function Step(st, A)
     if not st or not A then return end
     local o = State(st)
     if o.done then return end
+    if st.r19Fight then return end   -- (round 19, early.lua: he fights)
     -- (switched off: the commander is handed back at once)
     if st.L and st.L.eco_opening == false then
         o.done = true

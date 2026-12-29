@@ -108,7 +108,7 @@ local kZoneMinRadius = 50
 local kLogTicks = 600             -- the status line, once a game minute
 local kMaxWarnings = 10
 
-local kProviderNames = { 'expand', 'power', 'reclaim', 'upgrades', 'factories', 'defence' }   -- ('defence': round 13 A, P3's eco/defence.lua; lists nothing without r13Def)
+local kProviderNames = { 'expand', 'power', 'reclaim', 'upgrades', 'factories', 'defence', 'front' }   -- ('front': round 20, the point behind the army's line, nothing without r20Point; 'defence': round 13 A, P3's eco/defence.lua; lists nothing without r13Def)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- the other modules, loaded on first use (pcall: a missing or broken one is skipped). Not at this file's load: a
@@ -418,7 +418,9 @@ local function E1cRaise(st, all)
         job.e1cItem = it
         job.e1cPower = string.sub(job.key, 1, 5) == 'power'
         local p = it and raise[it]
-        if p and job.priority > kE1cKeepPriority then
+        -- (round 18: a raise never lowers; generators at 17 fell to the reference's rank behind everything, from 4:20 to
+        -- 7:20 none was begun with six engineers free, and the energy ran out)
+        if p and job.priority > kE1cKeepPriority and not (st.L.r18Grow and p + job.priority / 1000 > job.priority) then
             local m = mul[it] or 1
             job.priority = p + job.priority / 1000
             job.bp = job.bp * m
@@ -494,6 +496,7 @@ kR12PowerPrio = 15
 kR12MexPrio = 18
 kR12MexShare = 0.5          -- at most this share of our standing engineers on extractor jobs (kR12MexMin at least)
 kR12MexMin = 2
+kR18MexShare = 0.65         -- (round 18: with eco/grow.lua)
 kR12FacFloat = 0.9          -- the mass store this full: factory jobs (and their help) at kR12FloatFacPrio, before extractors
 kR12FloatFacPrio = 16
 kR12EnergyLow = 0.3
@@ -503,6 +506,10 @@ kR12PowerPulls = 6
 kR12FloatRatio = 0.85
 kR12AssistRange = 150
 kR12AssistMax = 6
+-- (round 19, r19Outlet: with the store half full (eco/grow.lua Rich) the spare hands go to an experimental under way, kExpHands of them, within kExpRange)
+kExpKeep = 0.2
+kExpHands = 24
+kExpRange = 250
 kR12FullRatio = 0.99
 kR12WalkLong = 600
 kR12LogTicks = 600
@@ -568,11 +575,12 @@ local function R12Count(st, A, b)
     end
     local R = b.r12
     R.n, R.recOn, R.facOn, R.mexOn = n, rec, fac, mex
-    R.mexCap = math.max(kR12MexMin, math.ceil(n * kR12MexShare))
-    R.recFloor = math.max(kR12ReclaimMin, math.ceil(n * kR12ReclaimShare))
+    local K = st.L.r18Grow and st.eco.grow and st.eco.grow.K
+    R.mexCap = math.max(kR12MexMin, math.ceil(n * ((K and K.mexShare) or kR12MexShare)))
+    R.recFloor = math.max(kR12ReclaimMin, math.ceil(n * ((K and K.recShare) or kR12ReclaimShare)))
     -- (2026-12-05, P1: no reclaim floor while we have fewer than kR12FloorFrom engineers: at seed 3 the one engineer
     -- left after the early hand-over was held on reclaim for ten minutes)
-    if n < kR12FloorFrom then R.recFloor = 0 end
+    if n < ((K and K.recFrom) or kR12FloorFrom) then R.recFloor = 0 end
     R.facCap = math.max(kR12FactoryMin, math.floor(n * kR12FactoryShare))
     -- (power first: more on power than E1c's third)
     if R.short and b.e1cPowerCap then b.e1cPowerCap = math.max(b.e1cPowerCap, math.floor(n * kR12PowerShare)) end
@@ -651,7 +659,7 @@ local function R12PowerCands(st, A, tick)
         if type(key) == 'string' and not rec.spare and not rec.orphan and (rec.since or 0) < tick and e ~= st.acu
             and e:GetFractionComplete() >= 1 and not (e.EcoRunUntil and e.EcoRunUntil > tick) then
             local k = KindOf(key)
-            if k ~= 'power' and k ~= 'mex' and k ~= 'nb' and k ~= 'plan' then
+            if k ~= 'power' and k ~= 'mex' and k ~= 'nb' and k ~= 'plan' and not (k == 'front' and st.front and st.front.cover) then
                 local paused = e:IsPaused()
                 local stallPaused = (paused and e.EcoPaused and not e.ReforgedShed) and true or false
                 if (not paused and not Busy(e)) or stallPaused then
@@ -719,6 +727,13 @@ local function R12PowerPull(st, A, b, jobs, byKey, tick)
     end
 end
 
+-- (round 19, r19Outlet: a part of it on? eco/grow.lua's word)
+local function Outlet(st, part)
+    if not (st.L and st.L.r19Outlet) then return nil end
+    local G = import('/moho64ui/reforged/eco/grow.lua')
+    return G.Out(st, part) and G or nil
+end
+
 local function Gather(st, A, b, zones, tick)
     local all = {}
     local L = st.L or {}
@@ -739,6 +754,10 @@ local function Gather(st, A, b, zones, tick)
                         if not ok then Fault(st, b, prov.name .. '.Jobs', why) end
                         for j = 1, table.getn(out) do
                             local job = out[j]
+                            -- (round 19, r19Outlet: an experimental only when the store and the income carry it)
+                            if type(job) == 'table' and job.key == 'def:exp' and Outlet(st, 'Exp') then
+                                if Outlet(st, 'Exp').MayExp(st) then job.priority = Outlet(st, 'Exp').K.oExpPrio else job = nil end
+                            end
                             if type(job) == 'table' and type(job.key) == 'string' and type(job.Start) == 'function' then
                                 if type(job.zone) ~= 'table' or not job.zone.x then job.zone = zone end
                                 job.priority = tonumber(job.priority) or 999
@@ -821,6 +840,9 @@ local function SpareValid(st, A, b, e, rec, tick)
     end
     if kind == 'assist' then
         -- (E1b: a hand on a factory while the mass store stays over kE1bAssistKeep)
+        -- (round 19, r19Outlet: a hand on an experimental stays until it stands or the store is low)
+        if rec.exp then return t ~= nil and not A.Gone(t) and t:GetFractionComplete() < 1 and ((st.massRatio or 0) >= kExpKeep or st.brain:GetEconomyStored('MASS') >= 2500) end
+        if Outlet(st, 'Exp') and Outlet(st, 'Exp').Rich(st) then return t ~= nil and not A.Gone(t) end
         return t ~= nil and not A.Gone(t) and (st.massRatio or 0) >= kE1bAssistKeep
     elseif kind == 'upgrade' then
         return t ~= nil and not A.Gone(t) and t:IsUnitState('Upgrading')
@@ -885,7 +907,11 @@ local function Survey(st, A, b, byKey, tick)
                         if rec.missing >= kMissingCycles then
                             -- (a job gone from the list while its engineer builds: the building is finished first)
                             if not rec.orphanSince then rec.orphanSince = tick end
-                            if Busy(e) and tick - rec.orphanSince < kOrphanMaxTicks then
+                            -- (round 19, r19Outlet: the job that begins an experimental leaves the list the moment it is begun, and
+                            -- its builder, still walking to the place, was free two seconds later (Ot1: four begun, four builders at
+                            -- other work; A03 began eight, none stood). It stays with it until it stands idle)
+                            local expWork = rec.key == 'def:exp' and Outlet(st, 'Exp') and e.ReforgedJob and e.ReforgedJob.kind == 'experimental'
+                            if expWork or (Busy(e) and tick - rec.orphanSince < kOrphanMaxTicks) then
                                 rec.orphan = true
                             else
                                 release = true
@@ -1196,9 +1222,10 @@ local function Helpers(st, A, ctx)
     return h
 end
 
-local function ZoneOpen(z, f, tick)
+local function ZoneOpen(z, f, tick, st)
     if not z or z.ownership == 'theirs' or z.pathable == false then return false end
     if z.home then return true end
+    if st and st.front and z.x and import('/moho64ui/reforged/eco/front.lua').Cover(st, z.x, z.z, 60) then return true end   -- (round 20)
     return not z.enemyCombat and not RanBlock(f, z, tick)
 end
 
@@ -1236,7 +1263,7 @@ local function SpareMex(st, A, b, f, ctx, byId, tick)
     end
     for i = 1, table.getn(order) do
         local z = order[i]
-        if ZoneOpen(z, f, tick) then
+        if ZoneOpen(z, f, tick, st) then
             local pt = NearestEmpty(st, z, f, claims, tick)
             if pt then
                 if not st.brain:CanBuildStructureAt(id, A.Ground(pt.x, pt.z)) then
@@ -1398,7 +1425,7 @@ local function SpareWalk(st, A, b, f, ctx, zones, tick)
     local best, bestD
     for i = 1, table.getn(zones) do
         local z = zones[i]
-        if type(z) == 'table' and z ~= f.zone and z.id and ZoneOpen(z, f, tick) then
+        if type(z) == 'table' and z ~= f.zone and z.id and ZoneOpen(z, f, tick, st) then
             local zu = b.zoneUnmet[z.id]
             if zu then
                 local want = 0
@@ -1481,6 +1508,39 @@ local function SpareAssist(st, A, b, f, ctx, tick)
     return true
 end
 
+-- (round 19, r19Outlet) a spare hand on our unfinished experimental with the most built (ties by id)
+local function ExpAssist(st, A, b, f, ctx, tick)
+    if not ctx.outlet.Rich(st) then return false end
+    local list = ctx.exps
+    if not list then
+        list = {}
+        for _, u in (st.brain:GetListOfUnits(categories.EXPERIMENTAL * categories.MOBILE, false) or {}) do
+            if not A.Gone(u) and u:GetFractionComplete() < 1 then
+                local x, z = A.PosOf(u)
+                table.insert(list, { u = u, x = x, z = z, id = IdOf(u), part = u:GetFractionComplete() })
+            end
+        end
+        table.sort(list, function(a, c)
+            if a.part ~= c.part then return a.part > c.part end
+            return a.id < c.id
+        end)
+        ctx.exps = list
+    end
+    local helpers = Helpers(st, A, ctx)
+    for i = 1, table.getn(list) do
+        local r = list[i]
+        if (helpers[r.id] or 0) < kExpHands and VDist2(f.x, f.z, r.x, r.z) <= kExpRange then
+            IssueClearCommands({ f.e })
+            IssueRepair({ f.e }, r.u)
+            helpers[r.id] = (helpers[r.id] or 0) + 1
+            f.e.EcoJob = { key = 'spare:assist:' .. r.id, zone = f.zone and f.zone.id, since = tick, spare = 'assist', target = r.u, exp = true }
+            b.r12.assists = (b.r12.assists or 0) + 1
+            return true
+        end
+    end
+    return false
+end
+
 -- (round 12, P2, the float) the mass store over kR12FloatRatio with energy fine: a hand on the nearest factory of ours
 -- that is building, within kR12AssistRange, kR12AssistMax a factory (ties by id)
 local function R12Assist(st, A, b, f, ctx, tick)
@@ -1492,7 +1552,7 @@ local function R12Assist(st, A, b, f, ctx, tick)
             local u = fs[i]
             if not A.Gone(u) and u:GetFractionComplete() >= 1 and u:IsUnitState('Building') and not u:IsPaused() then
                 local x, z = A.PosOf(u)
-                table.insert(list, { u = u, x = x, z = z, id = IdOf(u) })
+                table.insert(list, { u = u, x = x, z = z, id = IdOf(u), tier = ctx.outlet and TierOf(A, u) or nil })
             end
         end
         table.sort(list, function(a, c) return a.id < c.id end)
@@ -1505,7 +1565,9 @@ local function R12Assist(st, A, b, f, ctx, tick)
         local r = list[i]
         if not A.Gone(r.u) and (helpers[r.id] or 0) < kR12AssistMax then
             local d = VDist2(f.x, f.z, r.x, r.z)
-            if d <= kR12AssistRange and (not bestD or d < bestD) then best, bestD = r, d end
+            -- (round 19, r19Outlet: a T3 factory first, then a T2 one)
+            if ctx.outlet then d = d - (r.tier or 1) * 1000 end
+            if (ctx.outlet and d + (r.tier or 1) * 1000 or d) <= kR12AssistRange and (not bestD or d < bestD) then best, bestD = r, d end
         end
     end
     if not best then return false end
@@ -1549,6 +1611,11 @@ end
 local function R12SpareOne(st, A, b, f, ctx, byId, zones, tick)
     f.zone = ZoneOfPos(st, f.x, f.z)
     local float = (st.massRatio or 0) >= kR12FloatRatio and not b.r12.short
+    if ctx.outlet == nil then ctx.outlet = Outlet(st, 'Exp') or false end
+    if ctx.outlet then
+        if not b.r12.short and ExpAssist(st, A, b, f, ctx, tick) then return true end
+        float = ctx.outlet.Rich(st) and not b.r12.short
+    end
     return (float and R12Assist(st, A, b, f, ctx, tick))
         or SpareMex(st, A, b, f, ctx, byId, tick)
         or R12Reclaim(st, A, b, f, ctx, tick)
@@ -1563,6 +1630,11 @@ end
 local function R12Pass(st, A, b, free, tick, cap)
     local R = b.r12
     local tries = 0
+    -- (round 19, r19Outlet: with the store half full a hand goes to an experimental, then to a T3 or T2 factory at work, before the
+    -- reclaim. This pass left every engineer it found nothing for out of the spare actions: assists 0 all game in A01
+    -- and Od1, 52 and 11 idle beside a full store and an experimental with three helpers)
+    local G = Outlet(st, 'Exp')
+    local ctx = G and G.Rich(st) and not R.short and { props = {}, outlet = G }
     for i = 1, table.getn(free) do
         if cap and R.recOn >= cap then break end
         if tries >= kR12PassMax then break end
@@ -1571,7 +1643,9 @@ local function R12Pass(st, A, b, free, tick, cap)
         if not f.used and not A.Gone(e) and not e.EcoJob and (e.EcoSpareNext or 0) <= tick then
             tries = tries + 1
             f.zone = ZoneOfPos(st, f.x, f.z)
-            local ok, done = pcall(R12Reclaim, st, A, b, f, nil, tick)
+            local ok, done, hand = true, false, false
+            if ctx then hand = ExpAssist(st, A, b, f, ctx, tick) or R12Assist(st, A, b, f, ctx, tick) end
+            if hand then f.used = true else ok, done = pcall(R12Reclaim, st, A, b, f, nil, tick) end
             if not ok then
                 Fault(st, b, 'r12 reclaim pass', done)
                 done = false
@@ -1580,7 +1654,7 @@ local function R12Pass(st, A, b, free, tick, cap)
                 f.used = true
                 f.rec = true
                 b.stats.spare = b.stats.spare + 1
-            else
+            elseif not hand then
                 e.EcoSpareNext = tick + kSpareRetryTicks
             end
         end
@@ -1596,15 +1670,25 @@ local function R12Assign(st, A, b, jobs, free, tick)
     local R = b.r12
     R.passTried, R.passFound = 0, 0
     local j1, j2, j3 = {}, {}, {}
+    local j0 = st.L.r18Grow and {}
     for i = 1, table.getn(jobs) do
         local job = jobs[i]
-        if job.priority < kR12ReclaimPrio then
+        if j0 and job.priority < 17.5 then
+            table.insert(j0, job)
+        elseif job.priority < kR12ReclaimPrio then
             table.insert(j1, job)
         elseif job.priority < kR12ReclaimExtraPrio then
             table.insert(j2, job)
         else
             table.insert(j3, job)
         end
+    end
+    -- (round 18: reclaim is worth more an engineer than anything else while there is some in reach, 3 mass a second against
+    -- an extractor's 2 after a walk: its share is taken before the extractors')
+    if j0 then
+        Assign(st, A, b, j0, free, tick)
+        R12Pass(st, A, b, free, tick, R.recFloor)
+        for i = 1, table.getn(j1) do j1[i].r12noRec = R.recOn <= R.recFloor end
     end
     Assign(st, A, b, j1, free, tick)
     R12Pass(st, A, b, free, tick, R.recFloor)

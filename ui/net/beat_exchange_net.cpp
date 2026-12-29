@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <random>
 
 #include "core/log.h"
 
@@ -15,7 +16,19 @@ constexpr uint8_t kLastStream = 49;                   // (0..49: the stream; CNe
 constexpr uint8_t kAck = 50, kDispatched = 51, kAvailable = 52, kReady = 53, kEject = 54, kChat = 55, kSpeed = 56,
                   kMaxSimRate = 57;
 constexpr uint8_t kDesyncParts = 60;  // (ours: beat_exchange_net.h)
-constexpr uint8_t kRejoin = 61, kBeatBase = 62, kRejoinProgress = 63;  // (ours: rejoining)
+constexpr uint8_t kRejoin = 61, kBeatBase = 62, kRejoinProgress = 63, kRejoinHeard = 64;  // (ours: rejoining)
+// [backin] A link is good while something was heard on it in the last 5 s (its keep-alives come every 2 s), and an ask
+// is taken as not heard when it was not answered for 8 s (asked every 3 s).
+constexpr double kGoodLinkMs = 5000;
+constexpr std::chrono::seconds kAskEvery{3}, kAnswerWait{8};
+// A silence is written to the log from here on (a link with nothing to say is heard every 2 s, so not at 2 s sharp);
+// one that lasts is written while it lasts too. At most this many lines a minute.
+constexpr double kQuietMs = 2500, kQuietLongMs = 10000;
+constexpr int kQuietLines = 6;
+
+double MsSince(std::chrono::steady_clock::time_point t) {
+  return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+}
 
 Message AdvanceMessage(uint32_t n) { return MessageWriter().U32(n).Done(kAdvance); }
 
@@ -108,6 +121,39 @@ void NetBeatExchange::Pump() {
   std::vector<ConnEvent> events;
   connector_->Poll(&events);
   for (ConnEvent& e : events) Handle(e);
+  NoteQuiet();
+}
+
+// [backin] The log says when a player was not heard for more than about 2 s, so that a report shows whose line failed and
+// when (until then a stall's cause had to be guessed from acknowledgements).
+void NetBeatExchange::NoteQuiet() {
+  if (MsSince(quietLook_) < 200) return;
+  quietLook_ = std::chrono::steady_clock::now();
+  if (MsSince(quietMinute_) > 60000) {
+    if (quietLeftOut_) Logf(LogLevel::Info, "net: %d more line(s) about quiet clients were left out", quietLeftOut_);
+    quietMinute_ = quietLook_;
+    quietLines_ = quietLeftOut_ = 0;
+  }
+  auto room = [&] { return quietLines_ < kQuietLines ? (++quietLines_, true) : (++quietLeftOut_, false); };
+  for (Client& c : clients_) {
+    if (c.local || c.lost || c.who.conn <= 0 || (c.ejected && !c.rejoining)) {
+      c.quietFrom = {}, c.quietTold = false;
+      continue;
+    }
+    const double quiet = connector_->QuietMs(c.who.conn);
+    if (quiet < 0) continue;  // (never heard: the link is not up yet)
+    const bool was = c.quietFrom.time_since_epoch().count() != 0;
+    if (quiet > kQuietMs) {
+      if (!was) c.quietFrom = quietLook_ - std::chrono::milliseconds(static_cast<int64_t>(quiet));
+      if (quiet > kQuietLongMs && !c.quietTold) {
+        c.quietTold = true;
+        if (room()) Logf(LogLevel::Info, "net: client %d has not been heard for %.0f s", c.who.client, quiet / 1000);
+      }
+    } else if (was) {
+      if (room()) Logf(LogLevel::Info, "net: client %d is heard again after %.1f s", c.who.client, (MsSince(c.quietFrom) - quiet) / 1000);
+      c.quietFrom = {}, c.quietTold = false;
+    }
+  }
 }
 
 void NetBeatExchange::TakeEarly(std::vector<ConnEvent> early) {
@@ -117,13 +163,25 @@ void NetBeatExchange::TakeEarly(std::vector<ConnEvent> early) {
 
 void NetBeatExchange::Handle(ConnEvent& e) {
   Client* c = ByConn(e.conn);
-  if (c && (e.kind == ConnEvent::Lost || e.kind == ConnEvent::Failed)) c->linked = false;
+  if (c && (e.kind == ConnEvent::Lost || e.kind == ConnEvent::Failed)) c->linked = c->made = false;
+  if (c && e.kind == ConnEvent::Made) c->made = true;
   if (c && (c->rejoining || c->out) && e.kind == ConnEvent::Received && e.msg.type == kBeatBase) c->open = true;  // [twoback] (its beats follow)
   // (ours, rejoining) a client that left, over its new connection: only its REJOIN counts until it is let back in
-  if (c && c->rejoining && !(c->open && e.kind == ConnEvent::Received)) {
+  if (c && c->rejoining && e.kind == ConnEvent::Received && e.msg.type == kRejoinHeard) {  // [backin] (both on their way back)
+    c->answered = std::chrono::steady_clock::now();
+    return;
+  }
+  if (c && c->rejoining && !(c->open && e.kind == ConnEvent::Received && e.msg.type != kRejoin)) {
     if (e.kind == ConnEvent::Received && e.msg.type == kRejoin) {
-      if (std::find(rejoinAsks_.begin(), rejoinAsks_.end(), c->who.client) == rejoinAsks_.end()) rejoinAsks_.push_back(c->who.client);
+      MessageReader r(e.msg.payload);
+      r.U8();
+      const uint32_t ask = r.U32();
+      if (!r.Ok()) return;
+      std::erase_if(rejoinAsks_, [&](const auto& a) { return a.first == c->who.client; });
+      rejoinAsks_.emplace_back(c->who.client, ask);
       c->rejoinAsking = true;
+      c->ask = ask;
+      connector_->Send(c->who.conn, Message{kRejoinHeard, std::string()});  // [backin]
     } else if (e.kind == ConnEvent::Received && e.msg.type == kRejoinProgress) {  // [net1]
       MessageReader r(e.msg.payload);
       const int32_t at = r.I32(), head = r.I32();
@@ -131,17 +189,15 @@ void NetBeatExchange::Handle(ConnEvent& e) {
       if (r.Ok()) c->rejoinAt = static_cast<uint32_t>(std::max(0, at)), c->rejoinHead = static_cast<uint32_t>(std::max(0, head)), c->rejoinAsking = asking != 0;
     } else if (e.kind == ConnEvent::Made) {
       Logf(LogLevel::Info, "net: the rejoining client %d's connection is made", c->who.client);
+    } else if (e.kind == ConnEvent::Lost || e.kind == ConnEvent::Failed) {  // [backin] (it gave up, or its program ended)
+      Logf(LogLevel::Info, "net: the rejoining client %d's connection ended", c->who.client);
+      c->rejoining = c->rejoinAsking = false;
+      std::erase_if(rejoinAsks_, [&](const auto& a) { return a.first == c->who.client; });
     }
     return;
   }
-  if (c && rejoinPending_ && e.kind == ConnEvent::Made) {  // (the rejoining game: our ask to this peer)
-    if (rejoinHold_) {  // [net1] (a Fast rejoin catches up first: asked from RejoinTick once released)
-      Logf(LogLevel::Info, "net: connected to client %d: the ask to come back is held until this game has caught up", c->who.client);
-    } else {
-      connector_->Send(c->who.conn, MessageWriter().U8(local_).Done(kRejoin));
-      Logf(LogLevel::Info, "net: connected to client %d: asked to come back", c->who.client);
-    }
-  }
+  // (the rejoining game: asked from RejoinTick, once every client still in the game is linked: [backin])
+  if (c && rejoinPending_ && e.kind == ConnEvent::Made) Logf(LogLevel::Info, "net: connected to client %d", c->who.client);
   // (a client ejected by our vote: its link is closed, nothing more comes from it; one left out by Eject(client, beat)
   // still sends its beats before that)
   if (!c || (c->ejected && c->forcedFrom == UINT32_MAX && !c->open)) return;
@@ -186,6 +242,8 @@ void NetBeatExchange::Process(Client& from, const Message& m) {
       from.pending.clear();
     }
     from.available += n;
+    if (from.joinFrom && from.available >= from.joinFrom && from.begun.time_since_epoch().count() == 0)
+      from.begun = std::chrono::steady_clock::now();  // [backin]
     Broadcast(MessageWriter().U8(from.who.client).I32(static_cast<int32_t>(from.available)).Done(kAck));
     return;
   }
@@ -248,8 +306,14 @@ void NetBeatExchange::Process(Client& from, const Message& m) {
       // AddOrUpdateEjectRequest 0x53cbb0: one request per requester, the smaller beat kept
       auto it = std::find_if(t->requests.begin(), t->requests.end(), [&](const auto& q) { return q.first == from.who.client; });
       if (it == t->requests.end()) t->requests.emplace_back(from.who.client, static_cast<uint32_t>(n));
-      else if (static_cast<int32_t>(n - it->second) < 0) it->second = static_cast<uint32_t>(n);
+      else if (t->done || static_cast<int32_t>(n - it->second) < 0) it->second = static_cast<uint32_t>(n);
       Logf(LogLevel::Info, "net: client %d asks to eject client %d after its beat %d", from.who.client, target, n);
+      // [backin] a client whose return is not complete (nobody has run its first beat): one vote is enough, the others
+      // follow it, as the game stands still for everybody because of that client alone
+      if (!from.local && !t->local && StillReturning(*t)) {
+        Logf(LogLevel::Info, "net: client %d is not back in the game yet: this program follows that vote", target);
+        EjectLocked(*t);
+      }
       return;  // (the interface hears nothing of it: CWldUiInterface's slot 1, 0x88b870, does nothing)
     }
     case kChat:  // (0x53c228: the message's bytes to the interface, CWldUiInterface::ReceiveChat 0x88b880)
@@ -278,6 +342,9 @@ void NetBeatExchange::Process(Client& from, const Message& m) {
       if (!from.local) desyncParts_.emplace_back(from.who.client, m.payload);
       return;
     case kRejoin:  // (ours: a client still in the game asking again; the rejoining one's go through Handle)
+      return;
+    case kRejoinHeard:  // [backin] (the rejoining game: our ask reached it)
+      from.answered = std::chrono::steady_clock::now();
       return;
     default:
       Logf(LogLevel::Info, "CClientBase::Queue(): Ignoring message type %d", m.type);
@@ -411,7 +478,10 @@ void NetBeatExchange::EjectLocked(Client& c) {
   const uint32_t n = t->available;
   Logf(LogLevel::Info, "net: this program ejects client %d after its beat %u", client, n);
   // ProcessEject 0x53f2c0: the request to everyone (here too), then the requests the ejected client made are void
-  Broadcast(MessageWriter().U8(client).I32(static_cast<int32_t>(n)).Done(kEject));
+  // [backin] (a game still catching up says it from its way back on, Activate: the beats before that are not its to end)
+  const Message vote = MessageWriter().U8(client).I32(static_cast<int32_t>(n)).Done(kEject);
+  if (rejoinPending_) Process(Local(), vote);
+  else Broadcast(vote);
   for (Client& c : clients_)
     c.requests.erase(std::remove_if(c.requests.begin(), c.requests.end(), [&](const auto& q) { return q.first == client; }),
                      c.requests.end());
@@ -540,15 +610,31 @@ ClientLink NetBeatExchange::Link(uint8_t client) {
     return l;
   }
   l.connected = !c->ejected;
+  // [backin] (the time a client was not heard, one never heard on its connection counted from its return: before,
+  // that one passed for just heard, and nobody was told whom the game waited for)
+  auto quietOf = [&](const Client& o) {
+    const double q = connector_->QuietMs(o.who.conn);
+    return q < 0 ? MsSince(o.heard) : q;
+  };
   l.rejoining = c->rejoining, l.rejoinAt = c->rejoinAt, l.rejoinHead = c->rejoinHead, l.rejoinAsking = c->rejoinAsking;  // [net1]
   if (!l.connected) {  // (its connection closed by the eject: ping 0, quiet -1, CNetClient 0x53dc8f / 0x53dd1f)
     l.quiet = -1;
   } else if (c->lost || frozen_) {  // (a client with no connection from the start: quiet since the game began, so that
                                     // the disconnect dialog shows it; INFERRED, the original's case is not read)
-    l.quiet = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - c->heard).count();
+    l.quiet = MsSince(c->heard);
   } else {
     l.ping = connector_->PingMs(c->who.conn);
-    l.quiet = std::max(0.0, connector_->QuietMs(c->who.conn));
+    if (!rejoinPending_) l.quiet = quietOf(*c);  // (while this game catches up its own panel says whom it waits for)
+    // [backin] a client that came back, whose first beats came here, but which has no link with another one: this
+    // program hears both, yet waits as they do; the one that came back is named, on every PC
+    if (StillReturning(*c) && c->begun.time_since_epoch().count())
+      for (const Client& o : clients_) {
+        if (o.local || o.lost || o.ejected || o.who.client == client || o.joinFrom >= c->joinFrom || quietOf(o) > kGoodLinkMs) continue;
+        auto theirs = o.acks.find(client);
+        auto its = c->acks.find(o.who.client);
+        const bool both = theirs != o.acks.end() && theirs->second >= c->joinFrom && its != c->acks.end() && its->second >= c->joinFrom;
+        if (!both) l.quiet = std::max(l.quiet, MsSince(c->begun));
+      }
     l.traffic = connector_->Traffic(c->who.conn);  // [netstats]
     l.protocol = connector_->Protocol();
   }
@@ -566,7 +652,10 @@ bool NetBeatExchange::ConnectRejoiner(uint8_t client, const Address& at) {
   if (!in && !(c->done || c->ejected || c->lost)) EjectLocked(*c);
   c->who.conn = connector_->Connect(at);
   c->linked = c->who.conn > 0;
-  c->open = false;
+  c->open = c->made = false;
+  c->ask = 0;  // (a new program, or a new link: what the old one asked is over)
+  std::erase_if(rejoinAsks_, [&](const auto& a) { return a.first == client; });
+  c->heard = std::chrono::steady_clock::now();
   if (in && c->linked) {
     c->noLink = c->lost = false;
     Introduce(*c, dispatched_);
@@ -587,20 +676,38 @@ bool NetBeatExchange::ConnectRejoiner(uint8_t client, const Address& at) {
   return c->who.conn > 0;
 }
 
-std::vector<uint8_t> NetBeatExchange::TakeRejoinAsks() {
+std::vector<std::pair<uint8_t, uint32_t>> NetBeatExchange::TakeRejoinAsks() {
   std::lock_guard<std::mutex> g(mu_);
   Pump();
-  std::vector<uint8_t> out;
+  std::vector<std::pair<uint8_t, uint32_t>> out;
   out.swap(rejoinAsks_);
+  std::erase_if(out, [&](const auto& a) {  // [backin] (one whose link has gone since is not let in on its word)
+    const Client* c = ByIndex(a.first);
+    return !c || !GoodLink(*c);
+  });
   return out;
 }
 
-void NetBeatExchange::Readmit(uint8_t client, uint32_t fromBeat) {
+bool NetBeatExchange::GoodLink(const Client& c) const {
+  if (c.local || !c.linked || !c.made) return false;
+  const double quiet = connector_->QuietMs(c.who.conn);
+  return quiet >= 0 && quiet < kGoodLinkMs;
+}
+
+bool NetBeatExchange::StillReturning(const Client& c) {
+  // (joinFrom later than ours: to the one coming back, those in the game all along are not still returning)
+  return c.joinFrom > Local().joinFrom && !c.done && !c.ejected && availableBeat_ < c.joinFrom;
+}
+
+void NetBeatExchange::Readmit(uint8_t client, uint32_t fromBeat, uint32_t ask) {
   std::lock_guard<std::mutex> g(mu_);
   Client* c = ByIndex(client);
   if (!c || c->local) return;
   const bool open = c->open && c->baseAt + 1 == fromBeat;  // [twoback] (its first beats are here already: kept; a base of its old life is not that)
+  // [backin] (another client ran this beat first, found its link to it gone and voted already: that vote is of this return)
+  const bool out = std::any_of(c->requests.begin(), c->requests.end(), [&](const auto& q) { return q.second + 1 >= fromBeat; });
   BackIn(*c);
+  c->begun = {};
   if (!open) {
     c->beats.clear();
     c->pending.clear();
@@ -613,8 +720,23 @@ void NetBeatExchange::Readmit(uint8_t client, uint32_t fromBeat) {
   for (Client& o : clients_)  // (its old eject votes, and every vote against it, are void)
     o.requests.erase(std::remove_if(o.requests.begin(), o.requests.end(), [&](const auto& q) { return q.first == client; }),
                      o.requests.end());
+  if (ask && Reachable(*c) && c->ask != ask) {
+    // [backin] (its program asked, ended and was started again: this return is for the ask of the old one, and the new one does
+    // not come at that beat. Out again at once, and the others follow; the new link is kept, as the new program asks by itself)
+    Logf(LogLevel::Info, "net: client %d started again since the ask it is let back in for: that return is void", client);
+    c->ejected = c->rejoining = c->out = true;
+    Broadcast(MessageWriter().U8(client).I32(static_cast<int32_t>(fromBeat - 1)).Done(kEject));
+    return;
+  }
   if (!Reachable(*c)) {
+    // [backin] (its link ended after this program's mark: put out again at once, and the others follow, so nobody waits)
     Logf(LogLevel::Warning, "net: client %d is let back in from beat %u, but has no connection here", client, fromBeat);
+    EjectLocked(*c);
+    return;
+  }
+  if (out) {
+    Logf(LogLevel::Info, "net: client %d is let back in from beat %u, but another client has no link to it: put out again", client, fromBeat);
+    EjectLocked(*c);
     return;
   }
   Introduce(*c, sentBeats_);
@@ -649,7 +771,12 @@ void NetBeatExchange::BeginRejoin(const std::vector<uint8_t>& gone) {
   // (called again at the way back, with who is out by then: only that is new; a peer's BEAT BASE already in stays)
   const bool first = !rejoinPending_ && !Local().joinFrom;
   rejoinPending_ = true;
-  if (first) askedAt_ = std::chrono::steady_clock::now();
+  if (first) {
+    askedAt_ = {};
+    std::random_device random;
+    do askId_ = static_cast<uint32_t>(random()) ^ static_cast<uint32_t>(std::chrono::system_clock::now().time_since_epoch().count());
+    while (!askId_);
+  }
   for (Client& c : clients_) {
     if (c.local) continue;
     c.ready = true;
@@ -660,6 +787,9 @@ void NetBeatExchange::BeginRejoin(const std::vector<uint8_t>& gone) {
       // and first beats may be here already. Thrown away, every later beat of its counted that many too early here, and the two games parted)
       if (!first && !c.out && c.based && c.linked) c.open = true;
       c.out = true;
+      // [backin] (on its way back as well, and named to this program from the start: its asks count here too, as those of
+      // one that connects later do, ConnectRejoiner)
+      if (c.linked) c.rejoining = true;
     } else if (!first && (c.out || c.who.conn <= 0)) {
       BackIn(c);  // [twoback] (it was out as this game started, and came back meanwhile, as the replay says)
       Logf(LogLevel::Info, "net: client %d came back while this game caught up%s", c.who.client, c.lost ? ", but has no connection here" : "");
@@ -670,10 +800,66 @@ void NetBeatExchange::BeginRejoin(const std::vector<uint8_t>& gone) {
 void NetBeatExchange::RejoinTick() {
   std::lock_guard<std::mutex> g(mu_);
   Pump();
-  if (!rejoinPending_ || rejoinHold_ || std::chrono::steady_clock::now() - askedAt_ < std::chrono::seconds(3)) return;
-  askedAt_ = std::chrono::steady_clock::now();
+  const auto now = std::chrono::steady_clock::now();
+  if (!rejoinPending_ || rejoinHold_ || frozen_ || now - askedAt_ < kAskEvery) return;
+  // [backin] Not before every client still in the game is linked to this one: let back in without one of them, that pair
+  // never acknowledges each other's beats, and everybody waits for good. The others play on meanwhile.
+  bool all = false;
+  for (const Client& c : clients_) {
+    if (!c.needed) continue;
+    all = GoodLink(c);
+    if (!all) break;
+  }
+  if (!all) {
+    askingSince_ = {};
+    askedAt_ = now - kAskEvery + std::chrono::milliseconds(500);  // (looked at again soon)
+    return;
+  }
+  if (askingSince_.time_since_epoch().count() == 0) {
+    askingSince_ = now;
+    Logf(LogLevel::Info, "net: linked to every client in the game: asks to come back (ask %08x)", askId_);
+  }
+  askedAt_ = now;
+  // (to every link there is: one that came back a moment ago, too, though the replay here does not say so yet)
   for (const Client& c : clients_)
-    if (Reachable(c) && !c.based) connector_->Send(c.who.conn, MessageWriter().U8(local_).Done(kRejoin));
+    if (!c.local && c.linked && c.made && !c.based) connector_->Send(c.who.conn, MessageWriter().U8(local_).U32(askId_).Done(kRejoin));
+}
+
+void NetBeatExchange::RejoinNeeds(const std::vector<uint8_t>& in) {
+  std::lock_guard<std::mutex> g(mu_);
+  for (Client& c : clients_) c.needed = !c.local && std::find(in.begin(), in.end(), c.who.client) != in.end();
+}
+
+std::vector<uint8_t> NetBeatExchange::RejoinMissing() {
+  std::lock_guard<std::mutex> g(mu_);
+  std::vector<uint8_t> out;
+  const auto now = std::chrono::steady_clock::now();
+  const bool asking = askingSince_.time_since_epoch().count() && now - askingSince_ > kAnswerWait;
+  for (const Client& c : clients_)
+    if (c.needed && (!GoodLink(c) || (asking && !c.based && now - c.answered > kAnswerWait))) out.push_back(c.who.client);
+  return out;
+}
+
+bool NetBeatExchange::LetIn() {
+  std::lock_guard<std::mutex> g(mu_);
+  return std::any_of(clients_.begin(), clients_.end(), [](const Client& c) { return c.needed && c.based; });
+}
+
+std::vector<uint8_t> NetBeatExchange::ReturnMissing(bool* alone) {
+  std::lock_guard<std::mutex> g(mu_);
+  std::vector<uint8_t> out;
+  *alone = !returnPeers_.empty();
+  const uint32_t from = Local().joinFrom;
+  for (uint8_t id : returnPeers_) {
+    const Client& c = *ByIndex(id);
+    *alone = *alone && c.lost;
+    auto ours = c.acks.find(local_);
+    if (ours != c.acks.end() && ours->second >= from && c.available >= from) continue;
+    // (put out by another client's vote: that one's trouble is not between it and this program)
+    if (c.ejected && std::any_of(c.requests.begin(), c.requests.end(), [&](const auto& q) { return q.first != local_; })) continue;
+    out.push_back(id);
+  }
+  return out;
 }
 
 void NetBeatExchange::HoldRejoinAsk(bool hold) {
@@ -699,11 +885,25 @@ void NetBeatExchange::Activate(uint32_t beat) {
   sentBeats_ = beat - 1;
   Local().available = beat - 1;
   Local().joinFrom = beat;
-  for (Client& c : clients_) c.joinFrom = std::max(c.joinFrom, beat);
+  returnPeers_.clear();
+  rejoinAsks_.clear();  // [backin] (asks of before this return: whoever still wants one asks again)
+  for (Client& c : clients_) {
+    c.joinFrom = std::max(c.joinFrom, beat);
+    c.heard = std::chrono::steady_clock::now();
+    if (!c.local && !c.done && !(c.ejected && !c.lost)) returnPeers_.push_back(c.who.client);
+  }
   availableBeat_ = dispatched_ = beat - 1;
   // [twoback] (where our beats count from: for a peer that is itself on its way back, and has not let us in yet)
   for (const Client& c : clients_)
     if (Reachable(c)) connector_->Send(c.who.conn, MessageWriter().I32(static_cast<int32_t>(sentBeats_)).Done(kBeatBase));
+  // [backin] (a client whose link ended while this game caught up, and which was still in the game then: our vote now)
+  for (Client& c : clients_) {
+    if (c.local || c.done || !c.ejected) continue;
+    const uint32_t n = std::max(c.available, beat - 1);
+    for (auto& q : c.requests)
+      if (q.first == local_) q.second = n;
+    for (const Client& o : clients_) SendTo(o, MessageWriter().U8(c.who.client).I32(static_cast<int32_t>(n)).Done(kEject));
+  }
   // (what we have of each peer's beats, said again now that each of them takes our messages)
   for (const Client& c : clients_)
     if (!c.local && !c.done && c.based) Broadcast(MessageWriter().U8(c.who.client).I32(static_cast<int32_t>(c.available)).Done(kAck));

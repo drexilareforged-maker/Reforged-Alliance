@@ -214,6 +214,13 @@ local function AirSeen(st)
     return false
 end
 
+-- (round 19, r19Outlet: a part of it on? eco/grow.lua's word)
+local function Outlet(st, part)
+    if not (st.L and st.L.r19Outlet) then return nil end
+    local G = import('/moho64ui/reforged/eco/grow.lua')
+    return G.Out(st, part) and G or nil
+end
+
 -- the umbrella's place: K.out from home towards their approach (r13Def's), fixed at the first ask; and the direction
 local function Point(st, S)
     if S.p then return S.p end
@@ -278,6 +285,9 @@ local function Want(st, S)
         w.shield = K.uefShields
         w.tmd = math.max(K.uefTmd, math.ceil(Launchers(st, S) / K.launchersPerTmd))
         w.raider = K.raidMin
+        -- (round 19, r19Outlet: no raids, no raid group: the 16 Riptides were the first 5,120 mass out of the T2 factories
+        -- and stood at home)
+        if not K.raids and Outlet(st, 'Raid') then w.raider = 0 end
         w.picket = K.pickets
     end
     -- (the tier-2 land factories the duel group needs to come up within K.duelMinutes, for the economy's calculator to
@@ -464,6 +474,8 @@ local function StartBuild(st, A, eng)
     end
     local w = S.want
     if not (w and S.p) then return false end
+    -- (round 20: no new piece at home while a point stands, unless home is attacked)
+    if st.front and st.front.stands and not st.front.homeUnder then return false end
     local have = Have(st, S)
     local best, bestShare
     -- (2026-12-05: the protection first on a tie, missile defence, then the shield, then the guns: the UEF guns died as
@@ -626,6 +638,27 @@ function Land(st, f)
                 if kind == 'eng' then S.n.builders = (S.n.builders or 0) + 1 end
                 return true
             end
+        end
+    end
+    -- (round 19, r19Outlet: with oT1Stop T2+ land factories standing the T1 ones make no tanks: they go up. Anti-air goes on,
+    -- also over the cap on the T1 army; tanks while the store is full, the
+    -- units' account stands high (Ow6: four T1 ones idle from 14:00 to 28:00 with no step wanted) or the enemy stands at home)
+    local G = tech <= 1 and Outlet(st, 'T1')
+    if G and (st.brain:GetCurrentUnits(C.t2fac) or 0) > 0 then
+        local stop = (st.brain:GetCurrentUnits(C.t2fac) or 0) >= G.K.oT1Stop and (st.massRatio or 0) < 0.7 and not G.Credit(st)
+        if G.CapFill(st) >= G.K.oCap or ((stop or T1Mass(st, S) >= K.t1Cap) and G.Threat(st) < 0.6) then
+            local aa = categories.LAND * categories.MOBILE * categories.ANTIAIR - categories.ENGINEER
+            if AirSeen(st) and G.CapFill(st) < G.K.oCap
+                and (st.brain:GetCurrentUnits(aa) or 0) < 0.12 * (st.brain:GetCurrentUnits(C.walker) or 0) then
+                local id = Pick(st, f, aa * categories.TECH1)
+                if id then
+                    IssueBuildFactory({ f }, id, 1)
+                    st.spent.army = (st.spent.army or 0) + (((__blueprints[id] or {}).Economy or {}).BuildCostMass or 0)
+                    return true
+                end
+            end
+            S.n.idle = S.n.idle + 1
+            return true
         end
     end
     if tech <= 1 and (st.brain:GetCurrentUnits(C.t2fac) or 0) > 0 and T1Mass(st, S) >= K.t1Cap then
@@ -1209,7 +1242,8 @@ local function Engineers(st, S)
         if n >= K.engMoves then break end
         if not Gone(e) and e:IsIdleState() then
             local x, z = PosOf(e)
-            if Dist(x, z, hx, hz) > 15 and InReach(st, x, z) then
+            -- (round 20: not the crew of a point the army covers)
+            if Dist(x, z, hx, hz) > 15 and InReach(st, x, z) and not (st.front and st.front.cover and import('/moho64ui/reforged/eco/front.lua').Crew(e)) then
                 IssueClearCommands({ e })
                 IssueMove({ e }, { hx, GetTerrainHeight(hx, hz), hz })
                 n = n + 1

@@ -736,6 +736,11 @@ class GameSession {
   void RejoinMore();
   void RejoinFast();  // [net1] (Fast rejoin: when to ask the others, the progress told)
   bool RejoinBeatOrders(std::string* orders);
+  void RejoinReach();  // [backin] (asked only when linked to every player still in the game; given up after a while)
+  void RejoinGiveUp(const char* why, const std::vector<uint8_t>& whom);
+  bool RejoinReturnFailed();
+  void MarkRejoinAsks();
+  std::string NetNames(const std::vector<uint8_t>& clients) const;
   void ActivateRejoin();
   bool RejoinActive() const;
   // (network: a saved online game, for LaunchNetworkResume: its two or more players are let through)
@@ -917,6 +922,7 @@ class GameSession {
   // The graphics device lost (ServeDevice): the recovery itself; what this program sets again afterwards on the
   // window's picture and on a game's world; what the last one did, for the log and the tests.
   enum class DeviceAsk { None, Check, Lose, Fail, NoMap };
+  std::chrono::steady_clock::time_point deviceBackAt_{};  // [safeagain] (when the last recovery ended)
   DeviceAsk deviceAsk_ = DeviceAsk::None;  // (moho64ui_RecoverDevice: at the next frame boundary)
   bool deviceLoseDone_ = false;            // ("lose": the device is lost on purpose, the frame that notices awaited)
   int deviceRecoveries_ = 0;

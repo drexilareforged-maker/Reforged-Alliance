@@ -18,6 +18,7 @@ struct ReplayHeader {
   std::string mods;     // serialized Lua values (see PushSerializedLua)
   std::string scenario;
   std::string build;    // [replaybuild] the Reforged build it was played on ("ui-95"); empty: not said (WithBuildMark)
+  std::vector<int> ids; // [backin] the players' ids, one per source, in a network game with a watcher; empty: not said (WithIdsMark)
   struct Source {
     std::string name;
     int32_t pausesAllowed = -1;  // source+0x20: pauses it may request (-1 = unlimited) (command_stream.md 2)
@@ -41,6 +42,10 @@ struct ReplayHeader {
 // original and the launcher read the file as ever: an entry of the table they do not know. A `build` that is no plain short
 // word, or a scenario that is no table: given back as it is.
 std::string WithBuildMark(const std::string& scenario, const std::string& build);
+// [backin] (2026-12-28) The id of the player behind each command source, kept and taken out again the same way, before the build's
+// entry: ReforgedIds = "2.1.3". An army names its player's id; a watcher has none, so that a player coming back could not
+// know which of the others is the watcher, never linked to them, and could not come back. Written only in a game with one.
+std::string WithIdsMark(const std::string& scenario, const std::vector<int>& ids);
 
 std::optional<ReplayHeader> ReadReplayHeader(const std::string& data, std::string* error);
 

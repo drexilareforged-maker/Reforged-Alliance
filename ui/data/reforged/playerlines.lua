@@ -33,6 +33,14 @@ local ru = {
         "Возвращение в бой: игра догоняется, %d%% (%s из %s). Остальные ждут вас.",
     ["Rejoining the battle: you have caught up. Joining the game now, the others wait a moment."] =
         "Возвращение в бой: вы догнали игру. Входите в неё, остальные ненадолго ждут.",
+    -- [backin]
+    ["Rejoining the battle: waiting for a connection to %s. The others play on. This game gives up in %d s."] =
+        "Возвращение в бой: ожидание связи с %s. Остальные играют дальше. Попытка закончится через %d с.",
+    ["Could not reach %s, so you cannot come back into the battle now. The others play on. This game closes in %d s; you can try again from the launcher."] =
+        "Нет связи с %s, поэтому сейчас вернуться в бой нельзя. Остальные играют дальше. Эта игра закроется через %d с; попробуйте ещё раз из лаунчера.",
+    ["The rest of the battle did not arrive, so you cannot come back into it now. The others play on. This game closes in %d s; you can try again from the launcher."] =
+        "Остаток боя не пришёл, поэтому сейчас вернуться нельзя. Остальные играют дальше. Эта игра закроется через %d с; попробуйте ещё раз из лаунчера.",
+    ["Nobody is left in the battle. This game closes in %d s."] = "В бою никого не осталось. Эта игра закроется через %d с.",
 }
 Config = {}      -- (for the tests: language = 'ru' or 'en')
 

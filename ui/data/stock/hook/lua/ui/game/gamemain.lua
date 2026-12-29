@@ -183,7 +183,7 @@ function SC64RejoinNote()
     -- (a panel in the middle of the screen, a little over a third of the way down: clear of the economy panel, the top-centre
     -- buttons, the score board on the right and the command bar below; about 40% of the screen's width, the text wrapped in it)
     local width = math.max(400, math.min(760, math.floor(frame.Width() * 0.4)))
-    local rowHeight, rowsMax = 22, 4
+    local rowHeight, rowsMax = 22, 6
     local panel = Bitmap(frame)
     panel:SetSolidColor('d0000000')
     panel.Width:Set(width)
@@ -237,15 +237,40 @@ function SC64RejoinNote()
         back.Top:Set(function() return panel.Top() + barAt end)
         panel.Height:Set(barAt + 10 + 10)
     end
+    -- [backin] (2026-12-28) This game does not come back into the battle (the engine gave it up and left in order, the others
+    -- play on): why, and whom it could not reach; then it closes.
+    local function GaveUp(back)
+        local text
+        if back.gaveUp == 'reach' then
+            text = Tr("Could not reach %s, so you cannot come back into the battle now. The others play on. This game closes in %d s; you can try again from the launcher.")
+            text = string.gsub(text, "%%s", function() return back.gaveUpNames or "" end, 1)
+        elseif back.gaveUp == 'record' then
+            text = Tr("The rest of the battle did not arrive, so you cannot come back into it now. The others play on. This game closes in %d s; you can try again from the launcher.")
+        else
+            text = Tr("Nobody is left in the battle. This game closes in %d s.")
+        end
+        LOG("SupCom 64: the rejoining game gave up (" .. tostring(back.gaveUp) .. "): " .. tostring(back.gaveUpNames))
+        panel:Show()
+        local closes = CurrentTime() + 20
+        while CurrentTime() < closes do
+            Show((string.gsub(text, "%%d", tostring(math.ceil(closes - CurrentTime())))))
+            WaitSeconds(0.25)
+        end
+        ExitApplication()
+    end
     LOG("SupCom 64: the rejoining game catches up")
     local started = CurrentTime()
     while moho64ui_SavedGameCatchingUp() do
         local info = moho64ui_SavedGameInfo()
+        if info and info.rejoin and info.rejoin.gaveUp then return GaveUp(info.rejoin) end
         if info and info.beats and info.beats > 0 then
             local at = math.min(info.at or 0, info.beats)
             local percent = math.floor(100 * at / info.beats)
             local text
-            if info.rejoin and info.rejoin.asked and info.rejoin.fast then
+            if info.rejoin and info.rejoin.waitsFor and info.rejoin.waitsFor ~= "" then  -- [backin]
+                text = string.format(Tr("Rejoining the battle: waiting for a connection to %s. The others play on. This game gives up in %d s."),
+                    info.rejoin.waitsFor, info.rejoin.waitLeft or 0)
+            elseif info.rejoin and info.rejoin.asked and info.rejoin.fast then
                 text = Tr("Rejoining the battle: you have caught up. Joining the game now, the others wait a moment.")
             elseif info.rejoin and info.rejoin.fast then
                 text = string.format(Tr("Rejoining the battle: catching up with the game, %d%% (%s of %s). The others play on; you join when you have caught up."),
@@ -260,6 +285,14 @@ function SC64RejoinNote()
         WaitSeconds(0.25)
     end
     LOG(string.format("SupCom 64: the rejoining game's catch-up took %.1f s", CurrentTime() - started))
+    -- [backin] (a link can still end at the way back: the engine then gives up within half a minute)
+    panel:Hide()
+    local watched = CurrentTime() + 40
+    while CurrentTime() < watched do
+        local info = moho64ui_SavedGameInfo()
+        if info and info.rejoin and info.rejoin.gaveUp then return GaveUp(info.rejoin) end
+        WaitSeconds(0.5)
+    end
     panel:Destroy()
 end
 

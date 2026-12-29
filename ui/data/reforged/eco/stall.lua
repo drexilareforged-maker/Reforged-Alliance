@@ -321,9 +321,12 @@ end
 -- (split in four: Lua 5.0 allows a function 32 upvalues)
 
 -- engineers: missile defence first; low-value jobs, helpers and storage builders last; never power or extractors
+-- (round 20: the crew of a point the army covers builds on)
+local function Front20(st, e) return st.front and st.front.cover and import('/moho64ui/reforged/eco/front.lua').Crew(e) end
+
 local function MassEngineers(st, A, prios, out)
     for _, e in ipairs(st.engineers or {}) do
-        if Free(e) then
+        if Free(e) and not Front20(st, e) then
             local t, g = Work(e)
             if t then
                 local kind = KindOf(st, t)
@@ -517,7 +520,7 @@ local function EnergyCandidates(st, A)
     end
     -- engineers on non-power jobs (missile defence first; very early even extractors, last)
     for _, e in ipairs(st.engineers or {}) do
-        if Free(e) then
+        if Free(e) and not Front20(st, e) then
             local t, g = Work(e)
             if t then
                 local kind = KindOf(st, t)
@@ -854,6 +857,8 @@ function Step(st, A)
     end
     -- mass: on when storage is empty and spending runs 20%+ over income; over once storage shows and income covers
     local mCond = mRatio < kMassEmpty and mAsk > mIn * kMassOver
+    -- (round 18: what can wait is held by eco/grow.lua's valve, and an upgrade begun is never stopped for mass)
+    if L.r18Grow and L.r18Valve ~= false and st.eco.grow then mCond, S.mass = false, false end
     if mCond then
         S.mass = true
     elseif S.mass and (mRatio >= kMassAllClear or (mRatio > kMassClear and mIn >= mAsk * kMassCover)) then

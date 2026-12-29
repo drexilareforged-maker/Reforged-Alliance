@@ -25,6 +25,9 @@
 local Threat = import('/moho64ui/reforged/threat.lua')
 -- (TEST ONLY, log only: the fight simulator's shadow run when ReforgedShadow is set; review 10)
 local Shadow = import('/moho64ui/reforged/shadow.lua')
+-- (round 19, r19Push: the campaign, how the army goes out to win)
+local Campaign = import('/moho64ui/reforged/campaign.lua')
+local Early = import('/moho64ui/reforged/early.lua')   -- (round 19, r19Early: the commander in the first fights)
 
 -- the parameters, as the automatic tuning may set them (a level's own field of the same name wins)
 Defaults = {
@@ -1571,7 +1574,7 @@ local function Army(st, C)
     local hurt = {}
     for _, u in (st.brain:GetListOfUnits(st.cats.landArmy, false) or {}) do
         -- (round 15 S: the duel group's units (eco/siege.lua, r15Siege) are not the body's)
-        if not u.Dead and not u:BeenDestroyed() and u:GetFractionComplete() == 1 and W(u).ground and not EntityCategoryContains(categories.SCOUT, u) and not u.ReforgedGuard and not u.R15Duel then
+        if not u.Dead and not u:BeenDestroyed() and u:GetFractionComplete() == 1 and W(u).ground and not EntityCategoryContains(categories.SCOUT, u) and not u.ReforgedGuard and not u.R15Duel and not u.R20Away then   -- (round 20: R20Away 'eyes', 'guard', 'hurt')
             if u.ReforgedHurt then
                 -- (mended, or a minute and a half at the rally point: back in the army either way)
                 if u:GetHealth() / math.max(1, u:GetMaxHealth()) >= Param(st, 'returnHp') or tick - u.ReforgedHurt > 900 then
@@ -1586,7 +1589,7 @@ local function Army(st, C)
     -- mix with its scouts traded 1.03 on average, without them 0.54)
     if st.L.bpMix then
         for _, u in (st.brain:GetListOfUnits(categories.LAND * categories.MOBILE * (categories.SCOUT + categories.SHIELD) - categories.ENGINEER - categories.COMMAND, false) or {}) do
-            if not u.Dead and not u:BeenDestroyed() and u:GetFractionComplete() == 1 and (u.ReforgedArmyScout or not EntityCategoryContains(categories.SCOUT, u)) and not u.R15Duel then
+            if not u.Dead and not u:BeenDestroyed() and u:GetFractionComplete() == 1 and (u.ReforgedArmyScout or not EntityCategoryContains(categories.SCOUT, u)) and not u.R15Duel and not u.R20Away then
                 local dup = false
                 if EntityCategoryContains(categories.SHIELD, u) and W(u).ground and not EntityCategoryContains(categories.SCOUT, u) then dup = true end
                 if not dup then table.insert(out, u) end
@@ -1904,6 +1907,8 @@ end
 
 -- the body: the units that move as one; the others wait at the rally point
 local function Body(st, C, army)
+    if C.push and C.push.on then return Campaign.Split(st, C, army) end   -- (round 19, r19Push)
+    if st.front and st.front.own then return import('/moho64ui/reforged/fortress.lua').Split(st, C, army) end   -- (round 20, r20Hold)
     C.inBody = C.inBody or {}
     local body, waiting, waitMass = {}, {}, 0
     for _, u in army do
@@ -1978,6 +1983,13 @@ R12 = {
     farGun = 60, farGunValue = 3000,
 }
 local R12Cats = {}
+
+-- (round 19, r19Early: from 2:30 on. Against M28 on 007, 012 and 016 nearly every land unit lost before 8:00 was alone or with one
+-- or two others against three to thirteen, 2026-12-28; from 8:00 these games were lost already)
+R12Early = 1500
+function R12From(st)
+    return st.L.r19Early and R12Early or R12.from
+end
 
 -- what a type is to the army: 'mex', 'factory', 'power', 'eng' or false (read off its blueprint once)
 local function R12Kind(uid)
@@ -2169,13 +2181,19 @@ local function R12Guard(st, D, hx, hz)
     for _, e in st.engineers do
         if not e.Dead and not e:BeenDestroyed() then
             local x, _, z = e:GetPositionXYZ()
-            if Dist(x, z, st.x, st.z) > R12.engFar and R12Half(st, x, z) then
+            if Dist(x, z, st.x, st.z) > R12.engFar and R12Half(st, x, z) and not (st.front and import('/moho64ui/reforged/eco/front.lua').Crew(e)) then
                 sx, sz, n = sx + x, sz + z, n + 1
                 table.insert(far, { x = x, z = z })
             end
         end
     end
     local gx, gz
+    -- (round 19, r19Early: with our commander at the front the army holds the middle)
+    local share, mostShare = R12.guardShare, R12.guardMax
+    if st.L.r19Early and st.L.r19Front ~= false then
+        local a, b = Early.Shares(st)
+        if a then share, mostShare = a, b end
+    end
     if n >= 3 then
         -- (the far engineer nearest their middle: a place one stands on, not the water between two flanks)
         local mx, mz, bestD = sx / n, sz / n, nil
@@ -2184,10 +2202,10 @@ local function R12Guard(st, D, hx, hz)
             if (not bestD) or d < bestD then gx, gz, bestD = p.x, p.z, d end
         end
     else
-        gx, gz = st.x + (ex - st.x) * R12.guardShare, st.z + (ez - st.z) * R12.guardShare
+        gx, gz = st.x + (ex - st.x) * share, st.z + (ez - st.z) * share
     end
     local gd = Dist(gx, gz, st.x, st.z)
-    local most = d0 * R12.guardMax
+    local most = d0 * mostShare
     if gd > most then gx, gz = st.x + (gx - st.x) / gd * most, st.z + (gz - st.z) / gd * most end
     for i = 1, 12 do
         if R12Reach(D, gx, gz, {}, {}) == 0 then return gx, gz end
@@ -2461,6 +2479,11 @@ local function R12Gate(st, C, S, key, body, bx, bz, x, z, D, tick)
     local margin = 1
     if theirs[1] then
         local recs = Shadow.Seen(body)
+        -- (round 19, r19Early: our commander with them, as theirs is counted with his: 0 of 60 passed at 5:30 on 016, the armies level)
+        local lead = st.L.r19Early and st.L.r19Front ~= false and Early.With(st, bx, bz)
+        if lead then
+            for _, r in Shadow.Seen({ lead }) do table.insert(recs, r) end
+        end
         if d > R12.closeTo then
             local f = (d - R12.closeTo) / d
             local sx, sz = (x - bx) * f, (z - bz) * f
@@ -3003,6 +3026,56 @@ function R15Hold(st, C, tick, gx, gz)
     return bestX, bestZ, 'most room'
 end
 
+-- ---------------------------------------------------------------------------------------------------------------
+-- Round 19, r19Back (archive/ai-plans/round-19-findings.md, "Design: handling", 2026-12-28): after a fight on hold the
+-- units that dived or were drawn out come back to the place, once a hold.
+-- Killed over lost with it, less without: against ourselves -0.03 (18 games, standard error 0.05: nothing); LOUD on
+-- SCMP_009 +0.47 (5 seeds, 4 better, error 0.15), on SCMP_007 -0.10 (2); M28 on SCMP_009 0.07 to 0.12 against 0.06 to
+-- 0.09, those games 28 to 31 minutes long (5 seeds)
+-- (Tried with it and taken out again: a gate on the exchange, a stand/sortie/step-out choice under fire, places kept
+-- 15 s (commit a274a74), and a dive only where the units sent win by the fight simulator: 8 games against ourselves
+-- +0.035 killed over lost, standard error 0.12, and 3 of 4 against M28 worse)
+R19 = { stray = 40, strayBody = 3.5, strayPad = 15, strayEvery = 30, strayIn = 0.7 }
+
+-- (r19Back) the body on hold and no fighter of theirs by it: who dived, or stood at the place and is now over the
+-- circle, goes back to its nearest side, once until it was in again. (A first form sent everyone over 40 out to the
+-- option's point every 3 s, in a fight too: 540 orders in a minute for a body of 104, behind a hold point that moved 181
+-- from home, DDM1 at 28:00.) The place is C.tx, C.tz, where the body was really sent
+function R19Back(st, C, body, tick)
+    if C.mode ~= 'hold' or not (C.tx and C.option and C.option.kind == 'hold') then return end
+    if (C.contactTick and tick - C.contactTick < 20) or (C.r19BackTick and tick - C.r19BackTick < R19.strayEvery) then return end
+    C.r19BackTick = tick
+    -- (not the raiders: a raid begun in this same thought is still in the body)
+    local units = R9Free(C, R8Free(C, R12Body(st, C, body)))
+    local r = math.max(R19.stray, R19.strayBody * math.sqrt(table.getn(units)))
+    local sent = 0
+    for _, u in units do
+        if not u.Dead then
+            local x, _, z = u:GetPositionXYZ()
+            local d = Dist(x, z, C.tx, C.tz)
+            if d <= r then
+                u.R19Dived = nil
+                u.R19AtX, u.R19AtZ = C.tx, C.tz
+            elseif d > r + R19.strayPad and (u.R19Dived or (u.R19AtX == C.tx and u.R19AtZ == C.tz))
+                and not ((st.L.r10Hold or st.L.r11Navy) and R10Busy(u, tick)) then
+                local busy = false
+                for _, f in (st.brain:GetUnitsAroundPoint(C.foes, Ground(x, z), math.max(1, W(u).range), 'Enemy') or {}) do
+                    if not f.Dead then busy = true break end
+                end
+                if not busy then
+                    u.R19Dived, u.R19AtX, u.R19AtZ = nil, nil, nil
+                    u.ReforgedSnipe, u.ReforgedFocusId = nil, nil
+                    local k = r * R19.strayIn / d
+                    IssueClearCommands({ u })
+                    IssueMove({ u }, Ground(C.tx + (x - C.tx) * k, C.tz + (z - C.tz) * k))
+                    sent = sent + 1
+                end
+            end
+        end
+    end
+    C.r19back = (C.r19back or 0) + sent
+end
+
 function R12Choose(st, C, body, bx, bz, groups, tick, forced)
     local S = C.r12
     if not S then
@@ -3020,6 +3093,29 @@ function R12Choose(st, C, body, bx, bz, groups, tick, forced)
     -- (round 14 F2, r14Army: avoid by default, meet only what cannot kite, structures by detachments)
     if st.L.r14Army then return R14Choose(st, C, S, body, bx, bz, groups, tick, forced, D) end
     local gx, gz = R12Guard(st, D, hx, hz)
+    S.gx, S.gz = gx, gz
+    -- (round 19, r19Push: while a campaign is out, the army is its own)
+    if st.L.r19Push then
+        -- (round 20: it gathers at the line in front of the newest point)
+        local mx, mz = gx, gz
+        if st.front and st.front.lx and st.front.state ~= 'drop' then mx, mz = st.front.lx, st.front.lz end
+        local o = Campaign.Step(st, C, body, bx, bz, D.main, mx, mz, tick)
+        if o then
+            if S.raid then R12RaidEnd(st, C, S, 'campaign', tick) end
+            S.lastList = nil
+            return o
+        end
+    end
+    -- (round 20, r20Hold: the army goes forward in bounds and stands in front of a point, fortress.lua; before the siege
+    -- cover, which would pull it home)
+    if st.L.r20Hold then
+        local o = import('/moho64ui/reforged/fortress.lua').Step(st, C, body, bx, bz, D, gx, gz, tick)
+        if o then
+            if S.raid then R12RaidEnd(st, C, S, 'fortress', tick) end
+            S.lastList = nil
+            return o
+        end
+    end
     -- (round 15 S, r15Siege: once a piece of the siege set stands, the body holds at the cover behind it, home and guard
     -- alike: no unit stands in their missile reach outside our cover; eco/siege.lua)
     if st.L.r15Siege then
@@ -3108,6 +3204,10 @@ function R12Choose(st, C, body, bx, bz, groups, tick, forced)
     return best
 end
 
+-- (round 20: what fortress.lua needs of this file)
+Kit = { Worth = Worth, Centre = Centre, Alive = Alive, W = W, Force = Force, SortById = SortById, Dangers = R12Dangers, Reach = R12Reach, Gate = R12Gate,
+    Free = R8Free, Free9 = R9Free, Busy = R10Busy, Param = Param }
+
 -- (MicroV2's snipe at their commander with r12Army: the body against it and its escort, +20% or no snipe; 3 s cached)
 function R12KillOk(st, C, body, acu, escort, tick)
     local S = C.r12
@@ -3149,6 +3249,8 @@ function ThinkV2(st)
     if tick - C.threatTick >= ((st.L.r17Large and C.large) and R17L.every or 10) then
         Threat.Update(T)
         C.threatTick = tick
+        -- (round 19, r19Parity: what they have is counted from the start, not from 8:00)
+        if st.L.r19Parity then Campaign.Watch(st, C, tick) end
     end
     if st.L.r17Quiet then
         local bx, bz = st.x, st.z
@@ -3165,7 +3267,7 @@ function ThinkV2(st)
         C.quiet = quiet
     end
     -- (round 12, r12Army: from 8:00 new units gather at the home hold)
-    if st.L.r12Army and tick >= R12.from then
+    if st.L.r12Army and tick >= R12From(st) then
         st.rx, st.rz = R12Home(st)
         if st.L.r14Army and C.r12 and C.r12.stand then st.rx, st.rz = C.r12.stand[1], C.r12.stand[2] end
         if st.L.r15Siege and st.r15 and st.r15.cover then st.rx, st.rz = st.r15.cover[1], st.r15.cover[2] end
@@ -3173,7 +3275,7 @@ function ThinkV2(st)
     local army = Army(st, C)
     local body, waiting = Body(st, C, army)
     -- (round 12, r12Army: the raiders are not the body's while they raid)
-    if st.L.r12Army and tick >= R12.from then body = R12Body(st, C, body) end
+    if st.L.r12Army and tick >= R12From(st) then body = R12Body(st, C, body) end
     C.body, C.waiting = body, waiting
     C.squads = {}
     if st.L.r17Large then C.large = table.getn(body) >= R17L.body or table.getn(T.order) >= R17L.mem end
@@ -3182,7 +3284,8 @@ function ThinkV2(st)
         for _, u in waiting do
             local x, _, z = u:GetPositionXYZ()
             -- (round 10, H1: not one it moved out of an uncovered reach in the last 3 s)
-            if Dist(x, z, st.rx, st.rz) > 30 and u:IsIdleState() and not ((st.L.r10Hold or st.L.r11Navy) and R10Busy(u, tick)) then table.insert(go, u) end
+            if Dist(x, z, st.rx, st.rz) > 30 and u:IsIdleState() and not ((st.L.r10Hold or st.L.r11Navy) and R10Busy(u, tick))
+                and not (st.front and import('/moho64ui/reforged/eco/front.lua').Near(st, x, z)) then table.insert(go, u) end
         end
         if go[1] then
             IssueClearCommands(go)
@@ -3397,7 +3500,7 @@ function ThinkV2(st)
         end
     end
     -- (round 12, r12Army: from 8:00 the army's job is our half, every advance through the fight simulator's gate)
-    if st.L.r12Army and tick >= R12.from then forced = R12Choose(st, C, body, bx, bz, groups, tick, forced) end
+    if st.L.r12Army and tick >= R12From(st) then forced = R12Choose(st, C, body, bx, bz, groups, tick, forced) end
     -- the choice
     local best
     -- (v2stand: a group coming at us within our reach and 30 of the body is met where the body stands: it holds and
@@ -3437,7 +3540,7 @@ function ThinkV2(st)
     -- (round 9, F3: no orders while the front has the body; a plain hold is held at the front's line)
     local frontOwn, line = R9Own(C, best)
     if line then best = line end
-    if (not frontOwn) and (not contact) and ((not C.tx) or Dist(C.tx, C.tz, best.x, best.z) > 24 or again or C.mode ~= best.kind) then
+    if (not frontOwn) and (not best.own) and (not contact) and ((not C.tx) or Dist(C.tx, C.tz, best.x, best.z) > 24 or again or C.mode ~= best.kind) then
         C.tx, C.tz, C.mode = best.x, best.z, best.kind
         -- (round 8, F1: the units on a commit are left to it; none is, the body; round 9: and the keep's guard and the
         -- detachment to the front)
@@ -3466,6 +3569,8 @@ function ThinkV2(st)
         for _, u in orders do u.ReforgedFocusId = nil end
         C.counts.jobs = C.counts.jobs + 1
     end
+    -- (round 19, r19Back)
+    if st.L.r19Back and tick >= R12.from then R19Back(st, C, body, tick) end
     C.rally = waiting
     Mend(st, C)
 end
@@ -3550,6 +3655,11 @@ function MicroV2(st)
         if not f.Dead and not f:BeenDestroyed() and W(f).ground and W(f).dps > 0 then table.insert(fighters, f) end
     end
     FightLog(st, C, body, fighters, tick)
+    -- (round 19, r19Push: a campaign gives its own orders, campaign.lua)
+    if (C.push and C.push.on) or (st.front and st.front.own) then   -- (round 20: and so does the fortress)
+        if fighters[1] then C.contactTick = tick end
+        return
+    end
     -- (round 8, F1: the commit; F0: the engagement sample, once a second; round 9, F3: the front in its place)
     if st.L.r8Commit and not st.L.r9Front then R8Commit(st, C, body, fighters, cx, cz, reach + 40, tick) end
     if st.L.r9Front then R9Front(st, C, body, tick) end
@@ -3588,7 +3698,7 @@ function MicroV2(st)
                 end
                 local snipe = (lt >= theirMass * 0.9 and leftO > 0) or close >= 25
                 -- (round 12, r12Army: from 8:00 only at the gate's +20%, their commander and its escort counted)
-                if st.L.r12Army and tick >= R12.from then snipe = R12KillOk(st, C, body, acu, escort, tick) end
+                if st.L.r12Army and tick >= R12From(st) then snipe = R12KillOk(st, C, body, acu, escort, tick) end
                 if snipe then
                     local near = {}
                     -- (bp14: every unit within 80)
@@ -3670,6 +3780,7 @@ function MicroV2(st)
                     IssueAggressiveMove({ u }, Ground(a.x, a.z))
                     u.ReforgedSnipe = { u = a.unit, tick = tick }
                     u.ReforgedFocusId = nil
+                    if st.L.r19Back then u.R19Dived = true end
                     Tag1(st, u, 'dive')
                 end
             end
@@ -4381,6 +4492,10 @@ function Say(st)
             st.index, table.getn(C.body or {}), Strength(C.body or {}), table.getn(C.waiting or {}), table.getn(C.groups or {}), o and o.kind or 'none',
             o and o.x or 0, o and o.z or 0, o and o.lo or 0, o and o.lt or 0, C.unseen or 0, k.jobs, k.kite, k.broke)
             .. (st.L.bpShelled and string.format("; shelled %d (charges %d, backs %d); at their commander %d; dives %d", k.shelled or 0, k.shellCharges or 0, k.shellBacks or 0, k.snipe or 0, k.dive or 0) or ''))
+        if st.L.r19Back then
+            LOG(string.format('Reforged r19 army %d: called back to the hold in the last minute %d; dives %d', st.index, C.r19back or 0, k.dive or 0))
+            C.r19back = nil
+        end
         C.counts = { focus = 0, kite = 0, hurt = 0, broke = 0, jobs = 0 }
         return
     end

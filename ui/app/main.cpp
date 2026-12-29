@@ -1889,7 +1889,12 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "moho64ui: %s\n", sentence.c_str());
     Logf(LogLevel::Error, "moho64ui: %s", sentence.c_str());
 #ifdef _WIN32
-    if (windowed) {  // (a headless run has nobody to read a dialog)
+#ifdef REFORGED_RELEASE
+    const bool shown = windowed;
+#else
+    const bool shown = windowed && !std::getenv("MOHO64UI_HIDDEN_WINDOW");  // (a check in a window never shown asks nobody)
+#endif
+    if (shown) {  // (a headless run has nobody to read a dialog)
       std::wstring wide(sentence.size() + 1, L'\0');
       MultiByteToWideChar(CP_UTF8, 0, sentence.c_str(), -1, wide.data(), static_cast<int>(wide.size()));
       // (in front of the program's own window, which may fill the screen)

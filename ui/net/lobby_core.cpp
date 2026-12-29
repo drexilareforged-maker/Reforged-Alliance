@@ -1,5 +1,7 @@
 #include "net/lobby_core.h"
 
+#include "core/log.h"
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -131,6 +133,11 @@ std::vector<PeerInfo> LobbyCore::Peers() const {
   return out;
 }
 
+// [backin] (the log says when each player's link came up: a start that hangs shows whose did not)
+void LobbyCore::LogLink(const Peer& p) {
+  Logf(LogLevel::Info, "net: linked with player %s (uid %d)", p.name.c_str(), p.uid);
+}
+
 LobbyCore::Peer* LobbyCore::PeerByConn(int conn) {
   for (auto& [u, p] : peers_)
     if (p.conn == conn) return &p;
@@ -186,7 +193,7 @@ void LobbyCore::OnMade(int conn, bool incoming) {
     auto it = outgoingPeers_.find(conn);
     if (it != outgoingPeers_.end()) {
       auto p = peers_.find(it->second);
-      if (p != peers_.end()) p->second.state = State::Established;
+      if (p != peers_.end()) p->second.state = State::Established, LogLink(p->second);
       outgoingPeers_.erase(it);
     }
     return;
@@ -199,6 +206,7 @@ void LobbyCore::OnMade(int conn, bool incoming) {
   if (!host_ && known && known->state == State::Connecting) {
     known->conn = conn;
     known->state = State::Established;
+    LogLink(*known);
     return;
   }
   if (host_) {
@@ -273,6 +281,7 @@ void LobbyCore::OnMessage(int conn, const Message& m) {
       Peer& p = peers_[uid];
       p.name = valid, p.uid = uid, p.conn = conn, p.state = State::Established;
       p.address = connector_->PeerAddress(conn);
+      LogLink(p);
       connector_->Send(conn, MessageWriter().Str(name_).I32(uid_).I32(uid).Str(valid).U32(nonce_).Done(kWelcome));
       for (auto& [u, q] : peers_) {  // (SendInfoTo 0x7c8070: the newcomer of each other, each other of the newcomer)
         if (u == uid || q.state != State::Established) continue;
@@ -303,6 +312,7 @@ void LobbyCore::OnMessage(int conn, const Message& m) {
       Peer& h = peers_[hostUid];
       h.name = hostName, h.uid = hostUid, h.conn = conn, h.state = State::Established;
       h.address = connector_->PeerAddress(conn);
+      LogLink(h);
       if (hooks.connectionToHostEstablished) hooks.connectionToHostEstablished(uid_, name_, hostUid);
       if (hooks.systemMessage) hooks.systemMessage("Connection to " + hostName + " established.");
       return;

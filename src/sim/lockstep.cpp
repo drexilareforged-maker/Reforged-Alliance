@@ -47,6 +47,10 @@ void Frame(std::string* out, uint8_t type, const std::string& payload) {
   out->append(payload);
 }
 
+void Put32(std::string* out, uint32_t v) {
+  for (int sh = 0; sh < 32; sh += 8) out->push_back(static_cast<char>((v >> sh) & 0xff));
+}
+
 std::string SourceMessage(int source) {
   std::string m;
   Frame(&m, kSetCommandSource, std::string(1, static_cast<char>(source)));
@@ -73,12 +77,43 @@ Lockstep::Lockstep(BeatExchange* exchange, uint8_t local, std::vector<LockstepCl
   gone_.assign(clients_.size(), false);
   for (const LockstepClient& c : clients_) origSources_.push_back(c.sources);
   rejoinAt_.assign(clients_.size(), 0);
+  marks_.assign(clients_.size(), std::vector<Mark>(clients_.size()));
 }
 
-std::string Lockstep::RejoinMark(uint8_t client) {
-  std::string m;
-  Frame(&m, kRejoinMark, std::string(1, static_cast<char>(client)));
+std::string Lockstep::RejoinMark(uint8_t client, uint32_t ask) {
+  std::string m, payload(1, static_cast<char>(client));
+  Put32(&payload, ask);
+  Frame(&m, kRejoinMark, payload);
   return m;
+}
+
+// [backin] At a beat's end, after every client's batch: a client out of the game that every client in it has marked for
+// the same ask is let back in (the header). Every client counts the same marks at the same beat.
+void Lockstep::LetBackIn(std::string* merged) {
+  for (size_t k = 0; k < clients_.size(); ++k)
+    if (rejoinAt_[k] != 0) return;  // (one at a time)
+  for (size_t k = 0; k < clients_.size(); ++k) {
+    if (!gone_[k]) continue;
+    uint32_t ask = 0;
+    bool all = true, any = false;
+    for (size_t i = 0; i < clients_.size() && all; ++i) {
+      if (gone_[i]) continue;
+      const Mark& m = marks_[k][i];
+      all = m.beat != 0 && m.beat + kMarkBeats >= next_ && (!any || m.ask == ask);
+      ask = m.ask, any = true;
+    }
+    if (!all || !any) continue;
+    marks_[k].assign(clients_.size(), Mark{});
+    rejoinAt_[k] = next_ + RejoinLead();
+    std::string payload(1, static_cast<char>(clients_[k].client));
+    Put32(&payload, next_);
+    Put32(&payload, ask);
+    Frame(merged, kRejoinMark, payload);
+    ex_->Readmit(clients_[k].client, rejoinAt_[k], ask);
+    Logf(LogLevel::Info, "lockstep: beat %u: every client in the game has marked client %d: it comes back from beat %u", next_,
+         clients_[k].client, rejoinAt_[k]);
+    return;
+  }
 }
 
 void Lockstep::BeginRejoin(const std::vector<uint8_t>& gone, const std::vector<int>& current, uint32_t fromBeat,
@@ -150,6 +185,8 @@ bool Lockstep::Ready(std::string* merged) {
   std::vector<ClientBatch> batches;
   if (!ex_->Collect(next_, &batches)) return false;
   merged->clear();
+  for (size_t i = 0; i < clients_.size(); ++i)  // [backin] (one comes back at this beat: the marks so far are void)
+    if (gone_[i] && rejoinAt_[i] == next_) marks_.assign(clients_.size(), std::vector<Mark>(clients_.size()));
   size_t at = 0;  // (batches come sorted by client, as clients_ is)
   for (size_t i = 0; i < clients_.size(); ++i) {
     LockstepClient& c = clients_[i];
@@ -211,16 +248,11 @@ bool Lockstep::Ready(std::string* merged) {
       if (type == kAdvance) continue;  // (the beat's own: the transport counts them; the sim gets none from here)
       if (type == kRejoinMark) {  // (ours, any client's, whatever its source: see the header)
         const int who = len > 3 ? static_cast<uint8_t>(d[start + 3]) : kNoSource;
-        for (size_t k = 0; k < clients_.size(); ++k) {
-          if (clients_[k].client != who || !gone_[k] || rejoinAt_[k] != 0 || who == c.client) continue;
-          rejoinAt_[k] = next_ + RejoinLead();
-          std::string payload(1, static_cast<char>(who));
-          for (int sh = 0; sh < 32; sh += 8) payload.push_back(static_cast<char>((next_ >> sh) & 0xff));
-          Frame(merged, kRejoinMark, payload);
-          ex_->Readmit(static_cast<uint8_t>(who), rejoinAt_[k]);
-          Logf(LogLevel::Info, "lockstep: beat %u: client %d asks to come back (client %d's mark): from beat %u", next_, who,
-               c.client, rejoinAt_[k]);
-        }
+        if (len < 8) continue;
+        uint32_t ask = 0;
+        for (int b = 0; b < 4; ++b) ask |= static_cast<uint32_t>(static_cast<uint8_t>(d[start + 4 + b])) << (8 * b);
+        for (size_t k = 0; k < clients_.size(); ++k)
+          if (clients_[k].client == who && gone_[k] && rejoinAt_[k] == 0) marks_[k][i] = Mark{next_, ask};  // (counted at the beat's end)
         continue;
       }
       if (type == kSetCommandSource) {
@@ -252,6 +284,7 @@ bool Lockstep::Ready(std::string* merged) {
          batches[at].client);
     ++rejected_;
   }
+  LetBackIn(merged);
   ++next_;
   sentForNext_ = false;
   return true;

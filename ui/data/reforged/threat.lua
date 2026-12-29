@@ -82,6 +82,7 @@ local function Classify(T, u)
         end
     end
     m.id = u:GetEntityId()
+    m.army = u:GetArmy()
     return m
 end
 

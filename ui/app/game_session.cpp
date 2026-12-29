@@ -177,6 +177,14 @@ void WorldLooks(render::World& w, const LookSettings& looks, bool photoLook) {
     if (w.photoLook.on) w.photoLook.Named(kNames[looks.photoLook]);
   }
 }
+// [safeagain] (TODO 232) The same for a map's `before`, which keeps the looks of the moment its opening was asked for: a graphics device lost
+// later opens the map again with them, and what Safe Graphics has held off since then (the Original look at its level 2 above all) must be
+// held off in that world too, from its first unseen frame on, or the new device is lost by the very drawing the old one was.
+void WorldLooksAtOpening(render::World& w, LookSettings looks) {
+  looks.safeGraphics = std::max(looks.safeGraphics, Looks().safeGraphics);
+  if (looks.safeGraphics) SafeGraphicsLooks(looks);
+  WorldLooks(w, looks, true);
+}
 // The player's looks that are the picture's own switches, all of them (Picture::SetScene gives each when it changes).
 void PictureLooks(render::WorldPicture& p, const LookSettings& looks) {
   p.SetRemasteredEffects(looks.remasteredEffects);
@@ -896,7 +904,7 @@ void FlightLooks(render::WorldPicture& p, std::function<void(render::World&)>* b
   p.SetAtmosphere(looks.atmosphere);
   p.SetSoftShadows(looks.softShadows);
   p.SetGroundDetail(looks.groundDetail);
-  *before = [looks](render::World& w) { WorldLooks(w, looks, true); };
+  *before = [looks](render::World& w) { WorldLooksAtOpening(w, looks); };
 }
 // The flight's look once its world shows (after SwapMap or RestartMap, nothing held), by setters the renderer names as
 // acting per frame (R2): the PLAYER'S looks, ray tracing included (the renderer's R4 at 4K, 2026-11-09: full looks
@@ -2142,6 +2150,7 @@ struct GameSession::Net {
   bool readySent = false;      // (NetReady: READY sent, the lockstep started)
   bool everyoneReady = false;  // (every client READY or ejected: the beats run)
   bool waitingShown = false;   // (the provider's waiting dialog asked for)
+  std::map<uint8_t, uint32_t> askTold;  // [backin] (each client's ask to come back last written to the log: it asks again every 3 s)
   NetEvents events;            // (for the interface's next frame: NetGameLink::TakeEvents)
   std::atomic<uint32_t> corruptAt{0};  // (moho64ui_NetTestForTests("corrupt", beat): our checksum of that beat changed)
   std::unique_ptr<NetGameLink> link;
@@ -2259,8 +2268,9 @@ bool GameSession::LaunchNetwork(lua_State* L, int config, net::LobbyCore* lobby,
 // The command sources a game's orders ended (CommandSourceTerminated after a SetCommandSource), read from its stream
 // as the sim reads it: [u8 type][u16 length, the header included][payload]; type 1 sets the source (payload u8), type
 // 2 ends the source set last.
-static std::vector<bool> EndedSources(const std::string& data, size_t offset, size_t sources) {
-  std::vector<bool> ended(sources, false);
+static void ScanEnded(const std::string& data, size_t offset, std::vector<bool>* into) {  // (more of the stream: whole beats)
+  std::vector<bool>& ended = *into;
+  const size_t sources = ended.size();
   int current = -1;
   size_t p = offset;
   while (p + 3 <= data.size()) {
@@ -2274,6 +2284,11 @@ static std::vector<bool> EndedSources(const std::string& data, size_t offset, si
     if (type == kReforgedRestoreSource && len > 3 && static_cast<uint8_t>(data[p + 3]) < sources) ended[static_cast<uint8_t>(data[p + 3])] = false;
     p += len;
   }
+}
+
+static std::vector<bool> EndedSources(const std::string& data, size_t offset, size_t sources) {
+  std::vector<bool> ended(sources, false);
+  ScanEnded(data, offset, &ended);
   return ended;
 }
 
@@ -2413,6 +2428,10 @@ bool GameSession::LaunchNetworkResume(lua_State* L, int config, net::LobbyCore* 
 }
 
 // [supcom-fork] Rejoining a battle under way (ours, 2026-12-02: game_session.h, sim/lockstep.h)
+// [backin] How long a game coming back waits: for a link to every player still in the game, once it has caught up; for
+// beats both ways with each of them, once back in; for more of the replay, once let back in (the others wait meanwhile).
+static constexpr std::chrono::seconds kRejoinReachFor{60}, kRejoinReturnFor{20}, kRejoinDryFor{30};
+
 struct GameSession::Rejoin {
   std::string file;
   uint64_t read = 0;             // the file's bytes read so far
@@ -2439,6 +2458,15 @@ struct GameSession::Rejoin {
   std::vector<double> growSamples;  // the replay's growth a second over the last windows: the middle one is the game's pace (the
                                     // uploads come in bursts, the first ones with the backlog: a mean would take them for pace)
   std::chrono::steady_clock::time_point askedAt{};
+  // [backin] (2026-12-28) Whom this game still has to be linked to before it may come back (RejoinReach), and the end of a
+  // return that did not work (RejoinGiveUp)
+  using Time = std::chrono::steady_clock::time_point;
+  std::vector<bool> ended;       // per client: out of the game, by the replay read so far
+  std::vector<uint8_t> missing, missingTold;  // the players it is not linked to (now; as last written to the log)
+  bool reached = false;          // linked to everybody
+  Time reachLooked{}, missingToldAt{}, missingSince{}, drySince{}, activeAt{};
+  bool returned = false;         // back in the game, and beats have gone both ways with every player in it
+  std::string gaveUp, gaveUpNames;  // why this game does not come back ("reach", "record", "over"; "": it may still), and whom it did not reach
 };
 
 bool GameSession::RejoinActive() const { return rejoin_ && rejoin_->active; }
@@ -2507,6 +2535,7 @@ bool GameSession::LaunchRejoin(lua_State* L, int config, std::string* why) {
     c.client = static_cast<uint8_t>(i);
     c.sources.push_back(static_cast<int>(i));
     c.name = h.sources[i].name;
+    if (h.ids.size() == h.sources.size()) c.uid = h.ids[i];  // [backin] (a watcher's too: they have no army to name it)
   }
   int focus = -1;
   for (size_t a = 0; a < h.armies.size(); ++a) {
@@ -2567,6 +2596,7 @@ bool GameSession::LaunchRejoin(lua_State* L, int config, std::string* why) {
   r->offset = h.streamOffset;
   r->lead = net->lockstep->RejoinLead();
   r->current.assign(h.sources.size(), 0xff);
+  r->ended = ended;
   r->started = r->looked = std::chrono::steady_clock::now();
   // (only whole beats go to the stream: the rest waits for the file to grow)
   const size_t whole = WholeBeatsEnd(data, h.streamOffset);
@@ -2634,6 +2664,7 @@ void GameSession::RejoinMore() {
   r.head += ReplayBeats(r.pending.substr(0, whole), 0);  // [net1]
   resumeBeats_ = r.head;
   resumeData_.append(r.pending, 0, whole);
+  ScanEnded(r.pending.substr(0, whole), 0, &r.ended);  // [backin]
   r.pending.erase(0, whole);
 }
 
@@ -2661,7 +2692,7 @@ void GameSession::RejoinFast() {
   }
   if (!skyNow_.vanilla && std::chrono::duration<double>(now - r.progressAt).count() >= 0.5) {
     r.progressAt = now;
-    net_->exchange->SendRejoinProgress(pos, r.head, r.asked);
+    net_->exchange->SendRejoinProgress(pos, r.head, r.asked && r.reached);
   }
   if (r.asked) return;
   const double lag = r.head > pos ? static_cast<double>(r.head - pos) : 0.0;
@@ -2685,18 +2716,96 @@ void GameSession::RejoinFast() {
   r.asked = true;
   r.askedAt = now;
   net_->exchange->HoldRejoinAsk(false);
-  net_->exchange->SendRejoinProgress(pos, r.head, true);
+  net_->exchange->SendRejoinProgress(pos, r.head, r.reached);
   Logf(LogLevel::Info, "moho64ui: Fast rejoin: asks the others to let this player back in (%s): at beat %u of %u, %.0f beats a second against the game's %.0f (%.1f s after the start)",
        why, pos, r.head, r.speed, r.grow, sinceStart);
+}
+
+std::string GameSession::NetNames(const std::vector<uint8_t>& clients) const {
+  std::string names;
+  for (uint8_t id : clients)
+    for (const NetClient& c : net_->clients)
+      if (c.client == id) names += (names.empty() ? "" : ", ") + (c.name.empty() ? "player " + std::to_string(id + 1) : c.name);
+  return names;
+}
+
+// [backin] (2026-12-28; a game of seven stood still for good) A player who came back was linked to five of the six others
+// and was let in all the same: that pair never had each other's beats, and every beat waits for all of them. Now this
+// game asks only when it is linked to every player still in the game (one put out meanwhile no longer counts: the
+// replay says so). Until then it catches up and waits, and the others play on. After a minute of it, it gives up and says whom
+// it could not reach.
+void GameSession::RejoinReach() {
+  Rejoin& r = *rejoin_;
+  const auto now = std::chrono::steady_clock::now();
+  if (now - r.reachLooked < std::chrono::milliseconds(250)) return;
+  r.reachLooked = now;
+  std::vector<uint8_t> in;
+  for (const NetClient& c : net_->clients)
+    if (!c.local && c.client < r.ended.size() && !r.ended[c.client]) in.push_back(c.client);
+  net_->exchange->RejoinNeeds(in);
+  r.missing = net_->exchange->RejoinMissing();
+  r.reached = !in.empty() && r.missing.empty();
+  if (r.missing != r.missingTold && now - r.missingToldAt > std::chrono::seconds(10)) {
+    r.missingTold = r.missing, r.missingToldAt = now;
+    if (r.missing.empty()) Logf(LogLevel::Info, "moho64ui: rejoining: linked to all %zu player(s) still in the game", in.size());
+    else Logf(LogLevel::Info, "moho64ui: rejoining: no link yet to %s (%zu of %zu players still in the game)", NetNames(r.missing).c_str(), r.missing.size(), in.size());
+  }
+  if (!r.asked || r.cutAt || r.reached) {
+    r.missingSince = {};
+    return;
+  }
+  if (r.missingSince == Rejoin::Time{}) r.missingSince = now;
+  if (now - r.missingSince > kRejoinReachFor) RejoinGiveUp(in.empty() ? "over" : "reach", r.missing);
+}
+
+// [backin] This game does not come back: out of the network game in order (every link closed, so that nobody waits for it), and
+// the player is told why (gamemain.lua SC64RejoinNote, which then closes the game).
+void GameSession::RejoinGiveUp(const char* why, const std::vector<uint8_t>& whom) {
+  Rejoin& r = *rejoin_;
+  if (!r.gaveUp.empty()) return;
+  r.gaveUp = why;
+  r.gaveUpNames = NetNames(whom);
+  Logf(LogLevel::Warning, "moho64ui: rejoining: this game gives up coming back (%s): not reached: %s", why, r.gaveUpNames.empty() ? "-" : r.gaveUpNames.c_str());
+  net_->exchange->LeaveGame();
+}
+
+// [backin] After the way back: true when this game stands still because the return failed. A link can still end between the ask
+// and the beat of the return; then the players wait at that beat, but not for long: this game leaves again when beats have
+// not gone both ways with every player after 20 s, or at once when they have all closed their links to it.
+bool GameSession::RejoinReturnFailed() {
+  Rejoin& r = *rejoin_;
+  if (!r.gaveUp.empty()) return true;
+  if (r.returned) return false;
+  bool alone = false;
+  const std::vector<uint8_t> missing = net_->exchange->ReturnMissing(&alone);
+  if (!alone && missing.empty()) {
+    r.returned = true;
+    Logf(LogLevel::Info, "moho64ui: rejoining: back in the game with every player in it");
+  } else if (alone || std::chrono::steady_clock::now() - r.activeAt > kRejoinReturnFor) {
+    RejoinGiveUp("reach", missing);
+  }
+  return !r.gaveUp.empty();
+}
+
+// (the asks to come back that came in: marked in our orders, each time they come: sim/lockstep.h RejoinMark)
+void GameSession::MarkRejoinAsks() {
+  for (const auto& [back, ask] : net_->exchange->TakeRejoinAsks()) {
+    net_->lockstep->Queue(Lockstep::RejoinMark(back, ask));
+    uint32_t& told = net_->askTold[back];
+    if (told != ask) Logf(LogLevel::Info, "moho64ui: client %d asks to come back into the game (ask %08x): marked in our orders", back, ask);
+    told = ask;
+  }
 }
 
 // The next beat's orders while catching up: true with them; false when the stream has none yet (it grows), or when the
 // beats before this player's way back have all been played (the lockstep then takes over).
 bool GameSession::RejoinBeatOrders(std::string* orders) {
   Rejoin& r = *rejoin_;
-  net_->exchange->RejoinTick();
+  if (!r.gaveUp.empty()) return false;  // [backin]
   RejoinMore();
   RejoinFast();  // [net1]
+  RejoinReach();  // [backin]
+  net_->exchange->RejoinTick();
   if (r.cutAt && resume_->beats() >= r.cutAt) {
     ActivateRejoin();
     return false;
@@ -2707,8 +2816,13 @@ bool GameSession::RejoinBeatOrders(std::string* orders) {
       Logf(LogLevel::Info, "moho64ui: rejoining: caught up with the replay so far (%u beats)%s", resume_->beats(),
            r.cutAt ? ": waiting for its last beats before the way back" : ": waiting for the others to let this player back in");
     }
+    // [backin] (let back in, the others wait for this player at that beat: not for good when the replay stops coming)
+    const auto now = std::chrono::steady_clock::now();
+    if (r.drySince == Rejoin::Time{} || (!r.cutAt && !net_->exchange->LetIn())) r.drySince = now;
+    if (now - r.drySince > kRejoinDryFor) RejoinGiveUp("record", {});
     return false;
   }
+  r.drySince = {};
   // (the beat's command sources as it leaves them, and the others' mark for this player)
   const uint32_t at = resume_->beats();
   std::vector<int> named(r.current.size(), 0);
@@ -2726,8 +2840,16 @@ bool GameSession::RejoinBeatOrders(std::string* orders) {
     } else if (type == 2 && cur >= 0 && static_cast<size_t>(cur) < named.size()) {
       named[static_cast<size_t>(cur)] = 2;
     } else if (type == kReforgedRejoinMark && len >= 8 && static_cast<unsigned char>(d[p + 3]) == net_->local && !r.cutAt) {
-      uint32_t b = 0;
+      uint32_t b = 0, ask = 0;
       std::memcpy(&b, d.data() + p + 4, 4);
+      if (len >= 12) std::memcpy(&ask, d.data() + p + 8, 4);
+      // [backin] (this player came back before in this game: that return is played as the history it is. Taken for the answer to
+      // this ask, this game started at the old return's beat, and its game and the others' ran apart)
+      if (ask != net_->exchange->AskId()) {
+        Logf(LogLevel::Info, "moho64ui: rejoining: an earlier return of this player in the replay (marked at beat %u): played as history", b);
+        p += len;
+        continue;
+      }
       r.fromBeat = b + r.lead;
       r.cutAt = at + r.lead - 1;
       Logf(LogLevel::Info, "moho64ui: rejoining: the others let this player back in at their beat %u (marked at their beat %u, the "
@@ -2766,6 +2888,7 @@ void GameSession::ActivateRejoin() {
   for (const auto& [who, at] : coming) net_->exchange->Readmit(who, at);
   net_->lockstep->StartAt(r.fromBeat);
   r.active = true;
+  r.activeAt = std::chrono::steady_clock::now();  // [backin]
   Logf(LogLevel::Info, "moho64ui: rejoining: caught up (the replay's %u beats, tick %u): back in the game from beat %u (%.1f s after the start)",
        resume_->beats(), sim_ ? sim_->tick() : 0u, r.fromBeat, std::chrono::duration<double>(std::chrono::steady_clock::now() - r.started).count());
   resume_.reset();
@@ -3394,6 +3517,18 @@ void GameSession::PushSavedGameInfo(lua_State* L) const {
     SetNamed(L, "speed");
     lua_pushnumber(L, rejoin_->grow);
     SetNamed(L, "grow");
+    if (rejoin_->asked && !rejoin_->reached && !rejoin_->cutAt && rejoin_->missingSince != Rejoin::Time{}) {  // [backin]
+      lua_pushstring(L, NetNames(rejoin_->missing).c_str());
+      SetNamed(L, "waitsFor");
+      lua_pushnumber(L, std::max(0.0, std::ceil(std::chrono::duration<double>(kRejoinReachFor - (std::chrono::steady_clock::now() - rejoin_->missingSince)).count())));
+      SetNamed(L, "waitLeft");
+    }
+    if (!rejoin_->gaveUp.empty()) {
+      lua_pushstring(L, rejoin_->gaveUp.c_str());
+      SetNamed(L, "gaveUp");
+      lua_pushstring(L, rejoin_->gaveUpNames.c_str());
+      SetNamed(L, "gaveUpNames");
+    }
     SetNamed(L, "rejoin");
   }
 }
@@ -3496,7 +3631,15 @@ void GameSession::StartReplayFile(const SessionDescription& session, const Sim& 
     }
     lua_close(S);
   }
-  blob(WithBuildMark(scenario, OwnBuild()));  // [replaybuild]
+  // [backin] (a watcher has no army that names their id: a player coming back needs it to link to them)
+  std::vector<int> ids;
+  if (net_ && std::any_of(net_->clients.begin(), net_->clients.end(), [&](const NetClient& c) {
+        return std::none_of(h.armies.begin(), h.armies.end(), [&](const ReplayHeader::Army& a) {
+          return std::find(a.sources.begin(), a.sources.end(), static_cast<int>(c.client)) != a.sources.end();
+        });
+      }))
+    for (const NetClient& c : net_->clients) ids.push_back(c.uid);
+  blob(WithBuildMark(WithIdsMark(scenario, ids), OwnBuild()));  // [replaybuild]
   out.push_back(static_cast<char>(h.sources.size()));
   for (const ReplayHeader::Source& s : h.sources) cstr(s.name), u32(static_cast<uint32_t>(s.pausesAllowed));
   out.push_back(h.cheats ? 1 : 0);
@@ -4534,7 +4677,7 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
     PictureLooks(p, looks);  // (ray tracing too: the surfaces' shaders made for reflections as the map opens, render request 31)
     const Sky sky = skyNow_;
     before = [looks, sky](render::World& w) {
-      WorldLooks(w, looks, true);
+      WorldLooksAtOpening(w, looks);
       SkyOnWorld(w, sky.edge, sky.startHour, sky.weather);
       w.energy.merge = !sky.vanilla;  // [shieldmerge] (overlapping shields as one: Reforged games only)
     };
@@ -5236,34 +5379,39 @@ void GameSession::RecoverPictures() {
   // picture made anew as it was). A loss while a game loads or in its first 3 minutes, or one the system calls a hang or
   // a reset at any time, turns Safe Graphics on before the pictures are made anew (a second one with it on: level 2,
   // the Original look too), says so on the screen and in the menu, and keeps it for the next start (its file).
+  // [safeagain] (TODO 232) So does a command the card refused (this program's own fault, which the same picture would only repeat), a loss
+  // within a minute of the last recovery, and a new device lost before the picture was back (2., below): each is a level further.
   int safeNow = 0;
-  if (result.wasLost && Looks().safeGraphics < 2) {
+  const auto turnSafe = [&](const std::string& when, const std::string& reason) {
+    safeNow = Looks().safeGraphics + 1;
+    Looks().safeGraphics = safeNow;
+    SafeGraphicsLooks(Looks());
+    const bool kept = RememberSafeGraphics(SafeGraphicsFolder(), safeNow, "the graphics device was lost " + when + ": " + reason);
+    Logf(LogLevel::Warning, "moho64ui: Safe Graphics turned ON (level %d) as the graphics device was lost %s: held off: %s%s; %s", safeNow, when.c_str(),
+         SafeGraphicsList(), safeNow == 2 ? ", and the Original look" : "", kept ? "remembered for the next start" : "not remembered (no preferences folder)");
+    AddMenuNotice(safeNow == 2 ? "The graphics device was lost again with Safe Graphics on: the Original look is now used too. "
+                                 "Please update the graphics driver and send a problem report from the launcher."
+                               : "The graphics device was lost: Safe Graphics is now on (the heavy graphics options are off). "
+                                 "Once the graphics driver is updated, type remaster_safe_graphics 0 in the console to turn it off.");
+    // (the pictures take the bundles off before they are made anew: the map opens again without them)
+    for (render::WorldPicture* p : {windows, own}) {
+      if (!p) continue;
+      p->SetRayTracing(false), p->SetAtmosphere(false), p->SetSoftShadows(false), p->SetWeatherEffects(false);
+      p->SetGroundDetail(false), p->SetFrameGeneration(false);
+    }
+  };
+  if (result.wasLost) {
     std::string low = result.reason;
     for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     const bool hung = low.find("0x887a0006") != std::string::npos || low.find("0x887a0007") != std::string::npos ||
                       low.find("hung") != std::string::npos || low.find("timed out") != std::string::npos;
+    const bool refused = low.find("0x887a0001") != std::string::npos || low.find("was refused") != std::string::npos;
+    const bool again = deviceBackAt_ != std::chrono::steady_clock::time_point{} && since(deviceBackAt_) < 60.0;
     const bool begun = gameBegunAt_ != std::chrono::steady_clock::time_point{} && since(gameBegunAt_) < 180.0;
-    if (Loading() || begun || hung) {
-      safeNow = Looks().safeGraphics + 1;
-      Looks().safeGraphics = safeNow;
-      SafeGraphicsLooks(Looks());
-      const std::string when = Loading() ? "while a game loaded" : begun ? "in a game's first minutes" : "(the system says the card hung)";
-      const bool kept = RememberSafeGraphics(SafeGraphicsFolder(), safeNow, "the graphics device was lost " + when + ": " + result.reason);
-      Logf(LogLevel::Warning, "moho64ui: Safe Graphics turned ON (level %d) as the graphics device was lost %s: held off: %s%s; %s", safeNow, when.c_str(),
-           SafeGraphicsList(), safeNow == 2 ? ", and the Original look" : "", kept ? "remembered for the next start" : "not remembered (no preferences folder)");
-      AddMenuNotice(safeNow == 2 ? "The graphics device was lost again with Safe Graphics on: the Original look is now used too. "
-                                   "Please update the graphics driver and send a problem report from the launcher."
-                                 : "The graphics device was lost as the game began: Safe Graphics is now on (the heavy graphics options are off). "
-                                   "Once the graphics driver is updated, type remaster_safe_graphics 0 in the console to turn it off.");
-      // (the pictures take the bundles off before they are made anew: the map opens again without them)
-      for (render::WorldPicture* p : {windows, own}) {
-        if (!p) continue;
-        p->SetRayTracing(false), p->SetAtmosphere(false), p->SetSoftShadows(false), p->SetWeatherEffects(false);
-        p->SetGroundDetail(false), p->SetFrameGeneration(false);
-      }
-    }
-  }
-  else if (pretendNone)
+    if (Looks().safeGraphics < 2 && (Loading() || begun || hung || refused || again))
+      turnSafe(Loading() ? "while a game loaded" : begun ? "in a game's first minutes" : refused ? "(a drawing command was refused)"
+               : again ? "again within a minute" : "(the system says the card hung)", result.reason);
+  } else if (pretendNone)
     Logf(LogLevel::Info, "moho64ui: the graphics device: a recovery that finds no device is played through (moho64ui_RecoverDevice \"fail\", a check)");
   else
     Logf(LogLevel::Info, "moho64ui: the graphics device is made anew though it is not lost (moho64ui_RecoverDevice, a check)");
@@ -5383,6 +5531,11 @@ void GameSession::RecoverPictures() {
       }
     }
     if (!stillLost || mapGone) break;
+    // [safeagain] (a device was made, and it was lost before the picture was back: the next one is not asked to draw the same again)
+    if (attempt < kDeviceTries && Looks().safeGraphics < 2 && result.error.find("was lost before the picture was back") != std::string::npos) {
+      turnSafe("again as the picture was made anew", result.error);
+      if (windows) GiveRecoveryNotice(*windows, windowPicture_->layerH > 0 ? windowPicture_->layerH : 1080, &result.noticeWidth, &result.noticeHeight, safeNow);
+    }
     if (attempt < kDeviceTries) {
       Logf(LogLevel::Warning, "moho64ui: the graphics device: none could be made yet (%s): try %d of %d in %.0f s", result.error.c_str(), attempt + 1,
            kDeviceTries, kDevicePauseMs / 1000.0);
@@ -5399,7 +5552,10 @@ void GameSession::RecoverPictures() {
     deviceLast_ = result;
     const std::string sentence =
         mapGone ? "FA Remastered has to close: the graphics device was lost and made again, but the map could not be opened again (" + result.error + ")."
-                : "FA Remastered has to close: the graphics device was lost and could not be made again (" + result.error + ").";
+                : "FA Remastered has to close: the graphics card stopped drawing the game and could not be started again.\n\nWhat to do:\n"
+                  "1. Restart the PC and install the newest graphics driver.\n"
+                  "2. Start the game again" + std::string(Looks().safeGraphics ? ": Safe Graphics is now on, with the heavy graphics options off.\n" : ".\n") +
+                  "3. If it happens again, press Report in the launcher: the report holds the lines that tell the cause.\n\n(" + result.error + ")";
     if (closeProgram) closeProgram(sentence);
     else Logf(LogLevel::Error, "moho64ui: %s", sentence.c_str());
     return;
@@ -5423,6 +5579,7 @@ void GameSession::RecoverPictures() {
   if (windowPicture_) RedressWindowPicture(*windowPicture_, loadBegunAgain);  // (after the game's: its last step may begin a map)
   result.ok = true;
   ++deviceRecoveries_;
+  deviceBackAt_ = Clock::now();
   deviceLast_ = result;
   Logf(LogLevel::Info,
        "moho64ui: the graphics device: %zu picture(s) back %.2f s after the frame that %s (let go of in %.2f s, %d %s); the world's switches are set "
@@ -6227,11 +6384,13 @@ bool GameSession::RunDueBeats(bool catchingUp) {
         due_ = 0;
         break;
       }
-      if (takeOrders) net_->lockstep->Queue(takeOrders());
-      for (uint8_t back : net_->exchange->TakeRejoinAsks()) {  // [supcom-fork] (a player who left asks to come back)
-        net_->lockstep->Queue(Lockstep::RejoinMark(back));
-        Logf(LogLevel::Info, "moho64ui: client %d asks to come back into the game: marked in our orders", back);
+      if (rejoin_ && RejoinReturnFailed()) {  // [backin] (it stands until its script closes it)
+        due_ = 0;
+        if (!window) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        break;
       }
+      if (takeOrders) net_->lockstep->Queue(takeOrders());
+      MarkRejoinAsks();  // [supcom-fork] (a player who left asks to come back)
       if (!NetBeatOrders(&orders, &netBeat, true)) {
         due_ += 0.1;
         Times().netWaitSeconds += lastFrameSeconds_;
@@ -7295,10 +7454,7 @@ void GameSession::GrantNetBeats() {
     }
     BeatRun::Grant g;
     if (takeOrders) n.lockstep->Queue(takeOrders());
-    for (uint8_t back : n.exchange->TakeRejoinAsks()) {
-      n.lockstep->Queue(Lockstep::RejoinMark(back));
-      Logf(LogLevel::Info, "moho64ui: client %d asks to come back into the game: marked in our orders", back);
-    }
+    MarkRejoinAsks();
     if (!NetBeatOrders(&g.orders, &g.netBeat, false)) return;
     due_ -= 0.1;
     Record(g.orders);

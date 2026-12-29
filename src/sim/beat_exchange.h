@@ -54,8 +54,8 @@ class BeatExchange {
 
   // [supcom-fork] Rejoining (ours, 2026-12-02; sim/lockstep.h): `client`, left out of the game earlier, is in it again
   // from `fromBeat` on: its batches are waited for from that beat, and it is sent this client's beats from now. Called
-  // by every client's lockstep at the same merged beat.
-  virtual void Readmit(uint8_t /*client*/, uint32_t /*fromBeat*/) {}
+  // by every client's lockstep at the same merged beat. `ask`: the ask it is let back in for (0: not known).
+  virtual void Readmit(uint8_t /*client*/, uint32_t /*fromBeat*/, uint32_t /*ask*/ = 0) {}
 };
 
 }  // namespace moho

@@ -721,6 +721,32 @@ local function Center(units)
     return sx / n, sz / n
 end
 
+-- (rounds 18 to 20, 2026-12-28, the update after ui-105: the owner's order of that day, "self-adaption to scale as high as
+-- possible" and "the army needs to be the fortress"; measured in archive/ai-plans/round-19-findings.md. Off, as ui-105
+-- played, under the test global ReforgedR18Off)
+--   r18Grow, r18Look   the economy by its own forecast in place of the fixed plan (eco/grow.lua): eco_plan and the small
+--                      maps' fixed clock (r15Small) give way to it (r18Small)
+--                      r18Look only writes the lab's REC, BET and GROW lines, 400 a game for each AI: off for players
+--   r19Push            the campaign: the body goes to their base when the forecast says it wins (campaign.lua)
+--   r19Outlet          a full store goes into more factories, tier-3 steps and units (eco/grow.lua Out)
+--   r19OutCap          own old units given up at the unit cap: off, 5 of 6 games won with and without it
+--   r19AntiAir, r19Fighters   anti-air by a budget of its own, the fighters as one wing (ai.lua R19)
+-- (they stand on engine functions that ui-105's program does not have. On such a program eco/grow.lua turned itself off
+-- without a word while the plan it replaces was off as well, and nothing ran the economy, 546 s short of mass in twenty
+-- minutes on SCMP_007: there all of it stays off, as ui-105 played, and the log says so)
+R18Engine = (function()
+    local fast = rawget(_G, 'ReforgedFast')
+    return (fast and fast.EcoUnits and fast.Reclaimers and fast.ReclaimAhead) and true or false
+end)()
+if not R18Engine then WARN('Reforged AI: this program lacks ReforgedFast.EcoUnits, Reclaimers or ReclaimAhead: Advanced and Extreme play as in ui-105') end
+if R18Engine and not rawget(_G, 'ReforgedR18Off') then
+    local R18 = { eco_plan = false, r18Grow = true, r18Look = false, r15Small = false, r18Small = true,
+        r19Push = true, r19Outlet = true, r19OutCap = false, r19AntiAir = true, r19Fighters = true }
+    for _, name in { 'advanced', 'extreme' } do
+        for k, v in R18 do Levels[name][k] = v end
+    end
+end
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- the map's resource points
 
@@ -762,14 +788,24 @@ local function Setup(brain, level)
     local x, z = brain:GetArmyStartPos()
     local w, h = GetMapSize()
     local L = Levels[level] or Levels.intermediate
+    -- (round 18: eco/grow.lua sets r15Small by this army's own enemy, so each army has its level's table for itself. With one
+    -- table for all of a level, two Advanced AIs of three played by another's value on SCMP_009)
+    if L.r18Small then
+        local own = {}
+        for k, v in L do own[k] = v end
+        L = own
+    end
     -- (the automatic tuning's settings, in its test games only: tools/ai_tune.py writes the global ReforgedTuning into a
     -- scratch copy of the engine's script fixes; no build sets it. A copy of the level with them on top)
     local tune = rawget(_G, 'ReforgedTuning')
-    if type(tune) == 'table' and L.core then
+    -- (onlyArmy: the settings are one army's alone, for a new AI against the released one in the same test game)
+    if type(tune) == 'table' and L.core and (tune.onlyArmy == nil or tune.onlyArmy == brain:GetArmyIndex()) then
         local copy = {}
         for k, v in L do copy[k] = v end
         local n = 0
         for k, v in tune do copy[k] = v n = n + 1 end
+        -- (round 18: the shares of eco/grow.lua in place of the small maps' fixed clock)
+        if L.r18Grow == nil and copy.r18Grow and tune.r15Small == nil then copy.r15Small, copy.r18Small = false, true end
         L = copy
         LOG("Reforged AI: army " .. brain:GetArmyIndex() .. ": " .. n .. " tuning settings in force (a test game)")
     end
@@ -1873,7 +1909,9 @@ local function AdjGivesOf(id)
             local ok, m = pcall(import, '/lua/sim/AdjacencyBuffs.lua')
             AdjListsMod = ok and type(m) == 'table' and m or false
         end
-        local names = AdjListsMod and AdjListsMod[listName]
+        -- (rawget: a mod's building may name a list that is not there, and asking the module for it is an error: BlackOps
+        -- Unleashed's storages stopped every search for a building place near them, 803 times in 25 minutes)
+        local names = AdjListsMod and rawget(AdjListsMod, listName)
         local buffs = rawget(_G, 'Buffs')
         if type(names) == 'table' and type(buffs) == 'table' then
             for _, name in names do
@@ -3770,7 +3808,7 @@ function KeepBuilds(st, eng)
     local function want(kind, cat, n, minTech)
         if Near(st, cat, sx, sz, 45) >= n then return false end
         local id = Best(st, eng, kind)
-        if not id or Fact(id).tech < minTech then return false end
+        if not id or Fact(id).tech < minTech or not R19Old(st, kind, id) then return false end
         local px, pz = FindPlace(st, id, sx, sz, 1, 7)
         if not px then return false end
         return Build(st, eng, 'keep', id, px, pz, 500)
@@ -4579,7 +4617,7 @@ end
 local function PostAt(st, eng, kind, x, z, r)
     if Near(st, st.cats[kind], x, z, r) > 0 then return false end
     local id = Best(st, eng, kind)
-    if not id then return false end
+    if not id or not R19Old(st, kind, id) then return false end
     local px, pz = FindPlace(st, id, x, z, 0, 4)
     if not px then return false end
     return Build(st, eng, 'post', id, px, pz, 400)
@@ -6155,6 +6193,9 @@ local EcoApi = {
         -- ([r17-2a] item 5: round 11's builds (the yards' anti-air, torpedo launchers, missile defences), R11Builds)
         R11 = function(st, eng) return R11Builds(st, eng) end,
         Radar = function(st, eng) return R17Radar(st, eng) end,
+        -- (round 19, r19AntiAir: the anti-air turrets under way and the next, and its start)
+        AirJobs = function(st) return R19Jobs(st) end,
+        Air = function(st, eng, j) return R19Turret(st, eng, j) end,
         Experimental = function(st, eng) return R17Experimental(st, eng) end,
         ExperimentalWanted = function(st) return R17ExperimentalWanted(st) end,
     },
@@ -6176,6 +6217,8 @@ end
 -- back: the push, then the keep, as before
 local function EcoStep(st)
     if not Eco then return Engineers(st) end
+    -- (round 19, r19Early: the commander in a fight at home takes no orders from the opening and the seat)
+    st.r19Fight = st.L.r19Early and st.L.r19EarlyAcu ~= false and import('/moho64ui/reforged/early.lua').Acu(st) or nil
     Eco.Step(st, EcoApi)
     -- (round 12 follow-up, r12Tml: the missile defence, after the board's step)
     if st.L.r12Tml and st.tick >= 4800 then R12Tmd(st) end
@@ -6189,6 +6232,7 @@ local function EcoStep(st)
     local acu = st.acu
     -- (round 15 M, r15Small: on a small map the commander under fire it cannot answer goes at the shooter or steps back,
     -- in the opening too)
+    if st.r19Fight then return end
     if acu and not Gone(acu) and st.L.r15Small and R15MShelled(st, acu) then return end
     if acu and not Gone(acu) and Eco.OpeningDone(st) then
         -- (round 12, r12Acu: from 8:00 home and out of free damage, commander.lua R12Step, in place of the push)
@@ -6238,6 +6282,20 @@ local function PlainNavalOrder(st, f)
     if Order(st, f, 'destroyer') then return true end
     if Order(st, f, 'frigate') then return true end
     return Order(st, f, 'sub')
+end
+
+-- (round 18, r18Grow: eco/grow.lua's word on a new unit)
+-- (... and on an upgrade of the commander's: only when mass and energy carry it to its end)
+function R18MayWork(st, u, name)
+    local G = Eco and Eco.Module and Eco.Module('grow')
+    if not G then return true end
+    return G.MayWork(st, u, name)
+end
+
+function R18MayUnit(st)
+    local G = Eco and Eco.Module and Eco.Module('grow')
+    if not G then return true end
+    return G.MayUnit(st)
 end
 
 local function Factories(st)
@@ -6492,6 +6550,12 @@ local function Factories(st)
                 elseif not (L.m28eco and Eco) and (early or (tech > 1 and topEngineers < (L.fields and 4 or 2)) or engineerTurn or not st.landPath) then
                     -- (at a stall only while engineers are few: they are the reclaim)
                     if (not stalled or engineers * 2 < wantEngineers or (L.bpEco and engineers < BPPace(st))) and not hardStall and (engineers < wantEngineers + 2 or (L.bpEco and engineers < BPPace(st))) and Order(st, f, 'engineer') then engineers = engineers + 1 end
+                elseif L.r19AntiAir and R19MobileAA(st, f, tech, orders) then
+                    -- (round 19: anti-air by what they fly, before the units' share, the siege's groups and its tier-1 cap: 17
+                    -- against 31 aircraft)
+                    mobileAA = mobileAA + 1
+                elseif L.r18Grow and not R18MayUnit(st) then
+                    -- (round 18: the units' share of the income is spent, eco/grow.lua: the factory waits its turn)
                 elseif L.r15Siege and R15S() and R15S().Land(st, f) then
                     -- (round 15 S, P3, eco/siege.lua: Aeon's duel group from tier 2; once a tier-2 land factory stands, the
                     -- tier-1 factories make no army over 3,000 mass of tier 1)
@@ -6535,6 +6599,7 @@ local function Factories(st)
                     end
                     -- (round 15 M, r15Small: on a small map no anti-air until their aircraft are seen)
                     if L.r15Small and st.r15m and st.r15m.small and not (st.r15m.air or st.enemyAir) then aaShort = false end
+                    if L.r19AntiAir then aaShort = false end   -- (round 19: R19MobileAA above has said it)
                     if aaShort and Order(st, f, 'mobileAA') then
                         mobileAA = mobileAA + 1
                     elseif artillery / total < (L.spearhead and 0.1 or ((L.bpT2 and tech >= 2) and 0.3 or 0.2)) and Order(st, f, 'artillery') then
@@ -6575,6 +6640,8 @@ local function Factories(st)
                     st.scoutOrdered = st.tick
                 elseif engineers < 2 then
                     if Order(st, f, 'engineer') then engineers = engineers + 1 end
+                elseif L.r19Fighters and R19AirOrder(st, f) then
+                    -- (round 19: the fighters by what they fly)
                 -- (the strike's levels: the first two groups of bombers before any fighter, unless the enemy flies)
                 elseif L.r6OpenNoFort and st.tick < 3600 then
                     -- (round 6 step E, variant 3: the air factory makes no bombers before 6:00)
@@ -7532,6 +7599,8 @@ end
 -- extractors (over 150 from home, the farthest first, 40 apart), then three points 200 out towards each enemy; each
 -- scout, in id order, to its post, again when it is idle away from it)
 function Pickets(st)
+    -- (round 20, r20Scout: the scouts in waves, scoutwaves.lua)
+    if st.L.r20Scout then import('/moho64ui/reforged/scoutwaves.lua').Step(st) return end
     local hx, hz = st.rx or st.x, st.rz or st.z
     if st.cmd and st.cmd.hx then hx, hz = st.cmd.hx, st.cmd.hz end
     local posts = {}
@@ -7662,6 +7731,7 @@ local function Scouts(st)
 end
 
 local function Fighters(st)
+    if st.L.r19Fighters then return R19Wing(st) end   -- (round 19: one wing, onto what flies over our ground)
     -- fighters fly a round over the base, each given it once
     local r = 55
     for _, u in (st.brain:GetListOfUnits(st.cats.fightAir, false) or {}) do
@@ -8748,6 +8818,7 @@ end
 -- (round 11, N1) the fighters on the yards: R11K.yardFighters patrolling each finished yard, half our fighters at most,
 -- the lowest ids first; one whose yard is gone is let go (Fighters gives it the base's round again)
 function R11Air(st, S)
+    if st.L.r19Fighters then return end   -- (round 19: one wing, none on the yards)
     local yards = R11Yards(st)
     local list = {}
     for _, u in (st.brain:GetListOfUnits(st.cats.fightAir, false) or {}) do
@@ -9215,7 +9286,9 @@ R13K = { from = 5400, share = 0.15, approachOut = 80, approachR = 40, acuEnergy 
 local function R13DefMass(st)
     local m = 0
     for _, u in (st.brain:GetListOfUnits((categories.STRUCTURE * (categories.DEFENSE + categories.SHIELD + categories.ANTIMISSILE)) - categories.WALL, false) or {}) do
-        if not Gone(u) then m = m + Fact(u:GetUnitId()).mass * u:GetFractionComplete() end
+        -- (round 19, r19AntiAir: the anti-air has a budget of its own, R19Budget)
+        -- (round 20: nor the works of a point, eco/front.lua's own account)
+        if not Gone(u) and not u.R20Front and not (st.L.r19AntiAir and EntityCategoryContains(st.cats.antiAir, u)) then m = m + Fact(u:GetUnitId()).mass * u:GetFractionComplete() end
     end
     return m
 end
@@ -9235,7 +9308,10 @@ function R13Share(st)
     local made, def = R13Made(st), R13DefMass(st)
     if not S.m0 then S.m0, S.d0 = made, def end
     local share = (def - S.d0) / math.max(1, made - S.m0)
-    S.shareTick, S.share, S.room = st.tick, share, share < R13K.share or (made - S.m0) < 500
+    -- (round 18: with eco/grow.lua a smaller share, by its own number)
+    local most = R13K.share
+    if st.L.r18Grow and st.eco and st.eco.grow and st.eco.grow.K then most = st.eco.grow.K.defShare or most end
+    S.shareTick, S.share, S.room = st.tick, share, share < most or (made - S.m0) < 500
     return S.share, S.room
 end
 
@@ -9268,7 +9344,7 @@ end
 local function R13Want(st, eng, kind, cat, x, z, r, n, minTech)
     if Near(st, cat, x, z, r) >= n then return false end
     local id = Best(st, eng, kind)
-    if not id or Fact(id).tech < minTech then return false end
+    if not id or Fact(id).tech < minTech or not R19Old(st, kind, id) then return false end
     local px, pz = FindPlace(st, id, x, z, 1, 7)
     if not px then return false end
     return Build(st, eng, 'r13def', id, px, pz, 500)
@@ -9370,6 +9446,7 @@ function R13Acu(st)
         local ax, az = PosOf(acu)
         local enemies = st.brain:GetUnitsAroundPoint(st.cats.enemyFighting, Ground(ax, az), 60, 'Enemy') or {}
         if st.energyIn < R13K.acuEnergy or enemies[1] then return end
+        if st.L.r18Grow and not R18MayWork(st, acu, S.enh) then return end
         local e = bp.Enhancements[S.enh] or {}
         S.enhTick = st.tick
         IssueClearCommands({ acu })
@@ -9443,8 +9520,699 @@ function R13Say(st)
         .. (st.L.r17Exp and string.format('; experimentals begun %d, helps %d, carried on %d', st.r17ExpBegun or 0, st.r17ExpHelps or 0, st.r17ExpResumes or 0) or ''))
 end
 
+-- ---------------------------------------------------------------------------------------------------------------
+-- (round 19, r19Air: an answer from the air and to the air; the flags r19AntiAir and r19Fighters, each on its
+-- own.) Against M28 its aircraft were our largest killer (25,265 of 71,779 mass, lab game VA8) and nothing of ours went
+-- by what flies: no anti-air turret (the siege set took the defence share), 17 mobile anti-air against 31 aircraft and
+-- 98 against 14, four fighters on a fixed round. The pits (lab game Rarena, each kind against each, equal places):
+-- 6 tier-1 anti-air or 2 tier-1 turrets kill none of 4 tier-2 gunships and die; 4 tier-2 flak kill all 4 for one, one
+-- tier-2 flak turret kills 3; 6 interceptors kill 4 gunships for none. So from their first tier-2 aircraft on only
+-- tier-2 anti-air counts.
+--   r19AntiAir   R19Turret (eco/defence.lua's 'def:air' jobs): turrets by the most enemy air mass of the last three
+--                minutes, out of a budget beside the siege set's; R19MobileAA: mobile anti-air by the same
+--   r19Fighters  R19Wing: the fighters as one wing onto aircraft over our ground; R19AirOrder: their number
+-- (Tried and taken out: r19Strike, one wave of 8 to 30 bombers and gunships at outer extractors while rich and ahead in
+-- the air. 22 games with it against 22 without: killed/lost 0.89 against 0.96 (the released AI), 0.58 against 0.78 (LOUD),
+-- panels RZ5, RZ6 against RZ3, RZ4)
+R19K = { bucket = 300, buckets = 6, from = 5400, early = 3600, floor = 400, share = 0.3, most = 0.06, mostHigh = 0.12, high = 1000, hands = 2,
+    jobAge = 3000, rest = 100, bad = 900, offer = 100, spot = 6000, begin = 200, walk = 8, fail = 600, failHome = 200, tries = 5, homeR = 45, homeN = 2, homePer = 1500, cover = 34, far = 260, killR = 60, killAge = 3000,
+    maFloor = 110, maFrom = 3600, maShare = 0.9, maMost = 0.25, maLeast = 960, postN = 3, posts = 6, postR = 50, postFar = 320, postDanger = 300, postRest = 600,
+    richAt = 0.6, richFor = 600, fightFloor = 4, fightShare = 1.3, hitShare = 0.4, fightMost = 0.1, fightFrom = 200, richEvery = 40, richMax = 30,
+    fresh = 50, group = 60, reach = 260, mexR = 60, odds = 1.2, aaR = 45, aaFree = 300, aaPer = 0.3 }
+
+R19Kinds = {}
+function R19Kind(id)
+    local k = R19Kinds[id]
+    if k then return k end
+    local bp = GetUnitBlueprintByName(id) or {}
+    local anti, hit = false, false
+    for _, c in (bp.Categories or {}) do
+        if c == 'ANTIAIR' then anti = true elseif c == 'BOMBER' or c == 'GROUNDATTACK' or c == 'TRANSPORTATION' or c == 'ANTINAVY' then hit = true end
+    end
+    local tech = Fact(id).tech
+    k = { fighter = anti and not hit, tech = tech }
+    -- (what it weighs in the air against another's mass: 8 interceptors, 400 mass, lost to 4 Swift Winds, 24 to two
+    -- Restorers without a scratch on them; a gunship or bomber that cannot shoot at aircraft next to nothing)
+    k.risk = 0.1
+    if anti then k.risk = (tech >= 3 and 3) or (tech == 2 and 1.3) or 1 end
+    R19Kinds[id] = k
+    return k
+end
+
+-- what flies against us, once a step: the most of the last three minutes (all, their fighters, what hits the ground),
+-- their best aircraft's tier, the extractors lost with their aircraft over them, and whether our store is rich
+function R19See(st)
+    local S = st.r19
+    if not S then
+        S = { b = {}, peak = 0, fight = 0, hit = 0, tech = 0, known = {}, keys = {}, kills = {}, nKills = 0, jobs = {}, bad = {}, shun = {}, spots = {}, nJob = 0,
+            extra = 0, made = 0, sent = 0 }
+        st.r19 = S
+    end
+    local T = st.cmd and st.cmd.T
+    if S.tick == st.tick or not T then return S end
+    S.tick = st.tick
+    local all, fight, over = 0, 0, {}
+    for _, id in T.order do
+        local m = T.mem[id]
+        if m.air and m.mobile then
+            local k = R19Kind(m.uid)
+            all = all + m.air
+            if k.fighter and k.tech >= 3 then S.asf = st.tick end
+            if k.fighter then fight = fight + m.air elseif st.tick - m.tick <= 200 then table.insert(over, m) end
+            if k.tech > S.tech then S.tech = k.tech end
+        end
+    end
+    S.now = all
+    local n = math.floor(st.tick / R19K.bucket)
+    local b = S.b[n] or { 0, 0, 0 }
+    S.b[n] = b
+    b[1], b[2], b[3] = math.max(b[1], all), math.max(b[2], fight), math.max(b[3], all - fight)
+    S.peak, S.fight, S.hit = 0, 0, 0
+    for i = n - R19K.buckets, n do
+        local c = S.b[i]
+        if c then S.peak, S.fight, S.hit = math.max(S.peak, c[1]), math.max(S.fight, c[2]), math.max(S.hit, c[3]) end
+    end
+    -- (extractors gone from where one stood)
+    local there = {}
+    for _, m in st.mexes do
+        if not Gone(m) then
+            local x, z = PosOf(m)
+            local key = math.floor(x) .. ':' .. math.floor(z)
+            there[key] = true
+            if m:GetFractionComplete() >= 1 then
+                local f = Fact(m:GetUnitId())
+                if not S.known[key] then table.insert(S.keys, key) end
+                S.known[key] = { x = x, z = z, mass = f.mass, tech = f.tech }
+            end
+        end
+    end
+    local kept = {}
+    for _, key in S.keys do
+        if there[key] then
+            table.insert(kept, key)
+        else
+            local k = S.known[key]
+            S.known[key] = nil
+            for _, m in over do
+                if Dist(m.x, m.z, k.x, k.z) <= R19K.killR then
+                    k.tick = st.tick
+                    table.insert(S.kills, k)
+                    S.nKills = S.nKills + 1
+                    break
+                end
+            end
+        end
+    end
+    S.keys = kept
+    while S.kills[1] and st.tick - S.kills[1].tick > R19K.killAge do table.remove(S.kills, 1) end
+    if st.massRatio > R19K.richAt then S.richFrom = S.richFrom or st.tick else S.richFrom = nil end
+    S.rich = S.richFrom and st.tick - S.richFrom >= R19K.richFor or false
+    return S
+end
+
+-- the least tier of anti-air worth its mass against what they fly
+function R19Tier(S)
+    return S.tech >= 2 and 2 or 1
+end
+
+-- (a turret of tier 1 only where they bomb with tier 1: two built at 9:00 as the floor were worth nothing at 11:30, when
+-- their first gunships came, lab games Rx2M777 to M1177)
+function R19TurretTier(S)
+    if S.tech < 2 and S.hit >= 180 then return 1 end
+    return 2
+end
+
+function R19MassOf(st, cat, tier)
+    local m, n = 0, 0
+    for _, u in (st.brain:GetListOfUnits(cat, false) or {}) do
+        if not Gone(u) then
+            local f = Fact(u:GetUnitId())
+            if f.tech >= tier then m, n = m + f.mass, n + 1 end
+        end
+    end
+    return m, n
+end
+
+-- the next anti-air turrets' places, the best first: the seat's two, then the extractors of tier 2 and up (any, where
+-- their aircraft lately killed one) by the mass one turret covers there, then more at the seat by what they fly. The best
+-- extractor and the seat are both given: the board sends nobody where the way is not safe, and one such place held the
+-- whole budget from 16:33 to 24:40 (lab game RwM777, 1,200 mass standing against 3,383 wanted)
+function R19Places(st, S)
+    local tier = R19TurretTier(S)
+    local aa = {}
+    for _, u in (st.brain:GetListOfUnits(st.cats.antiAir, false) or {}) do
+        if not Gone(u) and Fact(u:GetUnitId()).tech >= tier then
+            local x, z = PosOf(u)
+            table.insert(aa, { x = x, z = z })
+        end
+    end
+    for _, j in S.jobs do table.insert(aa, j) end
+    local function Have(x, z, r)
+        local n = 0
+        for _, a in aa do if Dist(a.x, a.z, x, z) <= r then n = n + 1 end end
+        return n
+    end
+    local function Bad(x, z)
+        for _, b in S.bad do if b.untilTick > st.tick and Dist(b.x, b.z, x, z) < 20 then return true end end
+        return false
+    end
+    local out = {}
+    -- (one begun and left: finished first, 656,172 stood at 94% from 15:07 on, lab game RZaM777)
+    for _, u in (st.brain:GetListOfUnits(st.cats.antiAir, false) or {}) do
+        if not out[1] and not Gone(u) and u:GetFractionComplete() < 1 and Fact(u:GetUnitId()).tech >= tier then
+            local x, z = PosOf(u)
+            local held = Bad(x, z)
+            for _, j in S.jobs do if Dist(j.x, j.z, x, z) <= 2 then held = true end end
+            if not held and (Dist(x, z, st.x, st.z) <= R19K.homeR or R19Way(st, x, z)) then table.insert(out, { x = x, z = z, fix = u, seat = true }) end
+        end
+    end
+    local sx, sz = Commander.SeatOf(st)
+    local home = Have(sx, sz, R19K.homeR)
+    local seatOk = not Bad(sx, sz)
+    S.seatHas = home
+    if home < R19K.homeN and seatOk then table.insert(out, { x = sx, z = sz, seat = true }) end
+    if S.peak > 0 then
+        local list = {}
+        for _, key in S.keys do
+            local k = S.known[key]
+            local d = Dist(k.x, k.z, st.x, st.z)
+            local hot = 1
+            for _, q in S.kills do if Dist(q.x, q.z, k.x, k.z) <= R19K.killR then hot = 3 end end
+            if d > R19K.homeR and d <= R19K.far and (k.tech >= 2 or hot > 1) and Have(k.x, k.z, R19K.cover) == 0 and not Bad(k.x, k.z) then
+                local v = 0
+                for _, key2 in S.keys do
+                    local k2 = S.known[key2]
+                    if Dist(k2.x, k2.z, k.x, k.z) <= R19K.cover then v = v + k2.mass end
+                end
+                table.insert(list, { x = k.x, z = k.z, v = v * hot / (d + 100), i = Count(list) })
+            end
+        end
+        table.sort(list, function(a, b)
+            if a.v ~= b.v then return a.v > b.v end
+            return a.i < b.i
+        end)
+        -- (the first of the best few with a safe way from home, by the board's own check)
+        for i = 1, math.min(R19K.tries, table.getn(list)) do
+            local p = list[i]
+            if Danger(st, p.x, p.z, 40) <= (st.L.engineerDanger or 80) and R19Way(st, p.x, p.z) then
+                table.insert(out, p)
+                break
+            end
+        end
+    end
+    if home >= R19K.homeN and home < R19K.homeN + math.floor(S.peak / R19K.homePer) and seatOk then table.insert(out, { x = sx, z = sz, seat = true }) end
+    return out
+end
+
+-- whether an engineer from home may go there (eco/safety.lua's way and place, as the board asks them)
+function R19Way(st, x, z)
+    if R19K.safety == nil then
+        local ok, m = pcall(import, '/moho64ui/reforged/eco/safety.lua')
+        R19K.safety = ok and m or false
+    end
+    if not R19K.safety then return true end
+    return R19K.safety.RouteSafe(st, EcoApi, st.x, st.z, x, z) and R19K.safety.Safe(st, EcoApi, x, z, false) and true or false
+end
+
+function R19Leave(st, S, x, z, ticks)
+    table.insert(S.bad, { x = x, z = z, untilTick = st.tick + ticks })
+    if Count(S.bad) > 12 then table.remove(S.bad, 1) end
+end
+
+-- a turret's engineer is off it: built, or its place is left alone, longer each time it fails (seven orders within 8 of
+-- one place 254 from home in 93 s and none of them built, lab game RwM777; at home a third of the time)
+function R19Ended(st, S, j)
+    local frac = 0
+    for _, u in (st.brain:GetListOfUnits(st.cats.antiAir, false) or {}) do
+        if not Gone(u) then
+            local x, z = PosOf(u)
+            if Dist(x, z, j.x, j.z) <= 2 then frac = math.max(frac, u:GetFractionComplete()) end
+        end
+    end
+    if frac >= 1 then S.built = (S.built or 0) + 1 return end
+    local e, why = j.eng, 'taken off it'
+    if Gone(e) then why = 'dead' elseif e.EcoRunUntil and e.EcoRunUntil > st.tick then why = 'ran' end
+    -- (never begun by one alive and not run: it stood 10 to 15 off, shut out by our own buildings, and fourteen went to the
+    -- same spot from 10:40 to 36:22, lab game RZ13: another spot at once)
+    if frac <= 0 and why == 'taken off it' then
+        table.insert(S.spots, { x = j.x, z = j.z, untilTick = st.tick + R19K.spot })
+        if Count(S.spots) > 24 then table.remove(S.spots, 1) end
+    end
+    S.fails = S.fails or {}
+    local f
+    for _, q in S.fails do if Dist(q.x, q.z, j.x, j.z) < 20 then f = q end end
+    if not f then
+        f = { x = j.x, z = j.z, n = 0 }
+        table.insert(S.fails, f)
+    end
+    f.n = f.n + 1
+    local base = Dist(j.x, j.z, st.x, st.z) <= R19K.homeR and R19K.failHome or R19K.fail
+    -- (begun, and its engineer neither dead nor run: the next one may go at once)
+    if why == 'taken off it' and (frac > 0 or f.n < 4) then base = 0 else R19Leave(st, S, j.x, j.z, base * math.min(4, f.n)) end
+    S.lostJobs = (S.lostJobs or 0) + 1
+    if S.lostJobs <= 40 then
+        LOG(string.format('Reforged air army %d: %s: anti-air at %.0f,%.0f not built (%.0f%%, engineer %s), time %d; left alone %.0f s',
+            st.index, R6T(st.tick), j.x, j.z, frac * 100, why, f.n, base * math.min(4, f.n) / 10))
+    end
+end
+
+-- the anti-air budget: what is wanted and what stands, in mass
+function R19Budget(st, S)
+    if S.budTick == st.tick then return S.want, S.have, S.made end
+    local made = 0
+    for _, name in { 'Economy_TotalProduced_Mass', 'Economy_Reclaimed_Mass' } do
+        local ok, stat = pcall(st.brain.GetArmyStat, st.brain, name, 0)
+        if ok and stat and stat.Value then made = made + stat.Value end
+    end
+    local want = math.min(math.max(S.peak > 0 and R19K.floor or 0, R19K.share * S.peak), (S.peak > R19K.high and R19K.mostHigh or R19K.most) * made)
+    if S.peak <= 0 and st.L.r15Small and st.r15m and st.r15m.small then want = 0 end
+    local have, tier = 0, R19TurretTier(S)
+    for _, u in (st.brain:GetListOfUnits(st.cats.antiAir, false) or {}) do
+        if not Gone(u) and Fact(u:GetUnitId()).tech >= tier then have = have + Fact(u:GetUnitId()).mass * u:GetFractionComplete() end
+    end
+    S.budTick, S.want, S.have, S.made = st.tick, want, have, made
+    return want, have, made
+end
+
+-- (the older rules' anti-air, KeepBuilds, PostAt and R13Want: only while the budget has room, and none under the tier
+-- that counts: 16 of 19 turrets at 39:20 were theirs of tier 1, 3,600 mass against 600 wanted, lab game RwN777)
+function R19Old(st, kind, id)
+    if kind ~= 'antiAir' or not st.L.r19AntiAir then return true end
+    local S = R19See(st)
+    local want, have = R19Budget(st, S)
+    return Fact(id).tech >= R19TurretTier(S) and have < want
+end
+
+-- (eco/defence.lua) the turrets under way and the next one: { key, x, z, tier, n }
+function R19Jobs(st)
+    local S = R19See(st)
+    if st.tick < R19K.early or (st.tick < R19K.from and S.hit < 200) then return {} end
+    local out, kept, lost = {}, {}, {}
+    for _, j in S.jobs do
+        local e = j.eng
+        if not Gone(e) and e.EcoJob and e.EcoJob.key == j.key and st.tick - j.tick < R19K.jobAge
+            and (not j.by or st.tick < j.by or e:IsUnitState('Building') or e:IsUnitState('Repairing')) or st.tick - j.tick < 10 then
+            table.insert(kept, j)
+            table.insert(out, j)
+        else
+            table.insert(lost, j)
+        end
+    end
+    S.jobs = kept
+    for _, j in lost do R19Ended(st, S, j) end
+    local want, have, made = R19Budget(st, S)
+    local n = Count(kept)
+    if n >= (S.peak > R19K.high and R19K.hands or 1) or st.tick < (S.restTill or 0) then return out end
+    local room = have + 300 * n < want
+    -- (the seat's two whatever the share, once something that hits the ground flies: the second came at 12:10 to 16:33 in
+    -- five games of five, the first had used up the floor, lab games RwM777 to M1177)
+    local seat = S.hit > 0 and have < R19K.most * made
+    for _, p in ((room or seat) and R19Places(st, S) or {}) do
+        if room or p.fix or (seat and p.seat and S.seatHas < R19K.homeN) then
+            -- (offered this long and nobody could go: the next)
+            local o = p.seat and 'oSeat' or 'oOut'
+            local q = S[o]
+            if not q or Dist(q.x, q.z, p.x, p.z) > 5 or st.tick - q.last > 60 then
+                q = { x = p.x, z = p.z, tick = st.tick }
+                S[o] = q
+            end
+            q.last = st.tick
+            if not p.seat and st.tick - q.tick > R19K.offer and R19Hands(st, S) then
+                R19Leave(st, S, p.x, p.z, R19K.fail)
+                S.waited = (S.waited or 0) + 1
+                S[o] = nil
+            else
+                S.nJob = S.nJob + 1
+                table.insert(out, { key = 'def:air:' .. S.nJob, x = p.x, z = p.z, tier = R19TurretTier(S), new = true, fix = p.fix })
+            end
+        end
+    end
+    return out
+end
+
+-- an engineer of the turret's tier with nothing the board gave it
+function R19Hands(st, S)
+    local tier = R19TurretTier(S)
+    for _, e in (st.engineers or {}) do
+        if not Gone(e) and e ~= st.acu and Fact(e:GetUnitId()).tech >= tier and (not e.EcoJob or e.EcoJob.spare)
+            and not (e.EcoRunUntil and e.EcoRunUntil > st.tick) then return true end
+    end
+    return false
+end
+
+-- a free spot by the place, none of those an engineer could not get to: rings round it, then round points 14 and 28 off
+function R19Spot(st, S, id, x, z)
+    for i = 0, 16 do
+        local cx, cz = x, z
+        if i > 0 then
+            local a, r = math.mod(i - 1, 8) * math.pi / 4, i > 8 and 28 or 14
+            cx, cz = x + math.cos(a) * r, z + math.sin(a) * r
+        end
+        local px, pz = FindPlace(st, id, cx, cz, 1, 7)
+        if px then
+            local ok = Dist(px, pz, x, z) <= R19K.homeR
+            for _, q in S.spots do if q.untilTick > st.tick and Dist(q.x, q.z, px, pz) < 8 then ok = false end end
+            if ok then return px, pz end
+        end
+        if not S.spots[1] then return nil end
+    end
+    return nil
+end
+
+-- (the job's start: the best anti-air this engineer builds, by the place)
+function R19Turret(st, eng, j)
+    local S = R19See(st)
+    if j.fix then
+        if Gone(j.fix) or j.fix:GetFractionComplete() >= 1 then return false end
+        IssueRepair({ eng }, j.fix)
+        eng.ReforgedJob = { kind = 'r13def', tick = st.tick, id = j.fix:GetUnitId(), x = j.x, z = j.z }
+        table.insert(S.jobs, { key = j.key, x = j.x, z = j.z, tier = j.tier, tick = st.tick, eng = eng })
+        S.sent = S.sent + 1
+        return true
+    end
+    local id = Best(st, eng, 'antiAir')
+    -- (tier 3, 800 mass, only once their tier 3 flies: two at 14:07 and 16:06 against 280 to 730 mass, lab game RZd2)
+    if id and Fact(id).tech > 2 and S.tech < 3 then
+        for _, c in Choices(st, eng, 'antiAir') do if Fact(c).tech == 2 then id = c break end end
+    end
+    if id and Fact(id).tech >= j.tier then
+        local px, pz = R19Spot(st, S, id, j.x, j.z)
+        if px and Build(st, eng, 'r13def', id, px, pz, 500) then
+            local ex, ez = PosOf(eng)
+            table.insert(S.jobs, { key = j.key, x = px, z = pz, tier = j.tier, tick = st.tick, eng = eng, by = st.tick + R19K.begin + R19K.walk * Dist(ex, ez, px, pz) })
+            S.sent = S.sent + 1
+            LOG(string.format('Reforged air army %d: %s: anti-air %s at %.0f,%.0f, %.0f from home (wanted %.0f mass, standing %.0f; their air %.0f)',
+                st.index, R6T(st.tick), id, px, pz, Dist(px, pz, st.x, st.z), S.want or 0, S.have or 0, S.peak))
+            return true
+        end
+    end
+    S.restTill = st.tick + R19K.rest
+    R19Leave(st, S, j.x, j.z, R19K.bad)
+    return false
+end
+
+-- (Factories, a land factory's turn) mobile anti-air by their aircraft remembered, every other turn at most while short;
+-- the tier-1 kind only until their first tier-2 aircraft
+function R19MobileAA(st, f, tech, orders)
+    local S = R19See(st)
+    if st.tick < R19K.maFrom or tech < R19Tier(S) then return false end
+    if S.maTick ~= st.tick then
+        S.maTick = st.tick
+        S.maHave = R19MassOf(st, st.cats.mobileAA, R19Tier(S))
+        local army = R19MassOf(st, st.cats.landArmy, 1)
+        S.maWant = math.min(math.max(R19K.maFloor, R19K.maShare * S.peak), math.max(R19K.maLeast, R19K.maMost * army))
+        if S.peak <= 0 and st.L.r15Small and st.r15m and st.r15m.small then S.maWant = 0 end
+    end
+    -- (every turn while under half of it stands, else every other)
+    if S.maHave >= S.maWant or (S.maHave * 2 >= S.maWant and math.mod(orders, 2) ~= 0) then return false end
+    -- (the tier-2 flak also from a tier-3 factory: one tier-3 Cougar, 600 mass, lost to 4 gunships it killed one of,
+    -- three flak, 480, killed 6 for one, lab games Rarena2, Rarena3)
+    local id
+    for _, c in Choices(st, f, 'mobileAA') do
+        if Fact(c).tech == 2 or not id then id = c end
+        if Fact(c).tech == 2 then break end
+    end
+    if not id or Fact(id).tech < R19Tier(S) then return false end
+    IssueBuildFactory({ f }, id, 1)
+    st.spent.army = (st.spent.army or 0) + Fact(id).mass
+    S.maHave = S.maHave + Fact(id).mass
+    return true
+end
+
+-- mobile anti-air out where their aircraft are: groups of three by our dearest extractors, first by those near where one
+-- was lately lost to aircraft; a third of it, two at least, stays at home. (Pits, lab game Rarena2: three tier-2 flak, 480
+-- mass, kill six tier-2 gunships, 1,620, and lose one; six kill two Restorers, 2,400. Against M28 all of it stood within
+-- 28 of home while the extractors 100 to 250 out fell to aircraft, lab game VA8.) A group goes home when a ground
+-- force comes that it cannot stand against, or when no extractor of ours is left there
+function R19Posts(st)
+    local S = R19See(st)
+    if not (st.cmd and st.cmd.T) then return end
+    S.posts = S.posts or {}
+    local tier = R19Tier(S)
+    local free, n = {}, 0
+    for _, u in (st.brain:GetListOfUnits(st.cats.mobileAA, false) or {}) do
+        if not Gone(u) and u:GetFractionComplete() == 1 and not u.R15Duel and Fact(u:GetUnitId()).tech >= tier then
+            n = n + 1
+            if not u.R19Post then table.insert(free, u) end
+        end
+    end
+    local function Extractors(x, z, r)
+        local v = 0
+        for _, key in S.keys do
+            local k = S.known[key]
+            if Dist(k.x, k.z, x, z) <= r then v = v + k.mass end
+        end
+        return v
+    end
+    local kept = {}
+    for _, p in S.posts do
+        p.units = Alive(p.units)
+        local why
+        if not p.units[1] then why = 'dead'
+        elseif Extractors(p.x, p.z, 40) <= 0 then why = 'nothing left there'
+        elseif Danger(st, p.x, p.z, 45) > R19K.postDanger then why = 'a ground force' end
+        if why then
+            S.postEnds = S.postEnds or {}
+            table.insert(S.shun, { x = p.x, z = p.z, untilTick = st.tick + R19K.postRest })
+            if Count(S.shun) > 12 then table.remove(S.shun, 1) end
+            S.postEnds[why] = (S.postEnds[why] or 0) + 1
+            for _, u in p.units do u.R19Post, u.ReforgedGuard = nil, nil end
+            if p.units[1] then
+                IssueClearCommands(p.units)
+                IssueMove(p.units, Ground(st.gx, st.gz))
+            end
+        else
+            table.insert(kept, p)
+            -- (back to its place: the hold's rule (command.lua R10Hold) moves every land unit out of a reach it stands in)
+            if st.tick - (p.told or 0) >= 100 then
+                p.told = st.tick
+                local off = {}
+                for _, u in p.units do
+                    local ux, uz = PosOf(u)
+                    if Dist(ux, uz, p.x, p.z) > 20 then table.insert(off, u) end
+                end
+                if off[1] then
+                    IssueClearCommands(off)
+                    IssueMove(off, Ground(p.x + 3, p.z + 3))
+                end
+            end
+        end
+    end
+    S.posts = kept
+    if S.peak <= 0 or st.tick - (S.postTick or 0) < 50 then return end
+    -- (groups of six, three at most, once their tier-3 aircraft fly: six flak kill two Restorers, eight lost to four)
+    local each, most = R19K.postN, R19K.posts
+    if S.tech >= 3 then each, most = 2 * each, math.floor(most / 2) end
+    S.postTick = st.tick
+    local spare = Count(free) - math.max(2, math.ceil(n / 3))
+    if spare < 1 then return end
+    local function Take(x, z, count)
+        local got = {}
+        while Count(got) < count do
+            local b, bd
+            for i, u in ipairs(free) do
+                local ux, uz = PosOf(u)
+                local d = Dist(ux, uz, x, z)
+                if not bd or d < bd then b, bd = i, d end
+            end
+            if not b then break end
+            local u = free[b]
+            table.remove(free, b)
+            table.insert(got, u)
+        end
+        return got
+    end
+    -- (a group short of its three first)
+    for _, p in S.posts do
+        if spare >= 1 and Count(p.units) < each then
+            local u = Take(p.x, p.z, 1)[1]
+            if u then
+                spare = spare - 1
+                u.R19Post, u.ReforgedGuard = true, 'r19'   -- (ReforgedGuard: command.lua leaves it out of the body)
+                table.insert(p.units, u)
+                IssueClearCommands({ u })
+                IssueMove({ u }, Ground(p.x, p.z))
+            end
+        end
+    end
+    if spare < each or Count(S.posts) >= most then return end
+    local best, bestV
+    for _, key in S.keys do
+        local k = S.known[key]
+        local d = Dist(k.x, k.z, st.x, st.z)
+        local ok = d > 60 and d <= R19K.postFar
+        for _, p in S.posts do if Dist(p.x, p.z, k.x, k.z) < R19K.postR then ok = false end end
+        for _, b in S.shun do if b.untilTick > st.tick and Dist(b.x, b.z, k.x, k.z) < 40 then ok = false end end
+        if ok then
+            local hot = 1
+            for _, q in S.kills do if Dist(q.x, q.z, k.x, k.z) <= R19K.killR * 1.5 then hot = 3 end end
+            local v = Extractors(k.x, k.z, 35) * hot / (d + 150)
+            if ((not bestV) or v > bestV) and Danger(st, k.x, k.z, 45) <= 80 and Threat.Along(st.cmd.T, { 'land', 'guns' }, st.x, st.z, k.x, k.z, 30) <= R19K.postDanger then
+                best, bestV = k, v
+            end
+        end
+    end
+    if not best then return end
+    local units = Take(best.x, best.z, each)
+    for _, u in units do u.R19Post, u.ReforgedGuard = true, 'r19' end
+    table.insert(S.posts, { x = best.x, z = best.z, units = units, tick = st.tick })
+    S.postN = (S.postN or 0) + 1
+    IssueClearCommands(units)
+    IssueMove(units, Ground(best.x + 3, best.z + 3))
+end
+
+-- (Factories, an air factory's turn) true: ordered, or it waits
+function R19AirOrder(st, f)
+    local S = R19See(st)
+    local L = st.L
+    if S.aoTick ~= st.tick then
+        S.aoTick = st.tick
+        S.fMass, S.fN = R19MassOf(st, st.cats.fighter, 1)
+        S.sMass, S.sN = R19MassOf(st, st.cats.striker, 1)
+        local _, _, made = R19Budget(st, S)
+        S.fWant = math.min(R19K.fightShare * S.fight + R19K.hitShare * S.hit, R19K.fightMost * made)
+        -- (no interceptors beyond the floor once their tier-3 fighters fly: 28 of them went to 10 in half a minute at 19:30
+        -- and killed nothing, lab game Rx2M977)
+        local top = Best(st, f, 'fighter')
+        if S.asf and st.tick - S.asf <= 3000 and top and Fact(top).tech < 2 then S.fWant = 0 end
+        -- (and more than the floor only on an income that spares them: against M28, 100 to 170 a second, up to 40 of them
+        -- killed 100 mass a game; against LOUD, 200 and more at 15:00, they paid: its losses to our air 1,185 and 3,570
+        -- without them, 8,040 and 19,107 with, seeds 777 and 877, lab games RyL, RwL)
+        if (st.massInSlow or 0) < R19K.fightFrom then S.fWant = 0 end
+        -- (mass to spare: more of them, one each R19K.richEvery)
+        if S.rich and st.tick - (S.richTick or 0) >= R19K.richEvery then
+            S.richTick, S.extra = st.tick, math.min(R19K.richMax, S.extra + 1)
+        elseif not S.rich then S.extra = 0 end
+    end
+    if L.r19Fighters then
+        local id = Best(st, f, 'fighter')
+        if id and (S.fN < R19K.fightFloor + S.extra or S.fMass < S.fWant) and (S.peak > 0 or S.sN >= (L.strikeSize or 3) * 2) and Order(st, f, 'fighter') then
+            S.fN, S.fMass = S.fN + 1, S.fMass + Fact(id).mass
+            return true
+        end
+        -- (no bombers into an air that is theirs: they died within two minutes and held the factory's turns)
+        if S.fight > 0.5 * S.fMass and S.fight >= 200 then return true end
+    end
+    return false
+end
+
+-- their anti-air on the ground known near a place (their fighters are the wing's own count)
+function R19Guns(st, x, z, r)
+    local s = 0
+    for _, m in Threat.Near(st.cmd.T, 'aa', x, z, r) do
+        if not m.air then s = s + m.aa * (m.hp or 1) end
+    end
+    return s
+end
+
+-- the fighters as one wing: onto the aircraft of theirs over our ground worth most (what hits our extractors first)
+-- where the wing is R19K.odds times what flies there and little anti-air stands under it; else its round over the base
+function R19Wing(st)
+    local S = R19See(st)
+    if not (st.cmd and st.cmd.T) then return end
+    local T = st.cmd.T
+    local wing, ours = {}, 0
+    for _, u in (st.brain:GetListOfUnits(st.cats.fightAir, false) or {}) do
+        if not Gone(u) and u:GetFractionComplete() == 1 then
+            table.insert(wing, u)
+            ours = ours + Fact(u:GetUnitId()).mass * R19Kind(u:GetUnitId()).risk * u:GetHealth() / math.max(1, u:GetMaxHealth())
+        end
+    end
+    if not wing[1] then S.goal = nil return end
+    local wx, wz = Center(wing)
+    local seen = {}
+    for _, id in T.order do
+        local m = T.mem[id]
+        if m.air and m.mobile and st.tick - m.tick <= R19K.fresh then table.insert(seen, m) end
+    end
+    -- (by squares of R19K.group: each aircraft over our ground looks at the nine round it, not at all that were seen, whose
+    -- number squared it was: 40,000 looks a step with 200 bombers over the base)
+    local grid, g0 = {}, R19K.group
+    for _, m in seen do
+        local key = math.floor(m.x / g0) * 1000 + math.floor(m.z / g0)
+        if not grid[key] then grid[key] = {} end
+        table.insert(grid[key], m)
+    end
+    local best, bestV
+    for _, m in seen do
+        local over = Dist(m.x, m.z, st.x, st.z) <= R19K.homeR * 2.5
+        if not over and Dist(m.x, m.z, st.x, st.z) <= R19K.reach * 1.5 then
+            for _, key in S.keys do
+                local k = S.known[key]
+                if Dist(k.x, k.z, m.x, m.z) <= R19K.mexR then over = true break end
+            end
+        end
+        if over then
+            local fight, hit, risk = 0, 0, 0
+            local kx, kz = math.floor(m.x / g0), math.floor(m.z / g0)
+            for i = kx - 1, kx + 1 do
+                for k = kz - 1, kz + 1 do
+                    for _, o in (grid[i * 1000 + k] or {}) do
+                        if Dist(o.x, o.z, m.x, m.z) <= g0 then
+                            risk = risk + o.air * (o.hp or 1) * R19Kind(o.uid).risk
+                            if R19Kind(o.uid).fighter then fight = fight + o.air * (o.hp or 1) else hit = hit + o.air * (o.hp or 1) end
+                        end
+                    end
+                end
+            end
+            if ours >= R19K.odds * risk then
+                local v = (2 * hit + 0.5 * fight) / (Dist(m.x, m.z, wx, wz) + 80)
+                if ((not bestV) or v > bestV) and R19Guns(st, m.x, m.z, R19K.aaR) <= R19K.aaFree + R19K.aaPer * ours then best, bestV = m, v end
+            end
+        end
+    end
+    if best then
+        local g = S.goal
+        if not g or Dist(best.x, best.z, g.x, g.z) > 25 or st.tick - g.tick >= 60 then
+            if not g then S.sorties = (S.sorties or 0) + 1 end
+            S.goal = { x = best.x, z = best.z, tick = st.tick }
+            for _, u in wing do u.ReforgedPatrol, u.R11Yard = nil, nil end
+            IssueClearCommands(wing)
+            IssueAggressiveMove(wing, Ground(best.x, best.z))
+        end
+        return
+    end
+    S.goal = nil
+    -- (nothing to fight: the round over the base, each given it once)
+    local r = 40
+    for _, u in wing do
+        if not u.ReforgedPatrol then
+            u.ReforgedPatrol = true
+            IssueClearCommands({ u })
+            IssueMove({ u }, Ground(st.x, st.z))
+            for _, c in { { r, r }, { -r, r }, { -r, -r }, { r, -r } } do
+                IssuePatrol({ u }, Ground(math.max(8, math.min(st.mapW - 8, st.x + c[1])), math.max(8, math.min(st.mapH - 8, st.z + c[2]))))
+            end
+        end
+    end
+end
+
+-- the minute line
+function R19Say(st)
+    local S = R19See(st)
+    if st.tick - (S.said or -9999) < 600 then return end
+    S.said = st.tick
+    local fm, fn = R19MassOf(st, st.cats.fightAir, 1)
+    local sm, sn = R19MassOf(st, st.cats.strikeAir, 1)
+    local mm, mn = R19MassOf(st, st.cats.mobileAA, 1)
+    local tm, tn = R19MassOf(st, st.cats.antiAir, 1)
+    local at, ends = 0, S.postEnds or {}
+    for _, p in (S.posts or {}) do
+        for _, u in p.units do
+            if not Gone(u) then
+                local ux, uz = PosOf(u)
+                if Dist(ux, uz, p.x, p.z) <= 25 then at = at + 1 end
+            end
+        end
+    end
+    LOG(string.format('Reforged air army %d: %s: their air now %.0f, most %.0f (fighters %.0f, tier %d); extractors lost to it %d; ours: fighters %d (%.0f, wanted %.0f), sorties %d, bombers %d (%.0f); mobile anti-air %d (%.0f, wanted %.0f), turrets %d (%.0f, wanted %.0f), sent %d, built %d, not built %d, waited for %d; groups out %d with %d at their place, begun %d (ends: dead %d, nothing left %d, ground force %d); rich %s',
+        st.index, R6T(st.tick), S.now or 0, S.peak, S.fight, S.tech, S.nKills, fn, fm, S.fWant or 0, S.sorties or 0, sn, sm, mn, mm, S.maWant or 0, tn, tm, S.want or 0, S.sent, S.built or 0, S.lostJobs or 0, S.waited or 0, Count(S.posts or {}), at, S.postN or 0, ends.dead or 0, ends['nothing left there'] or 0, ends['a ground force'] or 0, S.rich and 'yes' or 'no'))
+end
+
 local function Army(st)
     R6OutTrack(st)
+    if st.L.r19AntiAir or st.L.r19Fighters then R19Say(st) end
+    if st.L.r19AntiAir then R19Posts(st) end
     -- (round 11, N1 / M1: what is seen of their ships and missiles, the fighters on the yards, the lines; R11Step)
     if st.L.r11Navy or st.L.r11Tmd then R11Step(st) end
     Navy(st)

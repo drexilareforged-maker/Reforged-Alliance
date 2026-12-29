@@ -16,6 +16,8 @@ class Prop;
 struct BlueprintInfo;
 struct UnitCommand;
 enum class CommandType : int;
+// (sim/build.cpp; [r18] also the AI's look ahead, sim/reforged_ai.cpp) the target's GetReclaimCosts for this reclaimer: seconds, energy, mass
+bool ReclaimCostsOf(Sim& sim, lua_State* L, Unit* u, Entity* e, float* time, float* energy, float* mass);
 
 enum : int { kTaskRunning = 0, kTaskDone = 1, kTaskFailed = -1 };
 

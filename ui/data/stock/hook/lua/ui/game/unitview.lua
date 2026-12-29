@@ -147,11 +147,32 @@ do
             if not data or not data.ReforgedFabWaiting then return end
             controls.actionIcon:SetTexture(UIUtil.UIFile('/game/unit_view_icons/idle.dds'))
             controls.actionText:SetFont(UIUtil.bodyFont, 10)
-            controls.actionText:SetText(LOC('<LOC reforged_fab_waiting>Low power'))
+            controls.actionText:SetText(LOC('Low power'))
             controls.actionIcon:Show()
             controls.actionText:Show()
         end)
         if not ok then WARN("Reforged fabricator status: " .. tostring(why)) end
+    end
+end
+
+-- (ours, 2026-12-29; TODO 127, a player: "T3 omni radar doesnt work", then "a few minutes later it started working") In a Reforged
+-- game radar, sonar, omni, stealth and cloak go dark while energy is short and for their recharge after it; the panel of such a unit
+-- says so where it would say Idle. The simulation's half: the intel package's Unit.lua (Sync.ReforgedIntelWaiting).
+do
+    local UpdateWindowBeforeIntel = UpdateWindow
+    function UpdateWindow(info)
+        UpdateWindowBeforeIntel(info)
+        local ok, why = pcall(function()
+            if not info or not info.userUnit or not info.entityId or info.focus or info.focusUpgrade then return end
+            local data = UnitData[info.entityId]
+            if not data or not data.ReforgedIntelWaiting or not info.userUnit:IsIdle() then return end
+            controls.actionIcon:SetTexture(UIUtil.UIFile('/game/unit_view_icons/idle.dds'))
+            controls.actionText:SetFont(UIUtil.bodyFont, 10)
+            controls.actionText:SetText(LOC('Low power'))
+            controls.actionIcon:Show()
+            controls.actionText:Show()
+        end)
+        if not ok then WARN("Reforged intel status: " .. tostring(why)) end
     end
 end
 

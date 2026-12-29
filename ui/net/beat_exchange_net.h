@@ -27,14 +27,16 @@
 //   60 DESYNC PARTS {the bytes the game gives}: after a checksum differs, this copy's parts of that beat's state to the
 //      client whose checksum differs, so that each side can say which parts differ (GameSession::NetAfterBeat; the tester
 //      approved, 2026-10-30). An earlier build of ours logs it as a type it ignores.
-//   61 REJOIN {u8 client} (ours, 2026-12-02): a client that left asks, over a new connection, to come back (each
-//      other client then marks it in its orders: sim/lockstep.h).
+//   61 REJOIN {u8 client, u32 ask} (ours, 2026-12-02): a client that left asks, over a new connection, to come back (each
+//      other client then marks it in its orders: sim/lockstep.h). `ask` ([backin], 2026-12-28): this return's own number,
+//      so that the mark of an earlier return, still in the game's replay, is not taken for the answer to this one.
 //   62 BEAT BASE {i32 n} (ours): sent to a client let back in before anything else: "my next Advance closes my beat
 //      n + 1" (Advances count up from where the receiver stands; a newcomer's count starts here).
 //   63 REJOIN PROGRESS {i32 at, i32 head, u8 asking} (ours, net1 2026-12-19): from a client catching up with the game it
 //      left to the clients still in it, about once a second: it has played `at` beats of the `head` beats the game's
 //      replay holds so far, and has asked to be let back in (asking = 1) or not yet (a Fast rejoin's late ask, see
 //      GameSession::RejoinFast). Only the interface's "<name> is rejoining, 40%" and the progress line use it.
+//   64 REJOIN HEARD {} (ours, [backin] 2026-12-28): the answer to 61, so that the one who asks knows whom its ask reaches.
 #pragma once
 
 #include <chrono>
@@ -141,16 +143,27 @@ class NetBeatExchange final : public BeatExchange {
 
   // [supcom-fork] Rejoining a battle under way (ours, 2026-12-02; sim/lockstep.h).
   // In a game under way: a client that left comes back over a new connection to `at` (the launcher's relay port for
-  // it). Nothing is sent to it until Readmit; its REJOIN requests come out of TakeRejoinAsks.
+  // it). Nothing is sent to it until Readmit; its REJOIN requests come out of TakeRejoinAsks (client, the ask's number),
+  // each time it asks, while its link here is good.
   bool ConnectRejoiner(uint8_t client, const Address& at);
-  std::vector<uint8_t> TakeRejoinAsks();
-  void Readmit(uint8_t client, uint32_t fromBeat) override;
+  std::vector<std::pair<uint8_t, uint32_t>> TakeRejoinAsks();
+  void Readmit(uint8_t client, uint32_t fromBeat, uint32_t ask = 0) override;
   // In the rejoining game: the clients out of the game already (none of their beats is waited for), and every other
-  // peer taken as ready; REJOIN goes to each peer as its connection is made, and again every three seconds from
-  // RejoinTick until Activate. Activate(beat): this client's beats start at `beat` (its first SendLocal), the peers'
-  // as each one's BEAT BASE said.
+  // peer taken as ready; REJOIN goes to the peers every three seconds from RejoinTick until Activate, but only while
+  // this program is linked to every client still in the game. Activate(beat): this client's beats start at `beat` (its
+  // first SendLocal), the peers' as each one's BEAT BASE said.
   void BeginRejoin(const std::vector<uint8_t>& gone);
   void RejoinTick();
+  // [backin] (2026-12-28) A player who came back with one link missing stopped the game for everybody for good. So:
+  // RejoinNeeds: the clients still in the game, as the game's replay says by now (one ejected meanwhile is not waited
+  // for). RejoinMissing: those of them this program has no good link to, or whom its asks do not reach. AskId: this
+  // return's number (message 61). ReturnMissing: after Activate, the clients that were in the game then and with whom
+  // no beats have gone both ways yet; `alone`: every one of them has closed its link to this program.
+  void RejoinNeeds(const std::vector<uint8_t>& in);
+  std::vector<uint8_t> RejoinMissing();
+  bool LetIn();  // (the others have let this program back in, their BEAT BASE says, and will wait for it at its beat)
+  uint32_t AskId() const { return askId_; }
+  std::vector<uint8_t> ReturnMissing(bool* alone);
   // [net1] Fast rejoin: in the rejoining game, the ask to be let back in is held (not sent, to anyone) until released, so
   // that the others play on while this game catches up; RejoinProgress (message 63) goes to the peers meanwhile.
   void HoldRejoinAsk(bool hold);
@@ -189,6 +202,12 @@ class NetBeatExchange final : public BeatExchange {
     uint32_t rejoinAt = 0, rejoinHead = 0;  // ([net1] a rejoining client's message 63)
     bool rejoinAsking = false;
     std::chrono::steady_clock::time_point heard = std::chrono::steady_clock::now();  // last message from it
+    // [backin] `made`: its connection was made (seen here: a rejoin's); `needed`: (the rejoining game) still in the game;
+    // `answered`: when it last answered our ask; `begun`: when its first beat since its return came in;
+    // `quietFrom`: when the silence under way began, `quietTold`: that silence was written to the log
+    bool made = false, needed = false, quietTold = false;
+    uint32_t ask = 0;  // its last ask on the connection it has now (0: none)
+    std::chrono::steady_clock::time_point answered{}, begun{}, quietFrom{};
   };
   void Pump();                                   // (under mu_) the connector's events in
   void Handle(ConnEvent& e);                     // (under mu_) one of them
@@ -200,6 +219,9 @@ class NetBeatExchange final : public BeatExchange {
   bool ReadyForBeat(const Client& c, uint32_t beat) const;
   void UpdateAvailable();
   void EjectLocked(Client& c);                   // (under mu_) RequestEject's work
+  bool GoodLink(const Client& c) const;          // (under mu_) [backin] made, and heard from in the last seconds
+  bool StillReturning(const Client& c);    // (under mu_) [backin] back in the game, its first beat not run yet
+  void NoteQuiet();                              // (under mu_) [backin] silences into the log
   void BackIn(Client& c);                        // (under mu_) [twoback] a client that was out is in the game again
   void Introduce(const Client& c, uint32_t base);  // (under mu_) what a client that comes back needs first
   Client* ByConn(int conn);
@@ -226,10 +248,15 @@ class NetBeatExchange final : public BeatExchange {
   std::vector<std::pair<uint8_t, std::string>> desyncParts_;
   std::vector<std::pair<uint8_t, int>> rateNotes_;
   std::vector<uint8_t> disconnects_;
-  std::vector<uint8_t> rejoinAsks_;            // (ours)
+  std::vector<std::pair<uint8_t, uint32_t>> rejoinAsks_;  // (ours: client, its ask)
   bool rejoinPending_ = false;                 // (ours, the rejoining game: not yet active)
   bool rejoinHold_ = false;                    // ([net1] the ask held back)
   std::chrono::steady_clock::time_point askedAt_{};
+  uint32_t askId_ = 0;                         // ([backin] this return's number)
+  std::chrono::steady_clock::time_point askingSince_{};  // (asked without a break since then; none: not asking)
+  std::vector<uint8_t> returnPeers_;           // (the clients in the game at Activate)
+  std::chrono::steady_clock::time_point quietLook_{}, quietMinute_{};  // (NoteQuiet: its last look; the minute's start)
+  int quietLines_ = 0, quietLeftOut_ = 0;      // (lines written this minute, and those left out)
 };
 
 }  // namespace moho::net

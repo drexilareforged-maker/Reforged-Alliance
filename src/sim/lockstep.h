@@ -83,13 +83,20 @@ class Lockstep {
   void AfterBeat(uint32_t beat, const std::string& digest);
 
   // [supcom-fork] Rejoining a battle under way (ours, 2026-12-02). A client that was left out asks the others to let it
-  // back in (the transport's rejoin request); each of them puts a mark in its own next batch (RejoinMark). The first
-  // mark for that client merged at beat b sets its way back: from beat b + RejoinLead() it is in the game again (the
-  // transport told to wait for its batches from then: BeatExchange::Readmit), and at its place in that beat's order its
-  // command sources are given back (a ReforgedRestoreSource for each, before its batch). The mark goes into the merged
-  // stream with b added ({client, b}), so the rejoining client, catching up from the game's replay, finds the beat it
-  // comes in at. A client that never comes (ejected again) stays out; nothing is given back.
-  static std::string RejoinMark(uint8_t client);
+  // back in (the transport's rejoin request); each of them puts a mark in its own next batch (RejoinMark), each time it
+  // is asked. [backin] (2026-12-28) Only when EVERY client in the game has marked it for the same ask within
+  // kMarkBeats beats, the beat b of the last mark sets its way back (until then the first mark did, and a client that
+  // had no link to the one coming back was made to wait for it for good, and everybody with it): from beat
+  // b + RejoinLead() it is in the game again (the transport told to wait for its batches from then:
+  // BeatExchange::Readmit), and at its place in that beat's order its command sources are given back (a
+  // ReforgedRestoreSource for each, before its batch). That goes into the merged stream as one mark at the beat's end,
+  // {client, u32 b, u32 ask}, so the rejoining client, catching up from the game's replay, finds the beat it comes in at,
+  // and knows it from the mark of an earlier return by its ask. A client that never comes (ejected again) stays out;
+  // nothing is given back. One comes back at a time: while one's way back is set no other's is, and at its beat the
+  // marks so far are void on every client (the one coming back has not seen them), so that the next one is let in only
+  // with the mark of the one just back, that is, linked to it too.
+  static std::string RejoinMark(uint8_t client, uint32_t ask);
+  static constexpr uint32_t kMarkBeats = 100;
   uint32_t RejoinLead() const { return 3 * delay_ + 30; }
   // The rejoining client's own lockstep, before its first beat: these clients are out of the game already (their
   // sources ended: no termination is written for them again), each client's command source now as the game's last
@@ -130,6 +137,11 @@ class Lockstep {
   std::vector<bool> gone_;
   std::vector<std::vector<int>> origSources_;  // (ours) each client's sources as the game began, for a rejoin
   std::vector<uint32_t> rejoinAt_;             // (ours) the beat a gone client comes back at (0: none)
+  struct Mark {
+    uint32_t beat = 0, ask = 0;
+  };
+  std::vector<std::vector<Mark>> marks_;       // [backin] [gone client][client]: that one's last mark for it (beat 0: none)
+  void LetBackIn(std::string* merged);         // [backin] the beat's marks counted
   // peers' checksums of beats we have not run yet (they travel beside the orders, not after them as the original's)
   std::vector<std::pair<uint8_t, BeatChecksum>> early_;
   // [net1] the guards

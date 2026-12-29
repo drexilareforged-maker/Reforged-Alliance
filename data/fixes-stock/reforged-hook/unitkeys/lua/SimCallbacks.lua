@@ -275,11 +275,25 @@ do
 end
 
 -- ReforgedLaunch { Location = {x, y, z}, Kind = 'Tactical' | 'Nuke', Clear = bool }: the launch rule's click (the interface's
--- "Launch commands ignore units"): every selected launcher of the sender's with a missile of that kind is given a launch
--- at the ground point, after its other orders unless Clear. Only the order's data and the simulation's state decide, so
--- every player's game and every replay does the same.
+-- "Launch commands ignore units"): every selected launcher of the sender's of that kind is given a launch at the ground
+-- point, after its other orders unless Clear. One whose silo is empty keeps the order until its missile is ready, as in
+-- the original (2026-12-29, TODO 119's rest: it was left out and the click was lost without a word). Only the order's data
+-- and the simulation's state decide, so every player's game and every replay does the same.
 do
     local function Number(v) return type(v) == 'number' and v == v and v > -1e6 and v < 1e6 end
+
+    -- the enhancements that give a commander the order (the game's scripts add the command cap with them; TestCommandCaps
+    -- knows only the blueprint's, and IssueTactical / IssueNuke leave out a unit without the cap themselves)
+    local Enhancements = { Tactical = { 'TacticalMissile', 'Missile' }, Nuke = { 'TacticalNukeMissile' } }
+
+    local function Launches(u, kind)
+        local ammo = kind == 'Tactical' and u:GetTacticalSiloAmmoCount() or kind == 'Nuke' and u:GetNukeSiloAmmoCount() or 0
+        if ammo > 0 or u:TestCommandCaps('RULEUCC_' .. kind) then return true end
+        for _, e in Enhancements[kind] do
+            if u:HasEnhancement(e) then return true end
+        end
+        return false
+    end
 
     local function Launch(data, units)
         if type(data) ~= 'table' or type(data.Location) ~= 'table' then return end
@@ -290,10 +304,7 @@ do
         for _, u in (type(units) == 'table' and units or {}) do
             if type(u) == 'table' and u.BeenDestroyed and not u:BeenDestroyed() and not u.Dead and IsUnit(u)
                 and OkayToMessWithArmy(u:GetArmy()) then
-                local ammo = 0
-                if data.Kind == 'Tactical' and u.GetTacticalSiloAmmoCount then ammo = u:GetTacticalSiloAmmoCount()
-                elseif data.Kind == 'Nuke' and u.GetNukeSiloAmmoCount then ammo = u:GetNukeSiloAmmoCount() end
-                if ammo and ammo > 0 then table.insert(list, u) end
+                if Launches(u, data.Kind) then table.insert(list, u) end
             end
         end
         if not list[1] then return end

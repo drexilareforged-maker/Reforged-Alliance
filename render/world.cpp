@@ -3369,38 +3369,33 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   // the resource deposits' icons, from where their marks on the ground are no longer drawn (cinecam: not for a
   // cinematic camera, which sees far over the ground: they would stand along the horizon)
   if (depositIcons && !camera.cinematic && !decals.Deposits().empty()) {
-    // (small, as the original has them from all the way up: 8 pixels, measured in the picture
-    // of it; 16 while two and a half units of ground at the deposit still take that many)
+    // [depositsize] (TODO 150: "small zoomed out, normal zoomed in") 16 pixels across at every distance, as the original draws them: its
+    // CWldSession::RenderResources (0x862a80) lays the 32-pixel texture a quarter of its width each way from the place, whatever the
+    // zoom, in the world's view as on the minimap (WorldPicture::DrawMinimap). They were 8 from far up, by eye from a picture of the
+    // original (the mark fills two thirds of its texture: 10 pixels of the 16 show, 5 of the 8).
     // (ours: times depositIconScale, the player's Mass Marker Size; asked for again when it changes)
     const float depositScale = std::max(1.0f, std::min(3.0f, depositIconScale));
-    if (massIcon_[0] == -2 || massIconScale_ != depositScale) {
+    if (massIcon_ == -2 || massIconScale_ != depositScale) {
       massIconScale_ = depositScale;
-      for (int k = 0; k < 2; ++k) {
-        const int size = static_cast<int>((k ? 16.0f : 8.0f) * depositScale + 0.5f);
-        massIcon_[k] = icons.Picture("/env/common/splats/mass_strategic.dds", size);
-        hydrocarbonIcon_[k] = icons.Picture("/env/common/splats/hydrocarbon_strategic.dds", size);
-      }
+      const int size = static_cast<int>(16.0f * depositScale + 0.5f);
+      massIcon_ = icons.Picture("/env/common/splats/mass_strategic.dds", size);
+      hydrocarbonIcon_ = icons.Picture("/env/common/splats/hydrocarbon_strategic.dds", size);
     }
     const bool clearMarks = depositMarks > 0;  // [depositmarks]
-    if (clearMarks && (massClear_[0] == -2 || clearIconScale_ != depositScale)) {
+    if (clearMarks && (massClear_ == -2 || clearIconScale_ != depositScale)) {
       clearIconScale_ = depositScale;
-      for (int k = 0; k < 2; ++k) {
-        // [depositsize] (fix-ui3, TODO 29: "tiny fully zoomed out, far too large zoomed in") ONE size at every camera distance, as the
-        // strategic symbols of units are (a fixed number of screen pixels, times the screen's scale and the player's Mass Marker Size):
-        // 18 across with its outline. It was half again the original's two sizes (12 from far, 24 from near, the step where two and a
-        // half units of ground take 16 pixels): twice as large near as far.
-        const int size = static_cast<int>(18.0f * depositScale + 0.5f);
-        massClear_[k] = icons.PictureClear("/env/common/splats/mass_strategic.dds", size);
-        hydrocarbonClear_[k] = icons.PictureClear("/env/common/splats/hydrocarbon_strategic.dds", size);
-      }
+      // [depositsize] (fix-ui3, TODO 29: "tiny fully zoomed out, far too large zoomed in") ONE size at every camera distance, as the
+      // strategic symbols of units are (a fixed number of screen pixels, times the screen's scale and the player's Mass Marker Size):
+      // 18 across, and its outline round it.
+      const int size = static_cast<int>(18.0f * depositScale + 0.5f);
+      massClear_ = icons.PictureClear("/env/common/splats/mass_strategic.dds", size);
+      hydrocarbonClear_ = icons.PictureClear("/env/common/splats/hydrocarbon_strategic.dds", size);
     }
     size_t depositNo = 0;
-    const float perUnit = static_cast<float>(std::max(screenHeight_, 1)) / (2 * std::tan(camera.fovY * 0.5f));  // pixels a world unit takes at distance 1
     for (const Decals::Deposit& d : decals.Deposits()) {
       const size_t at = depositNo++;
       if (OutsidePlayable(d.position.x, d.position.z)) continue;  // (in the dark beyond the part that can be played)
-      const float away = Length(d.position - view.eye), full = std::max(d.cutoff * depositIconFrom, 1.0f);
-      const int k = 2.5f * perUnit / std::max(away, 1.0f) >= 16.0f * depositScale * icons.Pixel() ? 1 : 0;
+      const float full = std::max(d.cutoff * depositIconFrom, 1.0f);
       const float measure = decals.Measure(d.position, view.eye);  // [decalfade] (as its mark's fade measures it)
       float alpha = Clamp((measure - full * 0.8f) / (full * 0.2f), 0, 1);
       if (clearMarks) {
@@ -3410,9 +3405,9 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
         // (a building stands there: no mark. The original's small one lay on the extractor at the heights where the building is still
         // drawn and not yet its icon. TODO 113)
         if (covered) continue;
-        icons.AddUnder(d.hydrocarbon ? hydrocarbonClear_[k] : massClear_[k], d.position, 1.0f);
+        icons.AddUnder(d.hydrocarbon ? hydrocarbonClear_ : massClear_, d.position, 1.0f);
       } else {
-        icons.AddUnder(d.hydrocarbon ? hydrocarbonIcon_[k] : massIcon_[k], d.position, alpha);
+        icons.AddUnder(d.hydrocarbon ? hydrocarbonIcon_ : massIcon_, d.position, alpha);
       }
     }
   }
@@ -7106,12 +7101,12 @@ void World::Render() {
     ao.sunMaskHeight = sunMask.Height();
     terrain.sunMaskRows = {};
     // ambient occlusion: from the depth of everything solid, laid over it before the water
-    Stage("ambient occlusion");
     // ((dusk turn) they darken toward the falling light whatever its colour: none at the moment it changes sides)
     ao.contactShadows = contactShadows ? 0.8f * (timeOfDay >= 0 && look == Look::Modern ? skyLight.fallIn : 1.0f) : 0.0f;
     ao.pixelScale = photoPixel;  // (photofix2: a photo's frame reaches as far as the window's)
     ao.half = halfOcclusion;     // [step2b]
     if (look == Look::Modern && (ao.strength > 0 || ao.contactShadows > 0)) {
+      Stage("ambient occlusion");
       ao.Compute(view, camera, post.Depth());
       post.ContinueScene();
       ao.Apply(view);

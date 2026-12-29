@@ -335,6 +335,7 @@ end
 
 -- a zone engineers are kept out of: enemy combat in or next to it, danger, someone ran from it lately
 local function Unsafe(st, zone)
+    if st.front and zone.x and import('/moho64ui/reforged/eco/front.lua').Cover(st, zone.x, zone.z, 60) then return false end   -- (round 20: the army covers it)
     if zone.enemyCombat then return true end
     if (zone.danger or 0) > kZoneDanger then return true end
     if zone.lastRunTick and st.tick - zone.lastRunTick < kRunBlockTicks then return true end

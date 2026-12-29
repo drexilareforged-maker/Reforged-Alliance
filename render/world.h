@@ -1685,10 +1685,10 @@ class World {
   std::unordered_map<uint32_t, ImpactSeen> impactBorn_, impactBornNext_;
   std::vector<BubbleNow> bubblesNow_;
   float massIconScale_ = 0;  // (the scale the deposits' icons were asked for at)
-  int massIcon_[2] = {-2, -2}, hydrocarbonIcon_[2] = {-2, -2};  // the deposits' icons, small and larger (-2: not asked for yet)
+  int massIcon_ = -2, hydrocarbonIcon_ = -2;  // the deposits' icons (-2: not asked for yet)
   // [depositmarks] (fix-ui2) the clear marks' pictures, the style they were made for, and which deposits (the order of decals.Deposits())
   // a building stands on, as the last frame's units say it (AddFrame; a deposit not in the list counts as free)
-  int massClear_[2] = {-2, -2}, hydrocarbonClear_[2] = {-2, -2};
+  int massClear_ = -2, hydrocarbonClear_ = -2;
   float clearIconScale_ = 0;
   std::vector<uint8_t> depositCovered_;
   // another army's building as the focus army last saw it: by entity id

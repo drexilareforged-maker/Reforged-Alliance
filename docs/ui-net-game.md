@@ -293,6 +293,41 @@ began) and the most bytes a second sent on a link; "network game ends after beat
 guards' counts once more at the end. A run meant to exercise this path has not done so when its slow role shows few
 beats granted ahead, whatever its fingerprints say.
 
+## A player who comes back: when the others let it in (ours, 2026-12-28)
+
+A game stood still for good: a player came back without a link to one of the others, asked to be let in all the same,
+and from the beat of its return everybody waited for everybody, with nobody named. The rules since then:
+
+- **Only when linked to all.** The one coming back asks (message 61: its client and the ask's own random number) only
+  when it has a link to every player still in the game, both ways; a player ejected meanwhile is not counted. Until
+  then it plays the replay on and waits, and its panel names whom it waits for. After 60 s it says whom it could not
+  reach, and leaves. The others play on and never wait for it.
+- **All must have marked the same ask.** Each player in the game answers an ask it hears over a good link (message 64)
+  and puts a mark with the ask's number into its orders. The return is set at the beat where every player's mark for
+  the same ask is there, none older than 100 beats (`Lockstep::LetBackIn`). So a link missing between any two leaves
+  the return unset, and the game goes on.
+- **The ask is of one program.** A player who asks, quits and starts again has a new program with a new ask, but the marks
+  for the old one may still count and set a return nobody comes to. So each player keeps the ask heard on the connection
+  it has now; a return for another ask is void there: it votes the client out again from that beat, the others follow,
+  the new link stays, and the new program is let in by its own ask.
+- **Watchers count too.** A watcher has no army that names their id, so the replay of a game with a watcher also keeps
+  the id of the player behind every command source (`WithIdsMark`, taken out again as the header is read: the
+  simulation never sees it). Without it the one coming back had no link to the watcher and could never come back.
+- **One return at a time.** All marks are void at the beat somebody comes back. A second player on its way back then
+  needs the mark of the one just back too, so it is linked to it as well, and comes in some seconds later.
+- **Only this ask's mark counts.** The replay holds one mark for each return ({client, beat, ask}, stream type 40).
+  A mark with another ask's number is an earlier return and is played as history.
+- **Never heard since the return is quiet since the return.** The disconnect window opens on every PC that waits and
+  names the one coming back; one vote to eject it frees the game while its return is not complete. (The one
+  coming back does not follow a single vote against a player who was in the game all along.) It also leaves by
+  itself when the beats do not flow both ways within 20 s of its return.
+- **The log** says when the link to each player came up, and when one was quiet for more than 2.5 s and is heard again
+  (keep-alives come every 2 s, so a lower limit would name healthy links); at most 6 such lines a minute.
+
+Left as it is: a link that ends in the seconds between the mark and the beat of the return still makes the others wait
+until that vote or those 20 s. Tests: `ui/net/tests/beat_test.cpp` (the returns, with and without a missing link;
+S1 to S7: programs that end, start again or are voted out in the middle of one).
+
 ## A desync's parts (ours, not the original's; the tester approved, 2026-10-30)
 
 The original's desync dialog says only that the copies differ, and at which beat. Ours also says WHICH PART of the game's

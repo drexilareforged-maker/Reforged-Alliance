@@ -1492,6 +1492,7 @@ int TickPropReclaim(Sim& sim, lua_State* L, Unit* u, BuildTask& c) {
           float got = q * perTick[i];
           u->army->econ.income[i] += got;
           u->army->econ.reclaimed[i] += got;
+          u->reclaimTaken[i] += got;  // [r18]
         }
       }
       // A prop at nothing left goes in its Materialize (Prop::Materialize 0x6fa25e..0x6fa28d: OnReclaimed, then
@@ -2305,6 +2306,7 @@ int TickReclaim(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
           float got = k * t.reclaimPerTick[i];
           u->army->econ.income[i] += got;
           u->army->econ.reclaimed[i] += got;
+          u->reclaimTaken[i] += got;  // [r18]
         }
       }
       if (!tu && e->fractionComplete <= 0.0f && !e->destroyQueued) {
@@ -6194,6 +6196,10 @@ void BlueprintSkirtRect(Sim& sim, const BlueprintInfo& bp, float x, float z, flo
   r[1] = s.z0;
   r[2] = s.x1;
   r[3] = s.z1;
+}
+
+bool ReclaimCostsOf(Sim& sim, lua_State* L, Unit* u, Entity* e, float* time, float* energy, float* mass) {  // [r18]
+  return ReclaimCosts(sim, L, u, e, time, energy, mass);
 }
 
 }  // namespace moho

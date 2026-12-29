@@ -82,6 +82,32 @@ do
         if Stalled[army] then unit:DisableUnitIntel(nil, 'energy') end
     end
 
+    -- (2026-12-29, TODO 127's rest) the player's screen is told which units' intel is dark for want of energy, until it works
+    -- again (its recharge after the shortage counts too): the unit panel says "Low power" (our hook of unitview.lua), as for
+    -- mass fabricators. Only told: nothing reads it back here. Not for what the player switched off.
+    -- (ReforgedIntelHas: the types the unit has been seen to have; ReforgedIntelBack: those that recharge after a shortage)
+    local function TellPower(self)
+        if not self.Sync or not self.ReforgedIntelHas then return end
+        local waiting = false
+        for k, _ in self.ReforgedIntelHas do
+            local short, other = false, false
+            for reason, n in self.ReforgedIntelOff[k] do
+                if n > 0 then
+                    if reason == 'energy' then short = true else other = true end
+                end
+            end
+            if self.ReforgedIntelPending[k] and self.ReforgedIntelBack and self.ReforgedIntelBack[k] then short = true end
+            if short and not other then
+                waiting = true
+                break
+            end
+        end
+        if waiting ~= (self.ReforgedIntelTold or false) then
+            self.ReforgedIntelTold = waiting
+            self.Sync.ReforgedIntelWaiting = waiting
+        end
+    end
+
     Unit = Class(UnitBeforeIntel) {
         SetupIntel = function(self)
             local bp = self:GetBlueprint()
@@ -115,13 +141,17 @@ do
                 if r and not (kept and self.ReforgedIntelAlways[k]) then
                     r[reason] = kept and 1 or (r[reason] or 0) + 1
                     self.ReforgedIntelPending[k] = nil
+                    if self.ReforgedIntelBack then self.ReforgedIntelBack[k] = nil end
                     if self:IsIntelEnabled(k) then
                         self:DisableIntel(k)
                         changed = true
+                        self.ReforgedIntelHas = self.ReforgedIntelHas or {}
+                        self.ReforgedIntelHas[k] = true
                     end
                 end
             end
             if changed then self:OnIntelDisabled() end
+            TellPower(self)
         end,
 
         EnableUnitIntel = function(self, intel, reason)
@@ -139,10 +169,15 @@ do
                     if Clear(r) then
                         self.ReforgedIntelPending[k] = true
                         start = true
+                        if reason == 'energy' then
+                            self.ReforgedIntelBack = self.ReforgedIntelBack or {}
+                            self.ReforgedIntelBack[k] = true
+                        end
                     end
                 end
             end
             if start then self:ReforgedIntelRecharge() end
+            TellPower(self)
         end,
 
         -- the recharge of the types whose last reason cleared (one timer for all of them, started afresh)
@@ -176,6 +211,8 @@ do
                 end
                 self.ReforgedIntelPending = {}
                 self.ReforgedIntelRechargeThread = nil
+                self.ReforgedIntelBack = nil
+                TellPower(self)
                 if any then self:OnIntelEnabled() end
             end)
         end,

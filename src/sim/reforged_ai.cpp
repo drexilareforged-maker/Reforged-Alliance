@@ -39,9 +39,14 @@
 #include "script/fastlib.h"
 #include "script/script_handle.h"
 #include "script/script_state.h"
+#include "sim/ai_brain.h"
+#include "sim/build.h"
+#include "sim/commands.h"
+#include "sim/economy.h"
 #include "sim/entity.h"
 #include "sim/entity_grid.h"
 #include "sim/sim.h"
+#include "sim/units.h"
 #include "sim/reforged_b3.h"
 
 namespace moho {
@@ -824,10 +829,14 @@ int l_Battle2(lua_State* L) {
 //     (finish: each build's first standing)
 //     returns { finish = { tick or -1, ... }, stallE, firstE, stallM, firstM, capM, m, e }: ticks short of energy and
 //     the first (-1: none), the same for mass, ticks with mass at its cap and more coming in, what is stored at the end
+//     [r18] and in s, each left out: rec = { mass a second by bucket of recT ticks (100), ... } (the reclaim ahead as it
+//     comes in), floorM (jobs with flex = 1 ask nothing while the mass store is under it: the units the AI holds back);
+//     returned too: lowM, lowMAt, lowE, lowEAt (the lowest stores and their ticks), lostM (mass over the cap, lost)
 namespace {
 struct EcoJob {
   float m = 0, e = 0, dF = 0, left = 1, ym = 0, ye = 0, yu = 0, ycm = 0, yce = 0;
   int at = 0, finish = -1, again = 0;
+  bool flex = false;
   bool over = false;
 };
 float Field(lua_State* L, int t, const char* k, float def) {
@@ -862,25 +871,45 @@ int l_EcoForecast(lua_State* L) {
       b.ycm = Field(L, j, "ycm", 0); b.yce = Field(L, j, "yce", 0);
       b.at = static_cast<int>(Field(L, j, "at", 0));
       b.again = static_cast<int>(Field(L, j, "again", 0));
+      b.flex = Field(L, j, "flex", 0) > 0;
       jobs.push_back(b);
       lua_pop(L, 1);
     }
   }
   lua_pop(L, 1);
+  // [r18] the reclaim ahead by the time it comes in, and the store under which the flex jobs wait
+  const float floorM = Field(L, 1, "floorM", -1.0f);
+  const int recT = std::max(1, static_cast<int>(Field(L, 1, "recT", 100)));
+  std::vector<float> rec;
+  GetField(L, 1, "rec");
+  if (lua_istable(L, -1)) {
+    const int rt = lua_gettop(L);
+    for (int i = 1;; ++i) {
+      lua_rawgeti(L, rt, i);
+      if (lua_type(L, -1) != LUA_TNUMBER) { lua_pop(L, 1); break; }
+      rec.push_back(static_cast<float>(lua_tonumber(L, -1)));
+      lua_pop(L, 1);
+    }
+  }
+  lua_pop(L, 1);
+  float lowM = m, lowE = e, lostM = 0;
+  int lowMAt = 0, lowEAt = 0;
   int stallE = 0, firstE = -1, stallM = 0, firstM = -1, capM = 0;
   float sPrev = 1.0f;
   const float tenth = 0.1f;
   for (int t = 1; t <= ticks; ++t) {
     float reqM = 0, reqE = up * tenth;
-    for (const EcoJob& b : jobs) if (!b.over && t >= b.at) { reqM += b.m * tenth; reqE += b.e * tenth; }
+    const bool flexOn = !(m < floorM);
+    for (const EcoJob& b : jobs) if (!b.over && t >= b.at && (flexOn || !b.flex)) { reqM += b.m * tenth; reqE += b.e * tenth; }
     const float inE = pe * tenth;
     const float effE = reqE > 0 ? std::min(1.0f, (e + inE) / reqE) : 1.0f;
-    const float inM = pm * tenth + pmu * effE * tenth;
+    float inM = pm * tenth + pmu * effE * tenth;
+    if (const size_t rb = static_cast<size_t>((t - 1) / recT); rb < rec.size()) inM += rec[rb] * tenth;
     const float effM = reqM > 0 ? std::min(1.0f, (m + inM) / reqM) : 1.0f;
     const float s = std::min(effM, effE);
     float spendM = 0, spendE = up * tenth * effE;
     for (EcoJob& b : jobs) {
-      if (b.over || t < b.at) continue;
+      if (b.over || t < b.at || (b.flex && !flexOn)) continue;
       spendM += b.m * tenth * s;
       spendE += b.e * tenth * s;
       b.left -= b.dF * (t == b.at ? 1.0f : sPrev);
@@ -900,10 +929,12 @@ int l_EcoForecast(lua_State* L) {
     if (effM < 0.999f) { ++stallM; if (firstM < 0) firstM = t; }
     m = m + inM - spendM;
     e = e + inE - spendE;
-    if (m >= cm) { if (inM > spendM) ++capM; m = cm; }
+    if (m >= cm) { if (inM > spendM) { ++capM; lostM += m - cm; } m = cm; }
     if (e > ce) e = ce;
     if (m < 0) m = 0;
     if (e < 0) e = 0;
+    if (m < lowM) { lowM = m; lowMAt = t; }
+    if (e < lowE) { lowE = e; lowEAt = t; }
   }
   lua_newtable(L);
   lua_pushstring(L, "finish");
@@ -920,9 +951,233 @@ int l_EcoForecast(lua_State* L) {
   SetNum(L, "capM", static_cast<float>(capM));
   SetNum(L, "m", m);
   SetNum(L, "e", e);
+  SetNum(L, "lowM", lowM);
+  SetNum(L, "lowMAt", static_cast<float>(lowMAt));
+  SetNum(L, "lowE", lowE);
+  SetNum(L, "lowEAt", static_cast<float>(lowEAt));
+  SetNum(L, "lostM", lostM);
   return 1;
 }
 
+
+// ---- [r18] ReforgedFast.Reclaimers, ReclaimAhead, EcoUnits (round 18, 2026-12-28: the Reforged AI's economy) --------
+// What the calculator reads of the AI's OWN army, from the engine itself (exact: adjacency, the commander's upgrades and
+// the Paragon included), in the units' order (entity id). No clock, no dice, single precision: the same on every machine.
+//   ReforgedFast.Reclaimers(army)
+//     one row of six for each unit with a Reclaim order in its queue or reclaiming now:
+//     { unit, mass taken so far, energy taken so far, 1 while it reclaims (0 on its way), Reclaim orders queued, ... }
+//     (five a unit), n
+//   ReforgedFast.ReclaimAhead(army, buckets, bucketTicks [, maxItems])
+//     each of those units carried through its own queued orders second by second: the walk (straight, at its speed), then
+//     the work at the time GetReclaimCosts gives; a prop two of them take is taken once. Returns rows of seven a unit
+//     { unit, 1 working / 0 walking, seconds to its next item, mass in its queue, seconds to its queue's end (inside the
+//       time asked, else -1), mass from the item it works on now by bucket { ... }, mass from later items by bucket { ... } }
+//   ReforgedFast.EcoUnits(army)
+//     five a unit for each finished unit that makes or asks something: { unit, mass made, energy made, mass asked, energy
+//     asked (a second, as the scripts set them; 0 while switched off), ... }
+namespace {
+Army* ArmyArg(lua_State* L, int i) {
+  const int a = static_cast<int>(luaL_checknumber(L, i));
+  Sim* sim = S(L);
+  if (!sim || a < 1 || a > static_cast<int>(sim->armies().size())) return nullptr;
+  return sim->armies()[static_cast<size_t>(a - 1)].get();
+}
+
+int ReclaimOrders(const Unit* u) {
+  int n = 0;
+  for (const auto& c : u->commands) if (c && c->type == CommandType::Reclaim) ++n;
+  return n;
+}
+
+bool AliveOwn(const Unit* u) { return u && !u->dead && !u->destroyQueued && !u->beingBuilt; }
+
+float TopSpeed(const Unit* u) {
+  const auto& m = u->motion;
+  const float v = m.maxSpeedU594 > 0 ? m.maxSpeedU594 : (m.bp ? m.bp->maxSpeed * m.speedMult : 0.0f);
+  return v > 0.1f ? v : 0.1f;
+}
+}  // namespace
+
+int l_Reclaimers(lua_State* L) {
+  Army* army = ArmyArg(L, 1);
+  lua_settop(L, 0);
+  lua_newtable(L);
+  int n = 0;
+  if (army) {
+    for (Unit* u : army->units) {
+      if (!AliveOwn(u)) continue;
+      const bool now = u->unitStates.Has(US("Reclaiming"));
+      const int q = ReclaimOrders(u);
+      if (!now && q == 0) continue;
+      PushObject(L, u);
+      lua_rawseti(L, 1, ++n);
+      lua_pushnumber(L, u->reclaimTaken[kMass]);
+      lua_rawseti(L, 1, ++n);
+      lua_pushnumber(L, u->reclaimTaken[kEnergy]);
+      lua_rawseti(L, 1, ++n);
+      lua_pushnumber(L, now ? 1 : 0);
+      lua_rawseti(L, 1, ++n);
+      lua_pushnumber(L, static_cast<lua_Number>(q));
+      lua_rawseti(L, 1, ++n);
+    }
+  }
+  lua_pushnumber(L, static_cast<lua_Number>(n / 5));
+  return 2;
+}
+
+int l_ReclaimAhead(lua_State* L) {
+  Army* army = ArmyArg(L, 1);
+  const int nb = std::clamp(static_cast<int>(luaL_optnumber(L, 2, 18)), 1, 60);
+  const int bt = std::clamp(static_cast<int>(luaL_optnumber(L, 3, 100)), 10, 600);
+  const int maxItems = std::clamp(static_cast<int>(luaL_optnumber(L, 4, 24)), 1, 64);
+  lua_settop(L, 0);
+  lua_newtable(L);
+  if (!army) return 1;
+  Sim& sim = *S(L);
+  struct Item { size_t prop; float x, z, reach, secs, mass; };  // (secs, mass: for the whole prop)
+  struct Prop { uint32_t id; float left; };
+  struct Eng { Unit* u; bool working; float x, z, speed, reach; std::vector<Item> items; size_t at = 0; float walk = 0; bool begun = false;
+               float next = 0, queue = 0, end = -1; std::vector<float> now, later; };
+  std::vector<Eng> engs;
+  std::vector<Prop> props;
+  const auto propOf = [&](uint32_t id, float left) {
+    for (size_t i = 0; i < props.size(); ++i) if (props[i].id == id) return i;
+    props.push_back({id, left});
+    return props.size() - 1;
+  };
+  for (Unit* u : army->units) {
+    if (!AliveOwn(u) || !u->bpData) continue;
+    const bool now = u->unitStates.Has(US("Reclaiming"));
+    if (!now && ReclaimOrders(u) == 0) continue;
+    Eng g;
+    g.u = u;
+    g.working = now;
+    g.x = u->position.x;
+    g.z = u->position.z;
+    g.speed = TopSpeed(u);
+    g.reach = u->bpData->maxBuildDistance;
+    std::vector<uint32_t> ids;
+    if (now && u->focusId) ids.push_back(u->focusId);
+    for (const auto& c : u->commands) {
+      if (static_cast<int>(ids.size()) >= maxItems) break;
+      if (c && c->type == CommandType::Reclaim && c->targetId && std::find(ids.begin(), ids.end(), c->targetId) == ids.end()) ids.push_back(c->targetId);
+    }
+    for (const uint32_t id : ids) {
+      Entity* e = sim.FindEntity(id);
+      if (!e || e->destroyQueued || e->dead) continue;
+      float secs = 0, energy = 0, mass = 0;
+      if (!ReclaimCostsOf(sim, L, u, e, &secs, &energy, &mass)) continue;
+      if (!(secs >= 0.1f)) secs = 0.1f;
+      const float health = e->maxHealth > 0 ? e->health / e->maxHealth : 1.0f;
+      const float left = std::clamp(std::min(e->fractionComplete, health), 0.0f, 1.0f);
+      if (left <= 0) continue;
+      g.items.push_back({propOf(id, left), e->position.x, e->position.z, g.reach, secs, mass > 0 ? mass : 0.0f});
+      g.queue += (mass > 0 ? mass : 0.0f) * left;
+    }
+    g.now.assign(static_cast<size_t>(nb), 0.0f);
+    g.later.assign(static_cast<size_t>(nb), 0.0f);
+    engs.push_back(std::move(g));
+  }
+  // (second by second, the engineers in turn: who comes to a prop later finds what is left of it)
+  const int seconds = nb * bt / 10;
+  const auto dist = [](float ax, float az, float bx, float bz) {
+    const float dx = ax - bx, dz = az - bz;
+    return std::sqrt(dx * dx + dz * dz);
+  };
+  for (Eng& g : engs) {
+    if (!g.items.empty() && !g.working) g.walk = std::max(0.0f, dist(g.x, g.z, g.items[0].x, g.items[0].z) - g.reach) / g.speed;
+    g.next = g.walk;
+  }
+  for (int s = 0; s < seconds; ++s) {
+    const size_t b = static_cast<size_t>(s * 10 / bt);
+    for (Eng& g : engs) {
+      float time = 1.0f;
+      while (time > 0 && g.at < g.items.size()) {
+        if (g.walk > 0) {
+          // (each step ends the walk or the second: no remainder that rounding could keep for ever)
+          if (g.walk >= time) { g.walk -= time; time = 0; break; }
+          time -= g.walk;
+          g.walk = 0;
+          continue;
+        }
+        const Item& it = g.items[g.at];
+        Prop& p = props[it.prop];
+        if (p.left > 0) {
+          float& got = (g.at == 0 && g.working ? g.now : g.later)[b];
+          const float need = p.left * it.secs;
+          if (need > time) {
+            const float share = std::min(p.left, time / it.secs);
+            p.left -= share;
+            got += share * it.mass;
+            time = 0;
+            break;
+          }
+          got += p.left * it.mass;
+          p.left = 0;
+          time -= need;
+        }
+        // (the next one: from where it stood, in reach of this one)
+        const Item* last = &it;
+        ++g.at;
+        if (g.at < g.items.size()) {
+          const Item& nx = g.items[g.at];
+          g.walk = 0.4f + std::max(0.0f, dist(last->x, last->z, nx.x, nx.z) - g.reach) / g.speed;
+        } else {
+          g.end = static_cast<float>(s) + 1.0f - time;
+        }
+      }
+    }
+  }
+  int n = 0;
+  const auto put = [&](lua_Number v) { lua_pushnumber(L, v); lua_rawseti(L, 1, ++n); };
+  const auto putList = [&](const std::vector<float>& v) {
+    lua_newtable(L);
+    for (size_t i = 0; i < v.size(); ++i) {
+      lua_pushnumber(L, v[i]);
+      lua_rawseti(L, -2, static_cast<int>(i + 1));
+    }
+    lua_rawseti(L, 1, ++n);
+  };
+  for (Eng& g : engs) {
+    PushObject(L, g.u);
+    lua_rawseti(L, 1, ++n);
+    put(g.working ? 1 : 0);
+    put(g.next);
+    put(g.queue);
+    put(g.items.empty() ? 0.0f : g.end);
+    putList(g.now);
+    putList(g.later);
+  }
+  lua_pushnumber(L, static_cast<lua_Number>(n / 7));
+  return 2;
+}
+
+int l_EcoUnits(lua_State* L) {
+  Army* army = ArmyArg(L, 1);
+  lua_settop(L, 0);
+  lua_newtable(L);
+  int n = 0;
+  if (army) {
+    for (Unit* u : army->units) {
+      if (!AliveOwn(u)) continue;
+      const float pm = u->productionActive ? u->production[kMass] : 0.0f, pe = u->productionActive ? u->production[kEnergy] : 0.0f;
+      const float cm = u->consumptionActive ? u->consumption[kMass] : 0.0f, ce = u->consumptionActive ? u->consumption[kEnergy] : 0.0f;
+      if (pm == 0 && pe == 0 && cm == 0 && ce == 0) continue;
+      PushObject(L, u);
+      lua_rawseti(L, 1, ++n);
+      lua_pushnumber(L, pm);
+      lua_rawseti(L, 1, ++n);
+      lua_pushnumber(L, pe);
+      lua_rawseti(L, 1, ++n);
+      lua_pushnumber(L, cm);
+      lua_rawseti(L, 1, ++n);
+      lua_pushnumber(L, ce);
+      lua_rawseti(L, 1, ++n);
+    }
+  }
+  lua_pushnumber(L, static_cast<lua_Number>(n / 5));
+  return 2;
+}
 
 // ---- ReforgedFast.Battle3 (round 6, the fight work, review 9) ------------------------------------------
 // The fight simulator measured against the game (tools/fight/sim.py is its reference, line for line): every unit at
@@ -1203,6 +1458,15 @@ void RegisterReforgedFast(lua_State* L) {
   lua_rawset(L, -3);
   lua_pushstring(L, "EcoForecast");
   lua_pushcfunction(L, l_EcoForecast);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "Reclaimers");
+  lua_pushcfunction(L, l_Reclaimers);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "ReclaimAhead");
+  lua_pushcfunction(L, l_ReclaimAhead);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "EcoUnits");
+  lua_pushcfunction(L, l_EcoUnits);
   lua_rawset(L, -3);
   lua_pushstring(L, "Battle3");
   lua_pushcfunction(L, l_Battle3);

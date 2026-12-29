@@ -45,7 +45,7 @@ class Flags:
     made with the old options to whatever the new ones touched: a program that starts and is wrong (the review of
     2026-11-09, row F). Now each object's whole command line is kept (without the Python that runs zig), and an object
     whose command line is not the kept one is compiled again: only those the option reaches (--mi-debug: one file;
-    --define: the interface's and the engine's own; --no-debug: all). The compiler's version is kept too: another
+    --define: the interface's, the engine's and the renderer's own; --no-debug: all). The compiler's version is kept too: another
     one compiles everything again.
     An object's line is taken out of the file BEFORE it is compiled and put back when it compiled, so a build that is
     stopped half-way leaves no object that passes for one made with the kept options. An output folder from before
@@ -106,7 +106,7 @@ def main():
     ap.add_argument("--target", help="zig target triple (default: this machine; Windows -> x86_64-windows-gnu)")
     ap.add_argument("--out", help="output folder (default build-ui; build-ui-tracy with --tracy)")
     ap.add_argument("--tracy", action="store_true", help="the profiler build (docs/profiling.md 1): Tracy's client and the marks")
-    ap.add_argument("--define", action="append", default=[], help="a preprocessor name for the interface's own files (test builds)")
+    ap.add_argument("--define", action="append", default=[], help="a preprocessor name for the interface's, the engine's and the renderer's files")
     ap.add_argument("--mi-debug", action="store_true", help="mimalloc's own checks on (MI_DEBUG=3, MI_SECURE=4: freed and overrun blocks caught; a test build)")
     ap.add_argument("--lua-api-check", action="store_true", help="Lua's API checks on, a trap at the first (a C function pushing past its stack, a test build)")
     ap.add_argument("--sdl", action="store_true", help="the window and sound through SDL3 on Windows too (a test build)")
@@ -165,7 +165,7 @@ def main():
         cxxflags.append("-DMOHO64UI_WORLD_PICTURE=1")
         for f in sorted(glob.glob(os.path.join(ROOT, "render", "*.cpp"))):
             if os.path.basename(f) != "main.cpp" and (windows or os.path.basename(f) != "window_win32.cpp"):
-                add(f, ["-std=c++20", "-w", "-I", os.path.join(ROOT, "src")] + lua_inc + zlib_inc, True)
+                add(f, ["-std=c++20", "-w", "-I", os.path.join(ROOT, "src")] + lua_inc + zlib_inc + ["-D" + d for d in a.define], True)
     # (src/ai: our own AI's native core, the engine's, from its batch 25; none of it before that, so nothing to compile)
     for d in ("core", "script", "sim", "ai"):
         for f in sorted(glob.glob(os.path.join(ROOT, "src", d, "*.cpp"))):

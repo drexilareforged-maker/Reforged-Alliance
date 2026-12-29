@@ -1125,6 +1125,10 @@ Ru["Clear"] = "Чёткий"
 Ru["The build keys you brought from the other client work now, in place of the build keys of the preset %s."] = "Клавиши постройки, перенесённые из другого клиента, теперь работают — вместо клавиш постройки раскладки %s."
 Ru["You brought build keys from another client, but you had set build keys of your own: yours were kept. To use the others, import them again in the launcher."] = "Вы перенесли клавиши постройки из другого клиента, но уже назначили свои: ваши сохранены. Чтобы использовать перенесённые, импортируйте их ещё раз в лаунчере."
 Ru["These imported keys have no match in this game and do nothing: %s. You can put another action on them in Key Bindings."] = "Для этих перенесённых клавиш в игре нет соответствия, они ничего не делают: %s. Назначить им другое действие можно в «Назначении клавиш»."
+-- [language] the language row
+Ru["Language"] = "Язык"
+Ru["Automatic"] = "Автоматически"
+Ru["The language of the game's texts and voices, from the next start of the game. Only languages your copy of the game has are listed. To add one, choose it in Steam (the game's Properties, Language) and let Steam download it. The launcher has its own language setting."] = "Язык текстов и озвучки игры, со следующего запуска игры. В списке только языки, которые есть в вашей копии игры. Чтобы добавить другой, выберите его в Steam (свойства игры, «Язык») и дождитесь загрузки. У лаунчера своя настройка языка."
 -- [farsnap] (2026-12-27) how far a planned extractor jumps to a free deposit
 Ru["Extractor Snap"] = "Притяжение экстракторов"
 Ru["While you place an extractor or a hydrocarbon plant: how far the building jumps to a free deposit. Wide: also from far out, to the nearest free one near the mouse. Whole map: always to the nearest free one. Original: only close to the mouse."] = "Когда вы ставите экстрактор или углеводородную электростанцию: с какого расстояния здание притягивается к свободной залежи. Широкое: и при сильном отдалении, к ближайшей свободной залежи рядом с мышью. Вся карта: всегда к ближайшей свободной. Оригинал: только рядом с мышью."

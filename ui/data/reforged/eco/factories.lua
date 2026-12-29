@@ -551,6 +551,11 @@ local function Census(st, A, S)
                         C.idle = (C.idle or 0) + 1
                         if tech == 1 and not isAir then C.idleLand1 = (C.idleLand1 or 0) + 1 end
                     end
+                    -- (round 19, r19Outlet: the idle ones, the first to go up)
+                    if st.L.r19Outlet and done and not upgrading and f:IsIdleState() and not f:IsPaused() then
+                        r.idle = true
+                        if not isAir and tech == 1 and not st.L.r17Sink then C.idleLand1 = (C.idleLand1 or 0) + 1 end
+                    end
                     table.insert(C.list, r)
                     C.total = C.total + 1
                     if isAir then C.air = C.air + 1 else C.land = C.land + 1 end
@@ -611,6 +616,7 @@ end
 local function CapT1(st)
     local L = st.L
     if not L then return nil end
+    if R18(st) then return nil end
     local per
     if L.eco_e1b then
         -- (round 9, E1b: no cap before 10:00; from then E1's, and E2's over it, whatever E2's own start)
@@ -1040,6 +1046,7 @@ function Jobs(st, A, zone, out)
             if r.air then partAir = partAir + 1 else partLand = partLand + 1 end
             local prio = kMorePriority
             if complete < early then prio = kEarlyPriority end
+            if R18(st) then prio = R18(st).K.facPrio end
             local job = HelpJob(st, A, zone, r, prio, high)
             if e1bSet then job.priority, job.bp = kE1bFactoryPriority, math.max(job.bp, kE1bHelpBP) end
             table.insert(out, job)
@@ -1047,13 +1054,20 @@ function Jobs(st, A, zone, out)
     end
     ActiveJobs(st, A, S, zone, out)
     -- (E1b: the second land factory and the air factory by 3:00 first)
-    if e1b and E1bEarlyJobs(st, A, S, zone, C, P, out) then return end
+    local Gr = R18(st)
+    if e1b and not Gr and E1bEarlyJobs(st, A, S, zone, C, P, out) then return end
     local have = C.total + P.land + P.air
     local want = math.max(early, more)
+    -- (round 18: as many as the income keeps busy, eco/grow.lua)
+    if Gr then
+        want = C.air + P.air + Gr.FactoryWant(st, C.land + P.land, st.tick)
+        if (st.massIn or 0) >= Gr.K.airFrom and C.air + P.air < 1 then want = want + 1 end
+        early = 0
+    end
     -- (E1b, the float rule: the mass store over half, energy at its floor and every land factory busy (none part-built
     -- or on the way either): one more factory, begun by one engineer)
     local float = false
-    if e1b and S.e1bFloat == 'factory' and want <= have then
+    if e1b and not Gr and S.e1bFloat == 'factory' and want <= have then
         want = have + 1
         float = true
     end
@@ -1062,7 +1076,7 @@ function Jobs(st, A, zone, out)
     -- the mass brake no new factory at all)
     local E1 = E1cState(st)
     local e1cN
-    if E1 then
+    if E1 and not Gr then
         local gap = math.ceil((E1.ref.fac or 0) - (E1.ours.fac or 0))
         if gap > 0 then
             if want <= have and not EnergyStalled(st) then want = have + 1 end
@@ -1080,6 +1094,10 @@ function Jobs(st, A, zone, out)
     if st.L.r15Small and st.r15m and (st.r15m.facWant or 0) > want then want = st.r15m.facWant end
     if have >= want then return end
     local kind = NextKind(st, A, C, P)
+    if Gr and st.landPath ~= false then
+        kind = 'landFactory'
+        if C.land + P.land >= math.min(4, Gr.FactoryWant(st, C.land + P.land, st.tick)) and C.air + P.air < 1 + math.floor((st.massIn or 0) / 90) and (st.massIn or 0) >= Gr.K.airFrom then kind = 'airFactory' end
+    end
     local part = partLand
     if kind == 'airFactory' then part = partAir end
     if part > 0 and not high then
@@ -1102,6 +1120,8 @@ function Jobs(st, A, zone, out)
     end
     local prio = kMorePriority
     if have < early then prio = kEarlyPriority end
+    -- (round 18: the hands to spend with come right after urgent power, before the next extractors)
+    if Gr then prio = Gr.K.facPrio end
     if float then
         if kE1bFloatPriority < prio then prio = kE1bFloatPriority end
         table.insert(out, NewJob(st, A, S, zone, kind, prio, 'float' .. tostring(S.seq or 0), have < early, mt, 1))
@@ -1475,14 +1495,17 @@ end
 local function LiveTech(st, A, S, C)
     local Lv = Mod('live')
     if not (Lv and Lv.Active and Lv.Active(st)) then return false end
-    local want = Lv.TechWant(st, C)
+    local Gr = R18(st)
+    local want
+    if Gr then want = Gr.TechWant(st, C) else want = Lv.TechWant(st, C) end
     if not want then return true end
     local wantAir = (want == 'air2')
-    local cheapest = (want == 'support')
+    local cheapest = (want == 'support' or want == 'support3')
     local wantTech = 1
-    if want == 'land3' then wantTech = 2 end
+    if want == 'land3' or want == 'support3' then wantTech = 2 end
     local maxTech = (st.L and st.L.maxTech) or 3
     local best, bestKey
+    local outlet = Gr and Gr.Out(st, 'Steps')
     for i = 1, table.getn(C.list) do
         local r = C.list[i]
         if r.done and not r.upgrading and r.tech == wantTech and (r.air and true or false) == wantAir then
@@ -1492,7 +1515,7 @@ local function LiveTech(st, A, S, C)
                 local list = A.Choices(st, r.f, 'landFactory') or {}
                 for j = 1, table.getn(list) do
                     local id = list[j]
-                    if A.Fact(id).tech == 2 and (not up or A.Fact(id).mass < A.Fact(up).mass or A.Fact(up).tech ~= 2) then up = id end
+                    if A.Fact(id).tech == wantTech + 1 and (not up or A.Fact(id).mass < A.Fact(up).mass or A.Fact(up).tech ~= wantTech + 1) then up = id end
                 end
             end
             if up and A.Fact(up).tech <= maxTech and r.f:CanBuild(up) then
@@ -1500,6 +1523,8 @@ local function LiveTech(st, A, S, C)
                 if Safe(st, A, r, z) then
                     local key = 0
                     if Home(st, A, r, z) then key = 1 end
+                    -- (round 19, r19Outlet: one that stands idle first, no build is dropped for its step)
+                    if outlet and r.idle then key = key + 2 end
                     local made = r.f.EcoMade or 0
                     if not best or key > bestKey or (key == bestKey and made > best.made) then
                         best, bestKey = { r = r, up = up, made = made }, key
@@ -1526,15 +1551,21 @@ local function LiveTech(st, A, S, C)
     -- (its draw counted with its helpers, eco/live.lua's Jobs: 2 on a support factory, else 4; the forecast's rate with
     -- the share of them there on average)
     local nh = Lv.K.facHelpers
-    if want == 'support' then nh = Lv.K.facHelpersSupport end
+    if want == 'support' or want == 'support3' then nh = Lv.K.facHelpersSupport end
     local brh = br + nh * 5
-    local ok, pred, job = Lv.MayStart(st, A, 'tech', m * brh / t, en * brh / t, best.up, br + nh * 5 * Lv.K.helperShare, fid, want == 'land2')
+    local ok, pred, job, how, need
+    if Gr then
+        ok, pred, job, how, need = Gr.MayStart(st, A, 'tech', best.up, br, fid, nil, want == 'land2' or want == 'land3' or (outlet and cheapest))
+    else
+        ok, pred, job = Lv.MayStart(st, A, 'tech', m * brh / t, en * brh / t, best.up, br + nh * 5 * Lv.K.helperShare, fid, want == 'land2')
+    end
     if not ok then
         Why(S, 'live tech: ' .. want .. ' ' .. tostring(pred))
         return true
     end
     br = brh
     Plan(st, S, best, 'live: ' .. want)
+    if outlet and cheapest then best.r.f.R19Support = true else best.r.f.R19Support = nil end
     -- (since when this factory has been the choice, for Execute's wait; the forecast's word for the log)
     local pk = S.livePick
     if not (pk and pk.f == best.r.f) then
@@ -1543,6 +1574,7 @@ local function LiveTech(st, A, S, C)
     end
     S.plan.live = pk.tick
     S.plan.livePred, S.plan.liveDraw, S.plan.liveJob = pred, m * br / t, job
+    if Gr then S.plan.grow = { how, need } end
     return true
 end
 
@@ -1551,7 +1583,9 @@ local function Decide(st, A, S)
     S.plan = nil
     local C = Census(st, A, S)
     if not C.list[1] then return end
-    if EnergyStalled(st) then return Why(S, 'upgrade: energy stall') end
+    -- (round 19, r19Outlet: a short energy dip held a third of the looks from 8:00 to 15:00 with the mass store full; now
+    -- only while a step is already going up, eco/grow.lua's forecast says the rest)
+    if EnergyStalled(st) and not (C.upgrading[1] == nil and R18(st) and R18(st).Out(st, 'Steps')) then return Why(S, 'upgrade: energy stall') end
     -- (round 15 M, P2, r15Small: on a small map no factory goes up while its rules come first, ai.lua R15MFirst: dev2's
     -- SCMP_016 4242 took its only land factory up at 3:15 and stood on one factory to 8:00)
     if st.L.r15Small and st.r15m and st.r15m.first then return Why(S, 'upgrade: r15 small map, the army first') end
@@ -1560,7 +1594,7 @@ local function Decide(st, A, S)
     -- (round 15 E: the live calculator's tier steps, and nothing else)
     -- ([r17-2a] r17Early: from 6:30 E2's first T2 land factory comes before the live calculator's say, which held it
     -- "early" on a poor map's income; E2HQ itself waits for no T2 land factory standing and none going up)
-    if st.L.r17Early and st.tick >= kE2HQBy and E2HQ(st, A, S, C) then return end
+    if st.L.r17Early and not R18(st) and st.tick >= kE2HQBy and E2HQ(st, A, S, C) then return end
     if st.L.ecoLive and LiveTech(st, A, S, C) then return end
     if E2HQ(st, A, S, C) then return end
     -- (round 10, E1c: T2 factories the most behind the reference line)
@@ -1726,7 +1760,9 @@ local function Execute(st, A, S)
     IssueUpgrade({ f }, p.up)
     f.EcoUpgradeIssued = st.tick
     -- (round 15 E: its draw counted, its prediction followed to the finish)
-    if p.live then
+    if p.grow and R18(st) then
+        R18(st).Started(st, 'tech', f, p.liveJob, p.livePred, p.grow[1], p.grow[2], f:GetUnitId() .. '>' .. tostring(p.up))
+    elseif p.live then
         local Lv = Mod('live')
         if Lv and Lv.Started then Lv.Started(st, 'tech', f, p.liveDraw or 0, p.livePred, f:GetUnitId() .. '>' .. tostring(p.up), p.liveJob) end
     end
@@ -2123,6 +2159,30 @@ local function E1cWant(st, A, S, factory, ftech)
 end
 
 -- The tier of engineer this idle factory should make now, or nil (army units).
+function R18(st)
+    if not (st.L and st.L.r18Grow) then return nil end
+    local G = Mod('grow')
+    return (G and G.On(st)) and G or nil
+end
+
+function R18Want(st, A, S, factory, ftech, E, boardWant, hand)
+    local G = R18(st)
+    local n = E.total + E.making[1] + E.making[2] + E.making[3] + S.handNow[1] + S.handNow[2] + S.handNow[3]
+    local want = boardWant(st, A, S, E)
+    if n >= G.EngineersWant(st) then return nil end
+    if n >= G.EngineersFirst(st) and G.UnitTurn(st) then return nil end
+    local t = 1
+    for k = ftech, 2, -1 do
+        if (want[k] or 0) > 0 then
+            t = k
+            break
+        end
+    end
+    local got = hand(st, A, S, factory, t)
+    if not got and t > 1 then got = hand(st, A, S, factory, 1) end
+    return got
+end
+
 local function WantCore(st, A, factory)
     if not On(st) or not A or not factory or A.Gone(factory) then return nil end
     if factory:GetFractionComplete() < 1 or factory:IsUnitState('Upgrading') then return nil end
@@ -2136,9 +2196,17 @@ local function WantCore(st, A, factory)
     local ftech = Tier(A.Fact(factory:GetUnitId()).tech)
     local isLand = EntityCategoryContains(categories.LAND, factory) and not EntityCategoryContains(categories.AIR, factory)
     -- (round 16, r16Split: below the security target, with our engineers at the plan's count, the turn is the army's)
-    if isLand and st.L.r16Split then
+    if isLand and st.L.r16Split and not R18(st) then
         local Lv = Mod('live')
         if Lv and Lv.ArmyFirst and Lv.ArmyFirst(st, A) then return nil end
+    end
+    -- (round 19, r19Outlet: hands for the experimentals and the T3 factories while the store is half full)
+    if isLand and ftech >= 3 and R18(st) and R18(st).Out(st, 'Exp') then
+        local E = Engineers(st, A, S)
+        if E.done[3] + E.making[3] + S.handNow[3] < R18(st).TopWant(st) then
+            local got = Hand(st, A, S, factory, 3)
+            if got then return got end
+        end
     end
     -- (round 15 E, st.L.ecoLive after the hand-over: a T2/T3 land factory makes the T2/T3 builders first, eco/live.lua's
     -- WantTop: the big generators and the T3 steps need them)
@@ -2150,6 +2218,8 @@ local function WantCore(st, A, factory)
             if got then return got end
         end
     end
+    -- (round 18: engineers by the income, eco/grow.lua, in place of the reference line's)
+    if isLand and R18(st) then return R18Want(st, A, S, factory, ftech, Engineers(st, A, S), BoardWant, Hand) end
     -- (round 10, E1c: the reference line decides for every land factory, in place of E1's and E1b's rules)
     if isLand and st.L.eco_e1c then
         local r, decided = E1cWant(st, A, S, factory, ftech)

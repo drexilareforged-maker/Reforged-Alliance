@@ -211,6 +211,8 @@ end
 -- (round 10, E1c) the mass brake on (eco/pace.lua: the store at 0% and stalled 10 s): no new generator; counted
 local function E1cBrake(st)
     if not (st.L and st.L.eco_e1c) then return false end
+    -- (round 18: eco/grow.lua weighs the energy against the mass itself)
+    if st.L.r18Grow then return false end
     local E = st.eco and st.eco.e1c
     return (E and E.brake) and true or false
 end
@@ -510,6 +512,12 @@ end
 
 -- a generator job: finish first (help a part-built generator in the zone, or a builder of ours on the way to one) while
 -- `cap` or more are under way there; else a new one of the tier, beside a factory
+local function R18No(p, why)
+    p.r18No = p.r18No or {}
+    p.r18No[why] = (p.r18No[why] or 0) + 1
+    return false
+end
+
 local function StartGen(st, A, eng, job, tier, cap)
     if A.Gone(eng) then return false end
     local p = st.eco and st.eco.power
@@ -535,16 +543,16 @@ local function StartGen(st, A, eng, job, tier, cap)
         if brake then return E1cHeld(st) end
     end
     local npKey = zid .. ':' .. tier
-    if (p.noPlace[npKey] or 0) > st.tick then return false end
+    if (p.noPlace[npKey] or 0) > st.tick then return R18No(p, 'noplace-wait') end
     local id = PickId(st, A, eng, tier)
-    if not id then return false end
+    if not id then return R18No(p, 'noid') end
     local x, z = PlaceGen(st, A, p, eng, id, zone)
     if not x then
         p.noPlace[npKey] = st.tick + kNoPlaceWait
         p.noPlaceN = (p.noPlaceN or 0) + 1
-        return false
+        return R18No(p, 'noplace')
     end
-    if not A.Build(st, eng, 'power', id, x, z, kHoldGen) then return false end
+    if not A.Build(st, eng, 'power', id, x, z, kHoldGen) then return R18No(p, 'build') end
     eng.EcoPower = { key = job.key, mode = 'build', x = x, z = z, id = id, tick = st.tick, zid = zid, job = eng.ReforgedJob }
     p.started = (p.started or 0) + 1
     return true
@@ -854,6 +862,16 @@ local function Flags(st, A, p, tick, gross, er, mr, stalled, recent)
     -- (and tier 1 on an energy store under a quarter: a T2 generator asks 12,000 energy and crawls in a shortage;
     -- p4e2-3-A started 39 generators from 10:00 to 17:00 at 0 to 40% and none of tier 2 was ever finished)
     if st.L.ecoLive and not (st.eco.plan and st.eco.plan.active) and er < 0.25 then tech = 1 end
+    -- (round 18: a tier-2 generator is cheaper for its energy in mass (2.4 to 3.75) and in energy (24 to 37): from the first
+    -- engineers who can build one, whatever the income)
+    if st.L.r18Grow and st.eco.grow and not (st.eco.plan and st.eco.plan.active) then
+        local L = st.eco.live
+        local n = (L and L.engTier) or { 0, 0, 0 }
+        tech = 1
+        if n[2] + n[3] >= 2 then tech = 2 end
+        if n[3] >= 3 and gross >= kR18T3From then tech = 3 end
+        base = tech
+    end
     p.baseTech, p.wantTech = base, tech
 
     -- want more power: a thin net, gross not clearly over the last stall's, (T2/T3) under one generator of the tier
@@ -878,6 +896,16 @@ local function Flags(st, A, p, tick, gross, er, mr, stalled, recent)
     -- shortage over 90 s with everything under way, or the upgrades it refused for energy, want power; within 30 s, low)
     local live = st.L.ecoLive and not (st.eco.plan and st.eco.plan.active) and st.eco.live
     p.liveWant = false
+    -- (round 18: the energy the upgrades to come will ask, eco/grow.lua: p.growGap is what is still to be begun)
+    p.growGap = nil
+    if st.L.r18Grow and st.eco.grow and st.eco.grow.wantNet and not (st.eco.plan and st.eco.plan.active) then
+        p.growGap = st.eco.grow.wantNet
+        -- (the commander's hydro is on its way in the opening: its 100 count)
+        local o = st.eco.opening
+        if tick < 2100 and o and not o.done and o.hydro and (p.hydroCount or 0) == 0 then p.growGap = 0 end
+        live = nil
+        want = p.growGap > 0
+    end
     if live and (live.energyWant or 0) > 0 then
         want = true
         if live.energySoon then low = true end
@@ -888,7 +916,7 @@ local function Flags(st, A, p, tick, gross, er, mr, stalled, recent)
     end
 
     -- the cool-down: power is fine while a big generator's output fills the store
-    p.cooling = tick < p.coolUntil
+    p.cooling = tick < p.coolUntil and not p.growGap
     if p.cooling then low, want = false, false end
     p.low, p.want = low, want
 end
@@ -958,6 +986,12 @@ local function HydroJobs(st, A, p, zone, zi, tick, home, base, basic, recent, ou
 end
 
 -- the army-wide power jobs, in the main zone: 15, 60, 85 (not while cooling down) and 110
+kR18Out = { 20, 500, 2500 }   -- (round 18: a generator's output by tier, how many at once, the engineers on each)
+kR18Gens = { 10, 6, 3 }
+kR18Eng = { 1, 3, 4 }
+kR18T3From = 3000
+kR18Ask = 0.4
+kR18Draw = { 30, 300, 900 }
 local function MainJobs(st, A, p, zone, tick, recent, ax, az, out)
     local tier = p.wantTech or 1
     local bp1 = kBP[tier]
@@ -965,7 +999,39 @@ local function MainJobs(st, A, p, zone, tick, recent, ax, az, out)
     local er, mr = st.energyRatio or 1, st.massRatio or 0
     if not p.cooling then
         -- 15: low, a recent stall, or under one generator of the tier: 1 to 4 engineers, one generator at a time
-        if p.low or recent or p.liveWant or (p.baseTech >= 2 and gross < kOneGen[p.baseTech]) then
+        if p.growGap then
+            -- (round 18: as many generators at once as are missing; T1 ones by an engineer each)
+            local gap = p.growGap
+            -- (a generator asks energy itself while it is built, 30 a second at a T1 engineer's hand, 24 for each of a
+            -- tier-2 one's output: 20 engineers on them at 6:00 asked 600 on an income of 220 and stalled everything. What
+            -- the builds may ask: a share of the income and of the store)
+            local G = st.eco.grow
+            -- (mass piling up while the energy is short: generators first, a tier-2 one gives back its 12,000 in 24 s)
+            local ask = G.K and G.K.powerAsk or kR18Ask
+            if mr > 0.6 and er < 0.6 then ask = math.max(ask, G.K and G.K.powerRich or 0.8) end
+            local may = ask * gross + math.max(0, er - 0.15) * ((G.b and G.b.ce) or 4000) / 25
+            -- (a tier-3 one asks 57,600 energy: one or two of them on a store that has some, and tier-2 ones beside them)
+            if tier >= 3 then
+                if er >= 0.35 then
+                    local g3 = math.min(kR18Gens[3], math.max(1, math.floor(gap / kR18Out[3])))
+                    table.insert(out, GenJob(zone, 'big', 16, 3, 3, g3 * kR18Eng[3] * kBP[3], g3 * kR18Eng[3], g3, ax, az))
+                    gap = gap - 0.5 * g3 * kR18Out[3]
+                end
+                tier, bp1 = 2, kBP[2]
+            end
+            local gens = math.ceil(gap / (kR18Out[tier] or 20))
+            if gens > 0 then
+                p.r18Say = string.format('gap %.0f may %.0f tier %d', gap, may, tier)
+                gens = math.min(gens, kR18Gens[tier] or 1, math.max(1, math.floor(may / (kR18Draw[tier] or 30))))
+                local n = gens * (kR18Eng[tier] or 1)
+                table.insert(out, GenJob(zone, 'more', (er < 0.5) and 12 or 17, tier, tier, n * bp1, n, gens, ax, az))
+                -- (and small ones beside them while the store runs dry)
+                if tier >= 2 and er < 0.3 then
+                    local g1 = math.max(1, math.min(8, math.ceil(p.growGap / 40), math.floor(may / 30)))
+                    table.insert(out, GenJob(zone, 'small', 13, 1, 1, g1 * kBP[1], g1, g1, ax, az))
+                end
+            end
+        elseif p.low or recent or p.liveWant or (p.baseTech >= 2 and gross < kOneGen[p.baseTech]) then
             local n = 1
             if p.want then n = n + 1 end
             if recent then n = n + 1 end
@@ -982,7 +1048,7 @@ local function MainJobs(st, A, p, zone, tick, recent, ax, az, out)
         end
         -- 85: the second builder: ~10 engineers when rich, fewer otherwise; a second generator at once only when two
         -- of the tier stand (a third T3 one only when very rich with a recent stall), else it helps the one under way
-        if p.want then
+        if p.want and not p.growGap then
             local f = 1
             if mr < kRichMass then f = math.max(kSecondMinShare, mr / kRichMass) end
             local n = math.max(1, math.floor(kSecondEngineers * f + 0.5))
@@ -1252,14 +1318,14 @@ function Jobs(st, A, zone, out)
     -- was begun in p4e1-1-A while 5 to 8 T2/T3 builders stood by; energy at 0% at 18:00)
     local liveBig = st.L.ecoLive and not (st.eco.plan and st.eco.plan.active) and (p.wantTech or 1) >= 2 and zid == p.mainZone
         and (st.energyRatio or 0) >= 0.25
-    if basic and not hydroBasic and ax and not liveBig then
+    if basic and not hydroBasic and ax and not liveBig and not p.growGap then
         table.insert(out, GenJob(zone, 'basic', 10, 1, 1, kBP[1], 1, 1, ax, az))
     end
     if zid == p.mainZone and ax then
         -- (round 9, E1b: the floor job, priority 10, while gross is under the floor)
         if st.L.eco_e1b then E1bJob(p, zone, ax, az, out) end
         -- (round 10, E1c: energy behind the reference line)
-        if st.L.eco_e1c then E1cJob(st, p, zone, ax, az, out) end
+        if st.L.eco_e1c and not p.growGap then E1cJob(st, p, zone, ax, az, out) end
         MainJobs(st, A, p, zone, tick, recent, ax, az, out)
     end
     -- 125: old power

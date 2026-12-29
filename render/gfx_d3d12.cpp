@@ -591,6 +591,14 @@ class D3D12Device final : public Device {
     if (!Gone(what, hr)) ComplainPlain(what, hr);
   }
   void SayBreadcrumbs();  // (DRED: what the card was doing, where it kept it)
+  // [badlist] (TODO 232) Every list's end. A list in which a call was not allowed, or for which there was no memory, says so only
+  // here (Close fails), and one handed to the card all the same takes the device away with nothing but "DXGI_ERROR_INVALID_CALL"
+  // (measured: 0x887A0001 at once). So it is not handed over: Shut is false, and the device is given up (Lost, as after a removal:
+  // what the frame had half done cannot be told) with a reason that names the list, Close's own answer and what was drawn in it.
+  // `from`: the frame's first mark in the list. Any thread.
+  bool Shut(ID3D12GraphicsCommandList* list, const char* which, size_t from = 0);
+  bool refused_ = false;   // (a list of this frame was: none of the frame's is handed over)
+  size_t listMarks_ = 0;   // (how many marks the frame had when its own list now open was begun)
   std::atomic<bool> lost_{false};
   mutable std::mutex lostMutex_;
   std::string lostReason_;
@@ -691,6 +699,7 @@ class D3D12Device final : public Device {
   Com<ID3D12Resource> crumbs_;
   volatile uint32_t* crumbsCpu_ = nullptr;
   void Crumb(FrameSlot& f, const char* name);
+  void BadListForTest(const char* name, ID3D12GraphicsCommandList* list);  // [badlist]
   void CrumbWrite(uint32_t word, uint32_t value, D3D12_WRITEBUFFERIMMEDIATE_MODE mode);
   void SayCrumbs();
   bool warnedInstance_ = false;  // [gpuamd] (MakeScene: an instance left out for its place, said once)
@@ -1988,9 +1997,10 @@ uint64_t D3D12Device::Show(ID3D12Resource* picture, bool vsync, double* at) {
   showList_->CopyResource(back, picture);
   b = Transition(back, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT);
   showList_->ResourceBarrier(1, &b);
-  showList_->Close();
-  ID3D12CommandList* lists[] = {showList_.Get()};
-  presentQueue_->ExecuteCommandLists(1, lists);
+  if (Shut(showList_.Get(), "the picture shown")) {  // [badlist]
+    ID3D12CommandList* lists[] = {showList_.Get()};
+    presentQueue_->ExecuteCommandLists(1, lists);
+  }
   *at = Now();  // (as AMD's: the time just before it is shown, not after Present returns, which may wait)
   HRESULT hr = swapChain_->Present(vsync ? Interval() : 0, !vsync && tearing_ ? DXGI_PRESENT_ALLOW_TEARING : 0);
   if (FAILED(hr)) Complain("Present", hr);
@@ -2029,6 +2039,30 @@ bool D3D12Device::Gone(const char* where, HRESULT hr) {
   SayCrumbs();  // [gpuamd]
   if (dred_) SayBreadcrumbs();
   return true;
+}
+
+bool D3D12Device::Shut(ID3D12GraphicsCommandList* list, const char* which, size_t from) {  // [badlist] (the class says what it is)
+  const HRESULT hr = list->Close();
+  if (SUCCEEDED(hr)) return true;
+  if (Gone(which, hr)) return false;  // (the device was lost before: every call fails)
+  std::lock_guard<std::mutex> lock(lostMutex_);
+  if (lost_.load(std::memory_order_acquire)) return false;
+  std::string drew;
+  if (inFrame_ && queue_ && std::strcmp(which, "the picture shown") != 0) {
+    const std::vector<const char*>& marks = frames_[cur_].crumbs;
+    for (size_t i = std::min(from, marks.size()); i < marks.size(); ++i) drew += std::string(drew.empty() ? "" : ", ") + marks[i];
+  }
+  const unsigned long code = static_cast<unsigned long>(hr);
+  char buf[256];
+  snprintf(buf, sizeof buf, "the graphics device is given up: a drawing command was refused (the commands of %s, 0x%08lx, %s)", which, code,
+           code == 0x8007000Eul ? "no memory left" : code == 0x80070057ul ? "one of them was not allowed" : "Direct3D gives no more than the number");
+  lostReason_ = buf;
+  lost_.store(true, std::memory_order_release);
+  gDeviceLostHere.store(true, std::memory_order_release);
+  fprintf(stderr, "render: Direct3D 12: %s. They were not handed to the card; the host makes a new device\n", buf);
+  if (!drew.empty()) fprintf(stderr, "render: Direct3D 12: the refused commands drew: %s\n", drew.c_str());
+  if (!cardLine_.empty()) fprintf(stderr, "render: Direct3D 12: the card: %s\n", cardLine_.c_str());
+  return false;
 }
 
 void D3D12Device::SayBreadcrumbs() {
@@ -2107,6 +2141,24 @@ void D3D12Device::SayCrumbs() {
               static_cast<unsigned long long>(f.crumbFrame), n, done + 1, name(done + 1), open.empty() ? "(none)" : open.c_str(), begun, name(begun));
     }
   }
+}
+
+// [badlist] (checks only: MOHO64_BAD_LIST=<a mark's name>, from MOHO64_BAD_LIST_AFTER seconds after the program's first frame) A call
+// that is not allowed (two descriptor heaps of one kind) recorded where that mark is drawn: the list's Close then fails. The name
+// "the uploads": in the uploads' list. MOHO64_BAD_LIST_TIMES=<n>: only the first n times. Not in the release build (REFORGED_RELEASE).
+void D3D12Device::BadListForTest(const char* name, ID3D12GraphicsCommandList* list) {
+#ifdef REFORGED_RELEASE
+  (void)name, (void)list;
+#else
+  static const char* const want = std::getenv("MOHO64_BAD_LIST");
+  if (!want || !*want || std::strcmp(want, name) != 0) return;
+  static const double from = Now() + (std::getenv("MOHO64_BAD_LIST_AFTER") ? std::atof(std::getenv("MOHO64_BAD_LIST_AFTER")) : 0.0);
+  if (Now() < from) return;
+  static std::atomic<int> left{std::getenv("MOHO64_BAD_LIST_TIMES") ? std::atoi(std::getenv("MOHO64_BAD_LIST_TIMES")) : 1 << 30};
+  if (left.fetch_sub(1) <= 0) { left.store(0); return; }
+  ID3D12DescriptorHeap* two[] = {ringHeap_.Get(), ringHeap_.Get()};
+  list->SetDescriptorHeaps(2, two);
+#endif
 }
 
 bool D3D12Device::LoseForTest() {
@@ -2320,9 +2372,11 @@ void D3D12Device::FreeRange(int block, uint64_t offset, uint64_t size) {
 void D3D12Device::FlushUploads() {
   if (!uploadOpen_) return;
   const auto t0 = std::chrono::steady_clock::now();  // [spikes] (one that took long, in the hitch log)
-  uploadList_->Close();
-  ID3D12CommandList* lists[] = {uploadList_.Get()};
-  queue_->ExecuteCommandLists(1, lists);
+  BadListForTest("the uploads", uploadList_.Get());  // [badlist]
+  if (Shut(uploadList_.Get(), "the uploads")) {  // [badlist]
+    ID3D12CommandList* lists[] = {uploadList_.Get()};
+    queue_->ExecuteCommandLists(1, lists);
+  }
   if (HitchLog::on) {
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     if (ms > 1) {
@@ -3621,6 +3675,7 @@ void D3D12Device::BeginFrame(const float clearColor[4]) {
     }
     moreListsUsed_ = 0;
     order_.clear();
+    refused_ = false, listMarks_ = 0;  // [badlist]
     parallel_ = 0;
     set_ = DrawSet{};
     list_ = firstList_;
@@ -4533,10 +4588,11 @@ void D3D12Device::EndFrame(std::vector<uint8_t>* capture, bool present) {
                             static_cast<UINT64>(cur_) * 16);
     latencySlots_[cur_].timed = true;
   }
-  list_->Close();
+  if (!Shut(list_.Get(), "the frame", listMarks_)) refused_ = true;  // [badlist]
   FlushUploads();  // (what this frame draws with is on the card before it)
+  if (lost_.load(std::memory_order_acquire)) refused_ = true;  // [badlist] (its uploads were refused, now or in mid-frame, or the device is gone)
   order_.push_back(list_.Get());  // [mcrec] (with the lists of the parallel sections before it, in their order)
-  queue_->ExecuteCommandLists(static_cast<UINT>(order_.size()), order_.data());
+  if (!refused_) queue_->ExecuteCommandLists(static_cast<UINT>(order_.size()), order_.data());
   order_.clear();
   if (latency_ || measureLatency) latencySlots_[cur_].handed = Now();
   if (present && !window && !photo) {
@@ -4568,7 +4624,7 @@ void D3D12Device::EndFrame(std::vector<uint8_t>* capture, bool present) {
   // [devicelost] (once a frame, whatever the frame's calls said: ExecuteCommandLists says nothing, and a frame not shown
   // makes no Present. The device's own word, no call to the driver.)
   if (!lost_.load(std::memory_order_relaxed)) Gone("a frame's end", S_OK);
-  if (present && window) {  // handed to the presenter, which shows it once the card has finished it
+  if (present && window && !refused_) {  // handed to the presenter, which shows it once the card has finished it
     {
       std::lock_guard<std::mutex> lock(presentMutex_);
       slotShowing_[cur_] = true;
@@ -4620,6 +4676,7 @@ int D3D12Device::TakeCapture(std::vector<uint8_t>* capture) {  // [weather]
 void D3D12Device::Mark(const char* name) {
   FrameSlot& f = frames_[cur_];
   if (inFrame_) Crumb(f, name);  // [gpuamd]
+  if (inFrame_) BadListForTest(name, list_.Get());  // [badlist]
   if (!timeQueries_ || !inFrame_ || f.marks.size() >= kMarks - 1) return;
   list_->EndQuery(timeQueries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, static_cast<UINT>(cur_) * kMarks + static_cast<UINT>(f.marks.size()));
   f.marks.push_back(name);
@@ -4728,7 +4785,7 @@ bool D3D12Device::BeginParallel(int count) {
   now.buffers[0] = buffersAt_[0];
   now.buffers[1] = buffersAt_[1];
   now.textures = boundTextures_;
-  list_->Close();
+  if (!Shut(list_.Get(), "the frame", listMarks_)) refused_ = true;  // [badlist]
   order_.push_back(list_.Get());
   for (int i = 0; i < count; ++i) {
     SetUp(lists[i], now);
@@ -4747,9 +4804,10 @@ Recorder* D3D12Device::Parallel(int index) {
 
 void D3D12Device::EndParallel() {
   if (!parallel_) return;
+  const FrameSlot& f = frames_[cur_];
   for (int i = 0; i < parallel_; ++i) {
     ParallelRecorder& r = *recorders_[static_cast<size_t>(i)];
-    r.list_->Close();
+    if (!Shut(r.list_, "a recorder", f.crumbs.empty() ? 0 : f.crumbs.size() - 1)) refused_ = true;  // [badlist] (within the frame's last mark)
     order_.push_back(r.list_);
     draws_ += r.draws_;
   }
@@ -4771,6 +4829,7 @@ void D3D12Device::EndParallel() {
       list4_ = moreLists4_[i];
       break;
     }
+  listMarks_ = f.crumbs.empty() ? 0 : f.crumbs.size() - 1;  // [badlist]
   SetUp(list_.Get(), set_);
   afterList_ = nullptr;
   afterList4_ = nullptr;

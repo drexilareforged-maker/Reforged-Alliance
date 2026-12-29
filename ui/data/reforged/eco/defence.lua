@@ -148,13 +148,56 @@ function Jobs(st, A, zone, out)
             })
         end
     end
+    -- (round 19, st.L.r19AntiAir: anti-air turrets by what they fly, beside the defence share and before the siege set (12
+    -- to 60 in priority took the whole share: no turret all game against M28, lab game VA8). A job a turret, listed while
+    -- its engineer is on it, at the place itself, so that the nearest engineer goes; ai.lua R19Jobs, R19Turret)
+    if st.L.r19AntiAir and A.R13.AirJobs then
+        local ok, list = pcall(A.R13.AirJobs, st)
+        if not ok then WARN('Reforged def army ' .. tostring(st.index) .. ': air: ' .. tostring(list)) list = {} end
+        for _, j0 in ipairs(list) do
+            local j = j0
+            table.insert(out, {
+                key = j.key, priority = 11, zone = zone, bp = R.bp, minTech = j.tier, x = j.x, z = j.z, maxEngineers = 1,
+                Start = function(st2, A2, eng)
+                    if not j.new then return false end
+                    local ok2, res = pcall(A2.R13.Air, st2, eng, j)
+                    if not ok2 then WARN('Reforged def army ' .. tostring(st2.index) .. ': ' .. j.key .. ': ' .. tostring(res)) end
+                    return ok2 and res and true or false
+                end,
+                -- (longer than R.maxAge while it still builds: a turret was left at 94%, lab game RZaM777)
+                Done = function(st2, A2, eng)
+                    return Done(st2, A2, eng) and not (not A2.Gone(eng) and (eng:IsUnitState('Building') or eng:IsUnitState('Repairing')))
+                end,
+            })
+        end
+    end
     if (st.tick or 0) < R.from then return end
     local S = State(st)
     Follow(st, A, S)
     local share, room = A.R13.Share(st)
+    -- (round 18, eco/grow.lua: no more hands on them at once than their share of the income feeds, 5 a second each; a job once
+    -- begun was listed for two minutes whatever the share, 14 hands from 9:00 on took half the income, lab game F5h)
+    local G = st.L.r18Grow and st.eco.grow
+    local hands, total, on = nil, 0, {}
+    if G and G.b and G.K then
+        for _, e in (st.engineers or {}) do
+            local k = not A.Gone(e) and e.EcoJob and e.EcoJob.key
+            if type(k) == 'string' and string.sub(k, 1, 4) == 'def:' then
+                on[k] = (on[k] or 0) + 1
+                total = total + 1
+            end
+        end
+        hands = math.max(1, math.ceil(G.K.defShare * G.b.prod * (1 + math.min(1, G.threat or 0)) / 5))
+    end
     for i = 1, table.getn(Specs) do
         local spec = Specs[i]
         local key = 'def:' .. spec.name
+        local n = spec.n
+        if hands then
+            local more = room and math.max(0, math.min(spec.n - (on[key] or 0), hands - total)) or 0
+            total = total + more
+            n = (on[key] or 0) + more
+        end
         local active = S.active[key] and st.tick - S.active[key] < R.maxAge
         local resting = S.empty[key] and st.tick - S.empty[key] < R.empty
         local off = spec.flag and not st.L[spec.flag]
@@ -162,13 +205,13 @@ function Jobs(st, A, zone, out)
             off = true
             for _, f in ipairs(spec.flags) do if st.L[f] then off = false end end
         end
-        if off then
-            -- (a spec behind level flags of its own, off)
+        if off or n < 1 then
+            -- (a spec behind level flags of its own, off; or no hands for it)
         elseif active or (room and not resting) then
             local x, z = Place(st, A, spec.at)
             table.insert(out, {
-                key = key, priority = spec.prio, zone = zone, bp = R.bp * spec.n, minTech = spec.minTech, x = x, z = z,
-                maxEngineers = spec.n,
+                key = key, priority = spec.prio, zone = zone, bp = R.bp * n, minTech = spec.minTech, x = x, z = z,
+                maxEngineers = n,
                 Start = function(st2, A2, eng)
                     local ok, res = pcall(A2.R13[spec.fn], st2, eng)
                     -- ([r17-2a] a fault in a job's placement is said, not passed over)

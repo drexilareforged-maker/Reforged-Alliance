@@ -18,9 +18,9 @@
 
 --   (round 15 E, P4: live, after stall, the live calculator's ledger and budgets (eco/live.lua); on only with st.L.ecoLive;
 --   it measures while the plan runs and decides with upgrades, factories and power after the hand-over)
-local kOrder = { 'zones', 'plan', 'safety', 'power', 'reclaim', 'expand', 'stall', 'live', 'pace', 'script', 'opening', 'upgrades', 'factories', 'board' }
+local kOrder = { 'zones', 'plan', 'safety', 'power', 'reclaim', 'expand', 'stall', 'live', 'grow', 'pace', 'script', 'opening', 'upgrades', 'factories', 'board' }
 local kStepFn = { zones = 'Update', plan = 'Step', safety = 'Step', power = 'Update', reclaim = 'Update', expand = 'Update', stall = 'Step',
-    live = 'Step', pace = 'Update', script = 'Step', opening = 'Step', upgrades = 'Step', factories = 'Step', board = 'Step' }
+    live = 'Step', grow = 'Step', pace = 'Update', script = 'Step', opening = 'Step', upgrades = 'Step', factories = 'Step', board = 'Step' }
 local kPlanSkips = { stall = true, script = true, opening = true, upgrades = true, factories = true, board = true }
 
 local Mods = {}
@@ -45,6 +45,8 @@ local function On(st, name)
     if name == 'plan' then return Mods.plan ~= nil and st.L.eco_plan and true or false end
     -- (round 15 E: the live calculator only with its flag, ecoLive; off, nothing of it runs)
     if name == 'live' then return Mods.live ~= nil and st.L.ecoLive and true or false end
+    -- (round 18: growing by its own numbers, eco/grow.lua; r18Look: it only measures; off, nothing of it runs)
+    if name == 'grow' then return Mods.grow ~= nil and (st.L.r18Grow or st.L.r18Look) and true or false end
     return Mods[name] ~= nil and st.L['eco_' .. name] ~= false
 end
 

@@ -249,6 +249,11 @@ function Step(st)
                     end
                     return
                 end
+                if st.L.r18Grow and st.eco then
+                    local E = import('/moho64ui/reforged/eco/eco.lua')
+                    local G = E.Module('grow')
+                    if G and not G.MayWork(st, acu, p.name) then break end
+                end
                 IssueClearCommands({ acu })
                 IssueScript({ acu }, { TaskName = 'EnhanceTask', Enhancement = p.name })
                 acu.ReforgedPending = { name = p.name, tick = tick }

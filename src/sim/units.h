@@ -307,6 +307,9 @@ class Unit : public Entity {
   float producedTick[2] = {0, 0}, consumedTick[2] = {0, 0}, consumptionShown[2] = {0, 0};
   float buildRate = 0, regenRate = 0;
   float workProgress = 0;          // GetWorkProgress
+  // [r18] (round 18, 2026-12-28; ReforgedFast.Reclaimers) all it has reclaimed, energy and mass: what its reclaim tasks paid
+  // into its army. A count for the AI's forecast: nothing in the engine reads it, no fingerprint holds it.
+  float reclaimTaken[2] = {0, 0};
   bool beingBuilt = false;         // under construction (fractionComplete < 1 until finished)
   uint32_t lastMaterializeTick = 0;
   uint32_t builderId = 0;          // the unit that started building it

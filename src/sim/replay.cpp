@@ -1,5 +1,6 @@
 #include "sim/replay.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 
@@ -236,34 +237,47 @@ int NewGameVersion() {
 
 namespace {
 const std::string kBuildKey("\x01ReforgedBuild\0\x01", 16);  // (a string's type byte, the key, the value's type byte)
+const std::string kIdsKey("\x01ReforgedIds\0\x01", 14);
 
-bool PlainBuild(const std::string& build) {
-  if (build.empty() || build.size() > 24) return false;
+bool PlainMark(const std::string& build, size_t most) {
+  if (build.empty() || build.size() > most) return false;
   for (char c : build)
     if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.')) return false;
   return true;
 }
 
-// Takes the mark WithBuildMark set out of `scenario` and gives the build ("" when there is none).
-std::string TakeBuildMark(std::string* scenario) {
-  const size_t at = scenario->rfind(kBuildKey);
+// Takes the mark WithMark set out of `scenario` and gives its value ("" when there is none).
+std::string TakeMark(std::string* scenario, const std::string& key, size_t most) {
+  const size_t at = scenario->rfind(key);
   if (at == std::string::npos || scenario->back() != 5) return std::string();
-  const size_t from = at + kBuildKey.size(), end = scenario->find('\0', from);
+  const size_t from = at + key.size(), end = scenario->find('\0', from);
   if (end == std::string::npos || end + 2 != scenario->size()) return std::string();
   std::string build = scenario->substr(from, end - from);
-  if (!PlainBuild(build)) return std::string();
+  if (!PlainMark(build, most)) return std::string();
   scenario->erase(at, end + 1 - at);
   return build;
 }
-}  // namespace
 
-std::string WithBuildMark(const std::string& scenario, const std::string& build) {
-  if (!PlainBuild(build) || scenario.size() < 2 || scenario.front() != 4 || scenario.back() != 5) return scenario;
+std::string WithMark(const std::string& scenario, const std::string& key, const std::string& build, size_t most) {
+  if (!PlainMark(build, most) || scenario.size() < 2 || scenario.front() != 4 || scenario.back() != 5) return scenario;
   std::string out = scenario.substr(0, scenario.size() - 1);
-  out += kBuildKey + build;
+  out += key + build;
   out.push_back('\0');
   out.push_back(5);
   return out;
+}
+
+constexpr size_t kBuildMost = 24, kIdsMost = 4096;
+}  // namespace
+
+std::string WithBuildMark(const std::string& scenario, const std::string& build) {
+  return WithMark(scenario, kBuildKey, build, kBuildMost);
+}
+
+std::string WithIdsMark(const std::string& scenario, const std::vector<int>& ids) {
+  std::string text;
+  for (int id : ids) text += (text.empty() ? "" : ".") + std::to_string(id);
+  return WithMark(scenario, kIdsKey, text, kIdsMost);
 }
 
 std::optional<ReplayHeader> ReadReplayHeader(const std::string& data, std::string* error) {
@@ -286,7 +300,9 @@ std::optional<ReplayHeader> ReadReplayHeader(const std::string& data, std::strin
   h.mods = r.Bytes(n);
   n = r.U32();
   h.scenario = r.Bytes(n);
-  h.build = TakeBuildMark(&h.scenario);
+  h.build = TakeMark(&h.scenario, kBuildKey, kBuildMost);
+  const std::string ids = TakeMark(&h.scenario, kIdsKey, kIdsMost);  // [backin]
+  for (size_t at = 0; at < ids.size(); at = std::min(ids.find('.', at), ids.size() - 1) + 1) h.ids.push_back(std::atoi(ids.c_str() + at));
   int ns = r.U8();
   for (int i = 0; i < ns && r.ok; ++i) {
     ReplayHeader::Source s;

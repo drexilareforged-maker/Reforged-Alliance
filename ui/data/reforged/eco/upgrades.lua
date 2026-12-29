@@ -763,11 +763,71 @@ local function LiveDecide(st, A, U, list, maxFrom)
     return true
 end
 
+-- (round 18, r18Grow: eco/grow.lua says whether the next upgrade may begin: sure, or a bet on the reclaim) the extractors:
+-- a finished upgrade's zone first, then home, then the nearest; every tier 1 before a tier 2. True: decided here.
+-- (Module globals, not locals: the step stands at Lua 5.0's 32 upvalues)
+function R18(st)
+    if not (st.L and st.L.r18Grow) then return nil end
+    local E = import('/moho64ui/reforged/eco/eco.lua')
+    local G = E.Module('grow')
+    return (G and G.On(st)) and G or nil
+end
+
+function R18Decide(st, A, U, list, pick, start)
+    local G = R18(st)
+    if not G then return false end
+    local tick = Tick(st)
+    local running, spent, ourT2, ourT3 = 0, 0, 0, 0
+    for _, c in ipairs(list) do
+        if c.upgrading then running, spent = running + 1, spent + UnitsOf(c.tech) end
+        if c.tech == 2 then ourT2 = ourT2 + 1 elseif c.tech >= 3 then ourT3 = ourT3 + 1 end
+    end
+    local maxFrom = math.min(2, ((st.L.maxTech or 3) - 1))
+    U.budget, U.maxFrom, U.ourT2, U.ourT3 = 0, maxFrom, ourT2, ourT3
+    local starts = 0
+    while starts < G.K.starts do
+        local c, chain = nil, nil
+        for from = 1, maxFrom do
+            if not c then
+                for _, ch in ipairs(U.chains) do
+                    if not c and not ch.used and ch.untilTick >= tick then
+                        c = pick(st, A, U, list, from, ch.zone)
+                        if c and c.tech ~= from then c = nil end
+                        if c then chain = ch end
+                    end
+                end
+                if not c then c = pick(st, A, U, list, from, 'home') end
+                if c and c.tech ~= from then c = nil end
+                if not c then c = pick(st, A, U, list, from, nil) end
+            end
+        end
+        if not c then break end
+        local bp = GetUnitBlueprintByName(c.uid)
+        local br = (bp and bp.Economy and bp.Economy.BuildRate) or 10
+        local ok, pred, job, how, need = G.MayStart(st, A, 'up', c.up, br, c.uid, c.u)
+        if not ok then break end
+        start(st, A, U, c, chain and 'chain' or 'budget')
+        G.Started(st, 'up', c.m, job, pred, how, need, c.uid .. '>' .. c.up)
+        if chain then chain.used = true end
+        running, spent = running + 1, spent + UnitsOf(c.tech)
+        starts = starts + 1
+    end
+    local keep = {}
+    for _, ch in ipairs(U.chains) do
+        if not ch.used and ch.untilTick >= tick then table.insert(keep, ch) end
+    end
+    U.chains = keep
+    U.running, U.units = running, spent
+    U.reserve, U.reserveDraw, U.reserveOpen = nil, nil, nil
+    return true
+end
+
 local function Decide(st, A, U, list, byKey)
     local tick = Tick(st)
     -- (round 15 M, P2, r15Small: on a small map no extractor goes up while its rules come first, ai.lua R15MFirst:
     -- dev2's SCMP_016 4242 sent extractors up from 4:59 with its army 232 to 795 from 4:00 to 7:00)
     if st.L and st.L.r15Small and st.r15m and st.r15m.first then return end
+    if st.L and st.L.r18Grow and R18Decide(st, A, U, list, Pick, Start) then return end
     -- (round 15 E: the live calculator, with its flag, from the hand-over)
     if st.L and st.L.ecoLive and LiveDecide(st, A, U, list, MaxFrom(st, A, 0, false)) then return end
     local eR, mR = st.energyRatio or 0, st.massRatio or 0
@@ -1128,7 +1188,10 @@ local function StorageJob(st, A, U, zone, s, out)
     -- (round 15 E: a storage is the extractor class's: only with room in its budget and the army fed)
     if live then
         local Lv = Live()
-        if not (Lv and Lv.Room and Lv.Room(st, 'up', K.liveStorageDraw)) then return end
+        local G = R18(st)
+        if G then
+            if not G.Room(st, K.liveStorageDraw) then return end
+        elseif not (Lv and Lv.Room and Lv.Room(st, 'up', K.liveStorageDraw)) then return end
     end
     local sid = StorageId(st, A, U)
     if not sid then return end
@@ -1173,6 +1236,7 @@ local function HelperCount(st, U)
     if st.L and st.L.ecoLive and not (st.eco.plan and st.eco.plan.active) and not (power and power.low) then n = K.liveHelpers end
     -- (none while the army is short of its floor: the helpers' mass goes back to the factories)
     if st.L and st.L.ecoLive and not (st.eco.plan and st.eco.plan.active) and st.eco.live and st.eco.live.unitsShort then n = 0 end
+    if st.L and st.L.r18Grow and R18(st) then n = R18(st).K.helpers end
     return n
 end
 

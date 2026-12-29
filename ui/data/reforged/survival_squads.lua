@@ -192,7 +192,10 @@ end
 local function Formed(units, at)
     if not units[1] then return end
     if units[2] then
-        IssueFormAggressiveMove(units, at, FORMATION, 0)
+        -- (the formation faces the way it goes, degrees about the up axis, 0 = +z: with a fixed 0 its front line stood on the
+        -- wrong side of the artillery on every way but south, and the squad turned away from its target on arriving)
+        local cx, cz = Centroid(units)
+        IssueFormAggressiveMove(units, at, FORMATION, math.atan2(at[1] - cx, at[3] - cz) * 180 / math.pi)
     else
         IssueAggressiveMove(units, at)
     end
