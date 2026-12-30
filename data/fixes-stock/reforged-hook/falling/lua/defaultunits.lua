@@ -8,7 +8,7 @@
 --   and beams pass through), its crash damage is read from its weapon labelled DeathImpact (damage, radius, type,
 --   friendly; the weapon's Reforged.CrashShieldMult, 1 when missing, for shields), the air death effects play, the
 --   normal death runs (death callbacks, the killer's credit and veterancy, the shield and intel switched off), its
---   vision goes to 0 (blueprint Intel.ReforgedFallingVision: a vision marker rides with it instead), and a hidden
+--   vision goes to 0 (blueprint Intel.ReforgedFallingVision: only at its crash, TODO 217), and a hidden
 --   crash collider follows it. It cannot die again. An aircraft killed in a carrier's storage (attached, complete,
 --   not refuelling) runs the death with no animation or death weapon and is removed at once; an unfinished one, or
 --   a landed one that is no transport, dies as a ground unit.
@@ -119,16 +119,9 @@ do
             MobileUnit.OnKilled(self, instigator, type, overkillRatio)
             if self:BeenDestroyed() then return end
             local intel = bp.Intel or {}
-            if intel.ReforgedFallingVision and (intel.VisionRadius or 0) > 0 then
-                local pos = self:GetPosition()
-                local marker = import('/lua/sim/VizMarker.lua').VizMarker({
-                    X = pos[1], Z = pos[3], Radius = intel.VisionRadius, LifeTime = -1, Army = self:GetArmy(),
-                    Omni = false, Radar = false, Vision = true, WaterVision = false,
-                })
-                marker:AttachTo(self, -1)
-                self.Trash:Add(marker)
-            end
-            self:SetIntelRadius('Vision', 0)
+            -- (TODO 217: its own sight circle stays on and falls with it, no second entity; ReforgedCrashImpact ends it, and
+            -- however else the aircraft goes, the engine takes its circle along)
+            if not intel.ReforgedFallingVision then self:SetIntelRadius('Vision', 0) end
             if (intel.WaterVisionRadius or 0) > 0 then self:SetIntelRadius('WaterVision', 0) end
             if layer == 'Air' then
                 local c = self:CreateProjectile(COLLIDER, 0, 0, 0, 0, -1, 0)
@@ -226,6 +219,7 @@ do
         ReforgedCrashImpact = function(self, with)
             if self.ReforgedImpacted or self:BeenDestroyed() then return end
             self.ReforgedImpacted = true
+            self:SetIntelRadius('Vision', 0)
             local c = self.ReforgedCollider
             self.ReforgedCollider = nil
             if self.ReforgedRiding then

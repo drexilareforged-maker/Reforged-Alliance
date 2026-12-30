@@ -12,9 +12,10 @@
 --     the aircraft they touch and fly on), REFORGEDSTRATEGICBOMB on the strategic bombs and REFORGEDAIRSUPERIORITY on
 --     the four tech 3 air superiority fighters (the bombs pass through those).
 --   A falling aircraft's crash damage is its DeathImpact weapon's; the weapon field Reforged.CrashShieldMult (1 when
---   missing; no unit of ours sets it) scales what a bubble shield takes of it. Blueprint Intel.ReforgedFallingVision =
---   true keeps an aircraft's vision while it falls, and Display.ReforgedSinkBone names the bone a ship's sinking
---   watches (the root bone when missing); no unit of ours sets either.
+--   missing; no unit of ours sets it) scales what a bubble shield takes of it. Display.ReforgedSinkBone names the bone a
+--   ship's sinking watches (the root bone when missing); no unit of ours sets it.
+--   * (TODO 217) Blueprint Intel.ReforgedFallingVision = true: every aircraft with sight keeps it while it falls, until it
+--     meets the ground or the water.
 --   * F-sim-373's wreck of a sunk ship needs a Wreckage section, which nearly no ship of the original has: every NAVAL
 --     unit that is no STRUCTURE and has none gets the default one of sim.md F-sim-316 (the default wreck prop, mass
 --     x 0.9, energy x 0, health x 0.9, reclaim time x 1, on every layer but Air).
@@ -72,6 +73,9 @@ ReforgedBlueprintStep('falling: crash collider, sinker, strategic missiles and b
         return false
     end
     for _, bp in pairs(bps.Unit or {}) do
+        if (bp.Physics or {}).MotionType == 'RULEUMT_Air' and ((bp.Intel or {}).VisionRadius or 0) > 0 then
+            bp.Intel.ReforgedFallingVision = true
+        end
         if not bp.Wreckage and Is(bp, 'NAVAL') and not Is(bp, 'STRUCTURE') then
             bp.Wreckage = {
                 Blueprint = '/props/DefaultWreckage/DefaultWreckage_prop.bp',

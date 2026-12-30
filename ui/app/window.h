@@ -104,8 +104,17 @@ class Window {  // (the host's window: one, or with the second head two, docs/ui
   // spot, shown by the system itself so that it moves with the mouse whatever the frame rate is.
   // No image: the system's arrow. Hidden: none.
   // (False when the system could not make a pointer of the image: its arrow shows then.)
-  bool SetPointer(const uint32_t* pixels, int width, int height, int hotX, int hotY);
+  // The pointer made of an image is kept by the image's serial (its content), so an animated pointer does not make a new
+  // one for every step: hand in the same image again, not a fresh copy of it (TODO 269: they were kept by the address of
+  // the pixels, and a copy that no longer lived gave its address, and so its pointer, to another order's picture).
+  bool SetPointer(const Image* image, int hotX, int hotY);
+  // Let go of every pointer kept but the one set now (the images are to be made anew, at another size).
+  void ForgetPointers();
   void HidePointer(bool hidden);
+  size_t PointersKept() const { return pointers_.size(); }
+  // (for a check, TODO 269) The picture the system's own pointer holds now, read back from the system. False when there is
+  // none or it cannot be read (SDL has no way to).
+  bool PointerPicture(Image* out) const;
   void* pointer() const { return pointerHidden_ || holding_ ? nullptr : pointer_ ? pointer_ : arrow_; }
   // Hold the pointer: it is hidden and stays where it is; the mouse's moves go on arriving as a
   // place that moves on from there (past the window's edge too). Letting go shows it again where
@@ -131,7 +140,7 @@ class Window {  // (the host's window: one, or with the second head two, docs/ui
  private:
   void* hwnd_ = nullptr;
   void* pointer_ = nullptr;  // the image's cursor
-  std::map<std::pair<const uint32_t*, int>, void*> pointers_;  // those made so far, by image and hot spot; ours to destroy
+  std::map<std::pair<uint64_t, int>, void*> pointers_;  // those made so far, by the image's serial and hot spot; ours to destroy
   void* arrow_ = nullptr;    // the system's
   bool pointerHidden_ = false;
   bool holding_ = false;

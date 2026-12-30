@@ -255,3 +255,71 @@ do
         OnSyncBeforeCoop()
     end
 end
+
+-- [m28] (ours, 2026-12-29) The built-in M28's words. The simulation hands every PC the same rows; who sees and hears them is
+-- decided here. Sync.AIChat: { group = 'all' | 'allies' | 'enemies' | an army number, text, sender = the army's number (two armies
+-- may have one nickname) or its nickname }, shown as chat lines (the text through LOC); a text '/81' to all is a taunt by its number and goes the way of a player's taunt (its line,
+-- its voice, the option Multiplayer Taunts, /mute). Sync.Voice: a row with Army (the voice lines for one team) is taken out for everybody who
+-- is not of that army's team, before the game's own OnSync, which plays every row; a row without Army stays as it is. A watcher
+-- gets everything. Only in a game with the built-in mod: a player's own copy of M28AI keeps its own ways.
+do
+    local OnSyncBeforeM28 = OnSync
+    local function InGame()
+        for _, m in rawget(_G, '__active_mods') or {} do
+            if m.uid == '7b0d2c54-1f7e-4c1b-9a35-m28reforged332' then return true end
+        end
+        return false
+    end
+    local function OfTeam(army)
+        local focus = GetFocusArmy()
+        return focus == -1 or focus == army or IsAlly(focus, army)
+    end
+    -- M28 counts its taunts as Reforged's list of 98 does (/moho64ui/reforged/taunts.lua); a Vanilla game has the game's 64 under
+    -- their own numbers, and a taunt it does not have is not sent.
+    local function Taunt(sender, number)
+        if import('/moho64ui/reforged/mode.lua').Vanilla() then
+            local NumberOf, own = import('/moho64ui/reforged/taunts.lua').NumberOf, nil
+            for i = 1, 64 do if NumberOf(i) == number then own = i break end end
+            number = own
+        end
+        if number then import('/lua/ui/game/gamemain.lua').ReceiveChat(sender, { Taunt = true, data = number }) end
+    end
+    local function Chat(rows)
+        local armies = GetArmiesTable().armiesTable
+        for _, row in rows do
+            local group, text, sender = row.group or row[1], row.text or row[2], row.sender or row[3]
+            local from = nil
+            for index, a in armies do
+                if index == sender or a.nickname == sender then from = index break end
+            end
+            if from and type(text) == 'string' and text ~= '' then
+                local focus = GetFocusArmy()
+                local toMe = group == 'all' or focus == -1 or group == focus
+                    or (group == 'allies' and OfTeam(from)) or (group == 'enemies' and not OfTeam(from))
+                local _, _, taunt = string.find(text, '^/(%d+)$')
+                local name, chat = armies[from].nickname, import('/lua/ui/game/chat.lua')
+                if toMe and taunt then
+                    chat.ReforgedFromArmy(from, function() Taunt(name, tonumber(taunt)) end)
+                elseif toMe then
+                    local to = group == 'allies' and 'allies' or type(group) == 'number' and 'private' or 'all'
+                    chat.ReforgedFromArmy(from, function() chat.ReceiveChat(name, { Chat = true, text = LOC(text), to = to }) end)
+                end
+            end
+        end
+    end
+    function OnSync()
+        if (Sync.AIChat or (Sync.Voice and Sync.Voice[1])) and InGame() then
+            local ok, why = pcall(function()
+                if Sync.Voice then
+                    for i = table.getn(Sync.Voice), 1, -1 do
+                        local army = Sync.Voice[i].Army
+                        if army and not OfTeam(army) then table.remove(Sync.Voice, i) end
+                    end
+                end
+                if Sync.AIChat then Chat(Sync.AIChat) end
+            end)
+            if not ok then WARN("M28's messages: " .. tostring(why)) end
+        end
+        OnSyncBeforeM28()
+    end
+end

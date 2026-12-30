@@ -29,8 +29,14 @@ class ScaledWorldSource final : public WorldSource {
     const float s = S();
     if (s == 1.0f) return in_->SetViews(views, windowW, windowH);
     std::vector<WorldViewSpec> up = views;
+    int ww = 0, wh = 0;
+    WindowSize(&ww, &wh);
     for (WorldViewSpec& v : up) {
-      const int x1 = Up(v.x + v.width), y1 = Up(v.y + v.height);
+      // (TODO 267: a view that ends at the window's right or lower edge ends at the window's last pixel: the product of the cut-off
+      // place, 1706 at 150%, is 2559 of 2560, and that column stayed dark. The first head's window: the one whose size is known)
+      const bool first = v.window == 0;
+      const int right = v.x + v.width, low = v.y + v.height;
+      const int x1 = first && Whole(right, ww) ? ww : Up(right), y1 = first && Whole(low, wh) ? wh : Up(low);
       v.x = Up(v.x), v.y = Up(v.y);
       v.width = x1 - v.x, v.height = y1 - v.y;
     }
@@ -141,11 +147,17 @@ class ScaledWorldSource final : public WorldSource {
     return S();
   }
   int Up(int v) const { return static_cast<int>(std::lround(static_cast<float>(v) * S())); }
+  // Whether a size or an edge in the interface's pixels is the window's own, rounded or cut off (TODO 262).
+  bool Whole(int size, int window) const {
+    const float exact = static_cast<float>(window) / S();
+    return window > 0 && (size == static_cast<int>(std::lround(exact)) || size == static_cast<int>(exact));
+  }
   // A size given as the interface's size of the window is the window's own (not its rounded product), else scaled.
   void UpSize(int* width, int* height) const {
     int ww = 0, wh = 0;
-    const float s = S();
-    if (WindowSize(&ww, &wh) && *width == static_cast<int>(std::lround(ww / s)) && *height == static_cast<int>(std::lround(wh / s))) {
+    // (TODO 262: rounded or cut off, as the view gives it: 2560 at 150% is 1706.67, given as 1706; its product, 2559, made the
+    // whole picture, the interface with it, a pixel narrower than the window: its last column lost, and Windows stretches the rest)
+    if (WindowSize(&ww, &wh) && Whole(*width, ww) && Whole(*height, wh)) {
       *width = ww, *height = wh;
       return;
     }

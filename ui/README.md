@@ -295,7 +295,7 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   comes back as the player had it (`ui/maui/worldview.cpp`, TakeCameraBack). `remaster_photo`, the key action "Take
   a photo of the world at twice the screen size" (Ctrl-Alt-F12 at first), in any game: the world from the cinematic
   camera while it is on, else from the game's camera, at twice the view's size without the interface, as
-  `<the preferences' folder>/screenshots/photo_<date>_<time>.png` (stored uncompressed: some 25 MB at 3840x2160);
+  `<the preferences' folder>/screenshots/photo_<date>_<time>.png` (deflated since TODO 261: about 1.9 bytes a pixel, where it was 3);
   the console says where. `moho64ui_CineCamera()`, `moho64ui_PngInfo(path)`: for the tests (`ui/tests/cinecam.lua`).
   The photo mode (ours, not the original's: 2026-10-18, the visuals session's look 7; the renderer's free camera,
   moment, lens and photos, docs/render-answers.md "To ui: the photo mode's calls are in"): the console's
@@ -307,7 +307,8 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   its panel comes (`ui/data/lua/photomode.lua`, of the game's own controls): Time of Day (0..24 h; "Map's light" while
   the game's own fixed light shows), Weather (the renderer's kinds: clear, fair, cloudy, overcast, rain, storm, fog, snow, showers) and Weather
   Strength, Game's Own (the game's hour and weather again), Lens (off at first), Lens Strength, Blur Depth (f/1.4 ..
-  f/22), Focus (auto, or a left click in the world; Auto Focus), Photo Size (1x .. 4x the screen's), Take Photo (a bar
+  f/22), Focus (auto, or a left click in the world; Auto Focus), Photo Size (1x .. 4x the screen's), File Type (PNG, or JPEG of quality 95 at full colour size; kept in the
+  preferences; `ui/draw/photo_file.cpp`), Take Photo (a bar
   while it is made; saved as `remaster_photo` saves, the console's line and the panel's note name the file). The free
   camera starts where the main view looks: W A S D or the arrow keys move, R F or the wheel up and down, Q E roll,
   Shift three times as fast, the right button's drag turns, H hides the panel, Esc leaves. While it is open no key

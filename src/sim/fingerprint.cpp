@@ -149,7 +149,9 @@ void HashUnit(Hash& h, const Unit* u) {
   h.F(u->buildRate);
   h.V(u->formSlot);
   h.F(u->formRank);
-  for (uint8_t r : u->recon) h.U32(r);
+  // (the 17th army and on only when it knows the unit: a game of up to 16 armies keeps the fingerprint it had)
+  for (int a = 0; a < kMaxReconArmies; ++a)
+    if (a < 16 || u->recon[a]) h.U32(u->recon[a]);
   h.U32(static_cast<uint32_t>(u->commands.size()));
   for (const auto& c : u->commands)
     if (c) HashCommand(h, *c);

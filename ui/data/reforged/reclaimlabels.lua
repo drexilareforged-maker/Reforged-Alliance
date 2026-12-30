@@ -805,6 +805,8 @@ local function Watch(generation)
         end
         local view = TheView()
         if view ~= layerView then
+            -- (TODO 267: a view that is gone, as with the split screen, took the layer in it along: nothing left to hide)
+            if layer and IsDestroyed(layer) then layer = nil end
             SetShowing(false)
             MakeLayer(view)
         end

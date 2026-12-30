@@ -33,4 +33,9 @@ ReforgedBlueprintStep('novax', function(bps)
     end
     bp.Display = bp.Display or {}
     bp.Display.BuildAttachBone = 'Attachpoint01'
+    -- (TODO 271) the satellite's MeshExtents are its model's own units in the original (27, 8, 27; it is drawn at 0.05 of
+    -- that): helping engineers' beams ended up to 13.5 beside it. Its real size, which only those effects read. A mission's
+    -- mod sets 27, 8, 27 again: kept by the core package's Blueprints.lua (KeepFields).
+    local ph = bps.Unit.xea0002.Physics
+    if ph then ph.MeshExtentsX, ph.MeshExtentsY, ph.MeshExtentsZ = 1.6, 1.4, 1.4 end
 end)

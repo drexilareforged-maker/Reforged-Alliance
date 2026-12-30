@@ -392,7 +392,12 @@ int l_Factory(lua_State* L) {
       static std::mutex m;
       static std::set<std::string> seen;
       std::lock_guard<std::mutex> lock(m);
-      if (seen.insert(name).second) {
+      bool first;
+      {
+        simheap::Scope off(false);  // (the process's list: not in a replay sim's block, TODO 281)
+        first = seen.insert(name).second;
+      }
+      if (first) {
         luaL_where(L, 1);
         Logf(LogLevel::Info, "fxbp: tick %u %s: made from the remaster alias %s (%s)", sim->tick(), f.name, name,
              lua_tostring(L, -1));

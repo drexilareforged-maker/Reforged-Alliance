@@ -1830,7 +1830,7 @@ const std::vector<Unit*>& BlipsInRange(Sim& sim, Unit* u, int period) {
     // EntitiesAroundPoint 0x722350 keeps a unit when R^2 > dx^2 + dz^2, dx = its x - the point's (comiss 0x7224b5,
     // jbe: strict, and a NaN distance is left out); ours kept one at exactly R.
     if (!(R * R > Dist2XZ(t->position, p))) return;
-    if (a < 0 || a >= 16 || !HasBlip(t, a)) return;
+    if (a < 0 || a >= kMaxReconArmies || !HasBlip(t, a)) return;
     if (noRush && OutsideNoRush(nr, t->position.x, t->position.z)) return;  // [norush]
     u->blipCache.push_back(t);
   });
@@ -1841,7 +1841,7 @@ const std::vector<Unit*>& BlipsInRange(Sim& sim, Unit* u, int period) {
       if (t->dead || t->destroyQueued || !t->army) return;
       if (Relation(u->army, t->army) == 2) return;
       if (!(R * R > Dist2XZ(t->position, p))) return;
-      if (a < 0 || a >= 16 || !HasBlip(t, a)) return;
+      if (a < 0 || a >= kMaxReconArmies || !HasBlip(t, a)) return;
       if (noRush && OutsideNoRush(nr, t->position.x, t->position.z)) return;  // [norush]
       old.push_back(t);
     });
@@ -2085,7 +2085,7 @@ Unit* FindBestEnemy(Sim& sim, UnitWeapon* w, const std::vector<Unit*>& list, flo
       score = (nv.y * fwd.y + nv.z * fwd.z) + nv.x * fwd.x;
     }
     if (s != 0 && !w->bp->autoInitiateAttackCommand) score = useAngle ? score + 4 : score * 4;
-    bool seen = a >= 0 && a < 16 && ((fake ? fake->rflags[a] : e->recon[a]) & 0x10);
+    bool seen = a >= 0 && a < kMaxReconArmies && ((fake ? fake->rflags[a] : e->recon[a]) & 0x10);
     int prio = 9999;
     const bool curIsE = cur == e && curBlip == blip && curFake == fakeRef;
     for (int i = 0; i < n; ++i) {
@@ -2167,7 +2167,7 @@ bool LeashOrInvisible(Sim& sim, Unit* u, const AiTarget& d) {
   }
   if (d.type != 1 || IsMobile(u)) return false;
   const int a = u->army ? u->army->index - 1 : -1;
-  if (a < 0 || a >= 16) return false;
+  if (a < 0 || a >= kMaxReconArmies) return false;
   if (d.fakeId) {  // a jammer's fake blip: its own record
     const Entity* f = sim.FindEntity(d.fakeId);
     if (!f || f->kind != Entity::Kind::Blip) return false;

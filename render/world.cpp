@@ -462,7 +462,7 @@ bool World::UnitList::ListApart(const World& w, uint32_t index, Chunk& out) cons
     const bool friendly = own || (army < 64 && ((w.alliedArmies >> army) & 1) != 0);
     const bool barsHidden = kind->lifeBarNone || (kind->drone && w.droneMode > 0);  // [ui8] (a drone's bars only while selected or pointed at: ListUnit's)
     const bool life = !barsHidden && w.lifeBars && maxHealth > 0 && (friendly || w.lifeBarsOnEnemies) && (w.icons.Measure(position) < kind->fadeIn * 0.9f);
-    const bool work = !barsHidden && w.workBars && own && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock);
+    const bool work = !barsHidden && w.workBars && own && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock || (w.reloadBars && kind->Reloading(u.workProgress)));
     if (life || work) {
       const float perPixel = std::max(2 * std::tan(w.camera.fovY * 0.5f) / static_cast<float>(std::max(w.screenHeight_, 1)) * away, 1e-5f);
       Vec3 right, up, back;
@@ -4971,8 +4971,9 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
     const bool life = !barsHidden && lifeBars && !photo && maxHealth > 0 &&
                       (friendly || lifeBarsOnEnemies ? isSelected || u.id == hover || inRange : u.id == hover && inRange);
     // (a firing cycle only on the unit under the mouse or selected: 2026-10-14, the Summit's
-    // reload bar "should only show if I put my cursor over it instead of at all times")
-    const bool work = !barsHidden && workBars && own && !photo && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock || isSelected || u.id == hover);
+    // reload bar "should only show if I put my cursor over it instead of at all times"; TODO 272: at any time for slow guns
+    // where the player's option Reload Bars says so)
+    const bool work = !barsHidden && workBars && own && !photo && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock || (reloadBars && kind->Reloading(u.workProgress)) || isSelected || u.id == hover);
     if (life || work) {
       // (the size, height and place the unit's blueprint gives its life bar, in world units: the bar
       // lies that far from the unit's middle down the screen, along the ground)
@@ -7396,6 +7397,8 @@ void World::Render() {
   }
   Stage("fog of war");
   sight.waterLevel = haveMap_ && map.water.present ? map.water.elevation : -1e9f;  // [seasight] (the boundary's step reads it too)
+  sight.shift[0] = temporalNow_ ? 2 * motion.jitterX / static_cast<float>(view.width) : 0.0f;  // (TODO 154)
+  sight.shift[1] = temporalNow_ ? -2 * motion.jitterY / static_cast<float>(view.height) : 0.0f;
   if (haveMap_ && sight.On() && sightShown) {  // the fog of war: what is not seen, darkened
     post.BeginColorOnly();
     sight.neverSeen = unexplored ? 0.04f : sight.darkness;

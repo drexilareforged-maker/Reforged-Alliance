@@ -39,7 +39,8 @@ Tuning = {
     -- [surv-timer] the old removal (Remove, 600 s) is gone: the wave's timer (Balance.Timer) ends every round, and the lighting-up of the last
     -- units is folded into it (Balance.Timer.lead seconds before the end)
     Unarmed = 30,       -- seconds after the last armed enemy of the wave is dead: the wave's unarmed units (scouts) are removed and do not hold the round
-    Stand = { again = 20, gone = 45, last = 6, share = 0.08 },   -- [rsstand] the round's last enemies that stand still: see StandStill
+    Stand = { again = 20, gone = 45, last = 6, share = 0.08,   -- [rsstand] the round's last enemies that stand still: see StandStill
+        harmless = { again = 40, gone = 60 } },   -- (TODO 270) ... that have a target but hurt nothing: longer, a siege gun has 20 s between two shots
     Arrow = 5,          -- seconds the arrows show
     Start = 40,         -- the first dome's radius (at most; just short of the next mass point)
     Pad = 6,            -- a dome grown to a mass point is this much wider than the point's distance
@@ -670,6 +671,9 @@ end
 -- at nothing: after Stand.again seconds one gets an order of its own (attack-move to the nearest thing of the player's), after Stand.gone seconds it is
 -- taken away and its mass goes into the next wave, so the round ends and the player gains nothing by leaving it there. Before, two units stuck side by
 -- side took each other for their squad (survival_squads.lua Stuck), and the round went on to its timer's end.
+-- (TODO 270, 2026-12-29) One that has a target in range but hurts nothing of the player's (every shot ends in a hill, or it runs after something
+-- it never hits) counts as standing still too, wherever it walks meanwhile: after Stand.harmless.again seconds without harm it is sent closer, after
+-- Stand.harmless.gone it goes into the next wave. What does harm (u.rsHarm, set by the hooks reforged-hook/rsurv; a shield hit is harm) stays.
 local function ShootsAt(u, p)
     for i = 1, u:GetWeaponCount() do
         local wep = u:GetWeapon(i)
@@ -697,16 +701,20 @@ local function StandStill(S, w, armed, made)
                 local ok, can = pcall(function() return u:CanPathTo({ Rs.Dome.x, GetTerrainHeight(Rs.Dome.x, Rs.Dome.z), Rs.Dome.z }) end)
                 cut = u.rsSx and ok and can == false
             end
-            if (moved and not cut) or u:IsStunned() or ShootsAt(u, p) then
+            local aims = ShootsAt(u, p)
+            local H = (aims or u.rsAsked == 'closer') and T.harmless or T
+            if not u.rsSx or (moved and not cut and not aims and u.rsAsked ~= 'closer') or u:IsStunned() then
                 u.rsSx, u.rsSz, u.rsStill, u.rsAsked = p[1], p[3], now, nil
-            elseif now - u.rsStill >= T.gone * 10 then
+            elseif u.rsHarm and u.rsHarm > u.rsStill then
+                u.rsSx, u.rsSz, u.rsStill, u.rsAsked = p[1], p[3], u.rsHarm, nil
+            elseif now - u.rsStill >= H.gone * 10 then
                 S.refund = S.refund + Units.Cost(u:GetUnitId())
                 S.rsStood = (S.rsStood or 0) + 1
-                Note(string.format("round %d: a unit that stood still for %d seconds with nothing to shoot at was taken into the next wave (%s at (%d, %d), tick %d)",
-                    w, T.gone, tostring(u:GetUnitId()), p[1], p[3], now))
+                Note(string.format("round %d: a unit that %s for %d seconds was taken into the next wave (%s at (%d, %d), tick %d)",
+                    w, aims and "had a target but did no harm" or "stood still with nothing to shoot at", H.gone, tostring(u:GetUnitId()), p[1], p[3], now))
                 u:Destroy()
-            elseif not u.rsAsked and now - u.rsStill >= T.again * 10 then
-                u.rsAsked = true
+            elseif not u.rsAsked and now - u.rsStill >= H.again * 10 then
+                u.rsAsked = aims and 'closer' or true
                 local best, bd
                 for _, t in S.targets or {} do
                     if t.pos and (t.point or (t.u and not t.u.Dead and not t.u:BeenDestroyed())) then
@@ -716,7 +724,7 @@ local function StandStill(S, w, armed, made)
                 end
                 best = best or { Rs.Dome.x, GetTerrainHeight(Rs.Dome.x, Rs.Dome.z), Rs.Dome.z }
                 IssueClearCommands({ u })
-                IssueAggressiveMove({ u }, best)
+                if aims then IssueMove({ u }, best) else IssueAggressiveMove({ u }, best) end   -- (TODO 270: an attack-move stops at once with a target in range)
             end
         end
     end

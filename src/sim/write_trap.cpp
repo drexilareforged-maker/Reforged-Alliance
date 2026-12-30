@@ -14,6 +14,7 @@
 
 #include "core/backtrace.h"
 #include "core/log.h"
+#include "core/sim_heap.h"
 #include "sim/build.h"
 #include "sim/sim.h"
 #include "sim/units.h"
@@ -406,6 +407,7 @@ LONG CALLBACK Handler(EXCEPTION_POINTERS* x) {
 }  // namespace
 
 void* Alloc(size_t n, Kind k) {
+  simheap::Scope off(false);  // (the regions' map is the process's: not in a replay sim's block, TODO 281)
   const size_t size = (std::max<size_t>(n, 1) + kPage - 1) & ~(kPage - 1);
   void* p = VirtualAlloc(nullptr, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
   if (!p) throw std::bad_alloc();

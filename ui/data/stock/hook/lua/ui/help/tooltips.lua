@@ -137,3 +137,39 @@ end
 if Tooltips['reclaim'] then
     Tooltips['reclaim'].description = 'Takes the mass and energy of a wreck, a tree or a rock. Drag a box to take everything in it. Hold Alt and begin the box on a wreck, a tree, a rock or one of your own buildings to take only that kind.'
 end
+-- [m28] (2026-12-29) M28's entries in the lobby (lua/ui/lobby/aitypes.lua) and its options (lobbyOptions.lua), with the credit its
+-- licence asks for. English, and Russian when the game's language is Russian; the names stay as they are.
+do
+    local l = ''
+    pcall(function() l = string.lower(tostring(rawget(_G, '__language') or '')) end)
+    local ru = (l == 'ru' or string.sub(l, 1, 3) == 'ru-' or string.sub(l, 1, 3) == 'ru_')
+    local credit = ru and ' M28AI, автор maudlin27, CC BY-NC-SA 4.0, изменён для Reforged.' or ' M28AI by maudlin27, CC BY-NC-SA 4.0, changed for Reforged.'
+    local forms = {
+        { '', '', 'Adapts to the map and the enemy and controls its units closely.', 'Подстраивается под карту и врага и точно управляет своими юнитами.' },
+        { 'e', ' Easy', 'The same economy, with most of the close control of units switched off.', 'Та же экономика, но точное управление юнитами почти выключено.' },
+        { 'air', ' Air', 'Prefers aircraft to land units.', 'Предпочитает авиацию наземным войскам.' },
+        { 'land', ' Land', 'Prefers land units to aircraft.', 'Предпочитает наземные войска авиации.' },
+        { 'rush', ' Rush', 'Prefers many land units of low tech.', 'Предпочитает много наземных юнитов низкого уровня.' },
+        { 'tech', ' Tech', 'Tries to win by higher technology.', 'Старается победить за счёт технологий.' },
+        { 'turtle', ' Turtle', 'Prefers point defences and a strong base.', 'Предпочитает оборонительные башни и крепкую базу.' },
+        { 'navy', ' Navy', 'Prefers ships to land units and aircraft.', 'Предпочитает корабли наземным войскам и авиации.' },
+        { 'random', ' Random', 'Takes one of the forms by chance when the game starts.', 'Случайно выбирает один из стилей при запуске игры.' },
+    }
+    for _, f in forms do
+        Tooltips['aitype_m28ai' .. f[1]] = { title = 'AI: M28' .. f[2], description = (ru and f[4] or f[3]) .. credit }
+        Tooltips['aitype_m28ai' .. f[1] .. 'cheat'] = { title = 'AIx: M28' .. f[2],
+            description = (ru and f[4] or f[3]) .. (ru and ' Читерит: доход и скорость постройки вдвое больше.' or ' Cheats: twice the income and build speed.') .. credit }
+    end
+    local options = {
+        Lobby_M28_TimeBetweenOrders = { 'M28 Time Between Orders', 'The shortest time in seconds between two orders to most units. Higher is weaker.', 'M28: интервал приказов', 'Наименьшее время в секундах между двумя приказами большинству юнитов. Чем больше, тем слабее ИИ.' },
+        Lobby_M28_Aggression = { 'M28 Enemy Strength Estimate', 'How strong M28 believes enemy units to be. Below 1.0 it attacks sooner.', 'M28: оценка силы врага', 'Насколько сильными M28 считает вражеские юниты. Ниже 1.0 он атакует раньше.' },
+        Lobby_M28_CPUPerformance = { 'M28 Simpler Calculations', 'Faster to run, plays weaker.', 'M28: упрощённые расчёты', 'Меньше нагружает процессор, но играет слабее.' },
+        Lobby_M28_PrioritiseBPs = { 'M28 Prefers Strongest Units', 'On: it builds the units it rates strongest. Off: more variety.', 'M28: лучшие юниты', 'Вкл.: строит юниты, которые считает сильнейшими. Выкл.: больше разнообразия.' },
+        Lobby_M28_DodgeMicro = { 'M28 Dodging', 'With how many units at once it steps aside from slow shots and bombs. The Easy form never does.', 'M28: уклонение', 'Сколько юнитов одновременно уклоняются от медленных снарядов и бомб. Easy никогда этого не делает.' },
+        Lobby_M28_HoverMicro = { 'M28 Aircraft Control', 'How many aircraft at once it slows down to use them better. The Easy form never does.', 'M28: управление авиацией', 'Сколько самолётов одновременно он замедляет, чтобы лучше их использовать. Easy никогда этого не делает.' },
+        Lobby_M28_Teammate = { 'M28 Helps Teammates', 'Whether it helps allied players, for example by giving them units and extractors.', 'M28: помощь союзникам', 'Помогает ли он союзникам, например отдаёт им юниты и экстракторы.' },
+    }
+    for pref, o in options do
+        Tooltips[pref] = { title = ru and o[3] or o[1], description = (ru and o[4] or o[2]) .. credit }
+    end
+end

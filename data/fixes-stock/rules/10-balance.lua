@@ -104,8 +104,23 @@ local function ApplyRow(bps, row)
     return true
 end
 
+-- (TODO 264) The original misspells the key of the UEF commander's nano-repair (DamageStablization); the rows below give the
+-- numbers under the right spelling and take the old key off. The rest of the upgrade (its slot, name, icon, bones: without
+-- them the menu left it out) comes from the original's own entry, before the rows.
+local function RenamedKeys(bps)
+    local bp = bps.Unit and bps.Unit.uel0001
+    local all = bp and bp.Enhancements
+    if type(all) ~= 'table' or type(all.DamageStablization) ~= 'table' or all.DamageStabilization then return end
+    all.DamageStabilization = Copy(all.DamageStablization)
+    if type(all.DamageStablizationRemove) == 'table' then
+        all.DamageStabilizationRemove = Copy(all.DamageStablizationRemove)
+        all.DamageStabilizationRemove.Prerequisite = 'DamageStabilization'
+    end
+end
+
 ReforgedBlueprintStep('balance', function(bps)
     local done, failed = 0, 0
+    RenamedKeys(bps)
     for _, row in ipairs(ReforgedBalanceRows or {}) do
         local ok, why = ApplyRow(bps, row)
         if ok then

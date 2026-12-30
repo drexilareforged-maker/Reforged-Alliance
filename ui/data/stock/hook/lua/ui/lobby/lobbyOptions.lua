@@ -506,3 +506,35 @@ do
         },
     })
 end
+
+-- [m28] (2026-12-29) The settings of M28 (M28AI by maudlin27, CC BY-NC-SA 4.0, built in as mods/M28AI-Reforged): its own keys, values
+-- and defaults. They apply to every M28 in the game and are read only by it; src/sim/session.cpp gives each its type (some are
+-- texts, some numbers) and takes them out of a game without an M28. Its bonus (2.0 for the cheating ones) is fixed and not
+-- offered, nor are the three that change it during a game (M28OvwR, M28OvwT, M28OvwC): they reach every cheating AI in the game, not
+-- M28 alone, a rise does nothing below a limit of 2.0, and no game has shown that they do what they say here. Their names and help texts are the tooltips' (ui/help/tooltips.lua, by the pref).
+if DiskGetFileInfo('/mods/M28AI-Reforged/mod_info.lua') then
+    local tips = import('/lua/ui/help/tooltips.lua').Tooltips
+    local l = ''
+    pcall(function() l = string.lower(tostring(rawget(_G, '__language') or '')) end)
+    local ru = (l == 'ru' or string.sub(l, 1, 3) == 'ru-' or string.sub(l, 1, 3) == 'ru_')
+    local function Add(name, default, values)
+        local pref = 'Lobby_M28_' .. name
+        local rows, at = {}, 1
+        for i, v in ipairs(values) do
+            local key, text = v, v
+            if type(v) == 'table' then key, text = v[1], ru and v[3] or v[2] end
+            if key == default then at = i end
+            table.insert(rows, { text = text, help = text, key = key })
+        end
+        table.insert(globalOpts, { default = at, label = tips[pref].title, help = tips[pref].description, key = 'M28' .. name, pref = pref, values = rows })
+    end
+    local units = { { 1, 'On', 'Вкл.' }, { 2, 'Off', 'Выкл.' }, { 3, '1 Unit at Most', 'Не больше 1 юнита' }, { 4, '2 Units at Most', 'Не больше 2 юнитов' }, { 5, '3 Units at Most', 'Не больше 3 юнитов' } }
+    local yes = { { 1, 'On', 'Вкл.' }, { 2, 'Off', 'Выкл.' } }
+    Add('TimeBetweenOrders', '1.0', { '1.0', '1.1', '1.2', '1.3', '1.4', '1.5', '2.0', '2.5', '3.0', '3.5', '4.0', '5.0', '6.0', '7.0', '8.0', '9.0', '10.0' })
+    Add('Aggression', '1.0', { '0.1', '0.2', '0.3', '0.4', '0.5', '0.6', '0.7', '0.8', '0.9', '1.0', '1.1', '1.2', '1.3', '1.4', '1.5', '1.6', '1.7', '1.8', '1.9', '2.0', '2.5', '3.0', '4.0', '5.0' })
+    Add('CPUPerformance', 2, yes)
+    Add('PrioritiseBPs', 1, yes)
+    Add('DodgeMicro', 1, units)
+    Add('HoverMicro', 1, units)
+    Add('Teammate', 1, yes)
+end

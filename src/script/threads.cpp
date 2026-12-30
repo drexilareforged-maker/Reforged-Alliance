@@ -4,12 +4,14 @@
 #include <cctype>
 #include <cstdlib>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 
 #include "core/crash.h"
 #include "core/log.h"
 #include "core/profile.h"
+#include "core/sim_heap.h"
 #include "core/trace.h"
 #include "script/script_state.h"
 #include "script/script_handle.h"
@@ -25,7 +27,11 @@ namespace {
 const char* const kSchedKey = "moho64.scheduler";
 // traceback captured when a coroutine fails; one per OS thread, since the sim's and the interface's schedulers
 // may run on different threads (an interface host may tick the sim on a worker)
-thread_local std::string g_threadError;
+// (TODO 281) Its memory is the C runtime's, never the block of a replay's simulation (core/sim_heap.h): the text stays
+// with the OS thread, a jump back puts the block back under it, and the next Step's clear() then wrote into memory that
+// belonged to something else (at the program's end: "simheap: Free of a pointer that is not a block").
+using ErrorText = std::basic_string<char, std::char_traits<char>, simheap::OutAlloc<char>>;
+thread_local ErrorText g_threadError;
 
 // Build "message\nstack traceback:\n\t..." from the failing coroutine before it unwinds.
 void OnResumeError(lua_State* co, int) {
@@ -161,6 +167,7 @@ void ThreadScheduler::Fork(lua_State* caller, int fn, int nargs) {
     lua_Debug ar;
     lua_pushvalue(caller, fn);
     if (lua_getinfo(caller, ">S", &ar) && ar.source) {
+      simheap::Scope off(false);  // (the two lists are the process's: not in a replay sim's block, TODO 281)
       ForkKind& k = g_forkKinds[ForkKey{ar.source, ar.linedefined}];
       if (k.kind < 0 || k.source != ar.source) {
         k.source = ar.source;
@@ -341,7 +348,7 @@ void ThreadScheduler::Step(Thread& t) {
     for (size_t a = 0, b; a <= g_threadError.size(); a = b + 1) {
       b = g_threadError.find('\n', a);
       if (b == std::string::npos) b = g_threadError.size();
-      LogWrite(LogLevel::Warning, g_threadError.substr(a, b - a));
+      LogWrite(LogLevel::Warning, std::string_view(g_threadError).substr(a, b - a));
     }
     t.dead = true;
     return;

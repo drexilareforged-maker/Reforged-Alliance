@@ -469,7 +469,8 @@ bool UserState::BuildSite(const std::string& blueprint, const float at[3], float
     PlacementQuery q;
     q.blueprint = blueprint;
     for (int i = 0; i < 3; ++i) q.position[i] = at[i];
-    // (q.army stays 0: the test does not read it, and the live sim is not looked at here)
+    // [hidden279] (TODO 279) the player's army: a building it does not see must not turn the ghost red (an observer: all)
+    q.army = focusArmyCopy + 1;
     return moho::BuildSiteOf(*snap, q, site, canBuild);
   }
   Sim* sim = LiveSim("a building's site (before the first copy)");

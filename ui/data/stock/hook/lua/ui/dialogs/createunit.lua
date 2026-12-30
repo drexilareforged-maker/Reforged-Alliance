@@ -17,6 +17,17 @@ do
         return ConExecuteSaveBeforeClick(cmd)
     end
 
+    -- [m28] (2026-12-29) M28's five helper units (mods/M28AI-Reforged/units: invisible, not to be selected, for its own measuring) are
+    -- not listed. The list's function is the game's local above: this file is one chunk with it.
+    local getItemsBeforeM28 = getItems
+    getItems = function()
+        local out = {}
+        for _, id in getItemsBeforeM28() do
+            if string.sub(string.lower(id), 1, 5) ~= 'mai28' then table.insert(out, id) end
+        end
+        return out
+    end
+
     ReforgedPlaceBox = false   -- (for the tests) the box of the window shown now
     function ReforgedDialogForTests() return dialog, CreationList end
 

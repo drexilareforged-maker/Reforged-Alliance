@@ -93,6 +93,9 @@ class SightShade {
   // this is for a grid that does)
   float covered = 0.7f;
   float waterLevel = -1e9f;
+  // (TODO 154) How far this frame's picture is shifted for the temporal upscaler, in the picture's -1..1 (0, 0 without it):
+  // the depth read here is the shifted picture's. Set each frame by the world.
+  float shift[2] = {0, 0};
 
  private:
   uint8_t At(float u, float v) const {

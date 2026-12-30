@@ -20,8 +20,19 @@ std::string Vfs::Normalize(std::string_view path) {
   return clean;
 }
 
-void Vfs::AddFile(const std::string& vpath, FileRef ref) {
-  if (files_.count(vpath)) return;  // an earlier search path already provides it
+// [m28] (2026-12-29) Folders that hold one search path's files only, the first one mounted at that very place. "The first one mounted
+// wins" goes file by file: a folder of the same name in the player's own mods could not replace a file of the built-in M28, but it could
+// add some, and an added hook is run. Here, not at the callers, so that every file system made from the same mounts (a replay's quick
+// scan, the identity copy, the headless program) does the same, whatever the order of the mounts. (session.h kM28Location, lower case)
+static const std::string kClosedFolders[] = {"/mods/m28ai-reforged/"};
+
+bool Vfs::AddFile(const std::string& vpath, FileRef ref) {
+  for (const std::string& closed : kClosedFolders) {
+    if (vpath.compare(0, closed.size(), closed) != 0) continue;
+    const auto owner = std::find_if(mounts_.begin(), mounts_.end(), [&](const MountPoint& m) { return !m.memory && m.mountPoint == closed; });
+    if (owner == mounts_.end() || static_cast<size_t>(owner - mounts_.begin()) != ref.mount) return false;
+  }
+  if (files_.count(vpath)) return true;  // an earlier search path already provides it
   files_.emplace(vpath, std::move(ref));
   // Register parent directories.
   size_t p = vpath.rfind('/');
@@ -30,6 +41,7 @@ void Vfs::AddFile(const std::string& vpath, FileRef ref) {
     if (!dirs_.insert(dir).second) break;
     p = dir.rfind('/');
   }
+  return true;
 }
 
 std::vector<std::pair<std::string, Vfs::FileRef>> Vfs::ListFolder(const std::string& resolved, const std::string& start,
@@ -65,6 +77,10 @@ bool Vfs::Mount(const std::string& hostPath, const std::string& mountPoint, bool
   if (mp.back() != '/') mp += '/';
   std::string display = hostfs::DisplayPath(hostPath);
   if (resolved.empty()) return false;
+  size_t out = 0;  // (files for a closed folder of another search path)
+  const auto sayOut = [&] {
+    if (out && !quiet) Logf(LogLevel::Warning, "DISK: %zu files of '%s' are left out: their folder is this program's own", out, display.c_str());
+  };
   if (!quiet) Logf(LogLevel::Info, "DISK: AddSearchPath: '%s', mounted as '%s'", display.c_str(), mp.c_str());
   MountPoint m;
   m.display = display;
@@ -80,9 +96,11 @@ bool Vfs::Mount(const std::string& hostPath, const std::string& mountPoint, bool
     mounts_.push_back(std::move(m));
     for (auto& f : found) {
       f.second.mount = idx;
-      AddFile(f.first, std::move(f.second));
+      if (!AddFile(f.first, std::move(f.second))) ++out;
     }
     if (mp != "/") dirs_.insert(mp.substr(0, mp.size() - 1));
+    lock.unlock();
+    sayOut();
     return true;
   }
   m.zip = ZipArchive::Open(resolved);
@@ -100,9 +118,11 @@ bool Vfs::Mount(const std::string& hostPath, const std::string& mountPoint, bool
     ref.mount = idx;
     ref.entry = i;
     ref.size = entries[i].size;
-    AddFile(Normalize(mp + entries[i].name), std::move(ref));
+    if (!AddFile(Normalize(mp + entries[i].name), std::move(ref))) ++out;
   }
   if (mp != "/") dirs_.insert(mp.substr(0, mp.size() - 1));
+  lock.unlock();
+  sayOut();
   return true;
 }
 

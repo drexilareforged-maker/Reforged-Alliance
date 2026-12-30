@@ -142,7 +142,8 @@ class Vfs {
   mutable std::shared_mutex mutex_;  // [supcom-fork] (the three above; see the top of this file)
 
   // (both only with mutex_ held alone, and neither takes it)
-  void AddFile(const std::string& vpath, FileRef ref);
+  // False: the path lies in a closed folder (vfs.cpp kClosedFolders) that is another search path's, so it is not added.
+  bool AddFile(const std::string& vpath, FileRef ref);
   // The files of the folder mount `idx` (its host folder `root`, mounted at `mp`) below `start` (root or a folder in
   // it), each with its virtual path, sorted by it: Mount's walk, which Rescan makes again.
   static std::vector<std::pair<std::string, FileRef>> ListFolder(const std::string& root, const std::string& start,

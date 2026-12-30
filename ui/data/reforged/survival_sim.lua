@@ -1412,6 +1412,36 @@ function Api()
              Ground = function(x, z) return { x, GetTerrainHeight(x, z), z } end }
 end
 
+-- (TODO 270) every wave army in one colour, whichever slot its units come from: the first of the enemy slots' lobby colours that no player and
+-- no ally has, else the first of the list that is free. Units, icons, minimap and score board take an army's colour from here; an army that has
+-- the colour already is left as it is (Reforged Survival's one wave army keeps its own).
+local function OneColour(S)
+    local setup = ScenarioInfo.ArmySetup or {}
+    local function Of(brain) local a = setup[brain.Name] or {}; return tonumber(a.ArmyColor) or tonumber(a.PlayerColor) or 0 end
+    local taken, pick = {}, nil
+    for _, b in S.players do taken[Of(b)] = true end
+    for _, a in S.armies do if not pick and Of(a) > 0 and not taken[Of(a)] then pick = Of(a) end end
+    if not pick then
+        pick = 1
+        while taken[pick] do pick = pick + 1 end
+    end
+    -- Reforged's own colours (11 to 20) are only in the interface's list, SetArmyColorIndex does not know them here: those go by their value
+    local rgb = nil
+    local known = table.getn(import('/lua/gameColors.lua').GameColors.PlayerColors)
+    if pick > known then
+        local hex = import('/moho64ui/reforged/colors.lua').Extra[pick - known]
+        if not hex then return end
+        rgb = { tonumber(string.sub(hex, 3, 4), 16), tonumber(string.sub(hex, 5, 6), 16), tonumber(string.sub(hex, 7, 8), 16) }
+    end
+    for _, a in S.armies do
+        if Of(a) ~= pick then
+            if rgb then SetArmyColor(a:GetArmyIndex(), rgb[1], rgb[2], rgb[3])
+            else SetArmyColorIndex(a:GetArmyIndex(), pick - 1) end   -- (counted from 0)
+        end
+    end
+    Note(string.format("the wave armies (%d) are shown in colour %d", table.getn(S.armies), pick))
+end
+
 -- Called after the game's own BeginSession (our hook of /lua/simInit.lua)
 function Begin()
     if not Asked() then return end
@@ -1474,6 +1504,8 @@ function Begin()
         end
         a.ReforgedSurvival = true
     end
+    local okc, whyc = pcall(OneColour, S)
+    if not okc then Note("could not give the wave armies one colour: " .. tostring(whyc)) end
     Units.Setup()
     S.unl = Units.Unlocks(S.diff)
     -- what the other parts need of this file

@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/sim_heap.h"
 #include "script/lua.hpp"
 
 #ifdef _WIN32
@@ -29,6 +30,8 @@ extern void (*lua_gpg_prof_exit)(lua_State* L);
 extern void (*lua_gpg_prof_gc)(lua_State* L, int end);
 }
 
+// (TODO 281) What this file keeps is the process's, and most of it is filled in the middle of a beat: simheap::Scope(false)
+// keeps it out of the block of a replay's simulation (core/sim_heap.h), which a jump back puts back and the end takes away.
 namespace moho::prof {
 
 namespace {
@@ -74,6 +77,7 @@ void Exit(lua_State*) {
   g_sinceTake += ms;
   g_bySource[g_source] += ms;
   if (Hitch()) {
+    simheap::Scope off(false);
     g_beatBySource[g_source] += ms;
     if (ms >= 0.2) g_beatCalls.emplace_back(ms, g_curLabel.empty() ? std::string(SourceName(g_source)) : g_curLabel);
   }
@@ -89,6 +93,7 @@ void GcHook(lua_State*, int end) {
 
 void SampleHook(lua_State* L, lua_Debug* ar) {
   if (ar->event != LUA_HOOKCOUNT) return;
+  simheap::Scope off(false);
   ++g_sampleTotal;
   std::vector<std::string> seen;  // (a function counts once per sample, however deep it recurses)
   lua_Debug d;
@@ -102,6 +107,7 @@ void SampleHook(lua_State* L, lua_Debug* ar) {
 }
 
 void CallHook(lua_State* L, lua_Debug* ar) {
+  simheap::Scope off(false);
   auto& st = g_callStacks[L];
   if (ar->event == LUA_HOOKCALL) {
     lua_getinfo(L, "Sn", ar);
@@ -165,10 +171,12 @@ TotVal& TotEntry(lua_State* L, lua_Debug* d, bool needInfo) {
 void TotHook(lua_State* L, lua_Debug* ar) {
   if (std::this_thread::get_id() != g_owner) return;
   if (ar->event == LUA_HOOKCALL) {
+    simheap::Scope off(false);
     ++TotEntry(L, ar, true).calls;
     return;
   }
   if (ar->event != LUA_HOOKCOUNT) return;
+  simheap::Scope off(false);
   const double now = NowMs();
   double dt = now - g_totLastT;
   g_totLastT = now;
@@ -352,9 +360,13 @@ double HitchMs() {
 bool Hitch() { return HitchMs() > 0; }
 double NowMs() { return std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count(); }
 int Depth() { return g_depth; }
-void NextLabel(const std::string& label) { g_nextLabel = label; }
+void NextLabel(const std::string& label) {
+  simheap::Scope off(false);
+  g_nextLabel = label;
+}
 void AddCall(std::string label, double ms) {
-  if (ms >= 0.2) g_beatCalls.emplace_back(ms, "  (nested) " + std::move(label));
+  simheap::Scope off(false);
+  if (ms >= 0.2) g_beatCalls.emplace_back(ms, "  (nested) " + std::as_const(label));  // (a copy: the caller's text may lie in the block)
 }
 void AddSection(int s, double ms) {
   g_secMs[s] += ms;

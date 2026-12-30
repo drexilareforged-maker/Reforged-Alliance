@@ -51,7 +51,10 @@ function LeftPress(view, event)
     if not at then return false end
     SimCallback({ Func = 'ReforgedLaunch', Args = { Location = { at[1], at[2] or 0, at[3] }, Kind = kind, Clear = not mods.Shift } }, true)
     pcall(function() import('/lua/ui/game/commandmode.lua').AddCommandFeedbackByType({ at[1], at[2] or 0, at[3] }, 'Attack') end)
-    if not mods.Shift then import('/lua/ui/game/commandmode.lua').EndCommandMode(true) end
+    -- (TODO 255: with Shift the mode ends when Shift is let go, as after the game's own click; it stayed armed, and the next plain
+    -- click on the map was one more launch that took the queued ones away)
+    if mods.Shift then import('/lua/ui/game/commandmode.lua').ReforgedKeepWithShift()
+    else import('/lua/ui/game/commandmode.lua').EndCommandMode(true) end
     Last = { what = 'launch', kind = kind, at = { at[1], at[2] or 0, at[3] }, ctrl = mods.Ctrl and true or false }
     return true
 end

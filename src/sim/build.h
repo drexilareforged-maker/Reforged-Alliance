@@ -72,6 +72,7 @@ struct BuildTask : public ScriptObject {
   // CUnitMobileBuildTask: the reclaim child clearing the site (0x5f6ea0), the wreck being rebuilt
   BuildTask* sub = nullptr;
   uint32_t subFrom = 0, rebuildWreck = 0;
+  uint32_t siteFoe = 0;  // [hidden279] the last enemy building on the site this task set out to reclaim
   std::shared_ptr<struct TransportTaskData> tdata;  // transport load / unload tasks (sim/transport.cpp)
   std::shared_ptr<struct GuardData> gdata;          // the guard task (CUnitGuardTask)
   std::shared_ptr<struct AttackData> adata;         // the attack task (CUnitAttackTargetTask)

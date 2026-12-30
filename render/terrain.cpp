@@ -132,19 +132,37 @@ float HeightBilinear(float2 p) {
 
 // [shoresmooth] The ground's height at a corner of a mesh of `quad` cells. A steep shore between corners that far apart is at
 // the one the cliff's top and at the next its foot, and the water's edge ran in stairs of the mesh's size (TODO 148). So
-// where the water's level lies between the heights round a corner, the corner takes their mean, the nearer ones counting
-// more (over the mesh's size each way; an even slope stays as it is): the edge then runs smoothly between the corners.
+// where the water's level lies between the heights round a corner, the corner's height says how much of the ground round it
+// (over the mesh's size each way, the nearer counting more) stands above the water: the edge then runs smoothly between the
+// corners, and where it really is. (Their mean height, as it was first, let a deep bed draw a low bank under: from afar the
+// water stood over its banks, TODO 260.)
 float ShoreHeight(float2 p, float quad) {
   float h = HeightBilinear(p);
   if (quad < 1.5) return h;  // (every point of the map is a corner: close by the ground is what it is)
-  float low = h, high = h, sum = 0;
-  for (int j = -2; j <= 2; ++j)
-    for (int i = -2; i <= 2; ++i) {
-      float a = HeightBilinear(p + float2(i, j) * (0.5 * quad));
-      low = min(low, a), high = max(high, a);
-      sum += a * ((3 - abs(i)) * (3 - abs(j)));
-    }
-  return lerp(h, sum / 81, saturate(4 * min(high - mudInfo.z, mudInfo.z - low)));
+  float over[25];  // (heights above the water)
+  float low = h - mudInfo.z, high = low, land = 0, bed = 0;
+  int n;
+  for (n = 0; n < 25; ++n) {
+    int2 at = int2(n % 5, n / 5) - 2;
+    float a = HeightBilinear(p + float2(at) * (0.5 * quad)) - mudInfo.z;
+    over[n] = a;
+    low = min(low, a), high = max(high, a);
+    float w = (3 - abs(at.x)) * (3 - abs(at.y)) / 81.0;
+    land += w * max(a, 0), bed += w * max(-a, 0);
+  }
+  float nearShore = saturate(4 * min(high, -low));
+  if (nearShore <= 0) return h;
+  // each height counts at most as much as the lesser side's own do (a gentle slope keeps its shape, a cliff counts by its area)
+  float most = max(2 * min(land, bed), 0.1), share = 0;
+  for (n = 0; n < 25; ++n) {
+    int2 at = int2(n % 5, n / 5) - 2;
+    share += clamp(over[n] / most, -1, 1) * ((3 - abs(at.x)) * (3 - abs(at.y)) / 81.0);
+  }
+  // (on land a quarter more: the bed is mostly deeper than the bank is high, and the slope between the two would meet the
+  // water inland. Not the bed raised instead: the water foams over a shallow one, in broad patches along every cliff)
+  float to = share * (land + bed) * (share > 0 ? 1.25 : 1);
+  to = max(to, land - bed);  // (never under the mean height: a small steep island is mostly sea by its area, and went under)
+  return lerp(h, mudInfo.z + clamp(to, low, high), nearShore);
 }
 // The same in a shadow map: the height the picture's mesh has there, by the picture's level at that distance from its eye and
 // how far it has gone over into the next (Terrain::Draw's ranges; without this a smoothed cliff lay in its own old shadow).

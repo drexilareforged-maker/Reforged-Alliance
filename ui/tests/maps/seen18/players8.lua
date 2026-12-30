@@ -1,0 +1,8 @@
+    [1] = { AIPersonality = '', ArmyColor = 1, Civilian = false, Faction = 1, Human = true, OwnerID = '1', PlayerColor = 1, PlayerName = 'Commander', Ready = true, StartSpot = 1, Team = 2 },
+    [2] = { AIPersonality = 'easy', ArmyColor = 2, Civilian = false, Faction = 3, Human = false, OwnerID = '', PlayerColor = 2, PlayerName = 'E2', Ready = true, StartSpot = 2, Team = 3 },
+    [3] = { AIPersonality = 'easy', ArmyColor = 3, Civilian = false, Faction = 1, Human = false, OwnerID = '', PlayerColor = 3, PlayerName = 'E3', Ready = true, StartSpot = 3, Team = 3 },
+    [4] = { AIPersonality = 'easy', ArmyColor = 4, Civilian = false, Faction = 2, Human = false, OwnerID = '', PlayerColor = 4, PlayerName = 'E4', Ready = true, StartSpot = 4, Team = 3 },
+    [5] = { AIPersonality = 'easy', ArmyColor = 5, Civilian = false, Faction = 3, Human = false, OwnerID = '', PlayerColor = 5, PlayerName = 'E5', Ready = true, StartSpot = 5, Team = 3 },
+    [6] = { AIPersonality = 'easy', ArmyColor = 6, Civilian = false, Faction = 4, Human = false, OwnerID = '', PlayerColor = 6, PlayerName = 'E6', Ready = true, StartSpot = 6, Team = 3 },
+    [7] = { AIPersonality = 'easy', ArmyColor = 7, Civilian = false, Faction = 1, Human = false, OwnerID = '', PlayerColor = 7, PlayerName = 'E7', Ready = true, StartSpot = 7, Team = 3 },
+    [8] = { AIPersonality = 'easy', ArmyColor = 8, Civilian = false, Faction = 2, Human = false, OwnerID = '', PlayerColor = 8, PlayerName = 'E8', Ready = true, StartSpot = 8, Team = 3 },

@@ -59,6 +59,9 @@ do
         -- original's), and an idle mobile factory would hold its own factory up.
         ReforgedAttach = function(self, parent, bone)
             self.ReforgedParent = parent
+            for _, m in __active_mods or {} do  -- [m28] the built-in M28 finds the unit of a factory module by this field
+                if m.uid == '7b0d2c54-1f7e-4c1b-9a35-m28reforged332' then self.Parent = parent end
+            end
             local anchor = import('/lua/sim/Entity.lua').Entity({ Owner = parent })
             parent.Trash:Add(anchor)
             anchor:AttachBoneTo(-1, parent, bone or 0)

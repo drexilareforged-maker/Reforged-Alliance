@@ -404,30 +404,46 @@ bool Window::InFront() const {
   return focused(sdl_) || (partner && focused(partner->sdl_));
 }
 
-bool Window::SetPointer(const uint32_t* pixels, int width, int height, int hotX, int hotY) {
+bool Window::SetPointer(const Image* image, int hotX, int hotY) {
   SDL_Cursor* made = nullptr;
-  const std::pair<const uint32_t*, int> key{pixels, hotX * 4096 + hotY};
+  if (image && !image->valid()) image = nullptr;
+  const int width = image ? image->width : 0, height = image ? image->height : 0;
+  const std::pair<uint64_t, int> key{image ? image->serial : 0, hotX * 4096 + hotY};
   auto known = pointers_.find(key);
   if (known != pointers_.end()) {
     made = static_cast<SDL_Cursor*>(known->second);
-  } else if (pixels && width > 0 && height > 0) {
+  } else if (image) {
     // (0xAARRGGBB, rows from the top: SDL's ARGB8888)
-    SDL_Surface* image = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_ARGB8888, const_cast<uint32_t*>(pixels), width * 4);
-    if (image) {
-      made = SDL_CreateColorCursor(image, std::clamp(hotX, 0, width - 1), std::clamp(hotY, 0, height - 1));
-      SDL_DestroySurface(image);
+    SDL_Surface* surface =
+        SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_ARGB8888, const_cast<uint32_t*>(image->pixels.data()), width * 4);
+    if (surface) {
+      made = SDL_CreateColorCursor(surface, std::clamp(hotX, 0, width - 1), std::clamp(hotY, 0, height - 1));
+      SDL_DestroySurface(surface);
     }
   }
-  if (pixels && known == pointers_.end()) pointers_[key] = made;
+  if (image && known == pointers_.end()) pointers_[key] = made;
   pointer_ = made;
   ShowPointer(*this);
-  return made != nullptr || !pixels;
+  return made != nullptr || !image;
 }
+
+void Window::ForgetPointers() {
+  for (auto it = pointers_.begin(); it != pointers_.end();) {
+    if (it->second && it->second == pointer_) {
+      ++it;
+      continue;
+    }
+    if (it->second) SDL_DestroyCursor(static_cast<SDL_Cursor*>(it->second));  // (one still shown: SDL shows its arrow)
+    it = pointers_.erase(it);
+  }
+}
+
+bool Window::PointerPicture(Image*) const { return false; }
 
 void Window::HidePointer(bool hidden) {
   if (hidden == pointerHidden_) return;
   pointerHidden_ = hidden;
-  SetPointer(nullptr, 0, 0, 0, 0);  // (drops the image: the host sets it again when it is shown)
+  SetPointer(nullptr, 0, 0);  // (drops the image: the host sets it again when it is shown)
 }
 
 void Window::HoldPointer(bool hold) {

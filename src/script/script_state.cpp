@@ -11,6 +11,7 @@
 #include "core/hostfs.h"
 #include "core/interface_only.h"
 #include "core/log.h"
+#include "core/sim_heap.h"
 #include "core/vfs.h"
 
 extern "C" {
@@ -179,6 +180,7 @@ void SayInterfaceRead(const ScriptState* state, const std::string& name) {
   static std::mutex lock;
   static std::set<std::string> said;
   std::lock_guard<std::mutex> hold(lock);
+  simheap::Scope off(false);  // (the process's list: not in a replay sim's block, which goes with the replay; TODO 281)
   if (said.insert(path).second) Logf(LogLevel::Warning, "the battle reads an interface file: %s (the online version check does not compare it)", path.c_str());
 }
 }  // namespace

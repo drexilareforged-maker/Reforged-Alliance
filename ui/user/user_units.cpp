@@ -1727,7 +1727,8 @@ void PlacesBuiltOn(lua_State* L, const std::vector<std::array<float, 2>>& places
     if (u->gone || u->view.dead) continue;
     const auto it = byCell.find(cell(u->view.position[0], u->view.position[2]));
     if (it == byCell.end() || (*taken)[it->second]) continue;
-    if (InCategory(L, u.get(), "STRUCTURE") && ReconBitsOf(L, u.get()) != 0) (*taken)[it->second] = 1;
+    // ([hidden279] seen now or once: a mere radar mark does not say that it is a building)
+    if (InCategory(L, u.get(), "STRUCTURE") && (ReconBitsOf(L, u.get()) & (kReconSeenNow | kReconSeenEver))) (*taken)[it->second] = 1;
   }
 }
 bool UserUnitScriptBits(lua_State* L, uint32_t id, uint32_t* bits) {

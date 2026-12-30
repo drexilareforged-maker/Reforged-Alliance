@@ -7,7 +7,7 @@ repositories of their own. Download Reforged from [reforgedalliance.com](https:/
 Releases. You need your own copy of Forged Alliance
 (Steam; GOG should work too): no game files are included, and the game's are read from your install.
 
-This source matches game build **ui-107**, the one the Reforged launcher installs.
+This source matches game build **ui-108**, the one the Reforged launcher installs.
 
 ## Built on FA Remastered
 
@@ -59,7 +59,10 @@ terms. The libraries in `third_party` and `ui/third_party` keep their own licenc
 model in `data/art` is mochegonni's work, used and published with their permission and not covered by the MIT
 licence (see [data/art/CREDITS.txt](data/art/CREDITS.txt)). The folder `ui/data/loud` (from game build ui-79) is
 the LOUD AI by Sprouto and the LOUD team, used and changed with its developer's permission and not covered by the
-MIT licence, except the files of ours that its NOTICE.md lists (see [ui/data/loud/NOTICE.md](ui/data/loud/NOTICE.md)). The shader compiler in the game builds
+MIT licence, except the files of ours that its NOTICE.md lists (see [ui/data/loud/NOTICE.md](ui/data/loud/NOTICE.md)). The folder `mods/M28AI-Reforged` (from game build ui-108) is
+[M28AI](https://github.com/maudlin27/M28AI) by maudlin27, changed for Reforged, under Creative Commons BY-NC-SA 4.0:
+not covered by the MIT licence, and non-commercial (its LICENSE, CREDITS.md and CHANGES.md are in the folder; the files
+in its folder `reforged` are ours, MIT). maudlin27 has no part in Reforged and does not endorse it. The shader compiler in the game builds
 (`build-ui/dxcompiler.dll`) is under the University of Illinois/NCSA Open Source License, with SPIRV-Tools (Apache
 2.0), SPIRV-Headers, DirectX-Headers (MIT) and the HLSL headers (Apache 2.0 with LLVM Exceptions) compiled in; their
 notices are in each game build's `licenses` folder. Supreme Commander and Forged Alliance are trademarks of

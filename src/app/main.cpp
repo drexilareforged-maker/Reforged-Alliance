@@ -1920,6 +1920,8 @@ int RunTimes(const Options& o, Vfs& vfs, const std::vector<std::string>& hookDir
   return rc;
 }
 
+void MountSessionMods(const Options& o, Vfs& vfs, const std::vector<std::string>& locations, bool quiet = false);  // (below)
+
 int RunSim(const Options& o, Vfs& vfs, const std::vector<std::string>& hookDirs, const std::vector<std::string>& uids) {
   if (getenv("MOHO64_LAYERS")) trace::SetLayers(true);  // (the overlay's layer times, logged at the end)
   trace::Lap load(trace::Layer::Load);
@@ -1939,6 +1941,13 @@ int RunSim(const Options& o, Vfs& vfs, const std::vector<std::string>& hookDirs,
   session.header = *header;
   session.replay = true;
   load.End();
+  // [m28] A record with the built-in M28 names it in its header: mounted and switched on without --mods, as moho64ui does.
+  if (o.modsFile.empty() && header->mods.find(kM28Uid) != std::string::npos) {
+    MountSessionMods(o, vfs, {kM28Location});
+    std::vector<std::string> with = uids;
+    with.push_back(kM28Uid);
+    return RunTimes(o, vfs, hookDirs, with, session, &*data);
+  }
   return RunTimes(o, vfs, hookDirs, uids, session, &*data);
 }
 
@@ -1952,7 +1961,8 @@ int RunSim(const Options& o, Vfs& vfs, const std::vector<std::string>& hookDirs,
 // of 2026-11-01, the M28 variant). Each such location whose last part is a folder of the engine's own mods (--our-mods,
 // else beside the program or one folder up, as moho64ui looks) with a mod_info.lua is mounted there, before the
 // session starts. A location the file system already holds is left as it is (the vault's mods, the original's).
-void MountSessionMods(const Options& o, Vfs& vfs, const std::vector<std::string>& locations) {
+// (`quiet`: a location that may be missing: nothing is said of it)
+void MountSessionMods(const Options& o, Vfs& vfs, const std::vector<std::string>& locations, bool quiet) {
   std::vector<std::string> roots;
   for (const std::string& r : o.ourMods) roots.push_back(r);
   std::string dir = hostfs::ProgramFolder();
@@ -1973,7 +1983,7 @@ void MountSessionMods(const Options& o, Vfs& vfs, const std::vector<std::string>
            mounted ? "mounted from" : "could not be mounted from", hostfs::DisplayPath(folder).c_str());
       break;
     }
-    if (!mounted)
+    if (!mounted && !quiet)
       Logf(LogLevel::Warning, "moho64: the session's mod %s is in no mounted folder and not among the engine's own mods: it "
                               "plays without it (--our-mods <folder> names where they are)", loc.c_str());
   }
@@ -1985,6 +1995,9 @@ bool LoadGameConfig(const Options& o, const std::string& file, Vfs& vfs, const s
   MOHO_ZONE("load: game configuration (session file)");
   SessionDescription& session = *out;
   {
+    // [m28] SessionFromGameConfig reads the built-in M28's options from its folder and decides whether it plays: mounted first.
+    // (a build without the folder says so, and the scripts play another AI)
+    MountSessionMods(o, vfs, {kM28Location}, true);
     ScriptState st(ScriptState::Kind::User, &vfs);
     st.SetHookDirs(hookDirs);
     lua_State* L = st.L();

@@ -72,6 +72,21 @@ do
             key = 'reforged_advanced'
             if AIOut then setup.AIPersonality = 'adaptive' return GameOnCreateAI(self, planName) end
         end
+        -- [m28] (2026-12-29) The built-in M28 starts by its own hook, joined after this file. Its key without the mod in the game
+        -- (its files missing, or a map that is no skirmish map: src/sim/session.cpp): the Reforged AI Advanced plays, in Vanilla
+        -- the game's Adaptive AI. The list of mods is part of the game, so every PC and every replay does the same.
+        if type(key) == 'string' and string.sub(key, 1, 3) == 'm28' then
+            local active = false
+            for _, m in __active_mods or {} do
+                if m.uid == '7b0d2c54-1f7e-4c1b-9a35-m28reforged332' then active = true end
+            end
+            if not active then
+                local instead = (AIOut or (ScenarioInfo.Options or {}).ReforgedMode == 'vanilla') and 'adaptive' or 'reforged_advanced'
+                WARN("SupCom 64: M28 is not in this game: " .. instead .. " plays army " .. self:GetArmyIndex() .. " (its key: " .. key .. ")")
+                setup.AIPersonality = instead
+                key = instead
+            end
+        end
         if type(key) ~= 'string' or string.sub(key, 1, 8) ~= 'reforged' then
             return GameOnCreateAI(self, planName)
         end

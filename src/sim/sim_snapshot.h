@@ -70,16 +70,17 @@ class SyncSnapshots {
 };
 
 // ---- the placement test under the cursor --------------------------------------------------------------------------
-// What the interface has at the cursor. heading and army are taken as the interface has them; the simulation's test
-// (CAiBrain::CanBuildStructureAt with relation 3: every army's structures count; structures stand unturned) reads
-// neither, so today they change nothing.
+// What the interface has at the cursor. army ([hidden279], TODO 279): the army that asks, whose answer may only tell what it
+// sees at this moment: buildings out of its sight do not count (the original's interface test does the same). 0: the
+// simulation's own test (CAiBrain::CanBuildStructureAt with relation 3: every army's structures count). heading is taken as
+// the interface has it; structures stand unturned, so it changes nothing.
 struct PlacementQuery {
   std::string blueprint;          // a unit blueprint id ("ueb0101"; any case, as BuildSiteOf takes it)
   float position[3] = {0, 0, 0};  // the cursor's world position
   float heading = 0;              // (not read by the test)
-  int army = 0;                   // 1-based (not read by the test)
+  int army = 0;                   // 1-based; 0 = every building counts
 };
-// Exactly BuildSiteOf(Sim&, ...) of sim/sim_view.h as it answered at the snapshot's sync point: the same code
+// With army 0 exactly BuildSiteOf(Sim&, ...) of sim/sim_view.h as it answered at the snapshot's sync point: the same code
 // (sim/placement_test.h) on the copies. False: no such unit blueprint. site: where the structure would stand (its
 // footprint snapped to the cell grid, y on the ground, the water or the sea bed); *canBuild: the placement test there.
 // Runs in the simulation's floating-point state (core/fpenv.h), whatever the calling thread's.

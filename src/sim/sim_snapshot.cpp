@@ -38,6 +38,9 @@
 #include "sim/units.h"
 
 namespace moho {
+namespace combat {
+int Relation(const Army* a, const Army* b);  // (combat.cpp)
+}
 namespace {
 
 constexpr int kBandRows = 32;  // heightfield rows (vertices) per band; the occupancy's: Navigation::kOccBandRows
@@ -60,6 +63,7 @@ struct PlacedUnit {
   placement::Rect skirt{0, 0, 0, 0};
   uint16_t gx0 = 0, gz0 = 0, gw = 0, gh = 0;  // its entity-grid cells (Entity::gridX0 ..)
   bool gridSeen = false, alive = false, hasShape = false;
+  uint16_t seen = 0;  // [hidden279] the armies (bit a for army index a) that see it now: its own, its allies', the ones in sight
   Vec3 mn, mx;  // its collision box's bounds (ShapeBounds of GetWorldShape), when hasShape
 };
 
@@ -174,8 +178,14 @@ class ReclaimSnapshot {
 namespace {
 
 // The placement test's reads of a snapshot (the world of sim/placement_test.h).
+// [hidden279] (TODO 279) see: the bit of the army that asks, 0 = the simulation's own answer. For an army only the units it
+// sees at this moment count, as in the original's interface test (USERUNIT_CanBeBuiltAt, read in the Steam program at
+// 0x8c7620: the ground, then the skirts of the session's units that have the recon bit LOSNow, unit+0x3e0 & 8; it never asks
+// the occupancy grid). The whole world's answer drew the ghost red over bases nobody had seen.
 struct SnapPlaceWorld {
   const PlacementSnapshot& s;
+  uint16_t see = 0;
+  bool Known(const PlacedUnit& e) const { return !see || (e.seen & see); }
   const SnapMap* map() const { return s.hasMap ? &s.map : nullptr; }
   // (the sim's offers only the deposits near the rect; every one that can meet it is among them, so walking them all
   // gives the same answer: sim/build.cpp DepositCells)
@@ -190,7 +200,7 @@ struct SnapPlaceWorld {
     return s.hasMap ? MobileCheckCapsOf(s.map, fp, s.blocking.data(), x, z) : 0;
   }
   bool AnyIn(int x0, int z0, int x1, int z1, uint8_t occ) const {  // Navigation::AnyStructureIn
-    if (!s.occAny || !s.hasMap) return false;
+    if (see || !s.occAny || !s.hasMap) return false;  // ([hidden279] the grid does not say whose a cell is)
     for (int z = std::max(0, z0); z < std::min(s.occH, z1); ++z) {
       const size_t b = static_cast<size_t>(z / kBandRows), row = static_cast<size_t>(z % kBandRows) * s.occW;
       const uint8_t* land = s.occLand[b]->data() + row;
@@ -227,7 +237,7 @@ struct SnapPlaceWorld {
     const placement::GridCells gc = placement::GridCellsOf(R);
     bool hit = false;
     ForUnitsInRect(R.x0 - 32, R.z0 - 32, R.x1 + 32, R.z1 + 32, [&](const PlacedUnit& e) {
-      if (hit) return;
+      if (hit || !Known(e)) return;
       if (s.egridReady && e.gridSeen && !placement::GridCellsShared(gc, e.gx0, e.gz0, e.gw, e.gh)) return;
       if (placement::SkirtsMeet(e.skirt, R)) hit = true;
     });
@@ -257,7 +267,7 @@ struct SnapPlaceWorld {
     const Vec3 bmn{R.x0, -1000.0f, R.z0}, bmx{R.x1, 1000.0f, R.z1};
     bool hit = false;
     ForUnitsInRect(R.x0 - 32, R.z0 - 32, R.x1 + 32, R.z1 + 32, [&](const PlacedUnit& e) {
-      if (hit || !e.hasShape) return;
+      if (hit || !e.hasShape || !Known(e)) return;
       const Vec3& mn = e.mn;
       const Vec3& mx = e.mx;
       if (bmn.x > mx.x || mn.x > bmx.x || bmn.y > mx.y || mn.y > bmx.y || bmn.z > mx.z || mn.z > bmx.z) return;
@@ -557,6 +567,12 @@ void SyncSnapshots::Builder::Units(Sim& sim, PlacementSnapshot& out, Costs& cost
   const size_t n = structs.size();
   std::vector<PlacedUnit> entry(n);
   std::vector<uint32_t> cell(n, kGone);
+  // [hidden279] per owner (army index): the armies that see all it has, itself and its allies (ReconOfEntity's first rule)
+  const size_t armies = std::min<size_t>(sim.armies().size(), 16);
+  std::vector<uint16_t> friends(sim.armies().size(), 0);
+  for (size_t o = 0; o < friends.size(); ++o)
+    for (size_t a = 0; a < armies; ++a)
+      if (a == o || combat::Relation(sim.armies()[o].get(), sim.armies()[a].get()) == 2) friends[o] |= static_cast<uint16_t>(1u << a);
   auto read = [&](size_t ui, bool inTask) -> uint32_t {
     Entity* ent = sim.FindEntity(structs[ui]);
     if (!ent || ent->kind != Entity::Kind::Unit) return kGone;  // (dropped from the list)
@@ -575,6 +591,10 @@ void SyncSnapshots::Builder::Units(Sim& sim, PlacementSnapshot& out, Costs& cost
     e.gx0 = u->gridX0, e.gz0 = u->gridZ0, e.gw = u->gridW, e.gh = u->gridH;
     e.gridSeen = u->gridSeen;
     e.alive = !u->dead && !u->destroyQueued;
+    for (size_t o = 0; u->army && o < friends.size(); ++o)
+      if (sim.armies()[o].get() == u->army) e.seen = friends[o];
+    for (size_t a = 0; a < armies; ++a)
+      if (u->recon[a] & kReconSeenNow) e.seen |= static_cast<uint16_t>(1u << a);
     WorldShape s;
     e.hasShape = GetWorldShape(u, &s);
     if (e.hasShape) ShapeBounds(s, &e.mn, &e.mx);
@@ -851,7 +871,7 @@ bool BuildSiteOf(const PlacementSnapshot& snap, const PlacementQuery& q, float s
   auto it = snap.bps->byId.find(id);
   if (it == snap.bps->byId.end()) return false;
   const PlaceBp& b = it->second;
-  SnapPlaceWorld w{snap};
+  SnapPlaceWorld w{snap, static_cast<uint16_t>(q.army >= 1 && q.army <= 16 ? 1u << (q.army - 1) : 0u)};
   const Vec3 s = placement::SnapStructurePosition(w, b.fp, Vec3{q.position[0], q.position[1], q.position[2]});
   site[0] = s.x;
   site[1] = s.y;

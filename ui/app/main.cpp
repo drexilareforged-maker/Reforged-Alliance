@@ -585,10 +585,20 @@ int main(int argc, char** argv) {
       break;
     }
   }
+  // [m28] The built-in M28AI (mods/M28AI-Reforged; src/sim/session.cpp adds it to a game with an M28 army). A folder of the same
+  // name in the player's own mods neither replaces nor adds a file (src/core/vfs.cpp kClosedFolders).
+  for (const std::string& c : modCandidates) {
+    if (!hostfs::IsFile(c + "/M28AI-Reforged/mod_info.lua")) continue;
+    if (!vfs.Mount(c + "/M28AI-Reforged", kM28Location)) break;
+    Logf(LogLevel::Info, "moho64ui: the built-in M28AI from %s", hostfs::DisplayPath(c + "/M28AI-Reforged").c_str());
+    modFixes.push_back({c + "/M28AI-Reforged", kM28Location});  // (a replay's and a save's quick scan mounts the same list)
+    break;
+  }
   // The init file's `path` mounted and its `hook` taken by the engine's function, as its host does (script/mount.h;
   // ui/REQUESTS.md, engine 1), its `protocols` in the same run (engine 52).
   if (!MountFromInitFile(o.init, o.folders, vfs, cfg.hookDirs, nullptr, &cfg.protocols)) return 1;
   for (const auto& [folder, at] : modFixes) {
+    if (at == kM28Location) continue;  // (above)
     if (vfs.Mount(folder, at)) Logf(LogLevel::Info, "moho64ui: our mod fix %s from %s", at.c_str(), hostfs::DisplayPath(folder).c_str());
     else Logf(LogLevel::Warning, "moho64ui: %s could not be mounted", folder.c_str());
   }

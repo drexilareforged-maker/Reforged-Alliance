@@ -262,7 +262,11 @@ const StrategicIcons::Kind* StrategicIcons::ForBlueprint(const std::string& blue
   const bool readable = text && ReadBlueprintFile(*text, &bp);
   if (readable)
     for (const BpValue& weapon : bp["Weapon"].items)
-      if (weapon["RenderFireClock"].kind == BpValue::Bool && weapon["RenderFireClock"].boolean) kind->fireClock = true;
+      if (weapon["RenderFireClock"].kind == BpValue::Bool && weapon["RenderFireClock"].boolean) {
+        kind->fireClock = true;
+        const double rate = weapon["RateOfFire"].NumberOr(0);
+        if (rate > 0 && rate * 3 <= 1 && weapon["RangeCategory"].StringOr(std::string()) == "UWRC_IndirectFire") kind->reload = std::max(kind->reload, static_cast<float>(1 / rate));  // [reloadbars]
+      }
   if (readable) {  // [cmdring] a commander: COMMAND among its categories, and not SUBCOMMANDER (icons.h Kind::commander)
     bool command = false, support = false;
     for (const BpValue& category : bp["Categories"].items) {

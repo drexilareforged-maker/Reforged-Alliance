@@ -77,6 +77,12 @@ struct SinglePlayerParams {
 bool SessionFromSinglePlayerInfo(lua_State* L, int info, const SinglePlayerParams& params, SessionDescription* out,
                                  std::string* error);
 
+// [m28] The built-in M28AI: its folder in the game's file system and its uid (mods/M28AI-Reforged/mod_info.lua). The host must
+// have mounted it before SessionFromGameConfig, which adds it to GameMods, last, when an army plays a key that begins "m28",
+// and gives its options (reforged/options.lua) their type and default. Without the folder the game's scripts play another AI.
+inline constexpr char kM28Location[] = "/mods/M28AI-Reforged";
+inline constexpr char kM28Uid[] = "7b0d2c54-1f7e-4c1b-9a35-m28reforged332";
+
 // Build the session from the game configuration table at stack index `config` (GameOptions, PlayerOptions,
 // Observers, GameMods). The scenario file is run in `L` (it needs the core functions, `doscript` above all) and
 // PlayerOptions' tables get their ArmyName, as in the original. On failure returns false and sets *error to the

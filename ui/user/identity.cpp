@@ -137,6 +137,7 @@ void Make(std::vector<std::pair<std::string, std::string>> mounts, std::string c
       copy.Identify("/mods/m28-variant/", kSimExts, {}, &g_stop, &cache),
 #endif
       copy.Identify("/mods/ultra-shields-fix/", kSimExts, {}, &g_stop, &cache),
+      copy.Identify("/mods/m28ai-reforged/", kSimExts, {}, &g_stop, &cache),  // ([m28] built in, never in a player's mod list)
   };
   std::string joined;
   size_t files = code.files, cached = code.cached;

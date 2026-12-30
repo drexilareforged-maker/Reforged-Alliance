@@ -220,6 +220,9 @@ class World {
   // and bars only while selected or pointed at; `pauseMarkScale` is on the symbols (icons.markScale), `shotMarkScale` too.
   float unfinishedDim = 1.0f;
   int droneMode = 0;
+  // [reloadbars] (TODO 272, the Options' Reload Bars) the firing cycle of one's own slow guns (Kind::Reloading) shown at any time; false, as
+  // the original: only on the unit selected or pointed at.
+  bool reloadBars = false;
   static constexpr float kDroneFade = 0.5f;
   int focusArmy = -1;    // the army the picture is for, counted from 0 (-1: no one army): whose work is shown
   // The strategic icons' colours by army (from 0), in place of the armies' own (the game's "team colour"

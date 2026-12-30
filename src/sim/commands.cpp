@@ -24,6 +24,7 @@
 #include "core/dmath.h"
 #include "core/log.h"
 #include "core/profile.h"  // [r17-perf] (prof::NowMs: R17CanPathAB)
+#include "core/sim_heap.h"
 #include "script/script_state.h"
 #include "sim/blueprints.h"
 #include "sim/build.h"
@@ -1426,6 +1427,7 @@ void StartHead(Sim& sim, Unit* u) {
                     (c.targetId ? ", entity target" : "") + "): the order is finished at once, not carried out");
       std::lock_guard<std::mutex> logLock(logMutex);
       if (dbgTasks) {
+        simheap::Scope off(false);  // (not in a replay sim's block, TODO 281)
         const int n = ++notDone[static_cast<int>(c.type)];
         if (notDoneFor.insert({static_cast<int>(c.type), bp}).second)
           Logf(LogLevel::Info, "moho64: tick %u: command %s not carried out for %s (unit %#x, %s%s; x%d for the type)",

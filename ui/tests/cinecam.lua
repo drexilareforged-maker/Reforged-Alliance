@@ -33,12 +33,18 @@ local function walkTo(unit, place)
         waited = waited + 0.5
         SelectUnits({unit})
     end
-    moho64ui_MouseMove(at.x, at.y)
-    WaitSeconds(0.2)
-    moho64ui_MouseButton("Right", true, at.x, at.y)
-    moho64ui_MouseButton("Right", false, at.x, at.y)
-    WaitSeconds(0.4)
-    local queued = (unit:GetCommandQueue() or {})[1] ~= nil
+    -- (a commander still arriving can be selected before it takes orders: the click again until it does)
+    local queued, tries = false, 0
+    while not queued and tries < 12 do
+        tries = tries + 1
+        moho64ui_MouseMove(at.x, at.y)
+        WaitSeconds(0.2)
+        moho64ui_MouseButton("Right", true, at.x, at.y)
+        moho64ui_MouseButton("Right", false, at.x, at.y)
+        WaitSeconds(0.4)
+        queued = (unit:GetCommandQueue() or {})[1] ~= nil
+    end
+    LOG(string.format("TEST note: walkTo: %d clicks, game time %.1f", tries, GetGameTimeSeconds()))
     if not queued then LOG(string.format("TEST note: walkTo: no order after the click at %.0f, %.0f with %d selected", at.x, at.y, table.getn(GetSelectedUnits() or {}))) end
     SelectUnits(before)
     return queued
@@ -54,6 +60,8 @@ if not rawget(_G, "SessionIsActive") or not SessionIsActive() then
     -- the front end: the replay the game kept starts
     local profile = import("/lua/user/prefs.lua").GetCurrentProfile().Name
     local file = GetSpecialFilePath(profile, REPLAY, "Replay")
+    local given = GetCommandLineArg("/replay", 1)  -- (a runner may name the file: "/replay <file>")
+    if given and given[1] then file = given[1] end
     LOG("TEST note the replay: " .. file)
     local started = LaunchReplaySession(file)
     LOG((started and "TEST ok   " or "TEST FAIL ") .. "LaunchReplaySession starts the kept replay")
@@ -87,7 +95,7 @@ local function photo(what, fine)
     end
     LOG(string.format("TEST note: remaster_photo came back after %.0f ms (the picture is made over the next frames, the file written beside)", took * 1000))
     check(what .. ": the command itself holds no frame (under 100 ms)", took < 0.1, true)
-    local path = string.match(line, "^Photo saved: (.+) %(%d+x%d+%)$")
+    local _, _, path = string.find(line, "^Photo saved: (.+) %(%d+x%d+%)$")  -- (no string.match in the original's Lua)
     check(what .. ": a console line says where the photo is", path ~= nil, true)
     if not path then
         LOG("TEST note: the console said \"" .. line .. "\"")
@@ -101,7 +109,7 @@ local function photo(what, fine)
     local k = fine and 2 or 1
     local want = string.format("%dx%d", k * view.Width(), k * view.Height())
     check(what .. (fine and ": at twice the view's size" or ": at the view's size"), info and (info.width .. "x" .. info.height), want)
-    check(what .. ": and holds the pixels (stored: 3 bytes each)", info and info.bytes > info.width * info.height * 3, true)
+    check(what .. ": and is packed (TODO 261: stored it was 3 bytes a pixel)", info and info.bytes > 1000 and info.bytes < info.width * info.height * 3, true)
     check(what .. ": the host says so too", moho64ui_CineCamera().photo, path)
 end
 

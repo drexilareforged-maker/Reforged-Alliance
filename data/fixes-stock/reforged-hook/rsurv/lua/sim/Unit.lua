@@ -15,5 +15,12 @@ do
             end
             return ok
         end,
+
+        -- (TODO 270) when an enemy of the wave last hurt something of the player's: one that hurts nothing does not hold the round
+        -- (rsurv_mode.lua StandStill). ReforgedWave is on the wave's own units only, so only this mode and Survival set it.
+        OnDamage = function(self, instigator, amount, vector, damageType)
+            if instigator and instigator.ReforgedWave and amount > 0 and not self.ReforgedWave then instigator.rsHarm = GetGameTick() end
+            return UnitBeforeRSurv.OnDamage(self, instigator, amount, vector, damageType)
+        end,
     }
 end

@@ -25,6 +25,7 @@
 
 #include "core/hostfs.h"
 #include "core/log.h"
+#include "draw/photo_file.h"
 #include "maui/control.h"
 #include "maui/font.h"
 #include "maui/input.h"
@@ -908,6 +909,7 @@ void EndScriptCommandMode(lua_State* L) {
 struct PhotoModeSettings {
   WorldSource::PhotoLens lens;
   int size = 2;
+  bool jpeg = false;  // (TODO 261) its file: a JPEG, else a PNG (the panel keeps the choice in the preferences)
   std::string note;
   float progress = 0;
   // the last photo's mean red, green and blue (0..255; -1 before the first), for the tests: its light (moho64ui_PhotoMode)
@@ -1027,6 +1029,8 @@ class WorldView : public Control {
   // inset): drawn in the second window, picked by their view numbers (ViewProject, ViewGroundAt, ViewUnitAt). Else they
   // are kept on this side only (g_viewsGiven, moho64ui_Views), have no picture (EnsurePicture) and their input works by
   // the plain view from above (ProjectPoint, Unproject); nothing changes for head 0 then.
+  // (TODO 267: a view's size from edge to edge, each cut off, not the size cut off for itself: 1166.4 + 1160.9 ended a pixel before 2327)
+  static int Across(float from, float to) { return static_cast<int>(to) - static_cast<int>(from); }
   std::vector<WorldViewSpec> GatherViews(lua_State* L, std::vector<WorldView*>* views) {
     UserState* user = UserState::From(L);
     views->assign(1, this);
@@ -1048,7 +1052,7 @@ class WorldView : public Control {
       v->GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
       WorldViewSpec s;
       s.x = static_cast<int>(r.x0), s.y = static_cast<int>(r.y0);
-      s.width = std::max(1, static_cast<int>(r.x1 - r.x0)), s.height = std::max(1, static_cast<int>(r.y1 - r.y0));
+      s.width = std::max(1, Across(r.x0, r.x1)), s.height = std::max(1, Across(r.y0, r.y1));
       s.camera = v->PictureCameraFor(L);
       s.kind = kind;
       s.window = v->Head();
@@ -1177,7 +1181,7 @@ class WorldView : public Control {
     if (main && main != this) return main->EnsurePicture(L) && ViewNumber() > 0 && pixels_ != nullptr;
     Rect r;
     GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
-    int w = static_cast<int>(r.x1 - r.x0), h = static_cast<int>(r.y1 - r.y0);
+    int w = Across(r.x0, r.x1), h = Across(r.y0, r.y1);
     if (w <= 0 || h <= 0) return false;
     WorldCamera cam = PictureCameraFor(L);
     // [views] The picture's views as they are now, given to the source first (it says whether they changed); with
@@ -1936,7 +1940,7 @@ class WorldView : public Control {
   // after its picture was made are not seen by it: the next frame's picture has them.
   bool PictureOfThisFrame(lua_State* L, const Rect& r) {
     if (!pixels_ || miniMap || Head() != 0 || pictureFrame_ != UserState::From(L)->frame()) return false;
-    if (static_cast<int>(r.x1 - r.x0) != pictureW_ || static_cast<int>(r.y1 - r.y0) != pictureH_) return false;
+    if (Across(r.x0, r.x1) != pictureW_ || Across(r.y0, r.y1) != pictureH_) return false;
     return PictureIsCurrent(L);
   }
   // True when the picture last drawn is of the camera as it is now (of whichever frame).
@@ -3817,9 +3821,9 @@ bool SessionReplay(lua_State* L) {
   return replay;
 }
 std::string g_lastPhoto;  // (the last photo's file: moho64ui_CineCamera, moho64ui_PhotoMode)
-// The next photo's file: <the preferences' folder>/screenshots/photo_<date>_<time>.png by the PC clock (a second one in
-// the same second gets _2, _3, ...); the folder is made.
-std::string NextPhotoPath(lua_State* L) {
+// The next photo's file: <the preferences' folder>/screenshots/photo_<date>_<time><ending> by the PC clock (a second one
+// in the same second gets _2, _3, ...); the folder is made.
+std::string NextPhotoPath(lua_State* L, const std::string& ending) {
   UserState* user = UserState::From(L);
   namespace fs = std::filesystem;
   const std::string folder = (user->config().userDir.empty() ? std::string(".") : user->config().userDir) + "/screenshots";
@@ -3834,12 +3838,12 @@ std::string NextPhotoPath(lua_State* L) {
 #endif
   char stamp[64];
   std::strftime(stamp, sizeof stamp, "photo_%Y-%m-%d_%H-%M-%S", &local);
-  std::string path = folder + "/" + stamp + ".png";
-  for (int n = 2; hostfs::IsFile(path) && n < 1000; ++n) path = folder + "/" + stamp + "_" + std::to_string(n) + ".png";
+  std::string path = folder + "/" + stamp + ending;
+  for (int n = 2; hostfs::IsFile(path) && n < 1000; ++n) path = folder + "/" + stamp + "_" + std::to_string(n) + ending;
   return path;
 }
-// The photo being saved (one at a time): on a thread of its own, as a large one takes a while (a stored PNG of 4 times
-// a 4K screen is some 400 MB; remaster_photo's, twice a 4K view, held its frame for about a second: the review of
+// The photo being saved (one at a time): on a thread of its own, as a large one takes a while (4 times a
+// 4K screen is 133 million pixels; remaster_photo's, twice a 4K view, held its frame for about a second: the review of
 // 2026-11-09, 2026-11-13); the frame tells of it once it is written (PhotoModeFrame). Joined at the program's end.
 // `command`: whose photo it is, for the console's lines.
 struct PhotoSaver {
@@ -3858,12 +3862,13 @@ PhotoSaver& Saver() {
   return saver;
 }
 // The pixels handed to the saver's thread (not while it is busy: ask Saver().busy first).
-void SavePhotoOnThread(lua_State* L, std::vector<uint32_t> pixels, int width, int height, const char* command) {
+void SavePhotoOnThread(lua_State* L, std::vector<uint32_t> pixels, int width, int height, const char* command, bool jpeg) {
   PhotoSaver& saver = Saver();
   saver.busy = true, saver.ok = false, saver.written = false;
-  saver.path = NextPhotoPath(L), saver.width = width, saver.height = height, saver.command = command;
-  saver.worker = std::thread([&saver, pixels = std::move(pixels)] {
-    saver.ok = SavePngPixels(saver.path, pixels.data(), saver.width, saver.height);
+  saver.path = NextPhotoPath(L, jpeg ? ".jpg" : ".png"), saver.width = width, saver.height = height, saver.command = command;
+  saver.worker = std::thread([&saver, jpeg, pixels = std::move(pixels)] {
+    saver.ok = jpeg ? SavePhotoJpeg(saver.path, pixels.data(), saver.width, saver.height, 95)
+                    : SavePhotoPng(saver.path, pixels.data(), saver.width, saver.height);
     saver.written = true;
   });
 }
@@ -4170,7 +4175,8 @@ void PhotoModeFrame(lua_State* L, float seconds) {
            "moho64ui: the photo's frames: %d in %.2f s (%.0f ms a frame; %dx%d drawn %d time(s) as large, %d x %d tile(s)), put together in %.2f s",
            cost.frames, cost.drawSeconds, cost.frames > 0 ? cost.drawSeconds * 1000.0 / cost.frames : 0.0, w, h, cost.by, cost.columns, cost.rows,
            cost.assembleSeconds);
-      SavePhotoOnThread(L, std::move(pixels), w, h, p.takingFor);
+      // (the panel's choice of the file is the photo mode's own: remaster_photo's photo stays a PNG)
+      SavePhotoOnThread(L, std::move(pixels), w, h, p.takingFor, settings.jpeg && std::string(p.takingFor) == "remaster_photo_mode");
     } else if (progress >= 1) {  // (done, and nothing handed over: the card had no room for it)
       p.taking = false;
       settings.progress = 0;
@@ -4201,7 +4207,7 @@ void PhotoModeFrame(lua_State* L, float seconds) {
 // free (the camera is flown), camera = {eye = {x, y, z}, yaw, pitch, roll, fov} (radians), moment = {hour (-1: the
 // map's own light), weather (a number of weatherKinds, from 0), weatherName, strength, set (the photo mode's own, else
 // the game's)}, weatherKinds = {names}, lens = {on, strength, fNumber, focus (0: auto)}, size (times the main view's),
-// width, height (the main view's: a 1x photo's), taking, progress 0..1, saving, photo (the last photo's file), note
+// file ("png" or "jpg"), width, height (the main view's: a 1x photo's), taking, progress 0..1, saving, photo (the last photo's file), note
 // (the panel's line about it), photoMean {r, g, b} (the last photo's mean colour, 0..255; -1 before one), lifeBars,
 // selectionMarks, workBars, lensShown (what the picture was last given)}.
 // moho64ui_DrawnUnit(id) -> {x, y, z, moment} (the host's own, for tests; PR-76): the unit's place as the coming frame
@@ -4273,6 +4279,7 @@ int l_PhotoModeState(lua_State* L) {
   number("strength", s.lens.strength), number("fNumber", s.lens.fNumber), number("focus", s.lens.focus);
   lua_rawset(L, -3);
   number("size", s.size);
+  text("file", s.jpeg ? "jpg" : "png");
   Rect r;
   WorldView* v = MainView(user->ui().GetFrame(0));
   if (v) v->GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
@@ -4293,7 +4300,8 @@ int l_PhotoModeState(lua_State* L) {
 // moho64ui_PhotoModeSet{...}: what the panel sets, each field left out stays: hour (0..24), weather (a number of the
 // kinds, from 0, or a kind's name) and strength (0..1) set the picture's own moment (what is left out of the three as
 // shown now; with the map's own fixed light, noon); gameOwn = true gives the game's own hour and weather again; lens
-// (on or off), lensStrength (0..1), fNumber (1.4..22), focus (world units; 0 or "auto": auto-focus); size (1..4).
+// (on or off), lensStrength (0..1), fNumber (1.4..22), focus (world units; 0 or "auto": auto-focus); size (1..4); file
+// ("png" or "jpg").
 int l_PhotoModeSet(lua_State* L) {
   luaL_checktype(L, 1, LUA_TTABLE);
   UserState* user = UserState::From(L);
@@ -4325,13 +4333,15 @@ int l_PhotoModeSet(lua_State* L) {
       source->SetPhotoMoment(h, kind, hard);
     }
   }
-  const int lens = field("lens"), lensStrength = field("lensStrength"), fNumber = field("fNumber"), focus = field("focus"), size = field("size");
+  const int lens = field("lens"), lensStrength = field("lensStrength"), fNumber = field("fNumber"), focus = field("focus"), size = field("size"),
+            file = field("file");
   if (!lua_isnil(L, lens)) s.lens.on = lua_toboolean(L, lens) != 0;
   if (lua_isnumber(L, lensStrength)) s.lens.strength = clamp(lua_tonumber(L, lensStrength), 0, 1);
   if (lua_isnumber(L, fNumber)) s.lens.fNumber = clamp(lua_tonumber(L, fNumber), 1.4, 22);
   if (lua_type(L, focus) == LUA_TNUMBER) s.lens.focus = std::max(0.0f, static_cast<float>(lua_tonumber(L, focus)));
   else if (lua_type(L, focus) == LUA_TSTRING) s.lens.focus = 0;  // ("auto")
   if (lua_isnumber(L, size)) s.size = static_cast<int>(clamp(std::floor(lua_tonumber(L, size)), 1, 4));
+  if (lua_type(L, file) == LUA_TSTRING) s.jpeg = std::string(lua_tostring(L, file)) == "jpg";
   if (source) source->SetPhotoLens(s.lens);
   lua_settop(L, top);
   return 0;

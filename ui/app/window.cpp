@@ -325,15 +325,16 @@ bool Window::SetIconFromExe(const std::string& path) {
   return true;
 }
 
-bool Window::SetPointer(const uint32_t* pixels, int width, int height, int hotX, int hotY) {
+bool Window::SetPointer(const Image* image, int hotX, int hotY) {
   HCURSOR made = nullptr;
-  // An image seen before (images live as long as the run): its pointer is kept, so an animated
-  // pointer does not make a new one for every step.
-  const std::pair<const uint32_t*, int> key{pixels, hotX * 4096 + hotY};
+  if (image && !image->valid()) image = nullptr;
+  const int width = image ? image->width : 0, height = image ? image->height : 0;
+  // An image seen before: its pointer is kept (window.h).
+  const std::pair<uint64_t, int> key{image ? image->serial : 0, hotX * 4096 + hotY};
   auto known = pointers_.find(key);
   if (known != pointers_.end()) {
     made = static_cast<HCURSOR>(known->second);
-  } else if (pixels && width > 0 && height > 0) {
+  } else if (image) {
     // A colour bitmap with its own transparency, and the mask the system asks for beside it.
     BITMAPV5HEADER bi{};
     bi.bV5Size = sizeof bi;
@@ -349,7 +350,7 @@ bool Window::SetPointer(const uint32_t* pixels, int width, int height, int hotX,
     ReleaseDC(nullptr, dc);
     HBITMAP mask = CreateBitmap(width, height, 1, 1, nullptr);
     if (color && bits && mask) {
-      std::memcpy(bits, pixels, static_cast<size_t>(width) * static_cast<size_t>(height) * 4);
+      std::memcpy(bits, image->pixels.data(), static_cast<size_t>(width) * static_cast<size_t>(height) * 4);
       ICONINFO info{};
       info.fIcon = FALSE;
       info.xHotspot = static_cast<DWORD>(hotX < 0 ? 0 : hotX >= width ? width - 1 : hotX);
@@ -361,14 +362,54 @@ bool Window::SetPointer(const uint32_t* pixels, int width, int height, int hotX,
     if (color) DeleteObject(color);
     if (mask) DeleteObject(mask);
   }
-  if (pixels && known == pointers_.end()) pointers_[key] = made;
+  if (image && known == pointers_.end()) pointers_[key] = made;
   pointer_ = made;
   // Shown at once when the mouse is over the window (the system asks again only when it moves).
   POINT p;
   if (hwnd_ && GetCursorPos(&p) && WindowFromPoint(p) == static_cast<HWND>(hwnd_) &&
       SendMessageW(static_cast<HWND>(hwnd_), WM_NCHITTEST, 0, MAKELPARAM(p.x, p.y)) == HTCLIENT)
     SetCursor(static_cast<HCURSOR>(pointer()));
-  return made != nullptr || !pixels;
+  return made != nullptr || !image;
+}
+
+void Window::ForgetPointers() {
+  // (one that is still shown, the mouse not having moved since, is taken off the screen before it is destroyed)
+  const HCURSOR shown = GetCursor();
+  for (auto it = pointers_.begin(); it != pointers_.end();) {
+    if (it->second && it->second == pointer_) {
+      ++it;
+      continue;
+    }
+    if (it->second) {
+      if (it->second == shown) SetCursor(static_cast<HCURSOR>(pointer()));
+      DestroyIcon(static_cast<HICON>(it->second));
+    }
+    it = pointers_.erase(it);
+  }
+}
+
+bool Window::PointerPicture(Image* out) const {
+  ICONINFO info{};
+  if (!pointer_ || !GetIconInfo(static_cast<HCURSOR>(pointer_), &info)) return false;
+  BITMAP bitmap{};
+  bool read = info.hbmColor && GetObjectW(info.hbmColor, sizeof bitmap, &bitmap) != 0;
+  if (read) {
+    BITMAPINFO bi{};
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = bitmap.bmWidth;
+    bi.bmiHeader.biHeight = -bitmap.bmHeight;  // rows from the top
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    out->width = bitmap.bmWidth, out->height = bitmap.bmHeight;
+    out->pixels.assign(static_cast<size_t>(out->width) * static_cast<size_t>(out->height), 0u);
+    HDC dc = GetDC(nullptr);
+    read = GetDIBits(dc, info.hbmColor, 0, static_cast<UINT>(out->height), out->pixels.data(), &bi, DIB_RGB_COLORS) == out->height;
+    ReleaseDC(nullptr, dc);
+  }
+  if (info.hbmColor) DeleteObject(info.hbmColor);
+  if (info.hbmMask) DeleteObject(info.hbmMask);
+  return read;
 }
 
 void Window::HoldPointer(bool hold) {
@@ -406,7 +447,7 @@ bool Window::HeldMove(int clientX, int clientY, float* x, float* y) {
 void Window::HidePointer(bool hidden) {
   if (hidden == pointerHidden_) return;
   pointerHidden_ = hidden;
-  SetPointer(nullptr, 0, 0, 0, 0);  // (drops the image: the host sets it again when it is shown)
+  SetPointer(nullptr, 0, 0);  // (drops the image: the host sets it again when it is shown)
 }
 
 bool Window::ScreenSize(int* width, int* height) {
@@ -686,7 +727,9 @@ void Window::ClientSize(int* width, int* height) const { *width = *height = 0; }
 void Window::Middle(int* x, int* y) const { *x = *y = 0; }
 bool Window::Pump() { return false; }
 void Window::Present(const SoftwareTarget&) {}
-bool Window::SetPointer(const uint32_t*, int, int, int, int) { return false; }
+bool Window::SetPointer(const Image*, int, int) { return false; }
+void Window::ForgetPointers() {}
+bool Window::PointerPicture(Image*) const { return false; }
 void Window::HidePointer(bool) {}
 void Window::HoldPointer(bool) {}
 bool Window::HeldMove(int, int, float*, float*) { return false; }

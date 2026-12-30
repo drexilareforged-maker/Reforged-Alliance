@@ -448,7 +448,7 @@ int l_LoadSavedGame(lua_State* L) {
 // dead while it loaded) A saved game is the game's record so far (InternalSaveGame) and loading it plays that record again, so it
 // needs the rules it was played with. The record names its build ([replaybuild]); the builds whose rules are this one's stand in
 // data/same_rules.txt of the game's folder, one a line (or "ui-101 without loud": the same but for games with an AI of that key,
-// 2026-12-27, a repair of the LOUD AI's). A launcher that is still open can continue a save with the build that wrote
+// 2026-12-27, a repair of the LOUD AI's; "without m28*": of every key that begins so). A launcher that is still open can continue a save with the build that wrote
 // it: it gives SC64_REOPEN, a file to write the save's name in, and SC64_LAUNCHER_PID.
 std::string EnvText(const char* name) {
   const char* v = std::getenv(name);
@@ -483,6 +483,13 @@ bool SameRules(const std::string& build, const ReplayHeader& game) {
     const std::string except = build + " without ";
     if (line.compare(0, except.size(), except) == 0) {
       const std::string key = line.substr(except.size());
+      // ([m28] a star at the end, "ui-N without m28*": every key that begins so. A text is a byte 1, its letters and a zero.)
+      if (!key.empty() && key.back() == '*') {
+        const std::string begins = std::string("AIPersonality") + '\0' + '\1' + key.substr(0, key.size() - 1);
+        for (const auto& army : game.armies)
+          if (army.options.find(begins) != std::string::npos) return false;
+        return true;
+      }
       for (const auto& army : game.armies)  // (its options as serialized Lua: the key's text stands between zeros)
         if (army.options.find(std::string("AIPersonality")) != std::string::npos && army.options.find(key + '\0') != std::string::npos) return false;
       return true;

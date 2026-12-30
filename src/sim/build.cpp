@@ -63,6 +63,9 @@
 #include <set>
 
 namespace moho {
+namespace combat {
+int Relation(const Army* a, const Army* b);  // (combat.cpp)
+}
 
 // [engine] (2026-12-12, builder engine, batch 2; E12, F-sim-305) The rebuild exception's parts (sim/build.h).
 bool OnSiteCentre(float px, float pz, float cx, float cz) {
@@ -1722,15 +1725,43 @@ static bool ReforgedSiteInReach(Sim& sim, lua_State* L, Unit* u, const BuildTask
   return !(ur.x0 <= sr.x1 && sr.x0 <= ur.x1 && ur.z0 <= sr.z1 && sr.z0 <= ur.z1);
 }
 
+// [hidden279] (TODO 279) A Reforged game, a player's builder only (the AIs keep their ways): the enemy building that keeps the
+// structure off its site, to be reclaimed first. The interface does not tell of buildings the player does not see, so an order
+// may be given over one; the original drops it on arrival. Only one the army sees now and that may be reclaimed, its skirt on
+// the site's; the reclaim walks the last steps itself (a builder stops when the SITE is in reach: a small building on the far
+// side of a large site is not yet). Each at most once (by handle, upwards), so a reclaim that ends early cannot hold the queue.
+static Unit* SiteFoe(Sim& sim, lua_State* L, Unit* u, const BuildTask& t) {
+  if (!sim.ReforgedRules() || !u->army || !u->army->human) return nullptr;
+  const FRect R = SkirtRect(*t.bp, GetUnitBpData(L, *t.bp), t.site.x, t.site.z);
+  Unit* best = nullptr;
+  sim.ForUnitsInRect(R.x0 - 32, R.z0 - 32, R.x1 + 32, R.z1 + 32, [&](Unit* e) {
+    if (!Alive(e) || !e->blueprint || !e->army || MobileByBp(e) || EntityRef(e) <= t.siteFoe) return;
+    if (best && EntityRef(best) < EntityRef(e)) return;
+    if (combat::Relation(e->army, u->army) != 0 || !(ReconOfEntity(sim, u->army->index - 1, e) & 8)) return;
+    if (!placement::SkirtsMeet(SkirtRect(*e->blueprint, GetUnitBpData(L, *e->blueprint), e->position.x, e->position.z), R)) return;
+    if (e->beingBuilt || BpInCategory(sim, e->blueprint, "RECLAIMABLE")) best = e;
+  });
+  return best;
+}
+int TickReclaim(Sim& sim, lua_State* L, Unit* u, BuildTask& t);
+// The site-clearing reclaim ends: as the reclaim order's own end, a unit it worked on is no longer BeingReclaimed.
+static void EndSiteReclaim(Sim& sim, lua_State* L, Unit* u, BuildTask& c) {
+  Entity* e = c.goalId ? sim.FindEntity(c.goalId) : nullptr;
+  if (e && e->kind == Entity::Kind::Unit) static_cast<Unit*>(e)->unitStates.Erase(US("BeingReclaimed"));
+  EndPropReclaim(sim, L, u, c);
+}
+
 // CUnitMobileBuildTask::Tick 0x5f7440 (engine-ref mobile_build.md): states 1 -> 2 -> 3 run in one beat (the
 // original's return 0), so a builder whose arm is already on target creates the structure the beat after the
 // order; joining a structure at the site works in the same beat.
 int TickMobileBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
   if (t.sub) {  // the reclaim child clearing the site runs on top of this task
     if (sim.tick() < t.subFrom) return kTaskRunning;
-    int r = TickPropReclaim(sim, L, u, *t.sub);
+    // ([hidden279] an enemy building: with the reclaim order's own tests of a unit)
+    Entity* g = t.sub->goalId ? sim.FindEntity(t.sub->goalId) : nullptr;
+    int r = g && g->kind == Entity::Kind::Unit ? TickReclaim(sim, L, u, *t.sub) : TickPropReclaim(sim, L, u, *t.sub);
     if (r == kTaskRunning) return kTaskRunning;
-    EndPropReclaim(sim, L, u, *t.sub);
+    EndSiteReclaim(sim, L, u, *t.sub);
     t.sub = nullptr;  // its result is not read; state 0 runs again now
   }
   for (;;) switch (t.state) {
@@ -1822,7 +1853,17 @@ int TickMobileBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
         t.state = 4;
         continue;
       }
-      if (!LocationIsFree(sim, *t.bp, t.site.x, t.site.z)) return kTaskFailed;
+      if (!LocationIsFree(sim, *t.bp, t.site.x, t.site.z)) {
+        Unit* foe = SiteFoe(sim, L, u, t);  // [hidden279]
+        if (!foe) return kTaskFailed;
+        BuildTask* c = NewChild(sim, CommandType::Reclaim, "Reclaim");
+        c->goalId = t.siteFoe = EntityRef(foe);
+        u->unitStates.Erase(US("Building"));
+        t.sub = c;
+        t.subFrom = sim.tick() + 1;
+        t.state = 0;  // (then from the start: a wreck left on the site, the way there, the arm)
+        return kTaskRunning;
+      }
       {  // 0x5f7af9: Sim::LocationIsFree(builder, footprint rect +0xc8, 0); a unit there: SIM_TryToBuild on the
          // footprint rect (0x51ed80) with z0 - 1 and x1 + 1 (x0, z1 unchanged, as compiled), tries + 1, return 50.
          // Seen: bench 561, engineer 0x600004 does not start the hydro at (902.5, 80.5) while 0x600008 walks across
@@ -4399,7 +4440,7 @@ void EndBuildTask(Sim& sim, Unit* u, BuildTask& t, bool success) {
   // (whether the task's walking child, a CUnitMoveTask, is running: only its dtor 0x618700 aborts the move, below)
   const bool walking = t.moving;
   if (t.sub) {  // a mobile build's site-clearing reclaim is popped first
-    EndPropReclaim(sim, L, u, *t.sub);
+    EndSiteReclaim(sim, L, u, *t.sub);
     t.sub = nullptr;
   }
   if (t.scriptTask) {  // the task object's OnDestroy, then it is gone
@@ -4744,6 +4785,10 @@ void MobileBuildCommandEvent(Sim& sim, Unit* u, BuildTask& t, const UnitCommand&
     t.targetId = 0;
     t.rebuildWreck = 0;
     if (!Alive(u)) return;
+  }
+  if (t.siteFoe) {  // [hidden279] the site is judged anew; the reclaim forgets its target (ReclaimTaskCommandEvent), so its mark goes here
+    if (Unit* e = t.sub ? FindUnitAny(sim, t.siteFoe) : nullptr) e->unitStates.Erase(US("BeingReclaimed"));
+    t.siteFoe = 0;
   }
   t.site = cmd.targetId ? CommandPosGun(sim, cmd) : cmd.pos;
   if (t.bp) t.site = SnapStructurePosition(sim, *t.bp, t.site);  // 0x5f8222

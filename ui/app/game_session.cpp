@@ -106,6 +106,7 @@ void WorldLooks(render::World& w, const LookSettings& looks, bool photoLook) {
   w.icons.shotScale = std::max(1.0f, std::min(3.0f, looks.shotMarkSize));    // [ui8] (Projectile Marks)
   w.unfinishedDim = std::max(0.2f, std::min(1.0f, looks.unfinishedDim));     // [ui8] (Unfinished Icons)
   w.droneMode = std::max(0, std::min(2, looks.droneMode));                   // [ui8] (Drone Display)
+  w.reloadBars = looks.reloadBars;                                           // [reloadbars] (Reload Bars)
   w.depositMarks = std::max(0, std::min(1, looks.depositMarks));             // [depositmarks] (Mass Marker Look)
   w.plannedLook = std::max(0, std::min(1, looks.plannedLook));               // [plannedlook] (Planned Building Look)
   w.sight.dome.x = looks.domeX, w.sight.dome.z = looks.domeZ, w.sight.dome.radius = looks.domeRadius;  // [rsurv1] (Reforged Survival's dark)
@@ -5866,6 +5867,7 @@ void GameSession::PushDeviceState(lua_State* L) {
     num("iconScale", w->icons.playerScale);
     num("iconPixel", w->icons.Pixel());  // [iconsize] (tests) the last frame's screen pixels per symbol pixel, and its symbols
     num("iconsDrawn", w->icons.drawn);
+    num("barsListed", static_cast<double>(w->icons.BarCount()));  // (TODO 272: the tests)
     num("commanderHighlight", w->icons.commanderHighlight);  // [cmdring] (tests) the world's, and its rings in the last frame
     num("commanderRings", w->icons.ringsDrawn);
     num("projectileMarks", w->icons.shotsDrawn);  // [shoticons] (tests) the projectiles' marks in the last frame
@@ -7922,6 +7924,7 @@ void GameSession::SavePointStep() {
     syncsToGive_.clear();
     pendingSync_.clear();
     beatSounds_.clear(), beatSoundsDecided_ = false;
+    play_ = std::make_unique<CommandStream>(*play_);  // (its counts, filled in the beats, out of the block too: TODO 281; a jump's End() lets go of it)
     std::string why;
     const auto r0 = std::chrono::steady_clock::now();
     if (!savePoints_->Restore(static_cast<size_t>(t.pointIndex), &why, true)) {

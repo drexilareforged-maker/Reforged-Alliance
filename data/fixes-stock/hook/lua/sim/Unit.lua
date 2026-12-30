@@ -433,3 +433,19 @@ do
         end,
     }
 end
+
+-- [m28] (2026-12-29) The built-in M28 reads UnitId (the blueprint's id) and EntityId off units, also off one just begun: set here
+-- before anything else of the unit runs. Only in a game with that mod; no other game gets a class or a field more.
+for _, m in __active_mods or {} do
+    if m.uid == '7b0d2c54-1f7e-4c1b-9a35-m28reforged332' then
+        local UnitBeforeM28 = Unit
+        Unit = Class(UnitBeforeM28) {
+            OnPreCreate = function(self)
+                self.UnitId = self:GetBlueprint().BlueprintId
+                self.EntityId = self:GetEntityId()
+                return UnitBeforeM28.OnPreCreate(self)
+            end,
+        }
+        break
+    end
+end

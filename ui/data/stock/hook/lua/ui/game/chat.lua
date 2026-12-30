@@ -9,6 +9,14 @@ local function ReforgedGame()
     return ok and not vanilla
 end
 
+-- [m28] (2026-12-29) the built-in M28 plays in this game
+local function M28InGame()
+    for _, m in rawget(_G, '__active_mods') or {} do
+        if m.uid == '7b0d2c54-1f7e-4c1b-9a35-m28reforged332' then return true end
+    end
+    return false
+end
+
 -- a watcher of the game (not of a replay: the game's window stays closed there)
 local function Watching()
     return GetFocusArmy() == -1 and ReforgedGame() and not SessionIsReplay()
@@ -522,8 +530,9 @@ local function ReforgedConfigWindow()
     Label('<LOC chat_0012>Message Filters', 5, y, true)
     y = y + 24
     local players = {}
+    local m28 = M28InGame()  -- (it talks: its armies' lines can be switched off too)
     for i, v in GetArmiesTable().armiesTable do
-        if v.human then table.insert(players, { i, v.nickname }) end
+        if v.human or (m28 and not v.civilian) then table.insert(players, { i, v.nickname }) end
     end
     local filterKeys = {}
     for n, p in players do
@@ -630,6 +639,38 @@ function ReceiveChat(sender, msg)
         if not ok then WARN("Reforged player names: " .. tostring(why)) end
     end
     return ReceiveChatBeforeNames(sender, msg)
+end
+
+-- [m28] (2026-12-29) The AIs' lines are seen. The game's window shows the lines of the armies marked in ChatOptions, and its CreateChat
+-- marks the human ones alone: a line of an AI (M28's words, Reforged's own AIs when they are out or take over an army) went into
+-- the history and was shown nowhere. Here the AIs' armies are marked as well, in a Reforged game and in any game with the built-in M28.
+local CreateChatBeforeAIs = CreateChat
+function CreateChat()
+    if ReforgedGame() or M28InGame() then
+        for i, v in GetArmiesTable().armiesTable do
+            if not v.human and not v.civilian then ChatOptions[i] = true end
+        end
+    end
+    return CreateChatBeforeAIs()
+end
+
+-- [m28] What `say` receives comes from army `army`: the window looks a sender up by the nickname, and two AIs may have the same one
+-- (the first's colour, faction and filter would be taken for both).
+local FromArmy = false
+local GetArmyDataBeforeFrom = GetArmyData
+function GetArmyData(army)
+    local data = FromArmy and type(army) == 'string' and GetArmiesTable().armiesTable[FromArmy]
+    if data then
+        data.ArmyID = FromArmy
+        return data
+    end
+    return GetArmyDataBeforeFrom(army)
+end
+function ReforgedFromArmy(army, say)
+    FromArmy = army
+    local ok, why = pcall(say)
+    FromArmy = false
+    if not ok then error(why, 0) end
 end
 
 -- the lines kept, for the tests

@@ -138,16 +138,20 @@ float4 PS(VOut i) : SV_Target {
     c.rgb = dot(c.rgb, float3(0.3, 0.6, 0.1)) * heat;
     if (span > 1.0) c.rgb = lerp(c.rgb, own, smoothstep(0.35, 1.0, age));
   }
+  // (TODO 276, a player's picture) A premultiplied band carries its alpha in its colour, so the air's light before it does too, as the
+  // particles' (particles.cpp): added whole, it lay over the band's empty sides as well, and the widest such beam, the capture
+  // beam's first (capture_beam_01, 0.3 to each side), was a flat pale box, plainest over dark water.
+  float covers = options.x > 2.5 ? c.a : 1;
   [branch] if (look > 0.5 && air.x > 0.5) {  // light in the air (air.h)
     float4 a = AirAt(i.world);
-    c.rgb = options.x > 1.5 && options.x < 2.5 ? c.rgb * a.a : c.rgb * a.a + a.rgb;
+    c.rgb = options.x > 1.5 && options.x < 2.5 ? c.rgb * a.a : c.rgb * a.a + a.rgb * covers;
   } else if (look > 0.5 && weather.z > 0) {  // thick air between it and the eye
     float lost = min(1 - exp(-i.position.w * weather.z), weather.w);
-    c.rgb = options.x > 1.5 && options.x < 2.5 ? c.rgb * (1 - lost) : lerp(c.rgb, AirColor(), lost);
+    c.rgb = options.x > 1.5 && options.x < 2.5 ? c.rgb * (1 - lost) : lerp(c.rgb, AirColor() * covers, lost);
   }
   if (look > 0.5 && mist.x > 0 && air.x < 0.5) {  // and the mist on low ground
     float lost = MistLost(i.world);
-    c.rgb = options.x > 1.5 && options.x < 2.5 ? c.rgb * (1 - lost) : lerp(c.rgb, MistColor(), lost);
+    c.rgb = options.x > 1.5 && options.x < 2.5 ? c.rgb * (1 - lost) : lerp(c.rgb, MistColor() * covers, lost);
   }
   // (a beam's own colour is added whole. [beamglow] In the original look its alpha is its glow for the bloom, as the original
   // writes it, TBeam_*_ADD: One, One, all four; most of the game's beams say 0 there, and a 1 made every exhaust shine)
@@ -673,8 +677,11 @@ void Ribbons::Lay(const View& view, int budget) {
       const float c[4] = {beam.color.x, beam.color.y, beam.color.z, 1};
       colorA = colorB = Pack(c);
     } else {
-      colorA = Pack(k.startColor) | 0xff000000u;  // (many beams give alpha 0: they add their colour as it is)
-      colorB = Pack(k.endColor) | 0xff000000u;
+      // (many beams give alpha 0: they add their colour as it is. (TODO 276) A premultiplied one covers what is behind it by its file's
+      // alpha, as the original's: held at 1 the capture beam's core, 0.3 there, was a dark line under water)
+      const uint32_t whole = k.blend == 3 ? 0u : 0xff000000u;
+      colorA = Pack(k.startColor) | whole;
+      colorB = Pack(k.endColor) | whole;
     }
     Band(BatchFor(&k), view, beam.start, beam.end, beam.halfWidth, beam.halfWidth, uvA, uvB, noRamp, noRamp, colorA, colorB);
     ++drawnBands;

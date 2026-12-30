@@ -55,6 +55,14 @@ class StrategicIcons {
     // missile launchers): its "work" is that cycle, which the original shows only on the unit under
     // the mouse or selected, not always as a build's.
     bool fireClock = false;
+    // [reloadbars] (TODO 272) ... and one of these weapons is a slow gun or launcher of indirect fire (RangeCategory
+    // UWRC_IndirectFire, a shot in 3 s or slower): "Reload Bars: Always" (World::reloadBars) shows its cycle at any time. Not the
+    // two ships that launch every 2 s (the bar would only flicker), the sniper bots and the satellite (direct fire).
+    // `reload`: its seconds from shot to shot, 0 for any other kind. The game's script stops the clock a tick before its end
+    // (0.99 of 10 s) and leaves it there, so a loaded gun would keep a bar for good: Reloading leaves the last quarter second
+    // out (more than one tick, as a gun quickened by its neighbours has the shorter clock).
+    float reload = 0;
+    bool Reloading(float progress) const { return reload > 0 && progress < 1 - 0.25f / reload; }
     // [cmdring] (ours, 2026-12-11) A commander: the blueprint's Categories hold COMMAND and not SUBCOMMANDER (any support
     // commander, preset or not, by its category: it keeps the plain icon it shares with the commander). Its symbol gets
     // the highlight ring while commanderHighlight is on.

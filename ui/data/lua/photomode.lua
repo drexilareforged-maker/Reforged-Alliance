@@ -17,9 +17,10 @@ local Combo = import("/lua/ui/controls/combo.lua").Combo
 -- How things stand, for the tests: open, the panel shown, and whether Open put the game's panels away.
 State = { open = false, shown = false, hidGameUI = false }
 -- The panel's controls by name (timeSlider, gameOwn, weather, strengthSlider, lens, lensStrengthSlider, depthSlider,
--- autoFocus, focusText, size, take, progress, note), for the tests.
+-- autoFocus, focusText, size, file, take, progress, note), for the tests.
 Controls = {}
 
+local fileKey = "reforged_photo_file"  -- (TODO 261: the photo's file type in the preferences, "png" or "jpg")
 local panel = false
 local watcher = false  -- (the thread that keeps the game's panels away while it is open)
 local moment = { hour = 12, weather = 1, strength = 1 }  -- (what the panel last gave, or read)
@@ -99,7 +100,7 @@ local function MakePanel()
     panel = Group(root, "photoModePanel")
     Controls = {}
     local c = Controls
-    local rows = 13
+    local rows = 14
     LayoutHelpers.SetDimensions(panel, panelWidth, rows * rowHeight + 70)
     panel.Depth:Set(root:GetTopmostDepth() + 10)
     LayoutHelpers.AtRightTopIn(panel, root, 60, 90)
@@ -187,7 +188,24 @@ local function MakePanel()
     for k = 1, 4 do sizes[k] = string.format("%dx  (%d x %d)", k, k * state.width, k * state.height) end
     c.size = RowCombo(panel, top, sizes, state.size)
     c.size.OnClick = function(self, index) moho64ui_PhotoModeSet({ size = index }) end
-    top = top + rowHeight + 6
+    top = top + rowHeight
+
+    -- File Type (TODO 261): PNG, every pixel as it is, or JPEG, about a third of its size or less; the choice is kept
+    -- (a program from before the choice has no `file` and saves a PNG: then no row)
+    if state.file then
+        local kept = GetPreference(fileKey) == "jpg" and "jpg" or "png"
+        moho64ui_PhotoModeSet({ file = kept })
+        Label(panel, "File Type", top)
+        c.file = RowCombo(panel, top, { "PNG (exact)", "JPEG (small file)" }, kept == "jpg" and 2 or 1)
+        c.file.OnClick = function(self, index)
+            local file = index == 2 and "jpg" or "png"
+            moho64ui_PhotoModeSet({ file = file })
+            SetPreference(fileKey, file)
+            SavePreferences()
+        end
+        top = top + rowHeight
+    end
+    top = top + 6
 
     -- Take Photo, its progress while it is made, and a line about the last one
     -- (FAF's button; on the original game's scripts its dialogs' small button, as its QuickDialog makes it)

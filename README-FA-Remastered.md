@@ -511,13 +511,14 @@ FA Remastered runs those scripts from the player's own FAF installation and incl
 program (github.com/FAForever/FA-Binary-Patches, MIT) change how the game behaves, this engine behaves
 the same way, in its own code, so that FAF's scripts and replays run as they do there.
 
-**M28AI.** The engine is tested with the M28 AI by maudlin27 (github.com/maudlin27/M28AI), run as a
-mod from the player's own mods folder. M28AI is licensed CC BY-NC-SA 4.0 (attribution, non-commercial,
-share-alike). The engine is MIT; `mods/m28-variant/` is a modified version of M28AI by maudlin27
-(https://github.com/maudlin27/M28AI), under CC BY-NC-SA 4.0, non-commercial. It is a separate component
-with its own licence (M28's LICENSE, unchanged, is in that folder, and its README lists every change); it
-makes the same decisions as M28AI, only faster. No M28 code is in the engine or any other part of this
-repository.
+**M28AI.** M28AI by maudlin27 (https://github.com/maudlin27/M28AI, version 332), CC BY-NC-SA 4.0, changed
+for Reforged; not under this project's MIT licence; non-commercial. It is a separate component in
+`mods/M28AI-Reforged/`, with its LICENSE unchanged, CREDITS.md and CHANGES.md, which lists every change:
+only what it needs to run on this engine, its decisions are M28AI's. The files in its `reforged/` folder
+are ours (MIT). The game loads it only when an army in the lobby is an M28 one. A copy of M28AI in the
+player's own mods folder goes on working as a mod. No M28 code is in the engine or in any other part of
+the game. The tool that makes the folder from maudlin27's release (`tools/m28_import.py`) quotes the lines
+it changes; those passages are maudlin27's, under the same CC BY-NC-SA 4.0 licence.
 
 Supreme Commander and Forged Alliance are trademarks of their owners.
 

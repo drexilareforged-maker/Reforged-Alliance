@@ -88,6 +88,7 @@ void NoteLazyFillInTask(const char* what) {
   std::lock_guard<std::mutex> lock(m);
   for (const char* s : said)
     if (s == what) return;
+  simheap::Scope off(false);  // (the process's list: not in a replay sim's block, TODO 281)
   said.push_back(what);
   std::fprintf(stderr, "moho64: a shared cache was filled inside a parallel task: %s\n", what);
 }
@@ -115,6 +116,7 @@ void LogTaskLua(lua_State*) {
   for (int i = 2; i < n && i < 12; ++i) h = (h ^ ImageOffset(fr[i])) * 1099511628211ull;
   std::lock_guard<std::mutex> lock(m);
   if (std::find(seen.begin(), seen.end(), h) != seen.end()) return;
+  simheap::Scope off(false);  // (as above)
   seen.push_back(h);
   std::string line = "moho64: a parallel task called the Lua API at";
   char b[32];
@@ -142,6 +144,7 @@ ParCheck ParCheckFromEnvironment() {
 }
 
 void ParallelStats::Add(const char* stage, double wallMs, double busyMs, double longestMs, int threads) {
+  simheap::Scope off(false);  // (the pool's own memory: SetSimHeap; TODO 281)
   for (Stage* a : {&run[stage], &beat[stage]}) {
     ++a->calls;
     a->wallMs += wallMs;
@@ -324,7 +327,10 @@ void WorkerPool::RunChunks(int worker, bool timed) {
 }
 
 void WorkerPool::RunChecked(const char*, size_t count, Fn fn, void* ctx) {
-  if (order_.size() < count) order_.resize(count);
+  if (order_.size() < count) {
+    simheap::Scope off(false);  // (the pool's own memory: SetSimHeap; TODO 281)
+    order_.resize(count);
+  }
   for (size_t i = 0; i < count; ++i) order_[i] = check_.mode == ParCheck::kReverse ? count - 1 - i : i;
   if (check_.mode == ParCheck::kShuffle) {  // Fisher-Yates, a new shuffle at each call
     uint64_t s = check_.seed ^ (++calls_ * 0x2545f4914f6cdd1dull);

@@ -210,7 +210,7 @@ ForkThread(function()
     check("J with an engineer: nothing (no order on J)", sequence('j', 1), 'refused:reforged_hu_t2_missile')
     check("K with an engineer: nothing", sequence('k', 1), 'refused:reforged_hu_t2_shield')
     check("L with an engineer: Launch Tactical", sequence('l', 1), 'order:launch_tactical')
-    check("G with no saved template: nothing", sequence('g', 1), 'refused:reforged_hb_template')
+    check("G with no saved template: the order on G, distribute orders (TODO 256, since ui-107)", sequence('g', 1), 'order:reforged_distribute_orders')
     -- a template of the two power generators, then G with the engineer
     -- (no wait inside the pcall: a coroutine cannot yield across it)
     local made = false

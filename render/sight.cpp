@@ -21,14 +21,17 @@ cbuffer SightCamera : register(b1) {
   float4 cover;        // x: what an unseen place under radar keeps; y: the water's level; z: [fogframe] how far outside the map the dimming is held (0: let go from the edge on); w: [fogglide] PS: how far from the grid before to the newest (1: the newest alone)
   float4 playable;     // BoundaryPS: the part of the map that can be played now, x0, z0, x1, z1. PS and DomeRingPS: [rsurv1] the dome's x, z, radius, and the light kept by what is seen outside it
   float4 boundary;     // BoundaryPS: x what lies outside keeps of its light (0: black); y 1: only on the map. PS and DomeRingPS: [rsurv1] x the ring (0 none, 1 glow, 2 closing), y the next dome's radius (0 none), z 1: the dome's dark is on, w the dome's equator height
+  float4 lens;         // (TODO 154) x, y: how far the frame was shifted for the temporal upscaler, in the picture's -1..1
 };
 Texture2D sight : register(t0);
 #ifdef MSAA
 Texture2DMS<float> sceneDepth : register(t1);
 float DepthAt(int2 p) { return sceneDepth.Load(p, 0); }
+float2 DepthPlace() { return sceneDepth.GetSamplePosition(0); }  // (TODO 154) where in the pixel that depth was taken, from its middle
 #else
 Texture2D<float> sceneDepth : register(t1);
 float DepthAt(int2 p) { return sceneDepth.Load(int3(p, 0)); }
+float2 DepthPlace() { return 0; }
 #endif
 Texture2D<float> heightMap : register(t2);  // [rsurv1] DomeRingPS: the ground's heights, one per grid point (Terrain::HeightTexture)
 Texture2D sightBefore : register(t3);       // [fogglide] the grid of the beat before `sight`'s
@@ -49,6 +52,24 @@ float DomeGroundAt(float2 xz) {
   float a = heightMap.Load(int3(min(c, most), 0)), b = heightMap.Load(int3(min(c + int2(1, 0), most), 0));
   float d = heightMap.Load(int3(min(c + int2(0, 1), most), 0)), e = heightMap.Load(int3(min(c + int2(1, 1), most), 0));
   return lerp(lerp(a, b, t.x), lerp(d, e, t.x), t.y) * cover.x;
+}
+
+// (TODO 154) A pixel's place in the picture's -1..1, by the camera without the temporal upscaler's shift: the depth is of the
+// shifted picture, and read by the camera's own rays every place shook by up to half a pixel from frame to frame. With
+// anti-aliasing the depth is the first sample's, which lies beside the pixel's middle: the ray goes through that sample
+// (through the middle, a whole wall in the map's edge plane came out off the map or on it by the camera's turn).
+float2 Ndc(float2 pixel) {
+  pixel += DepthPlace();
+  return float2(pixel.x * viewport.z * 2 - 1, 1 - pixel.y * viewport.w * 2) - lens.xy;
+}
+
+// (TODO 154, a player's video: the far wall flickering dark and light) Is a place off the map? The original's frame of
+// machinery stands with its inner wall in the very plane of the map's edge, so a place worked out from the depth came out on
+// the map or off it by the last digit, and the fog of war lay on that wall in steps that changed with every frame. With that
+// frame (no world beyond the edge) what lies in the edge's plane, as near as the depth tells, is the frame's: not dimmed.
+bool OffMap(float2 uv, float away) {
+  float2 lip = beyond.z > 0 ? 0 : 1e-5 + away * 2e-5 * mapInfo.xy;
+  return any(uv < lip) || any(uv > 1 - lip);
 }
 
 float4 VS(uint id : SV_VertexID) : SV_Position {
@@ -92,13 +113,13 @@ float SeenAway(float depth, float3 ray) {
 
 float4 PS(float4 position : SV_Position) : SV_Target {
   float depth = DepthAt(int2(position.xy));
-  float2 ndc = float2(position.x * viewport.z * 2 - 1, 1 - position.y * viewport.w * 2);
+  float2 ndc = Ndc(position.xy);
   float3 ray = cameraRight.xyz * (ndc.x * cameraRight.w * cameraUp.w) + cameraUp.xyz * (ndc.y * cameraRight.w) - cameraBack.xyz;
   float away = SeenAway(depth, ray);
   if (away <= 0) return 1;  // the sky
   float3 world = cameraPosition + ray * away;
   float2 uv = world.xz * mapInfo.xy;
-  if (any(uv < 0) || any(uv > 1)) {
+  if (OffMap(uv, away)) {
     if (boundary.z > 0.5) return float4(0, 0, 0, 1);  // [rsurv1] (the dark world: nothing is seen out there)
     // what the map lies in: left as it is; the world that goes on beyond the edge: dimmed as
     // ground the army knows and does not see, less and less the farther out
@@ -121,7 +142,7 @@ float4 PS(float4 position : SV_Position) : SV_Target {
 // to the screen at any zoom.
 float4 DomeRingPS(float4 position : SV_Position) : SV_Target {
   float depth = DepthAt(int2(position.xy));
-  float2 ndc = float2(position.x * viewport.z * 2 - 1, 1 - position.y * viewport.w * 2);
+  float2 ndc = Ndc(position.xy);
   float3 ray = cameraRight.xyz * (ndc.x * cameraRight.w * cameraUp.w) + cameraUp.xyz * (ndc.y * cameraRight.w) - cameraBack.xyz;
   float3 add = 0;
   float dbg = floor(boundary.x / 10 + 0.01);   // [rsurv1] a test switch: 1 no bubble, 2 no ring on the ground (the pictures of the stage-2 checks)
@@ -183,7 +204,7 @@ float4 DomeRingPS(float4 position : SV_Position) : SV_Target {
 // What lies outside the part of the map that can be played now.
 float4 BoundaryPS(float4 position : SV_Position) : SV_Target {
   float depth = DepthAt(int2(position.xy));
-  float2 ndc = float2(position.x * viewport.z * 2 - 1, 1 - position.y * viewport.w * 2);
+  float2 ndc = Ndc(position.xy);
   float3 ray = cameraRight.xyz * (ndc.x * cameraRight.w * cameraUp.w) + cameraUp.xyz * (ndc.y * cameraRight.w) - cameraBack.xyz;
   float away = SeenAway(depth, ray);
   if (away <= 0) return 1;  // the sky
@@ -191,7 +212,7 @@ float4 BoundaryPS(float4 position : SV_Position) : SV_Target {
   float outside = length(max(max(playable.xy - world.xz, world.xz - playable.zw), 0));
   if (outside <= 0) return 1;
   float2 uv = world.xz * mapInfo.xy;
-  if (boundary.y > 0.5 && (any(uv < 0) || any(uv > 1))) return 1;  // (the original's: on the map only)
+  if (boundary.y > 0.5 && OffMap(uv, away)) return 1;  // (the original's: on the map only)
   if (boundary.x <= 0) return float4(0, 0, 0, 1);
   // (one pixel's width on the ground there, square to the line of sight: the line keeps its width
   // in the picture however far the camera is)
@@ -349,13 +370,14 @@ void SightShade::Draw(const View& view, const Camera& camera, gfx::Texture scene
   const float across = std::max(mapWidth * 1.4f, mapHeight * 1.4f * aspect);
   const float reachX = std::max((across - mapWidth) * 0.5f, 0.0f), reachZ = std::max((across / aspect - mapHeight) * 0.5f, 0.0f);
   const float held = holdOutside ? std::sqrt(reachX * reachX + reachZ * reachZ) * 1.3f : 0.0f;
-  const float constants[28] = {right.x, right.y, right.z, std::tan(camera.fovY * 0.5f),
+  const float constants[32] = {right.x, right.y, right.z, std::tan(camera.fovY * 0.5f),
                                up.x, up.y, up.z, aspect,
                                back.x, back.y, back.z, camera.zNear,
                                1 / mapWidth, 1 / mapHeight, darkness, neverSeen,
                                std::max(covered, darkness), waterLevel, held, Blend(),
                                dome.x, dome.z, dome.radius, dome.outsideLight,
-                               0, 0, dome.On() ? 1.0f : 0.0f, 0};
+                               0, 0, dome.On() ? 1.0f : 0.0f, 0,
+                               shift[0], shift[1], 0, 0};
   device_->SetPipeline(pipeline_);
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   device_->SetConstants(1, constants, sizeof constants);
@@ -375,13 +397,14 @@ void SightShade::DrawDomeRing(const View& view, const Camera& camera, gfx::Textu
   if (!ring_ || !dome.On() || (dome.ring <= 0 && dome.next <= 0) || mapWidth <= 0 || mapHeight <= 0 || view.height <= 0) return;
   Vec3 right, up, back;
   camera.Axes(&right, &up, &back);
-  const float constants[28] = {right.x, right.y, right.z, std::tan(camera.fovY * 0.5f),
+  const float constants[32] = {right.x, right.y, right.z, std::tan(camera.fovY * 0.5f),
                                up.x, up.y, up.z, static_cast<float>(view.width) / static_cast<float>(view.height),
                                back.x, back.y, back.z, camera.zNear,
                                1 / mapWidth, 1 / mapHeight, 0, 0,
                                heightUnit, heights ? 1.0f : 0.0f, 0, 0,
                                dome.x, dome.z, dome.radius, dome.outsideLight,
-                               static_cast<float>(dome.ring), dome.next, 1.0f, dome.height};
+                               static_cast<float>(dome.ring), dome.next, 1.0f, dome.height,
+                               shift[0], shift[1], 0, 0};
   device_->SetPipeline(ring_);
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   device_->SetConstants(1, constants, sizeof constants);
@@ -394,13 +417,14 @@ void SightShade::DrawBoundary(const View& view, const Camera& camera, gfx::Textu
   if (!boundary_ || mapWidth <= 0 || mapHeight <= 0 || view.height <= 0 || rect[2] <= rect[0] || rect[3] <= rect[1]) return;
   Vec3 right, up, back;
   camera.Axes(&right, &up, &back);
-  const float constants[28] = {right.x, right.y, right.z, std::tan(camera.fovY * 0.5f),
+  const float constants[32] = {right.x, right.y, right.z, std::tan(camera.fovY * 0.5f),
                                up.x, up.y, up.z, static_cast<float>(view.width) / static_cast<float>(view.height),
                                back.x, back.y, back.z, camera.zNear,
                                1 / mapWidth, 1 / mapHeight, 0, 0,
                                0, waterLevel, 0, 0,  // [seasight]
                                rect[0], rect[1], rect[2], rect[3],
-                               dimmed ? outsideKeeps : 0.0f, dimmed ? 0.0f : 1.0f, 0, 0};
+                               dimmed ? outsideKeeps : 0.0f, dimmed ? 0.0f : 1.0f, 0, 0,
+                               shift[0], shift[1], 0, 0};
   device_->SetPipeline(boundary_);
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   device_->SetConstants(1, constants, sizeof constants);

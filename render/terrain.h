@@ -186,7 +186,8 @@ class Terrain {
   float quadPixels = 6;
   // [shoresmooth] Seen from far out a steep shore ran in stairs of the mesh's 6 to 12 pixels along the water (TODO 148). The
   // whole mesh at 2 cured it, and cost a quarter of a frame far out (the paused 10-player game at 2560x1440, RTX 3080: 14.6
-  // ms for 11.7). So the mesh stays, and its corners by the water's edge take smoothed heights (ShoreHeight).
+  // ms for 11.7). So the mesh stays, and its corners by the water's edge take heights by how
+  // much of the ground round them is above water (ShoreHeight).
   bool smoothShore = true;
   // [shoresmooth] The picture the sun's shadow maps are about to be drawn for: said before them, so that the shore's ground in
   // them is the picture's.

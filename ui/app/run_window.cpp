@@ -475,6 +475,36 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
   int pointerX = 0, pointerY = 0;
   bool pointerHidden = false, pointerKnown = false;
   float pointerScale = 1.0f;  // [supcom-fork] (the interface's scale the pointer was made at)
+  // [supcom-fork] (TODO 269: the pointer's pictures at the interface's scale, each made once and kept, by the original's
+  // serial, until the scale changes; an order's pointer has up to 23 pictures, shown over and over)
+  std::map<uint64_t, Image> scaledPointers;
+  float scaledPointersAt = 1.0f;
+  // MOHO64UI_POINTER_CHECK=1 (TODO 269): at every change the picture the system's pointer really holds is read back and
+  // compared with the one asked for; the log names each wrong one, and the sums every 100 changes.
+  struct PointerCheck {
+    std::map<std::string, Image> asked;  // (by texture and scale: what each should look like)
+    int changes = 0, wrong = 0, unread = 0;
+  };
+  const std::unique_ptr<PointerCheck> pointerCheck(std::getenv("MOHO64UI_POINTER_CHECK") ? new PointerCheck : nullptr);
+  auto checkPointer = [&](const std::string& texture, float scale, const Image& image) {
+    PointerCheck& c = *pointerCheck;
+    const std::string name = texture + " at " + std::to_string(static_cast<int>(std::lround(scale * 100))) + "%";
+    c.asked[name] = image;
+    ++c.changes;
+    Image held;
+    if (!window.PointerPicture(&held)) {
+      ++c.unread;
+    } else if (held.width != image.width || held.height != image.height || held.pixels != image.pixels) {
+      std::string whose = "none asked for so far";
+      for (const auto& [other, picture] : c.asked)
+        if (picture.width == held.width && picture.height == held.height && picture.pixels == held.pixels) whose = other;
+      ++c.wrong;
+      Logf(LogLevel::Info, "moho64ui: pointer check: WRONG: asked %s, shown %s", name.c_str(), whose.c_str());
+    }
+    if (c.changes % 100 == 0)
+      Logf(LogLevel::Info, "moho64ui: pointer check: %d changes, %d wrong, %d not read; %zu pointers kept", c.changes, c.wrong, c.unread,
+           window.PointersKept());
+  };
   auto updatePointer = [&](UserState& user) {
     std::string texture;
     int hotX = 0, hotY = 0;
@@ -489,16 +519,23 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
     static const Image none;
     const Image& original = texture.empty() ? none : LoadTexture(ScriptState::From(user.L())->vfs(), texture);
     // [supcom-fork] (the pointer as big as the interface: its picture and its hot spot times the scale)
-    Image bigger;
+    const bool rescaled = scale != scaledPointersAt;
+    if (rescaled) scaledPointers.clear(), scaledPointersAt = scale;
+    const Image* image = &original;
     if (scale != 1.0f && original.valid()) {
-      ScaleImageCopy(original, scale, &bigger);
+      Image& bigger = scaledPointers[original.serial];
+      if (!bigger.valid()) ScaleImageCopy(original, scale, &bigger);
+      image = &bigger;
       hotX = static_cast<int>(std::lround(hotX * scale)), hotY = static_cast<int>(std::lround(hotY * scale));
     }
-    const Image& image = bigger.valid() ? bigger : original;
-    bool made = image.valid() && window.SetPointer(image.pixels.data(), image.width, image.height, hotX, hotY);
-    if (!made) window.SetPointer(nullptr, 0, 0, 0, 0);
-    if (window2 && !(made && window2->SetPointer(image.pixels.data(), image.width, image.height, hotX, hotY)))
-      window2->SetPointer(nullptr, 0, 0, 0, 0);
+    bool made = image->valid() && window.SetPointer(image, hotX, hotY);
+    if (!made) window.SetPointer(nullptr, 0, 0);
+    if (window2 && !(made && window2->SetPointer(image, hotX, hotY))) window2->SetPointer(nullptr, 0, 0);
+    if (rescaled) {  // (after the new one is set: no arrow in between)
+      window.ForgetPointers();
+      if (window2) window2->ForgetPointers();
+    }
+    if (pointerCheck && made) checkPointer(texture, scale, *image);
     // For the log: which pointers the run showed (an animated one counts once, by its first picture).
     std::string name = texture.substr(texture.find_last_of('/') + 1);
     size_t dash = name.find_last_of('-');

@@ -21,6 +21,20 @@ do
     -- (/moho64ui/loud/, started by data/fixes-stock/hook/lua/aibrain.lua for the key 'loud'). Its strength and adaptive
     -- settings are game options (lobbyOptions.lua); its tooltip (help/tooltips.lua) carries the credit.
     table.insert(list, { key = 'loud', name = "AI: LOUD" })
+    -- [m28] (2026-12-29) M28AI by maudlin27, built in as a mod of its own (mods/M28AI-Reforged; CC BY-NC-SA 4.0, changed for
+    -- Reforged). The program adds that mod to a game when an army here plays one of these keys. The names become the armies'
+    -- nicknames, and M28 looks for "AI: M28" and "AIx: M28" in them: they stay the same in every language. Not listed in a
+    -- build without the folder.
+    if DiskGetFileInfo('/mods/M28AI-Reforged/mod_info.lua') then
+        for i = 1, 2 do
+            local cheat, before = i == 2 and 'cheat' or '', i == 2 and 'AIx: M28' or 'AI: M28'
+            table.insert(list, { key = 'm28ai' .. cheat, name = before })
+            for _, form in { 'Easy', 'Air', 'Land', 'Rush', 'Tech', 'Turtle', 'Navy', 'Random' } do
+                local key = form == 'Easy' and 'e' or string.lower(form)
+                table.insert(list, { key = 'm28ai' .. key .. cheat, name = before .. ' ' .. form })
+            end
+        end
+    end
     local game = aitypes or {}
     for i = 1, table.getn(game) do
         local a = game[i]

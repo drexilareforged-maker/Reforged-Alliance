@@ -18,7 +18,7 @@
 --      lower case);
 --   3. the mods' .bp files (replacements and Merge = true), the mesh blueprints, ModBlueprints (mods' hooks), and
 --      the registration, all as the original does them. ([campaign141] The original's own campaign mod excepted: what
---      a weapon may shoot at stays the Reforged rules', KeepTargets below.)
+--      a weapon may shoot at stays the Reforged rules', KeepTargets below, and the few numbers of KeptFields.)
 -- So the Reforged rules are the base, and every mod's change lands on top of them.
 --
 -- Reforged changes to the game's scripts (the sim's units, weapons, shields...) are hooks of the same kind in
@@ -105,6 +105,38 @@ local function KeepTargets()
     end
 end
 
+-- Single numbers the mission's mod sets back that stay the Reforged rules' (a list: only what is named here).
+local KeptFields = {
+    -- (TODO 271) the Novax satellite's real size, for the build effects (rules/54-novax.lua)
+    { unit = 'xea0002', part = 'Physics', fields = { 'MeshExtentsX', 'MeshExtentsY', 'MeshExtentsZ' } },
+    -- (suggestion post 1586043050444988497) the Aeon tier 2 gunship's burst: four strong shots every 4.8 s where the mod has
+    -- a steady stream, the same damage per second (65). Its range, health and price stay the mission's.
+    { unit = 'uaa0203', weapon = 'Turret', fields = { 'Damage', 'DamageRadius', 'MuzzleSalvoDelay', 'MuzzleVelocity', 'RateOfFire' } },
+}
+local function KeepFields()
+    local function Part(row)
+        local bp = original_blueprints.Unit[row.unit] or {}
+        if row.part then return bp[row.part] end
+        for _, w in bp.Weapon or {} do
+            if type(w) == 'table' and w.Label == row.weapon then return w end
+        end
+    end
+    local kept = {}
+    for i, row in ipairs(KeptFields) do
+        local from = Part(row)
+        kept[i] = {}
+        for _, f in ipairs(row.fields) do kept[i][f] = from and from[f] end
+    end
+    return function()
+        for i, row in ipairs(KeptFields) do
+            local to = Part(row)
+            for _, f in ipairs(row.fields) do
+                if to and kept[i][f] ~= nil then to[f] = kept[i][f] end
+            end
+        end
+    end
+end
+
 -- The original's LoadBlueprints with step 2 between the game's own blueprints and the mods'.
 function LoadBlueprints()
     LOG('Loading blueprints...')
@@ -121,6 +153,7 @@ function LoadBlueprints()
 
     for i, m in __active_mods do
         local restore = type(m.uid) == 'string' and string.lower(m.uid) == CampaignBranchUid and KeepTargets()
+        local fields = restore and KeepFields()
         for k, file in DiskFindFiles(m.location, '*.bp') do
             BlueprintLoaderUpdateProgress()
             LOG("applying blueprint mod " .. file)
@@ -128,6 +161,7 @@ function LoadBlueprints()
         end
         if restore then
             safecall('keeping the weapon target rules', restore)
+            safecall('keeping the Reforged numbers a mission takes', fields)
             -- (TODO 246: the support commanders' presets get the mission's numbers too, rules/30-presets.lua)
             local AsPlain = rawget(_G, 'ReforgedPresetsAsPlain')
             if AsPlain then

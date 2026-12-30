@@ -158,6 +158,222 @@ bool PushScenarioInfo(lua_State* L, const std::string& file, std::string* error)
   return true;
 }
 
+// [m28] (2026-12-29) M28AI by maudlin27 is built in as a mod of its own folder (mods/M28AI-Reforged, session.h kM28Location). A game
+// has it only when one of its armies plays one of its lobby keys ("m28..."). This is the one place that decides, from the
+// host's setup, so every PC of an online game, the replay's header and a saved game say the same.
+
+// The rows of the mod's reforged/options.lua: M28 reads its options as M28's own lobby would have set them, some as numbers, and
+// the launcher sends text. A plain data file: it runs in an empty environment and returns the list. Pushed; false: nothing pushed.
+bool PushDataFile(lua_State* L, const Vfs& vfs, const std::string& file, bool environment, std::string* why) {
+  const auto text = vfs.ReadFile(file);
+  if (!text) {
+    *why = file + " is missing";
+    return false;
+  }
+  const int top = lua_gettop(L);
+  if (luaL_loadbuffer(L, text->data(), text->size(), ("@" + file).c_str()) != 0) {
+    *why = lua_tostring(L, -1) ? lua_tostring(L, -1) : file;
+    lua_settop(L, top);
+    return false;
+  }
+  lua_newtable(L);
+  lua_pushvalue(L, -1);
+  lua_insert(L, top + 1);  // (the environment, kept under the chunk)
+  lua_setfenv(L, top + 2);
+  if (lua_pcall(L, 0, 1, 0) != 0) {
+    *why = lua_tostring(L, -1) ? lua_tostring(L, -1) : file;
+    lua_settop(L, top);
+    return false;
+  }
+  lua_remove(L, environment ? top + 2 : top + 1);
+  if (lua_istable(L, -1)) return true;
+  *why = file + " gives no table";
+  lua_settop(L, top);
+  return false;
+}
+
+bool BeginsNoCase(const char* s, const char* prefix) {
+  for (; *prefix; ++s, ++prefix)
+    if (std::tolower(static_cast<unsigned char>(*s)) != std::tolower(static_cast<unsigned char>(*prefix))) return false;
+  return true;
+}
+
+// (the uid of GameMods' entry at `mod`, "" without one)
+std::string ModUid(lua_State* L, int mod) {
+  if (!lua_istable(L, mod)) return "";
+  Field(L, mod, "uid");
+  const std::string uid = IsString(L, -1) ? lua_tostring(L, -1) : "";
+  lua_pop(L, 1);
+  return uid;
+}
+
+bool HasM28Army(lua_State* L, int config) {
+  bool found = false;
+  Field(L, config, "PlayerOptions");
+  if (lua_istable(L, -1)) {
+    lua_pushnil(L);
+    while (lua_next(L, -2)) {
+      if (lua_istable(L, -1)) {
+        const int player = lua_gettop(L);
+        Field(L, player, "Human");
+        const bool human = lua_toboolean(L, -1) != 0;
+        Field(L, player, "AIPersonality");
+        found = found || (!human && IsString(L, -1) && std::strncmp(lua_tostring(L, -1), "m28", 3) == 0);
+        lua_pop(L, 2);
+      }
+      lua_pop(L, 1);
+    }
+  }
+  lua_pop(L, 1);
+  return found;
+}
+
+// One option as its row in options.lua wants it: a text or a number, one of the row's values, else the row's default.
+void SetM28Option(lua_State* L, int options, int row) {
+  const int top = lua_gettop(L);
+  Field(L, row, "key");
+  if (!IsString(L, -1)) return lua_settop(L, top);
+  const std::string key = lua_tostring(L, -1);
+  Field(L, row, "kind");
+  const bool number = IsString(L, -1) && std::strcmp(lua_tostring(L, -1), "number") == 0;
+  Field(L, row, "default");
+  const int fallback = lua_gettop(L);
+  Field(L, row, "values");
+  const int values = lua_gettop(L);
+  Field(L, options, key.c_str());
+  const int given = lua_gettop(L);
+  int chosen = fallback;
+  if (lua_isnumber(L, given) && lua_istable(L, values)) {
+    // (compared as numbers: '1' and '1.0' are one choice, and M28 gets its own spelling of it)
+    for (int i = 1;; ++i) {
+      lua_rawgeti(L, values, i);
+      if (lua_isnil(L, -1)) break;
+      if (lua_isnumber(L, -1) && lua_tonumber(L, -1) == lua_tonumber(L, given)) {
+        chosen = lua_gettop(L);
+        break;
+      }
+      lua_pop(L, 1);
+    }
+  }
+  if (chosen == fallback && !lua_isnil(L, given))
+    Logf(LogLevel::Warning, "moho64: M28's option %s has no such value (%s): its default", key.c_str(),
+         lua_isstring(L, given) ? lua_tostring(L, given) : lua_typename(L, lua_type(L, given)));
+  lua_pushstring(L, key.c_str());
+  if (number) lua_pushnumber(L, lua_tonumber(L, chosen));
+  else lua_pushstring(L, lua_tostring(L, chosen) ? lua_tostring(L, chosen) : "");
+  lua_settable(L, options);
+  lua_settop(L, top);
+}
+
+void AddM28(lua_State* L, int config, int options, int scenario) {
+  const int top = lua_gettop(L);
+  bool wanted = HasM28Army(L, config);
+  if (wanted) {  // (M28 takes a map of any other type for a campaign mission: not offered there, the fallback plays)
+    Field(L, scenario, "type");
+    if (!IsString(L, -1) || std::strcmp(lua_tostring(L, -1), "skirmish") != 0) {
+      Logf(LogLevel::Warning, "moho64: M28 plays on skirmish maps only: another AI plays its armies here");
+      wanted = false;
+    }
+    lua_settop(L, top);
+  }
+  int info = 0, rows = 0;
+  if (wanted) {
+    const std::string folder = kM28Location;
+    const ScriptState* st = ScriptState::From(L);
+    std::string why = "no files";
+    bool ok = st && st->vfs() && PushDataFile(L, *st->vfs(), folder + "/mod_info.lua", true, &why);
+    if (ok) {
+      info = lua_gettop(L);
+      if (ModUid(L, info) != kM28Uid) ok = false, why = folder + "/mod_info.lua is another mod's";
+    }
+    if (ok && PushDataFile(L, *st->vfs(), folder + "/reforged/options.lua", false, &why)) rows = lua_gettop(L);
+    if (!rows) {
+      Logf(LogLevel::Warning, "moho64: M28 cannot play: %s: another AI plays its armies", why.c_str());
+      wanted = false;
+    }
+  }
+
+  // GameMods: a player's own M28AI out when ours comes in; an entry of ours from an earlier game's setup never stays by itself, nor
+  // does a mod of the player's in a folder of our folder's name: its files are not to be seen (vfs.cpp kClosedFolders), ours would run
+  Field(L, config, "GameMods");
+  const int mods = lua_gettop(L);
+  bool own = false, change = wanted;
+  lua_newtable(L);
+  const int list = lua_gettop(L);
+  int count = 0;
+  for (int i = 1; lua_istable(L, mods); ++i) {
+    lua_rawgeti(L, mods, i);
+    if (lua_isnil(L, -1)) {
+      lua_pop(L, 1);
+      break;
+    }
+    const std::string uid = ModUid(L, lua_gettop(L));
+    bool ourPlace = false;
+    if (lua_istable(L, -1)) {
+      Field(L, -1, "location");
+      ourPlace = IsString(L, -1) && Vfs::Normalize(lua_tostring(L, -1)) == Vfs::Normalize(kM28Location);
+      lua_pop(L, 1);
+    }
+    const bool theirs = !ourPlace && BeginsNoCase(uid.c_str(), "fnewm028-");
+    own = own || theirs;
+    if (uid == kM28Uid || ourPlace || (theirs && wanted)) {
+      change = true;
+      if (uid != kM28Uid && ourPlace)
+        Logf(LogLevel::Warning, "moho64: the mod %s stays out of this game: its folder has the name of a folder of this program", uid.c_str());
+      if (theirs) Logf(LogLevel::Info, "moho64: the player's own M28AI stays out of this game: the built-in one plays");
+      lua_pop(L, 1);
+    } else {
+      lua_rawseti(L, list, ++count);
+    }
+  }
+  if (wanted) {
+    lua_newtable(L);
+    const int entry = lua_gettop(L);
+    for (const char* field : {"name", "author", "version", "copyright", "description"}) {
+      lua_pushstring(L, field);
+      Field(L, info, field);
+      lua_settable(L, entry);
+    }
+    const auto text = [&](const char* k, const char* v) { lua_pushstring(L, k), lua_pushstring(L, v), lua_settable(L, entry); };
+    const auto flag = [&](const char* k, bool v) { lua_pushstring(L, k), lua_pushboolean(L, v ? 1 : 0), lua_settable(L, entry); };
+    text("location", kM28Location);
+    text("uid", kM28Uid);
+    flag("enabled", true);
+    flag("ui_only", false);
+    flag("selectable", false);
+    flag("exclusive", false);
+    lua_rawseti(L, list, ++count);  // (last: its hooks are joined after every other mod's)
+  }
+  if (change) {
+    lua_pushstring(L, "GameMods");
+    lua_pushvalue(L, list);
+    lua_settable(L, config);
+  }
+
+  if (wanted) {
+    for (int i = 1;; ++i) {
+      lua_rawgeti(L, rows, i);
+      if (!lua_istable(L, -1)) break;
+      SetM28Option(L, options, lua_gettop(L));
+      lua_pop(L, 1);
+    }
+    Logf(LogLevel::Info, "moho64: M28 (%s) plays in this game", kM28Location);
+  } else if (!own) {  // (no M28 of any kind: its settings are no part of the game; a player's own copy reads them itself)
+    std::vector<std::string> keys;
+    lua_pushnil(L);
+    while (lua_next(L, options)) {
+      if (IsString(L, -2) && std::strncmp(lua_tostring(L, -2), "M28", 3) == 0) keys.push_back(lua_tostring(L, -2));
+      lua_pop(L, 1);
+    }
+    for (const std::string& key : keys) {
+      lua_pushstring(L, key.c_str());
+      lua_pushnil(L);
+      lua_settable(L, options);
+    }
+  }
+  lua_settop(L, top);
+}
+
 }  // namespace
 
 void SerializeLua(lua_State* L, int idx, std::string* out) {
@@ -198,6 +414,7 @@ bool SessionFromGameConfig(lua_State* L, int config, const LaunchParams& params,
   lua_pushvalue(L, options);
   lua_settable(L, scenario);
 
+  AddM28(L, config, options, scenario);  // [m28] (before the mods and the options are written into the header)
   Field(L, config, "GameMods");
   SerializeLua(L, -1, &h.mods);
   lua_pop(L, 1);

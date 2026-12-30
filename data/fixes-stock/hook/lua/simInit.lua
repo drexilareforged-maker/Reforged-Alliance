@@ -114,6 +114,35 @@ do
             LOG("SupCom 64: units that can't be built in this game: " .. table.concat(ours, ", ") .. " (" .. kinds .. " kinds of units)")
         end
     end
+
+    -- [m28] (2026-12-29) The built-in M28 asks which units this game forbids: ScenarioInfo.M28Restricted[lower-case unit id] = true,
+    -- the lobby's choice in both modes, ours and the game's own names. Only in a game with that mod: nothing is made in any other.
+    for _, m in __active_mods or {} do
+        if m.uid == '7b0d2c54-1f7e-4c1b-9a35-m28reforged332' then
+            local BeginSessionBeforeM28 = BeginSession
+            function BeginSession()
+                BeginSessionBeforeM28()
+                local units = {}
+                for id in ScenarioInfo.ReforgedRestricted or {} do units[id] = true end
+                local vanilla = (ScenarioInfo.Options or {}).ReforgedMode == 'vanilla'
+                local presets = vanilla and MakePresets() or {}
+                local known = import('/lua/ui/lobby/restrictedUnitsData.lua').restrictedUnits
+                local function Add(cat)
+                    for _, id in cat and EntityCategoryGetUnitList(cat) or {} do units[string.lower(id)] = true end
+                end
+                for _, name in (ScenarioInfo.Options or {}).SC64Restricted or {} do
+                    if presets[name] then
+                        Add(presets[name])
+                    elseif known[name] and (vanilla or not import('/moho64ui/reforged/restrictions.lua').Preset(name)) then
+                        for _, cat in known[name].categories do Add(categories[cat]) end
+                    end
+                end
+                ScenarioInfo.M28Restricted = units
+                LOG("SupCom 64: M28: " .. table.getsize(units) .. " kinds of units can't be built in this game")
+            end
+            break
+        end
+    end
 end
 
 -- [supcom-fork] The overflow switch (ours, 2026-12-01; the QoL list's "Overflow switch"). With the lobby option

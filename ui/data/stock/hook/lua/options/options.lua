@@ -2642,6 +2642,10 @@ do
             Row("Drone Display", 'reforged_drone_display', 1,
                 "The small build drones (the Cybran and UEF ones) in large numbers cover the screen. Faded: their symbols are half see-through and their life and build bars show only while a drone is selected or under the mouse. Hidden: no symbol or bar until selected or under the mouse. Normal: as the original game.",
                 { { text = "Normal", key = 0 }, { text = "Faded", key = 1 }, { text = "Hidden", key = 2 } }),
+            -- (TODO 272, a player's wish of 2026-12-29: "see the reload of T2/T3 artillery")
+            Row("Reload Bars", 'reforged_reload_bars', 0,
+                "When the reload bar of your own artillery and missile launchers shows. When pointed at: only while the unit is selected or under the mouse, as the original game. Always: over each of them that is reloading (tier 2 and 3 artillery, the experimental artillery, mobile missile launchers, most ships and submarines with cruise missiles). While you play, other players' units never show it.",
+                { { text = "When pointed at", key = 0 }, { text = "Always", key = 1 } }),
             Row("Projectile Marks", 'reforged_shot_marks', 150,
                 "The marks that show shells and missiles in flight when the camera is far out (artillery shells are hard to see otherwise): their size, and with the larger ones a dark edge, and a soft glow round the picture marks. Normal: as the original game.",
                 { { text = "Normal", key = 100 }, { text = "Larger", key = 150 }, { text = "Largest", key = 200 } }),

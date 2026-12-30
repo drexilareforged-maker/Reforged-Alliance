@@ -119,6 +119,10 @@ bool IsUnitStateName(const char* name);
 // kUnitStates) is set and cleared with it, so a test of a known state is one bit, not a walk of a tree of strings
 // (B1 at cores: the string tests were 27 s of the sim thread's 729 s, 11.6 s of it in the path searches' unit test).
 // A name outside the list (none is inserted today) is asked of the set itself.
+// The most armies whose recon is kept (Unit::recon, ReconBlip::rflags): 16 players and the map's own civilian armies
+// (usually two), with room. It was 16: the 17th and the 18th army wrote into the fields behind the array, and a unit
+// the 18th army saw counted as one without weapons (found with TODO 277).
+inline constexpr int kMaxReconArmies = 32;
 constexpr int UnitStateIndex(std::string_view s) {
   switch (s.size()) {
     case 4: if (s == "Busy") return 13; break;
@@ -412,7 +416,7 @@ class Unit : public Entity {
   // u+0x29c: the beats the stun still lasts (Unit:SetStunned 0x6c68e0 writes (int)(seconds * 10); Unit::MotionTick
   // 0x6a906e counts it down, before the motion). Stunned while it is not 0.
   int stunned = 0;
-  uint8_t recon[16] = {};          // per army index: Radar 1, Sonar 2, Omni 4, LOSNow 8, LOSEver 0x10
+  uint8_t recon[kMaxReconArmies] = {};  // per army index: Radar 1, Sonar 2, Omni 4, LOSNow 8, LOSEver 0x10
   bool killCleanup = false;        // killed: weapons and commands go at the next beat
   bool combatGone = false;         // ... and they went
   bool commandQueueGone = false;   // ... and the command queue object went (Unit::KillCleanup 0x6a8790: unit+0x4b4)
@@ -604,7 +608,7 @@ class ReconBlip : public Entity {
   // index, that army's recon flags with kReconInUse. (A real blip's flags are the unit's Unit::recon.)
   bool fake = false;
   Vec3 offset;
-  uint8_t rflags[16] = {};
+  uint8_t rflags[kMaxReconArmies] = {};
   // Its committed previous place (entity +0xc8): ReconBlip::Refresh 0x5bf810 gives the blip the unit's committed
   // transform as its current one and the unit's pending one as its pending one, so after AdvanceCoords the previous
   // place is where the unit stood when the beat began. The blip's GetVelocity (vtable slot 15 = Entity::GetVelocity

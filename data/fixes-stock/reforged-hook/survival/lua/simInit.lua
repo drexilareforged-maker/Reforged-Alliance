@@ -11,7 +11,13 @@ do
     function OnCreateArmyBrain(index, brain, name, nickname)
         pcall(function() import(Survival).AutoOn() end)   -- [rsdark1] a map made for Reforged Survival plays the mode (before anything reads the options)
         local ok, mine = pcall(function() return import(Survival).IsSurvivalArmy(name) end)
-        if ok and mine then brain.OnCreateAI = import(Survival).CreateBrain end
+        if ok and mine then
+            brain.OnCreateAI = import(Survival).CreateBrain
+            -- [m28] (2026-12-29) An M28 key on this slot is nobody's: M28 (in the game by that key, or by an ally's) must not count the wave
+            -- army as one of its own. With no other M28 army it took itself to be playing and failed on every event it then looked at.
+            local setup = ScenarioInfo.ArmySetup[name]
+            if setup and string.sub(setup.AIPersonality or '', 1, 3) == 'm28' then setup.AIPersonality = 'adaptive' end
+        end
         return OnCreateArmyBrainBeforeSurvival(index, brain, name, nickname)
     end
 
