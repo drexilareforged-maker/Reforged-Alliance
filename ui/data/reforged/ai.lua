@@ -731,6 +731,11 @@ end
 --   r19Outlet          a full store goes into more factories, tier-3 steps and units (eco/grow.lua Out)
 --   r19OutCap          own old units given up at the unit cap: off, 5 of 6 games won with and without it
 --   r19AntiAir, r19Fighters   anti-air by a budget of its own, the fighters as one wing (ai.lua R19)
+--   r22Mend            no engineer mends the commander where that gives nothing, and one count of those who help it (commander.lua)
+--   r22Dead            what is remembered of a defeated enemy is forgotten, or is his ally's who has his units (threat.lua, campaign.lua, commander.lua)
+--   r22Isle, r22IsleAir, r22IsleNuke   no land way to any enemy: the income into the air, one force of bombers, a strategic
+--                      missile (isle.lua, round 22)
+--   r22Dry             there the commander stays on dry ground while ships of theirs are near (isle.lua Dry)
 -- (they stand on engine functions that ui-105's program does not have. On such a program eco/grow.lua turned itself off
 -- without a word while the plan it replaces was off as well, and nothing ran the economy, 546 s short of mass in twenty
 -- minutes on SCMP_007: there all of it stays off, as ui-105 played, and the log says so)
@@ -741,9 +746,59 @@ end)()
 if not R18Engine then WARN('Reforged AI: this program lacks ReforgedFast.EcoUnits, Reclaimers or ReclaimAhead: Advanced and Extreme play as in ui-105') end
 if R18Engine and not rawget(_G, 'ReforgedR18Off') then
     local R18 = { eco_plan = false, r18Grow = true, r18Look = false, r15Small = false, r18Small = true,
-        r19Push = true, r19Outlet = true, r19OutCap = false, r19AntiAir = true, r19Fighters = true }
+        r19Push = true, r19Outlet = true, r19OutCap = false, r19AntiAir = true, r19Fighters = true,
+        r22Mend = true, r22Dead = true,
+        r22Isle = true, r22IsleAir = true, r22IsleNuke = true, r22Dry = true }
     for _, name in { 'advanced', 'extreme' } do
         for k, v in R18 do Levels[name][k] = v end
+    end
+    -- (round 22, 2026-12-29: small maps, several enemies, limits. Each a fault seen in a log, each its own switch)
+    --   r22Cap     room under the unit limit: spare engineers and scouts let go, places kept for generators
+    --              (eco/cap.lua)
+    --   r22Roster  the roster of their army less what is known to be dead of that army, not less everything we ever
+    --              destroyed (campaign.lua)
+    --   r22Types   the unit types the game's options forbid: no aircraft, no tier-1 army (types.lua)
+    --   r22First   small maps: the second factory waits for the first power while the store is dry (R15MFactories)
+    --   r22Stay    starts close together: the commander fights no farther from home than a third of the way (early.lua Stay)
+    local R22 = { r22First = false, r22Stay = false, r22Cap = true, r22Roster = true, r22Types = true }
+    for _, name in { 'advanced', 'extreme' } do
+        for k, v in R22 do Levels[name][k] = v end
+    end
+end
+-- (round 23, 2026-12-29: the economy from 0:00 to 15:00. A neighbour with the same start had made 1.6 times our mass by 10:00
+-- with nobody fighting, 39,430 against 24,256 on SCMP_009. One flag a step, each off until its own games show a gain
+-- (r23Hop and r23Place did); the numbers that go with them are in eco/grow.lua's K23. Not there at all under the test global ReforgedR23Off)
+--   r23Hop     the engineer whose extractor stands takes the next free point nearby (eco/expand.lua)
+--   r23T1      a tier-1 factory at the tank cap makes engineers (eco/siege.lua, eco/factories.lua)
+--   r23Energy  energy ahead by a floor, and hands that stay on the big generators (eco/grow.lua, eco/power.lua)
+--   r23Hands   extractors first in the shares of the engineers (eco/board.lua)
+--   r23Hydro   two engineers at the first hydro (eco/board.lua)
+--   r23Open    what waits for the first hydro, and the commander after it (eco/opening.lua and others)
+--   r23Share   what the units do not use goes into growth (eco/grow.lua)
+--   r23Fac     tier-2 land factories in numbers before tier 3 (eco/grow.lua)
+--   r23Place   a generator whose builder cannot come to its place is given up, and small ones on the way hold no big one (eco/power.lua)
+--   r23Turn    engineers far under what is wanted take every other turn of a factory from the units (eco/factories.lua)
+--   r23Field   a standing job for a field of wrecks (eco/reclaim.lua, eco/board.lua)
+if R18Engine and not (rawget(_G, 'ReforgedR18Off') or rawget(_G, 'ReforgedR23Off')) then
+    local R23 = { r23Hop = true, r23T1 = false, r23Energy = false, r23Hands = false, r23Hydro = false, r23Open = false,
+        r23Share = false, r23Fac = false, r23Field = false, r23Place = true, r23Turn = false }
+    for _, name in { 'advanced', 'extreme' } do
+        for k, v in R23 do Levels[name][k] = v end
+    end
+end
+
+-- [r25] (round 25, 2026-12-30: small and poor maps with one enemy; eco/grow.lua On25 says where. Off until judged; its numbers are in
+-- grow.lua's K25. Not there at all under the test global ReforgedR25Off)
+--   r25Loan    the units' share of the income lent to one upgrade at a time, priced by what the enemy can have at its end
+--   r25Pause   upgrades paused, never cancelled, when he comes or the store runs out
+--   r25Near    an extractor near home is judged by its own place, not its whole zone (eco/upgrades.lua)
+--   r25Tech    the loan for the first tier-2 land factory, after the first tier-2 extractor
+--   r25Hands   no more engineers beside those without work; the small things at home cleared (eco/reclaim.lua, eco/board.lua)
+--   r25Threat  the threat to home is what is really near home (eco/live.lua)
+if R18Engine and not (rawget(_G, 'ReforgedR18Off') or rawget(_G, 'ReforgedR25Off')) then
+    local R25 = { r25Loan = true, r25Pause = true, r25Near = false, r25Tech = false, r25Hands = false, r25Threat = false }
+    for _, name in { 'advanced', 'extreme' } do
+        for k, v in R25 do Levels[name][k] = v end
     end
 end
 
@@ -798,8 +853,11 @@ local function Setup(brain, level)
     -- (the automatic tuning's settings, in its test games only: tools/ai_tune.py writes the global ReforgedTuning into a
     -- scratch copy of the engine's script fixes; no build sets it. A copy of the level with them on top)
     local tune = rawget(_G, 'ReforgedTuning')
-    -- (onlyArmy: the settings are one army's alone, for a new AI against the released one in the same test game)
-    if type(tune) == 'table' and L.core and (tune.onlyArmy == nil or tune.onlyArmy == brain:GetArmyIndex()) then
+    -- (onlyArmy: the settings are one army's alone, a table { [1] = true, [3] = true } or armies: of those named in it, for a new AI
+    -- against the released one in the same test game)
+    if type(tune) == 'table' and L.core and (tune.onlyArmy == nil or tune.onlyArmy == brain:GetArmyIndex()
+        or (type(tune.onlyArmy) == 'table' and tune.onlyArmy[brain:GetArmyIndex()]))
+        and (tune.armies == nil or tune.armies[brain:GetArmyIndex()]) then
         local copy = {}
         for k, v in L do copy[k] = v end
         local n = 0
@@ -1012,6 +1070,7 @@ local function Census(st)
         for _, e in st.enemies do
             if st.acu:CanPathTo(Ground(e.x, e.z)) then st.landPath = true break end
         end
+        if st.L.r22Types then R22Types.Read(st) end   -- (round 22: what the options forbid)
     end
     -- forget what is out of date
     local kept = {}
@@ -1246,6 +1305,11 @@ end
 function R15MFactories(st)
     local S = st.r15m
     if not (S and S.small) or st.tick >= R15MP(st, 'upto') then return 0 end
+    -- (round 22, r22First: no second one on a dry store before the first power stands, the floor eco/grow.lua FactoryWant keeps
+    -- too. On SCMP_015, start 1, the hydro is 47 away and stands at 2:10: the clock's factory at 1:40 took the last of the energy,
+    -- 133 asked of 20 with the store at 0, mass at +2 for half a minute, half the others' army at 4:00 in four seeds of four;
+    -- the commander fell at 7:32 in two, xc19_1201o to 1204o)
+    if st.L.r22First and st.tick < 2400 and (st.energyIn or 0) < 100 and (st.energyRatio or 0) < 0.5 then return 1 end
     return math.min(R15MP(st, 'facMax'), 1 + math.floor(math.max(0, st.tick - 300) / R15MP(st, 'facEvery')))
 end
 
@@ -1375,6 +1439,24 @@ function R15MStep(st)
     end
     R15MScout(st, S)
     return S
+end
+
+-- [r25] once the small map's rules are off, the two armies' numbers kept fresh for eco/grow.lua's loan. 'behind' is put
+-- back: command.lua R12Gate reads it without asking r15Small, and would hold the army within 70 of home
+function R25MStep(st)
+    local S, L = st.r15m, st.L
+    if not (S and S.small) then return end
+    if S.behind and not S.stuckLog then
+        -- (an old fault, only logged: 'behind' stays true from here on, and with it the army near home)
+        S.stuckLog = true
+        LOG(string.format('Reforged r15 army %d: %d:%02d: the small map rules go off with the army short: it stays held near home', st.index, math.floor(st.tick / 600), math.mod(math.floor(st.tick / 10), 60)))
+    end
+    if not (L.r25Loan or L.r25Tech or L.r25Pause) or not (st.eco and st.eco.grow) then return end
+    local on = rawget(import('/moho64ui/reforged/eco/grow.lua'), 'On25')
+    if not (on and on(st)) then return end
+    local was = S.behind
+    R15MStep(st)
+    S.behind, S.first = was, false
 end
 
 -- a land factory's turn: no engineer while the army is short (but the first R15M.minEng), and on a small map from the
@@ -5810,6 +5892,7 @@ function R15MHome(st, acu)
         return true
     end
     local leash = R15MP(st, 'leash')
+    if st.L.r22Stay then leash = import('/moho64ui/reforged/early.lua').Stay(st, leash) end
     local foe, fd
     for _, list in { st.brain:GetUnitsAroundPoint(st.cats.enemyFighting, Ground(hx, hz), R15MP(st, 'fight'), 'Enemy') or {},
         st.brain:GetUnitsAroundPoint(st.cats.enemyFighting, Ground(ax, az), 40, 'Enemy') or {} } do
@@ -6060,7 +6143,8 @@ local function Engineers(st)
     -- (the push or the hunt has the commander: nothing here moves it)
     if acu and not Gone(acu) and ((st.push and st.push.active) or (st.hunt and st.hunt.active)) then return end
     -- (v3) the commander hurt at home: every idle engineer near it repairs it
-    if acu and not Gone(acu) and st.L.reclaim and acu:GetHealth() < acu:GetMaxHealth() * 0.9 and Dist(st.x, st.z, PosOf(acu)) < 40 then
+    if acu and not Gone(acu) and st.L.reclaim and acu:GetHealth() < acu:GetMaxHealth() * 0.9 and Dist(st.x, st.z, PosOf(acu)) < 40
+        and not (st.L.r22Mend and not Commander.Mendable(acu)) then
         local ax, az = PosOf(acu)
         -- (six in all, those already at it counted: six more every step put forty-one engineers on the commander)
         local n = 0
@@ -6172,7 +6256,9 @@ local EcoApi = {
     -- the places touching a building, the best touching place within reach)
     AdjSkip = AdjSkip, AdjInExit = AdjInExit, AdjSpots = AdjSpots, AdjBest = AdjBest,
     -- ([r17-2b] r17AdjGuard: none of our land units on a place or within a step of it)
-    R17Clear = R17Clear,
+    R17Clear = R17Clear, Key = Key,
+    -- (round 22, isle.lua)
+    AirSee = function(st) local S = R19See(st) R19Budget(st, S) return S end, MayUnit = function(st) return R18MayUnit(st) end,
     Danger = Danger, R6Danger = R6Danger, EnemyNear = EnemyNear, Pending = Pending, Strength = Strength,
     BuildRate = BuildRate, Speed = Speed, PropMass = PropMass, Order = Order, Threat = Threat,
     Log = function(st, module, text) LOG(string.format('Reforged eco %s army %d: %s', module, st.index, text)) end,
@@ -6201,6 +6287,10 @@ local EcoApi = {
     },
 }
 
+-- (round 22: eco/cap.lua, types.lua)
+R22Cap = import('/moho64ui/reforged/eco/cap.lua')
+R22Types = import('/moho64ui/reforged/types.lua')
+
 -- (round 15 S, P3: eco/siege.lua, the siege answer and spotters first (r15Siege, r15Spot); loaded at the first ask,
 -- nil when it did not load)
 R15SState = { tried = false }
@@ -6218,8 +6308,10 @@ end
 local function EcoStep(st)
     if not Eco then return Engineers(st) end
     -- (round 19, r19Early: the commander in a fight at home takes no orders from the opening and the seat)
+    if st.L.r22Isle then import('/moho64ui/reforged/isle.lua').Look(st) end   -- (round 22: the way by land, asked of who walks on it)
     st.r19Fight = st.L.r19Early and st.L.r19EarlyAcu ~= false and import('/moho64ui/reforged/early.lua').Acu(st) or nil
     Eco.Step(st, EcoApi)
+    if st.L.r22Cap then R22Cap.Step(st, EcoApi) end   -- (round 22: the unit limit)
     -- (round 12 follow-up, r12Tml: the missile defence, after the board's step)
     if st.L.r12Tml and st.tick >= 4800 then R12Tmd(st) end
     -- ([r17-2a] step 2a, item 3: the volley's launchers fire, as Engineers did; their builds are eco/defence.lua's)
@@ -6300,7 +6392,7 @@ end
 
 local function Factories(st)
     local brain, cats, L = st.brain, st.cats, st.L
-    if L.r15Small then R15MStep(st) end   -- (round 15 M: the army against theirs seen, their air, the 2:00 scout)
+    if L.r15Small then R15MStep(st) else R25MStep(st) end   -- (round 15 M: the army against theirs seen, their air, the 2:00 scout)
     local engineers = Count(st.engineers)
     local wantEngineers = math.max(3, math.min(L.engineerCap, math.floor(4 + st.massIn * L.engineerRate)))
     -- (v3: engineers in the strongest AIs' numbers, and as long as they find mass to reclaim)
@@ -6527,7 +6619,7 @@ local function Factories(st)
                 -- (round 15 M, r15Small: no engineer while the army is short of 1.2 times theirs seen; two tanks per
                 -- engineer from the second factory on a small map)
                 if L.r15Small then early, engineerTurn = R15MTurn(st, f, orders, engineers, early, engineerTurn) end
-                local pickets = L.scoredJobs and L.v3eyes ~= false and st.tick >= 1500 and brain:GetCurrentUnits(cats.landScout) < (st.tick >= 9000 and 24 or (st.tick >= 6600 and 16 or 8))
+                local pickets = L.scoredJobs and L.v3eyes ~= false and st.tick >= 1500 and brain:GetCurrentUnits(cats.landScout) < (L.r22Cap and R22Cap.Scouts(st, st.tick >= 9000 and 24 or (st.tick >= 6600 and 16 or 8)) or (st.tick >= 9000 and 24 or (st.tick >= 6600 and 16 or 8)))
                 -- (round 7: with the economy on, it alone says when an engineer is due; the old rules make none)
                 if L.m28eco and Eco then
                     early, engineerTurn = false, false
@@ -6554,6 +6646,8 @@ local function Factories(st)
                     -- (round 19: anti-air by what they fly, before the units' share, the siege's groups and its tier-1 cap: 17
                     -- against 31 aircraft)
                     mobileAA = mobileAA + 1
+                elseif st.isle and st.isle.air and not import('/moho64ui/reforged/isle.lua').LandTurn(st, EcoApi) then
+                    -- (round 22: no land way to any enemy, a wide water: a land army for what comes ashore, no more)
                 elseif L.r18Grow and not R18MayUnit(st) then
                     -- (round 18: the units' share of the income is spent, eco/grow.lua: the factory waits its turn)
                 elseif L.r15Siege and R15S() and R15S().Land(st, f) then
@@ -6636,10 +6730,19 @@ local function Factories(st)
                     end
                 end
             elseif isAir then
-                if st.airScouts < L.scouts and st.tick - (st.scoutOrdered or -9999) > 300 and Order(st, f, 'airScout') then
+                -- (round 22, isle.lua Eyes: more scouts for a missile)
+                local eyes, pause = L.scouts, 300
+                if st.isle and st.isle.on then eyes, pause = import('/moho64ui/reforged/isle.lua').Eyes(st, eyes) end
+                if st.airScouts < eyes and st.tick - (st.scoutOrdered or -9999) > pause and Order(st, f, 'airScout') then
                     st.scoutOrdered = st.tick
                 elseif engineers < 2 then
                     if Order(st, f, 'engineer') then engineers = engineers + 1 end
+                elseif L.r22Cap and R22Cap.NoOldAir(st, tech) then
+                    -- (round 22: at the unit limit the places are the better units')
+                elseif st.isle and st.isle.air and EcoEngineer(st, f) then
+                    engineers = engineers + 1   -- (round 22: two land factories made 8 engineers by 9:00, not 33, xb_aN32)
+                elseif st.isle and st.isle.air and import('/moho64ui/reforged/isle.lua').AirOrder(st, EcoApi, f) then
+                    -- (round 22: the income goes into the air)
                 elseif L.r19Fighters and R19AirOrder(st, f) then
                     -- (round 19: the fighters by what they fly)
                 -- (the strike's levels: the first two groups of bombers before any fighter, unless the enemy flies)
@@ -6686,7 +6789,7 @@ local function Shed(st)
             end
         end
         for _, f in st.factories do
-            if not Gone(f) and EntityCategoryContains(categories.AIR, f) and not f.ReforgedShed then f:SetPaused(true) f.ReforgedShed = true n = n + 1 end
+            if not Gone(f) and EntityCategoryContains(categories.AIR, f) and not f.ReforgedShed and not (st.isle and st.isle.air) then f:SetPaused(true) f.ReforgedShed = true n = n + 1 end
         end
         st.shedCount = (st.shedCount or 0) + 1
     elseif st.shedding and st.energyRatio > 0.4 then
@@ -10113,7 +10216,7 @@ function R19Wing(st)
     local T = st.cmd.T
     local wing, ours = {}, 0
     for _, u in (st.brain:GetListOfUnits(st.cats.fightAir, false) or {}) do
-        if not Gone(u) and u:GetFractionComplete() == 1 then
+        if not Gone(u) and u:GetFractionComplete() == 1 and not u.R22Escort then
             table.insert(wing, u)
             ours = ours + Fact(u:GetUnitId()).mass * R19Kind(u:GetUnitId()).risk * u:GetHealth() / math.max(1, u:GetMaxHealth())
         end
@@ -10136,7 +10239,7 @@ function R19Wing(st)
     local best, bestV
     for _, m in seen do
         local over = Dist(m.x, m.z, st.x, st.z) <= R19K.homeR * 2.5
-        if not over and Dist(m.x, m.z, st.x, st.z) <= R19K.reach * 1.5 then
+        if not over and (Dist(m.x, m.z, st.x, st.z) <= R19K.reach * 1.5 or st.isle and st.isle.air) then   -- (round 22: over any extractor of ours when the fighters are the army)
             for _, key in S.keys do
                 local k = S.known[key]
                 if Dist(k.x, k.z, m.x, m.z) <= R19K.mexR then over = true break end
@@ -10172,6 +10275,16 @@ function R19Wing(st)
         end
         return
     end
+    -- (round 22, isle.lua: the wing keeps on to where they were seen, and waits where extractors were lost, not over the base:
+    -- seen for five seconds, 600 away, it turned back each time)
+    local cx, cz = st.x, st.z
+    if st.isle and st.isle.air then
+        local I = import('/moho64ui/reforged/isle.lua')
+        if S.goal and st.tick - S.goal.tick < I.K.wingOn then return end
+        local moved
+        cx, cz, moved = I.Station(st, R19Guns)
+        if moved then for _, u in wing do u.ReforgedPatrol = nil end end
+    end
     S.goal = nil
     -- (nothing to fight: the round over the base, each given it once)
     local r = 40
@@ -10179,9 +10292,9 @@ function R19Wing(st)
         if not u.ReforgedPatrol then
             u.ReforgedPatrol = true
             IssueClearCommands({ u })
-            IssueMove({ u }, Ground(st.x, st.z))
+            IssueMove({ u }, Ground(cx, cz))
             for _, c in { { r, r }, { -r, r }, { -r, -r }, { r, -r } } do
-                IssuePatrol({ u }, Ground(math.max(8, math.min(st.mapW - 8, st.x + c[1])), math.max(8, math.min(st.mapH - 8, st.z + c[2]))))
+                IssuePatrol({ u }, Ground(math.max(8, math.min(st.mapW - 8, cx + c[1])), math.max(8, math.min(st.mapH - 8, cz + c[2]))))
             end
         end
     end
@@ -10212,6 +10325,8 @@ end
 local function Army(st)
     R6OutTrack(st)
     if st.L.r19AntiAir or st.L.r19Fighters then R19Say(st) end
+    if st.isle and st.isle.on then import('/moho64ui/reforged/isle.lua').Status(st, EcoApi) end
+    if st.isle and st.isle.on and st.L.r22IsleNuke then import('/moho64ui/reforged/isle.lua').Nuke(st, EcoApi) end
     if st.L.r19AntiAir then R19Posts(st) end
     -- (round 11, N1 / M1: what is seen of their ships and missiles, the fighters on the yards, the lines; R11Step)
     if st.L.r11Navy or st.L.r11Tmd then R11Step(st) end
@@ -10240,7 +10355,8 @@ local function Army(st)
             Waves(st, st.cats.navy - categories.LAND, 'navalPool', 'navalGroups', 'navalWave', false)
         end
     end
-    if st.L.strike and Fields then Strike(st) else Waves(st, st.cats.strikeAir, 'airPool', 'airGroups', 'airWave', true) end
+    if st.isle and st.isle.air and st.L.r22IsleAir then import('/moho64ui/reforged/isle.lua').Air(st, EcoApi)
+    elseif st.L.strike and Fields then Strike(st) else Waves(st, st.cats.strikeAir, 'airPool', 'airGroups', 'airWave', true) end
     Fighters(st)
     Scouts(st)
 end

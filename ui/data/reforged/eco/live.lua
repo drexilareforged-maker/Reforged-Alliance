@@ -1153,6 +1153,14 @@ function InTheirReach(st, x, z)
     return (ok and v) and true or false
 end
 
+-- [r25] eco/grow.lua while round 25's rules hold for this army (its On25), else nil. A module global, for the upvalues
+function Grow25(st)
+    if not (st.L and st.L.r18Grow and st.eco and st.eco.grow) then return nil end
+    local G = import('/moho64ui/reforged/eco/grow.lua')
+    local on, far = rawget(G, 'On25'), rawget(G, 'D25')
+    return (on and far and on(st)) and G or nil
+end
+
 local function R16(st, A, L)
     local R = L.r16 or { hist = {}, lost = {}, keys = {}, near = {}, shore = {}, safe = {}, safeN = 0, logs = 0 }
     L.r16 = R
@@ -1179,6 +1187,15 @@ local function R16(st, A, L)
     local seen = 0
     local T = st.cmd and st.cmd.T
     local mems = {}
+    -- [r25] and beside it what is really near home: on SCMP_013 the starts are 207 apart, so within r16Home of home was
+    -- their base too. Their commander counts on our half only
+    local G25 = Grow25(st)
+    local seen25, rr25, rc25 = nil, 0, 0
+    if G25 then
+        local D = G25.D25(st) or 9999
+        local r = math.max(110, math.min(K.r16Home, 0.6 * D))
+        seen25, rr25, rc25 = 0, r * r, 0.25 * D * D
+    end
     if T then
         for _, id in T.order do
             local m = T.mem[id]
@@ -1187,15 +1204,27 @@ local function R16(st, A, L)
                 if dx * dx + dz * dz <= (K.r16Home + K.r16Reach) * (K.r16Home + K.r16Reach) then
                     table.insert(mems, m)
                     if m.mobile and dx * dx + dz * dz <= K.r16Home * K.r16Home then seen = seen + (m.land or 0) + (m.air or 0) end
+                    if seen25 and m.mobile and dx * dx + dz * dz <= rr25 and (not m.command or dx * dx + dz * dz <= rc25) then
+                        seen25 = seen25 + (m.land or 0) + (m.air or 0)
+                    end
                 end
             end
         end
     end
-    table.insert(R.hist, { tick, seen })
+    table.insert(R.hist, { tick, seen, seen25 })
     while table.getn(R.hist) > 1 and tick - R.hist[1][1] > K.r16Window do table.remove(R.hist, 1) end
     local most = 0
     for _, h in ipairs(R.hist) do
         if h[2] > most then most = h[2] end
+    end
+    -- [r25] (read by eco/grow.lua: seen25 the most of the window, near25 this look's; nil where round 25 is not at work)
+    R.near25, R.seen25 = seen25, nil
+    if seen25 then
+        local top = 0
+        for _, h in ipairs(R.hist) do
+            if (h[3] or 0) > top then top = h[3] end
+        end
+        R.seen25 = top
     end
     local target = math.max(Floor16(tick), K.r16Ratio * most)
     R.ours, R.seen, R.target = ours, most, target

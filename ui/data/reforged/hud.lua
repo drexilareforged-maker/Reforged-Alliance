@@ -636,7 +636,7 @@ end
 --   defeated player's units (the lobby's Share Units option), the map's size and its name (its description and more in
 --   its tip). Once a game, "Unit cap reached" when your army can build no more.
 local EcoModes = { 'income', 'balance', 'storage' }
-local EcoLetter = { income = 'I', balance = 'B', storage = 'S' }
+local EcoWord = { income = 'Income', balance = 'Balance', storage = 'Stored' }  -- (TODO 292: whole words; behind a lone "S" nobody found the income)
 local figures = {}          -- army -> { mi, mo, ms, mm, ei, eo, es, em }: a second's income (reclaim left out), spending, stored, storage
 local hoverStorage = false  -- the mouse is over a mass or energy figure
 local capSaid = false
@@ -928,8 +928,8 @@ local function CreateScoreBoard()
     local Tooltip = import('/lua/ui/game/tooltip.lua')
     local clicks = "\n\nOn an ally's line: Shift+click sends them what fills their storage, at most a quarter of yours; Ctrl+click asks them for it in the team chat. On your own line: Shift+click asks who needs it, Ctrl+click asks for it."
     local tips = {
-        { text = "Mass", body = "Income a second, reclaim left out (I), income less spending (B), or what is stored (S): the switch beside it. With the mouse over a figure every line shows what is stored." .. clicks },
-        { text = "Energy", body = "Income a second, reclaim left out (I), income less spending (B), or what is stored (S): the switch beside the mass. With the mouse over a figure every line shows what is stored." .. clicks },
+        { text = "Mass", body = "Income a second, reclaim left out (Income), income less spending (Balance), or what is stored (Stored): a click on the switch beside it changes it. With the mouse over a figure every line shows what is stored." .. clicks },
+        { text = "Energy", body = "Income a second, reclaim left out (Income), income less spending (Balance), or what is stored (Stored): a click on the switch beside the mass changes it. With the mouse over a figure every line shows what is stored." .. clicks },
         { text = "Units", body = "Units the army has now.\n\nOn an ally's line: Shift+click gives them the units you have selected (your commander stays yours); Ctrl+click asks them for an engineer." },
         { text = "Value", body = "The mass of what the army built, less what it lost." },
         { text = "Kills", body = "The mass of what the army destroyed." },
@@ -938,14 +938,14 @@ local function CreateScoreBoard()
         g.head.cells[i]:EnableHitTest()
         Tooltip.AddControlTooltip(g.head.cells[i], t)
     end
-    -- the switch of the mass and energy columns: I, B, S
+    -- the switch of the mass and energy columns: Income, Balance, Stored
     g.mode = Bitmap(g.head)
-    g.mode.Width:Set(14)
+    g.mode.Width:Set(46)
     g.mode.Height:Set(12)
     g.mode.Right:Set(function() return g.head.Left() + 16 + NameWidth + 2 end)
     LayoutHelpers.AtVerticalCenterIn(g.mode, g.head)
     g.mode:SetSolidColor('cc1c2a33')
-    g.mode.label = UIUtil.CreateText(g.mode, 'I', 10, UIUtil.bodyFont)
+    g.mode.label = UIUtil.CreateText(g.mode, EcoWord.income, 10, UIUtil.bodyFont)
     g.mode.label:SetColor('ffd8e6ee')
     g.mode.label:DisableHitTest()
     LayoutHelpers.AtCenterIn(g.mode.label, g.mode)
@@ -1035,10 +1035,10 @@ local function CreateScoreBoard()
             if before then return before(x.index, y.index) end
             return x.index < y.index
         end)
-        -- ([ui3] the mode switch's letter: S while the mouse is over a figure)
+        -- ([ui3] the mode switch's word: Stored while the mouse is over a figure)
         local mode = EcoMode()
         State.ecoMode = mode
-        self.mode.label:SetText(hoverStorage and 'S' or EcoLetter[mode])
+        self.mode.label:SetText(EcoWord[hoverStorage and 'storage' or mode])
         -- ([ui3] once a game: the player's army can build no more)
         local own = focus ~= -1 and type(scores) == 'table' and scores[focus]
         local g0 = own and own.general

@@ -49,7 +49,7 @@ end
 
 -- ---- choosing where ------------------------------------------------------------------------------------------------------
 
-local function Candidates(S, minPlayer, minGate, minPocket, small)
+local function Candidates(S, minPlayer, minGate, minPocket, small, clear)
     local out = {}
     if S.pocketMarkers and S.pocketMarkers[1] then
         for i, m in S.pocketMarkers do
@@ -78,6 +78,11 @@ local function Candidates(S, minPlayer, minGate, minPocket, small)
                         if p.x and Dist2(x, z, p.x, p.z) < minPocket * minPocket then ok = false; break end
                     end
                 end
+                if ok and clear then   -- (the surprises' sites and those of the long game: not in the middle of what a player has built out there)
+                    for _, t in S.targets do
+                        if t.u and not t.walks and Dist2(x, z, t.pos[1], t.pos[3]) < clear * clear then ok = false; break end
+                    end
+                end
                 if ok then table.insert(out, { x = x, z = z }) end
             end
             z = z + step
@@ -96,19 +101,25 @@ local function Nearest(S, x, z)
     return best, bd and math.sqrt(bd) or 0
 end
 
-local function ChooseSite(S, kind, range)
+local function ChooseSite(S, kind, range, near)
     local width, height = S.rect[3] - S.rect[1], S.rect[4] - S.rect[2]
     local small = math.min(width, height)
     local desired = math.max(160, math.min(420, small * 0.35))
     for pass = 1, 4 do
         local f = ({ 1, 0.7, 0.45, 0.25 })[pass]
-        local list = Candidates(S, math.max(70, small * 0.18 * f), math.max(60, small * 0.16 * f), 90, small)
+        local list = Candidates(S, math.max(70, small * 0.18 * f), math.max(60, small * 0.16 * f), 90, small, (near or S.atEdge) and 60)
         -- (artillery must be in reach of a base)
         local scored = {}
         for _, c in list do
             local s, d = Nearest(S, c.x, c.z)
+            if near then d = math.sqrt(Dist2(c.x, c.z, near[1], near[2])) end   -- (survival_surprises.lua: in reach of this one player's base)
             if kind == 'nuke' or kind == 'doom' or d <= range * 0.9 then
                 table.insert(scored, { c = c, score = math.abs(d - desired) })
+            end
+        end
+        if S.atEdge then   -- (AtEdge: the places nearest to the map's edge come first)
+            for _, e in scored do
+                e.score = math.min(e.c.x - S.rect[1], S.rect[3] - e.c.x, e.c.z - S.rect[2], S.rect[4] - e.c.z)
             end
         end
         table.sort(scored, function(a, b)
@@ -132,6 +143,22 @@ local function ChooseSite(S, kind, range)
         end
     end
     return nil
+end
+
+-- a place for a surprise's launcher in reach of one player's base: one a land unit can walk to, else (an island) any dry one
+function SiteFor(S, brain, range)
+    local x, z = brain:GetArmyStartPos()
+    if not x then return nil end
+    -- (the map's own pocket markers stay free for the big sites)
+    local marks, reach = S.pocketMarkers, S.canReach
+    S.pocketMarkers = nil
+    local site = ChooseSite(S, 'tml', range, { x, z })
+    if not site then
+        S.canReach = function() return true end
+        site = ChooseSite(S, 'tml', range, { x, z })
+    end
+    S.pocketMarkers, S.canReach = marks, reach
+    return site
 end
 
 -- ---- building one --------------------------------------------------------------------------------------------------------------
@@ -295,7 +322,7 @@ local function Furnish(S, p, lv, w, gm)
     end
 end
 
-local function Build(S, kind, w)
+local function Build(S, kind, w, light)
     local f = Faction(S)
     local id = SiteId(kind, f)
     if not id or not Units.KnownId(id) then return nil end
@@ -317,6 +344,7 @@ local function Build(S, kind, w)
     local count = 1
     if kind == 'arty' then count = 1 + math.min(2, math.floor(w / 12) + (S.diff.boss >= 1.4 and 1 or 0)) end
     if kind == 'nuke' then count = (S.diff.boss >= 1.4 and w >= 14) and 2 or 1 end
+    if light then count = 1 end
     -- (the main structures in a short row)
     for i = 1, count do
         local ox = (i - (count + 1) / 2) * 22
@@ -331,6 +359,7 @@ local function Build(S, kind, w)
     pocket.missile = EntityCategoryContains(categories.NUKE, pocket.guns[1]) and true or false
     -- the guards of every level up to the one this wave has reached
     local lv = Level(S, w)
+    if light then lv, pocket.light = math.min(lv, 3), true end   -- (one gun and no experimental: it comes again and again)
     for k = 1, lv do Furnish(S, pocket, k, w, k == 1 and (1 + 0.15 * (lv - 1)) or 0) end
     pocket.level = lv
     S.pocketCount = S.pocketCount + 1
@@ -340,13 +369,35 @@ end
 -- a site's guards grow as the waves unlock the higher tiers: called each wave for every site still standing
 local function Grow(S, p, w)
     local lv = Level(S, w)
-    if lv <= p.level then return end
+    if p.light or lv <= p.level then return end
     for k = p.level + 1, lv do Furnish(S, p, k, w, 1) end
     S.note(string.format("pocket '%s' at (%d, %d) grew to defence level %d at wave %d", p.kind, p.x, p.z, lv, w))
     p.level = lv
 end
 
 -- ---- the schedule ---------------------------------------------------------------------------------------------------------------
+
+-- a new site: into the list, told, and its first launch set
+local function Stand(S, p, kind, w)
+    table.insert(S.pockets, p)
+    local dx, dz = p.x - S.center[1], p.z - S.center[2]
+    local nearest, dist = Nearest(S, p.x, p.z)
+    S.note(string.format("pocket '%s' at wave %d at (%d, %d), %d units from the nearest player start, %s, defence level %d", kind, w, p.x, p.z, dist, S.compass(dx, dz), p.level))
+    S.event({ k = 'pocket', type = kind, dir = S.compass(dx, dz), x = p.x, z = p.z, dist = math.floor(dist), w = w })
+    if p.missile then
+        p.nextLaunch = GetGameTick() + math.floor((LaunchEvery[S.difficulty] or 300) * 10 * (kind == 'doom' and 1.2 or 1) * FirstLaunch)
+    end
+end
+
+-- a small site near the map's edge (survival_surprises.lua, the long game's pressure); nil when there is no place
+function AtEdge(S, kind, w)
+    local marks = S.pocketMarkers
+    S.pocketMarkers, S.atEdge = nil, true
+    local p = Build(S, kind, w, true)
+    S.pocketMarkers, S.atEdge = marks, nil
+    if p then Stand(S, p, kind, w) end
+    return p
+end
 
 -- Called as each wave is made: starts the pockets that are due
 function OnWave(S, w)
@@ -367,20 +418,11 @@ function OnWave(S, w)
     for _, kind in due do
         -- (at most three standing at once; the game-ender may be a fourth)
         local standing = 0
-        for _, p in S.pockets do if p.state == 'active' then standing = standing + 1 end end
+        for _, p in S.pockets do if p.state == 'active' and not p.light then standing = standing + 1 end end   -- (the long game's own at the edge take no place)
         if standing < 3 or (kind == 'doom' and standing < 4) then
             S.pocketsMade[kind] = (S.pocketsMade[kind] or 0) + 1
             local p = Build(S, kind, w)
-            if p then
-                table.insert(S.pockets, p)
-                local dx, dz = p.x - S.center[1], p.z - S.center[2]
-                local nearest, dist = Nearest(S, p.x, p.z)
-                S.note(string.format("pocket '%s' at wave %d at (%d, %d), %d units from the nearest player start, %s, defence level %d", kind, w, p.x, p.z, dist, S.compass(dx, dz), p.level))
-                S.event({ k = 'pocket', type = kind, dir = S.compass(dx, dz), x = p.x, z = p.z, dist = math.floor(dist), w = w })
-                if p.missile then
-                    p.nextLaunch = GetGameTick() + math.floor((LaunchEvery[S.difficulty] or 300) * 10 * (kind == 'doom' and 1.2 or 1) * FirstLaunch)
-                end
-            end
+            if p then Stand(S, p, kind, w) end
         end
     end
 end
@@ -406,7 +448,7 @@ local function TargetCandidates(S, avoidCommanders)
     -- the player structures a shot may aim at (no Random here: it is also asked for the warning)
     local real = {}
     for _, t in S.targets do
-        if t.u and Alive(t.u) then table.insert(real, t) end
+        if t.u and Alive(t.u) and not t.walks then table.insert(real, t) end
     end
     if not real[1] then return nil end
     if avoidCommanders then
@@ -442,6 +484,14 @@ local function PickTargetPos(S, avoidCommanders)
     -- a player structure, by chance; the sim's Random
     local real = TargetCandidates(S, avoidCommanders)
     if not real then return nil end
+    -- (with the surprises on, every second artillery salvo is for an energy store or a mass fabricator, when there is one)
+    if S.surprise and not avoidCommanders and Random(1, 2) == 1 then
+        local best = {}
+        for _, t in real do
+            if t.pull and not t.walks then table.insert(best, t) end
+        end
+        if best[1] then real = best end
+    end
     local t = real[Random(1, table.getn(real))]
     return t.pos
 end

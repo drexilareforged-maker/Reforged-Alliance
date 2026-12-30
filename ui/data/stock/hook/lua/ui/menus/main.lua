@@ -191,6 +191,24 @@ local function SC64Scenario(map)
     return '/maps/' .. map .. '/' .. map .. '_scenario.lua'
 end
 
+-- (TODO 284) The way back into a battle could not even begin (the game's port is taken, the replay can't be read): the
+-- launcher counts a rejoining game as in the battle and passes over its SC64Problem, so the player saw an empty menu for
+-- good. Said here, and the game closes, as when a rejoining game gives up later (gamemain.lua SC64RejoinNote).
+function SC64RejoinFailed(why)
+    local ok, err = pcall(function()
+        why = string.sub(tostring(why), 1, 140)  -- (the box is narrow: lanscreen.lua's Short)
+        local text = import('/moho64ui/reforged/playerlines.lua').Tr("This game could not come back into the battle: %s.\n\nIt closes in 20 s; you can try again from the launcher.")
+        text = string.gsub(text, "%%s", function() return why end, 1)
+        SC64GpgNet.rejoinFailed = import('/moho64ui/lua/lanscreen.lua').Box(GetFrame(0), text, function() ExitApplication() end)
+    end)
+    if not ok then WARN("SupCom 64: the failed rejoin could not be shown: " .. tostring(err)) end
+    ForkThread(function()
+        WaitSeconds(20)
+        LOG("SupCom 64: the rejoin failed: this game closes")
+        ExitApplication()
+    end)
+end
+
 function SC64GpgNetRun()
     local G = SC64GpgNet
     LOG("SupCom 64: the launcher's link is up: an online game")
@@ -239,6 +257,7 @@ function SC64GpgNetRun()
                             GpgNetSend('GameState', 'Launching')
                         else
                             GpgNetSend('SC64Problem', 'rejoining failed: ' .. tostring(why))
+                            SC64RejoinFailed(why)
                         end
                     end
                     if MenuHide then MenuHide(rejoin) else rejoin() end

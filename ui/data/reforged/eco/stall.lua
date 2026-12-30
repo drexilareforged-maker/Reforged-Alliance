@@ -70,6 +70,7 @@ local kRankEnergyFab = 10
 local kRankEnergyTmd = 20
 local kRankEnergyArtillery = 30
 local kRankEnergyAir = 40
+local kRankEnergyUpgrade = 5     -- (round 22, isle.lua: extractors going up with a full mass store)
 local kRankEnergyEngineer = 50   -- + 0..2 by the job's priority (+1 when unknown)
 local kRankEnergyMex = 60        -- engineers building extractors, before kEnergyMexUntil only
 
@@ -507,6 +508,12 @@ local function EnergyCandidates(st, A)
             end
         end
     end
+    -- (round 22, no land way to any enemy: with a full mass store the extractors' upgrades wait first, the air factories last)
+    local isle = st.isle and st.isle.air
+    if isle and import('/moho64ui/reforged/isle.lua').EnergyBound(st) then
+        MassUpgrades(st, A, out)
+        for _, c in ipairs(out) do if c.kind == 'upgrade' then c.rank = kRankEnergyUpgrade end end
+    end
     -- air factories
     local airCat = (st.cats and st.cats.airFactory) or mc.air
     for _, f in ipairs(st.factories or {}) do
@@ -514,7 +521,7 @@ local function EnergyCandidates(st, A)
             local t = Work(f)
             if t then
                 local m, en = DrawOn(A, f, t)
-                Add(out, f, kRankEnergyAir, m, en, 'airFactory', 'work', nil, t, nil)
+                Add(out, f, isle and kRankEnergyMex + 1 or kRankEnergyAir, m, en, 'airFactory', 'work', nil, t, nil)
             end
         end
     end

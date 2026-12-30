@@ -58,7 +58,9 @@ class UdpSocket {
   UdpSocket(const UdpSocket&) = delete;
   UdpSocket& operator=(const UdpSocket&) = delete;
 
-  bool Bind(uint16_t port, bool broadcast);  // on every interface; 0: a port the system chooses
+  // On every interface; 0: a port the system chooses. alone (TODO 284): nobody else may hold any side of the port, now
+  // or later (Windows would let another program have 127.0.0.1's side of it, and with it every packet sent there).
+  bool Bind(uint16_t port, bool broadcast, bool alone = true);
   bool SendTo(const Address& to, const void* data, size_t size);
   long ReceiveFrom(void* data, size_t size, Address* from);  // bytes (0: none now), -1: broken
   int Wait(int timeoutMs);  // until a datagram waits (1) or `timeoutMs` passed (0; < 0: no limit); -1 broken
@@ -70,6 +72,9 @@ class UdpSocket {
   static constexpr intptr_t kNone = -1;
   intptr_t fd_ = kNone;
 };
+
+// Why this thread's last UdpSocket::Bind was refused, in words, for the log.
+std::string BindRefused();
 
 constexpr uint32_t kBroadcastIp = 0xFFFFFFFFu;  // 255.255.255.255
 

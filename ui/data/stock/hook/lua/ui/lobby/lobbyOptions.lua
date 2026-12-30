@@ -393,6 +393,32 @@ do
             V('off', "Off", "Выкл.", "The waves follow the difficulty and the wave number only", "Волны зависят только от сложности и номера волны"),
         },
     })
+    -- (2026-12-30, players' wishes; both start at the game as it was)
+    table.insert(globalOpts, {
+        default = 1,
+        label = Tr("Survival Surprises", "Сюрпризы врага"),
+        help = Tr("The enemy does more than send waves: artillery landings, hidden Fire Beetles, tactical missiles, a commander flown in. Nothing announces them. Its waves go first for energy storages, mass fabricators and engineers. From wave 15 on their wrecks are worth less and less, down to half; from minute 40 the enemy builds guns near the map's edge, and from minute 60 the breaks get shorter",
+            "Враг не только шлёт волны: высадки артиллерии, скрытые «Огненные жуки», тактические ракеты, десант командира. О них ничто не предупреждает. Волны идут прежде всего на хранилища энергии, фабрикаторы массы и инженеров. С 15-й волны их обломки дают всё меньше массы, до половины; с 40-й минуты враг строит орудия у края карты, с 60-й перерывы короче"),
+        key = 'ReforgedSurvivalSurprises',
+        pref = 'Lobby_Reforged_Survival_Surprises',
+        values = {
+            V('off', "Off", "Выкл.", "Only the waves and the enemy sites, as before", "Только волны и вражеские объекты, как раньше"),
+            V('some', "Some", "Иногда", "One every 4 to 6 minutes, on Normal from about minute 6", "Раз в 4–6 минут, на средней сложности примерно с 6-й минуты"),
+            V('many', "Many", "Часто", "One every 2 to 4 minutes, on Normal from about minute 5", "Раз в 2–4 минуты, на средней сложности примерно с 5-й минуты"),
+        },
+    })
+    table.insert(globalOpts, {
+        default = 1,
+        label = Tr("Survival Enemy News", "Сведения о враге"),
+        help = Tr("How much you are told of the enemy without scouting", "Сколько вам сообщают о враге без разведки"),
+        key = 'ReforgedSurvivalNews',
+        pref = 'Lobby_Reforged_Survival_News',
+        values = {
+            V('full', "Full", "Полные", "The size of each wave, what the enemy builds, where and how far away, and the missile countdown", "Размер каждой волны, что, где и как далеко строит враг, отсчёт до запуска ракеты"),
+            V('short', "Short", "Краткие", "That a wave comes and from where, how many enemies are alive, and that the enemy builds something: scout to learn more", "Что идёт волна и откуда, сколько врагов живо, и что враг что-то строит: остальное покажет разведка"),
+            V('none', "None", "Нет", "Only the wave clock, the nests left and a missile launch: everything else is up to your scouts and radars", "Только часы волн, число гнёзд и запуск ракеты: всё остальное — дело разведки и радаров"),
+        },
+    })
     -- Reforged Survival (ours, 2026-12-20; builder rsurv1; the rules: /moho64ui/reforged/rsurv_mode.lua): a single-player mode, you alone under a
     -- peacetime dome, the waves one after another, the dome growing over more mass points after each. Needs a map with an enemy AI slot
     -- ("Reforged Survival: Crater"). The launcher offers the same options (same keys and values).

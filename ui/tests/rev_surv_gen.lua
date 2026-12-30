@@ -1,0 +1,5 @@
+ForkThread(function()
+    WaitSeconds(2)
+    ConExecute('WLD_GameSpeed 10')
+    SimCallback({ Func = 'RevGen', Args = {} })
+end)

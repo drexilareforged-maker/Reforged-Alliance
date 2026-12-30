@@ -527,9 +527,28 @@ local function Target(U, inc, running, ourT3, energyShort, massStall)
     return t
 end
 
+-- [r25] an extractor near home, r25Near: only the extractor's own surroundings count, not the whole zone. One tank passing
+-- at 45, or a flight in the zone a minute ago, kept every one of SCMP_013's down. nil: the rule above
+function Safe25(st, A, c)
+    if not (st.L and st.L.r25Near) or c.tech ~= 1 then return nil end
+    local G = R18(st)
+    local on, far = G and rawget(G, 'On25'), G and rawget(G, 'D25')
+    if not (on and far and on(st)) then return nil end
+    if not (A.Dist(c.x, c.z, st.x, st.z) <= 0.35 * (far(st) or 0) or (c.zone and c.zone.home)) then return nil end
+    if A.EnemyNear and (A.EnemyNear(st, c.x, c.z, 30) or 0) > 0 then return false end
+    if A.Danger and (A.Danger(st, c.x, c.z, 30) or 0) > 80 then return false end
+    if c.zone and c.zone.lastRunTick and Tick(st) - c.zone.lastRunTick < 200 then return false end
+    return true
+end
+
 -- safe: no enemy in or next to its zone (the zone's own word), no danger at the extractor, nobody ran from there lately
 local function Safe(st, A, U, c)
     if c.safe ~= nil then return c.safe end
+    local near = Safe25(st, A, c)
+    if near ~= nil then
+        c.safe = near
+        return near
+    end
     local ok = true
     local zone = c.zone
     if zone then
@@ -773,6 +792,23 @@ function R18(st)
     return (G and G.On(st)) and G or nil
 end
 
+-- [r25] one more second in eco/grow.lua's minute line under this name
+function Count25(st, name)
+    local M = st.eco and st.eco.grow and st.eco.grow.minute
+    if M then M[name] = (M[name] or 0) + 1 end
+end
+
+-- [r25] while the small map's rules come first: may the calculator be asked all the same? With r25Loan, when its gate
+-- (eco/grow.lua Gate25) is open; else the second is counted
+function First25(st)
+    local G = R18(st)
+    if not G then return false end
+    local gate = st.L.r25Loan and rawget(G, 'Gate25')
+    if gate and gate(st) then return true end
+    Count25(st, 'first')
+    return false
+end
+
 function R18Decide(st, A, U, list, pick, start)
     local G = R18(st)
     if not G then return false end
@@ -784,6 +820,7 @@ function R18Decide(st, A, U, list, pick, start)
     end
     local maxFrom = math.min(2, ((st.L.maxTech or 3) - 1))
     U.budget, U.maxFrom, U.ourT2, U.ourT3 = 0, maxFrom, ourT2, ourT3
+    U.running = running   -- [r25] (eco/grow.lua's loan asks for it in the loop)
     local starts = 0
     while starts < G.K.starts do
         local c, chain = nil, nil
@@ -801,7 +838,18 @@ function R18Decide(st, A, U, list, pick, start)
                 if not c then c = pick(st, A, U, list, from, nil) end
             end
         end
-        if not c then break end
+        if not c then
+            -- [r25] (counted: a tier 1 extractor could go up and none is safe)
+            if starts == 0 then
+                for _, m in ipairs(list) do
+                    if m.tech == 1 and Eligible(st, A, U, m, maxFrom) then
+                        Count25(st, 'unsafe')
+                        break
+                    end
+                end
+            end
+            break
+        end
         local bp = GetUnitBlueprintByName(c.uid)
         local br = (bp and bp.Economy and bp.Economy.BuildRate) or 10
         local ok, pred, job, how, need = G.MayStart(st, A, 'up', c.up, br, c.uid, c.u)
@@ -826,7 +874,7 @@ local function Decide(st, A, U, list, byKey)
     local tick = Tick(st)
     -- (round 15 M, P2, r15Small: on a small map no extractor goes up while its rules come first, ai.lua R15MFirst:
     -- dev2's SCMP_016 4242 sent extractors up from 4:59 with its army 232 to 795 from 4:00 to 7:00)
-    if st.L and st.L.r15Small and st.r15m and st.r15m.first then return end
+    if st.L and st.L.r15Small and st.r15m and st.r15m.first and not First25(st) then return end
     if st.L and st.L.r18Grow and R18Decide(st, A, U, list, Pick, Start) then return end
     -- (round 15 E: the live calculator, with its flag, from the hand-over)
     if st.L and st.L.ecoLive and LiveDecide(st, A, U, list, MaxFrom(st, A, 0, false)) then return end

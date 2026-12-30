@@ -449,6 +449,13 @@ local function E1cPower(st, A, b)
     end
     b.e1cPowerOn = on
     b.e1cPowerCap = math.max(kE1cPowerMin, math.floor(n * kE1cPowerShare))
+    -- (round 23, r23Hydro: the first hydro's job asks two, and a third of five is one: it stood at 2:43 on SCMP_016)
+    if st.L.r23Hydro and st.eco.grow and st.eco.grow.K then
+        local Gr = import('/moho64ui/reforged/eco/grow.lua')
+        -- (the commander with the hydro's engineer is one of the two: a second one was missing at an extractor on SCMP_012)
+        local oj = st.eco.opening and st.eco.opening.job
+        if Gr.HydroWaited(st, Gr.N(st, 'hyUntil')) then b.e1cPowerCap = math.max(b.e1cPowerCap, Gr.N(st, 'hyMin') - ((oj and oj.hydro) and 1 or 0)) end
+    end
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -563,7 +570,9 @@ local function R12Count(st, A, b)
             local j = e.EcoJob
             local key = j and j.key
             if type(key) == 'string' then
-                if j.spare == 'reclaim' or string.sub(key, 1, 8) == 'reclaim:' then
+                if j.small then
+                    -- [r25] (on the small things at home: no part of the reclaim's share)
+                elseif j.spare == 'reclaim' or string.sub(key, 1, 8) == 'reclaim:' then
                     rec = rec + 1
                 elseif string.sub(key, 1, 8) == 'factory:' then
                     fac = fac + 1
@@ -584,6 +593,23 @@ local function R12Count(st, A, b)
     R.facCap = math.max(kR12FactoryMin, math.floor(n * kR12FactoryShare))
     -- (power first: more on power than E1c's third)
     if R.short and b.e1cPowerCap then b.e1cPowerCap = math.max(b.e1cPowerCap, math.floor(n * kR12PowerShare)) end
+    -- (round 23, r23Hands) the opening's hands to 5:00: at 4:00 2 to 4 of 10 engineers were on extractors and 5 or 6 on
+    -- power, the mass store 60 to 95% full. (To 7:00, and without the floor for reclaim: a full store of 2,127 s in 14
+    -- games against 1,308, and four tenths of the reclaim.) Over r23Hop alone, the chain in the share: made 1.00 and 1.05 at
+    -- 10:00, 0.97 and 0.98 at 15:00 in the quiet place; on SCMP_009 against M28AI 18% more made by 10:00 (three seeds), on
+    -- three smaller maps beaten sooner than with the hop alone in 5 of 6
+    R.hands = nil
+    if st.L.r23Hands then
+        local N = import('/moho64ui/reforged/eco/grow.lua').N
+        if st.tick < N(st, 'handsUntil') then
+            local share = N(st, 'handsPow')
+            if (st.energyRatio or 1) < 0.1 then share = N(st, 'handsPowLow') end
+            if b.e1cPowerCap then b.e1cPowerCap = math.max(kE1cPowerMin, math.ceil(n * share)) end
+            local G = st.eco.grow and st.eco.grow.b
+            R.hands = { mex = math.ceil(n * N(st, 'handsMex')),
+                power = (st.energyRatio or 1) < kR12EnergyLow or (st.energyIn or 0) < N(st, 'handsE') * (G and G.prod or 0) }
+        end
+    end
 end
 
 -- (R12) the jobs marked: factory jobs (the share), reclaim jobs (counted), the zones' value jobs (the floor's
@@ -656,7 +682,9 @@ local function R12PowerCands(st, A, tick)
         local e = list[i]
         local rec = (not A.Gone(e)) and e.EcoJob
         local key = rec and rec.key
-        if type(key) == 'string' and not rec.spare and not rec.orphan and (rec.since or 0) < tick and e ~= st.acu
+        -- (r22Mend: the commander's helpers are not the board's to pull, commander.lua Crew lets them go: xar_a, one upgrade of
+        -- 74 s, 27 takings for four places)
+        if type(key) == 'string' and not rec.acu and not rec.spare and not rec.orphan and (rec.since or 0) < tick and e ~= st.acu
             and e:GetFractionComplete() >= 1 and not (e.EcoRunUntil and e.EcoRunUntil > tick) then
             local k = KindOf(key)
             if k ~= 'power' and k ~= 'mex' and k ~= 'nb' and k ~= 'plan' and not (k == 'front' and st.front and st.front.cover) then
@@ -693,7 +721,7 @@ local function R12PowerPull(st, A, b, jobs, byKey, tick)
                 local best, bestD
                 for i = 1, table.getn(cands) do
                     local c = cands[i]
-                    if not c.used and c.prio > job.priority and c.tier >= job.minTech then
+                    if not c.used and c.prio > job.priority and c.tier >= job.minTech and c.key ~= 'isle:nuke' and c.key ~= 'isle:antinuke' then   -- (round 22: 18 launchers begun and none built, its builder taken off for a generator on the way, xb_hLX5)
                         local d = VDist2(c.x, c.z, job.x, job.z)
                         if d <= kR12PowerPullRange and (not bestD or d < bestD) then best, bestD = c, d end
                     end
@@ -876,7 +904,13 @@ local function Survey(st, A, b, byKey, tick)
             elseif e.EcoRunUntil and e.EcoRunUntil > tick then
                 -- (running: safety.lua has it; its job is no longer counted)
                 e.EcoJob = nil
+            elseif e.EcoJob and e.EcoJob.acu and e.EcoJob.untilTick > tick then
+                -- (r22Mend: with the commander, commander.lua Crew; its old job counts it no more)
             else
+                if e.EcoJob and e.EcoJob.acu then
+                    IssueClearCommands({ e })
+                    e.EcoJob, e.ReforgedJob = nil, nil
+                end
                 local rec = e.EcoJob
                 local available = true
                 if rec and not rec.spare then
@@ -900,6 +934,9 @@ local function Survey(st, A, b, byKey, tick)
                                 Fault(st, b, 'Done ' .. rec.key, done)
                             elseif done then
                                 release = true
+                            elseif st.L.r23Hop and e.EcoJob ~= rec then
+                                -- (round 23, r23Hop: it went on to the next point: it counts there)
+                                job = e.EcoJob and byKey[e.EcoJob.key]
                             end
                         end
                     else
@@ -939,7 +976,7 @@ local function Survey(st, A, b, byKey, tick)
                     local x, z = A.PosOf(e)
                     table.insert(free, { e = e, x = x, z = z, tier = TierOf(A, e), rate = A.BuildRate(e), id = IdOf(e),
                         ran = (e.EcoRunUntil ~= nil and tick - e.EcoRunUntil < kRunMemoryTicks),
-                        rec = (e.EcoJob ~= nil and e.EcoJob.spare == 'reclaim') })
+                        rec = (e.EcoJob ~= nil and e.EcoJob.spare == 'reclaim' and not e.EcoJob.small) })   -- [r25] (small: free for every job)
                 end
             end
         end
@@ -996,7 +1033,7 @@ local function Assign(st, A, b, jobs, free, tick)
                 local i = Nearest(free, job, skip, tick)
                 if not i then break end
                 local f = free[i]
-                local wasSpareRec = (f.e.EcoJob and f.e.EcoJob.spare == 'reclaim') and true or false
+                local wasSpareRec = (f.e.EcoJob and f.e.EcoJob.spare == 'reclaim' and not f.e.EcoJob.small) and true or false
                 if not MayGoOk(st, A, b, f.e, job.x, job.z) then
                     skip[i] = true
                     refusals = refusals + 1
@@ -1039,7 +1076,7 @@ local function PullCandidates(st, A, tick)
     for i = 1, table.getn(list) do
         local e = list[i]
         local rec = (not A.Gone(e)) and e.EcoJob
-        if rec and not rec.spare and not rec.orphan and (rec.since or 0) < tick and e ~= st.acu
+        if rec and not rec.acu and not rec.spare and not rec.orphan and (rec.since or 0) < tick and e ~= st.acu
             and e:GetFractionComplete() >= 1 and not e:IsPaused() and not Busy(e)
             and not (e.EcoRunUntil and e.EcoRunUntil > tick) then
             local x, z = A.PosOf(e)
@@ -1087,7 +1124,7 @@ local function Pull(st, A, b, jobs, byKey, tick)
             local best, bestD
             for i = 1, table.getn(cands) do
                 local c = cands[i]
-                if not c.used and c.prio >= job.priority + kPullGap and c.tier >= job.minTech and not RanBlock(c, job.zone, tick) then
+                if not c.used and c.prio >= job.priority + kPullGap and c.tier >= job.minTech and c.key ~= 'isle:nuke' and c.key ~= 'isle:antinuke' and not RanBlock(c, job.zone, tick) then
                     local d = VDist2(c.x, c.z, job.x, job.z)
                     if d <= range and (not bestD or d < bestD) then best, bestD = c, d end
                 end
@@ -1591,7 +1628,7 @@ local function R12Reclaim(st, A, b, f, ctx, tick)
     end
     local key = 'spare:reclaim:r12:' .. f.id
     local t0 = st.L.eco_r12prof and PClock and PClock()
-    local ok, res = pcall(RecR12Spare, st, A, f.e, key, mode)
+    local ok, res, how = pcall(RecR12Spare, st, A, f.e, key, mode)
     PT(st, 'board.r12spare', t0)
     if not ok then
         Fault(st, b, 'reclaim.R12Spare', res)
@@ -1600,6 +1637,12 @@ local function R12Reclaim(st, A, b, f, ctx, tick)
     R.passTried = (R.passTried or 0) + 1
     if not res then return false end
     R.passFound = (R.passFound or 0) + 1
+    -- [r25] (r25Hands: the small things at home: before the spare actions after this one, and no job is refused such a hand; not counted as reclaim)
+    if how == 'small' then
+        f.e.EcoJob = { key = key, zone = f.zone and f.zone.id, since = tick, spare = 'reclaim', r12 = true, small = true }
+        R.smallN = (R.smallN or 0) + 1
+        return true
+    end
     f.e.EcoJob = { key = key, zone = f.zone and f.zone.id, since = tick, spare = 'reclaim', r12 = true }
     R.recOn = R.recOn + 1
     R.spareRec = (R.spareRec or 0) + 1
@@ -1652,7 +1695,7 @@ local function R12Pass(st, A, b, free, tick, cap)
             end
             if done then
                 f.used = true
-                f.rec = true
+                f.rec = not (e.EcoJob and e.EcoJob.small)
                 b.stats.spare = b.stats.spare + 1
             elseif not hand then
                 e.EcoSpareNext = tick + kSpareRetryTicks
@@ -1686,6 +1729,58 @@ local function R12Assign(st, A, b, jobs, free, tick)
     -- (round 18: reclaim is worth more an engineer than anything else while there is some in reach, 3 mass a second against
     -- an extractor's 2 after a walk: its share is taken before the extractors')
     if j0 then
+        -- (round 23, r23Hands: power while it is behind, the extractors to their share, then the factories and the rest)
+        if R.hands then
+            local pow, mex = {}, {}
+            for i = 1, table.getn(jobs) do
+                local job = jobs[i]
+                job.r23n = job.count
+                if job.priority < kR12ReclaimPrio then
+                    if job.r12mex or string.sub(job.key, 1, 4) == 'r16:' then table.insert(mex, job)
+                    elseif job.e1cPower then table.insert(pow, job) end
+                end
+            end
+            if R.hands.power then Assign(st, A, b, pow, free, tick) end
+            local cap = R.mexCap
+            R.mexCap = math.min(cap, R.hands.mex)
+            -- (the small maps' chain counts in the share here: uncounted it had all 5 engineers of SCMP_016 at 2:30, none
+            -- on power or a factory. Outside this pass it stays a kind of its own, as round 16 has it)
+            local on = 0
+            for i = 1, table.getn(mex) do
+                local job = mex[i]
+                if not job.r12mex then
+                    job.r12mex, job.r23chain = true, true
+                    on = on + job.count
+                end
+            end
+            R.mexOn = R.mexOn + on
+            Assign(st, A, b, mex, free, tick)
+            R.mexCap = cap
+            on = 0
+            for i = 1, table.getn(mex) do
+                local job = mex[i]
+                job.full = false
+                if job.r23chain then
+                    job.r12mex = nil
+                    on = on + job.count
+                end
+            end
+            R.mexOn = R.mexOn - on
+            -- (what three engineers could not start, or was served just now, is not offered again this cycle; the chain's
+            -- points over the share wait behind the factories, with the extractors)
+            local n0, n1 = {}, {}
+            for i = 1, table.getn(mex) do
+                local job = mex[i]
+                if job.r23chain and not job.failed and job.count == job.r23n then table.insert(n1, job) end
+            end
+            for i = 1, table.getn(jobs) do
+                local job = jobs[i]
+                if job.priority < kR12ReclaimPrio and not job.r23chain and not job.failed and job.count == job.r23n then
+                    table.insert(job.priority < 17.5 and n0 or n1, job)
+                end
+            end
+            j0, j1 = n0, n1
+        end
         Assign(st, A, b, j0, free, tick)
         R12Pass(st, A, b, free, tick, R.recFloor)
         for i = 1, table.getn(j1) do j1[i].r12noRec = R.recOn <= R.recFloor end
@@ -1910,6 +2005,8 @@ local function R12Status(st, A, b, tick)
         b.e1cPowerOn or 0, b.e1cPowerCap or 0, math.floor(R.shortTicks / 10), R.pulls or 0, R.assists or 0,
         math.floor(R.fullTicks / 10), excess, excess - R.excess0, excess - (R.lastExcess or R.excess0), reclaimed, R.rRec or 0, R.rMove or 0, (R.rDist or 0) / math.max(1, R.rDistN or 0), R.rFar or 0, R.rElse or 0, mexes,
         walk, math.floor(kR12WalkLong / 10), long)
+    if R.smallN then text = text .. string.format('; small things begun %d', R.smallN) end   -- [r25]
+    R.smallN = nil
     LOG(string.format('Reforged eco board army %d: %s', st.index or 0, text))
     R.lastExcess = excess
     R.samples, R.fullTicks, R.shortTicks = {}, 0, 0

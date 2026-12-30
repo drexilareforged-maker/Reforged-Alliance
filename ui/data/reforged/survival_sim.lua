@@ -18,6 +18,7 @@
 --   ReforgedSurvivalSide        'all' (every gate, default) | 'far' (the gates farthest from the players) | 'random'
 --   ReforgedSurvivalNests       'on' (default) | 'off'
 --   ReforgedSurvivalAdaptive    'on' (default) | 'off': the waves' size follows how the players are doing
+--   ReforgedSurvivalSurprises   'off' (default) | 'some' | 'many': survival_surprises.lua
 --
 -- The wave army. The lobby's enemy slots ARE the wave army: every AI slot that is not on a human's team (a different
 -- team, or no team) is made a "survival army". Its brain gets no AI and no commander and no base: units are made
@@ -47,6 +48,7 @@
 local Units = import('/moho64ui/reforged/survival_units.lua')
 local Squads = import('/moho64ui/reforged/survival_squads.lua')
 local Pockets = import('/moho64ui/reforged/survival_pockets.lua')
+local Surprises = import('/moho64ui/reforged/survival_surprises.lua')
 
 local DEFAULT_CAP = 500
 
@@ -57,6 +59,7 @@ Tuning = {
     Cap = DEFAULT_CAP,   -- the most wave units alive at once
     PerTick = 12,        -- units made a beat of the manager (every 5 ticks)
     StepTicks = 20,      -- ticks between the squads' turns
+    ClockAdd = 0,        -- (for the tests: seconds the surprises' clock is ahead)
     StartWave = nil,     -- (for the tests: the number of the first wave)
     OnUnit = nil,        -- (for the tests: called with each wave unit as it is made)
 }
@@ -599,6 +602,7 @@ local function MakeGates(S)
         end)
         if ok and passed[1] then
             far = passed
+            S.gatesReach = true   -- (every gate in use has a way on foot to a start: CanReach)
             S.probe = string.format("%d of %d places reach a player start", table.getn(passed), table.getn(probed))
         elseif ok then
             S.probe = string.format("none of %d places was shown to reach a player start: all kept", table.getn(probed))
@@ -999,6 +1003,7 @@ local function MakePending(S)
             unit.SvPx, unit.SvPz = x, z
             unit.SvSpawnX, unit.SvSpawnZ = x, z
             unit.SvLast = GetGameTick()
+            if S.surprise then Surprises.LessWreck(unit, sq.wave) end
             if job.boss and (job.role == 'ex' or job.role == 'exair') then
                 -- (the experimental of a boss squad: stronger, and a hook for special abilities later)
                 local hp = unit:GetBlueprint().Defense and unit:GetBlueprint().Defense.MaxHealth
@@ -1269,21 +1274,23 @@ end
 -- ---- the manager -----------------------------------------------------------------------------------------------------
 
 local function Prune(S)
-    local keep, alive = {}, 0
+    local keep, alive, hidden = {}, 0, 0
     local counts = {}
     local waveAlive = 0
     for _, u in S.units do
         if Alive(u) then
             table.insert(keep, u)
             alive = alive + 1
+            if u.SvSurprise then hidden = hidden + 1 end
             local w = u.ReforgedWave
             if w then counts[w] = (counts[w] or 0) + 1; waveAlive = waveAlive + 1 end
-        else
+        elseif not u.SvSurprise then   -- (not of a wave: 219 destroyed of 218 made)
             S.killed = S.killed + 1
         end
     end
     S.units = keep
     S.alive = alive
+    S.hidden = hidden   -- (the living units of the surprises: the panel does not count them, nothing announces them)
     S.waveCount = counts
     S.waveUnits = waveAlive
 end
@@ -1311,7 +1318,7 @@ local function Publish(S)
         if v >= 0 then pct = math.floor(v + 0.5) else pct = -math.floor(-v + 0.5) end
     end
     local t = {
-        s = state, w = S.wave, n = S.total, next = S.nextWave, t = seconds, alive = S.alive, cap = Tuning.Cap,
+        s = state, w = S.wave, n = S.total, next = S.nextWave, t = seconds, alive = S.alive - (S.hidden or 0), cap = Tuning.Cap,
         nests = S.nestsAlive, nestsTotal = S.nestsTotal, boss = S.nextBoss and true or false, d = S.difficulty,
         survived = S.survived, e = events, a = pct, pa = pa, pn = pn, pd = pd, nk = S.nukeIn,
     }
@@ -1327,6 +1334,7 @@ local function Manage(S)
         Fund(S)
         CheckNests(S)
         Pockets.Tick(S)
+        if S.surprise then Surprises.Safely('Tick', S) end
         AdaptWatch(S)
         step = step + 5
         if step >= Tuning.StepTicks then
@@ -1367,6 +1375,7 @@ local function Main(S)
             table.insert(S.recs, rec)
         end
         Pockets.OnWave(S, w)
+        if S.surprise then Surprises.Safely('OnWave', S, w) end
         if S.total > 0 and w >= S.total then break end
         S.nextTick = GetGameTick() + S.interval * 10
     end
@@ -1400,6 +1409,16 @@ local function CanReach(S, x, z)
         local probe = CreateUnitHPR('uel0106', S.armies[1].Name, best[1], GetTerrainHeight(best[1], best[2]), best[2], 0, 0, 0)
         local reach = probe:CanPathTo({ x, GetTerrainHeight(x, z), z })
         probe:Destroy()
+        -- (the players' own walls round the start point close the way to it, and with it every site and landing was refused: a ring of 9 x 9
+        -- was enough. The gates had a way to the starts before anything was built, so a way from the place to one of them says the same)
+        if not reach and S.gatesReach and GoodGround(x, z) then
+            probe = CreateUnitHPR('uel0106', S.armies[1].Name, x, GetTerrainHeight(x, z), z, 0, 0, 0)
+            for i, g in S.gates do
+                if i > 4 then break end
+                if probe:CanPathTo({ g.x, GetTerrainHeight(g.x, g.z), g.z }) then reach = true; break end
+            end
+            probe:Destroy()
+        end
         return reach and true or false
     end)
     if ok then return r end
@@ -1506,7 +1525,7 @@ function Begin()
     end
     local okc, whyc = pcall(OneColour, S)
     if not okc then Note("could not give the wave armies one colour: " .. tostring(whyc)) end
-    Units.Setup()
+    Units.Setup(not S.rs and Surprises.LevelOf() ~= nil)
     S.unl = Units.Unlocks(S.diff)
     -- what the other parts need of this file
     S.note = Note
@@ -1517,6 +1536,8 @@ function Begin()
     S.canReach = function(x, z) return CanReach(S, x, z) end
     S.waveBudget = function(w) return WaveBudget(S, w) end
     S.waveCap = function() return Tuning.Cap end
+    S.clockAdd = function() return Tuning.ClockAdd end
+    Surprises.Setup(S)
     State = S
     FundSetup(S)
     MakeGates(S)

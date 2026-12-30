@@ -32,6 +32,7 @@ K = {
     hp = 0.75,          -- the front's health to go out
     homeShare = 0.1,    -- stays at home
     modelShare = 0.22,  -- of what their extractors can have made, the most that stands as land army
+    rosterOld = 3000,   -- (r22Roster) ticks: with several enemies, one of theirs unseen so long counts half
     freshFor = 1800,    -- ticks: their base looked at this lately counts as known
     seenPad = 1.25,     -- what is seen, times this, once looked at
     survive = 0.35,     -- of our mass foretold to be left, to go out
@@ -136,21 +137,25 @@ local function Ways(st, P, body, tick)
     end
 end
 
--- the nearest enemy the army can walk to, else the nearest (the fourth: whether it can)
+-- the nearest enemy the army can walk to, else the nearest (the fourth: whether it can; the fifth: which army)
 local function Enemy(st)
-    local ex, ez, best, can
+    local ex, ez, best, can, who
     local way = (st.cmd and st.cmd.push and st.cmd.push.way) or {}
     for _, e in st.enemies do
         local d = Dist(e.x, e.z, st.x, st.z)
         local w = way[e.index] or false
-        if (not best) or (w and not can) or (w == can and d < best) then ex, ez, best, can = e.x, e.z, d, w end
+        if (not best) or (w and not can) or (w == can and d < best) then ex, ez, best, can, who = e.x, e.z, d, w, e.index end
     end
-    return ex, ez, best, can
+    return ex, ez, best, can, who
 end
 
 local function Stat(st, name)
     local s = st.brain:GetArmyStat(name, 0)
     return (s and s.Value) or 0
+end
+-- (round 22, r22Cap: what our own hand let go at the unit limit is not lost in a fight)
+local function Lost(st)
+    return Stat(st, 'Units_MassValue_Lost') - (st.L.r22Cap and import('/moho64ui/reforged/eco/cap.lua').LetGoMass(st) or 0)
 end
 
 -- what a remembered unit of theirs is to the simulator (as command.lua's R12Rec: their mobile units taken as kiting)
@@ -189,27 +194,217 @@ local function Shares(st)
     return math.max(1, math.min(us, table.getn(st.enemies)))
 end
 
+-- (what a defeated army leaves in our memory is no objective: the front marched half a minute at a dead one's buildings)
+local function Fallen(m)
+    local b = m.army and ArmyBrains[m.army]
+    return b and b:IsDefeated() and true or false
+end
+
+-- (r22Dead) what is counted by army; one that is out takes its roster with it, and of what we destroyed (one number for all
+-- of them) the part its roster was of all rosters. When an ally has its units (threat.lua) all of it is that ally's, and as
+-- much as the roster was is not counted a second time when they come in sight with their new ids (by.twice)
+local function Out(st, P, fell)
+    local by = P.by
+    if not by then
+        by = { roster = {}, model = {}, off = 0, twice = 0 }
+        P.by = by
+    end
+    for i = 1, table.getn(ArmyBrains) do
+        local heir = fell and fell[i]
+        if (by.roster[i] or by.model[i]) and heir then
+            local r = by.roster[i] or 0
+            by.roster[heir] = (by.roster[heir] or 0) + r
+            by.model[heir] = (by.model[heir] or 0) + (by.model[i] or 0)
+            by.twice = by.twice + r
+            by.roster[i], by.model[i] = nil, nil
+        elseif (by.roster[i] or by.model[i]) and heir == false then
+            local r = by.roster[i] or 0
+            local gone = math.max(0, Stat(st, 'Enemies_MassValue_Destroyed') - by.off)
+            by.twice = math.max(0, by.twice - r)
+            by.off = by.off + math.min(r, gone * r / math.max(1, P.rosterMass))
+            P.rosterMass = math.max(0, P.rosterMass - r)
+            P.model = math.max(0, P.model - (by.model[i] or 0))
+            by.roster[i], by.model[i] = nil, nil
+        end
+    end
+    return by
+end
+
+-- (round 22, r22Roster) the roster kept unit by unit. It was every land unit seen once less ALL the mass we ever destroyed:
+-- extractors, engineers, aircraft and buildings came off their army, and what we had destroyed before the counting began at
+-- 8:00 as well: "roster 580" with 967 in plain sight. Now of each type as many come off as we saw die or as our side's own
+-- count of kills says, and the units of an army that is out of the game. In a war of several sides what one enemy
+-- took from another out of our sight stays on the list: a unit not seen for K.rosterOld counts half
+local function Roster(st, T, P, tick)
+    local R = P.r22
+    if not R then
+        R = { at = {}, list = {}, n = {}, dead = {}, off = {}, by = {}, fell = {}, types = {}, dust = {}, tick = -99 }
+        P.r22 = R
+    end
+    if tick - R.tick < 10 then return R.mass or 0 end
+    R.tick = tick
+    -- (with r22Dead: an ally of a fallen army has its units, threat.lua Falls. They stay on the list as that ally's, their old ids
+    -- die no death, and each of their new ids that comes in sight takes one of the kind off, or they stood there twice)
+    local fell = T.forget and (T.fell or {}) or nil
+    if fell then
+        for i = 1, table.getn(ArmyBrains) do
+            local heir = fell[i]
+            if heir and not R.fell[i] then
+                R.fell[i] = true
+                for _, r in R.list do
+                    if r.army == i then r.army, r.passed = heir, true end
+                end
+                local mine, his = R.by[i], R.by[heir] or {}
+                if mine then
+                    for _, uid in R.types do
+                        if mine[uid] then his[uid] = (his[uid] or 0) + mine[uid] end
+                    end
+                    R.by[i], R.by[heir] = nil, his
+                end
+            end
+        end
+    end
+    -- (out, and nobody has its units; not said while the threat map has not yet asked who has them)
+    local function Fell(i)
+        local b = i and ArmyBrains[i]
+        return b and b:IsDefeated() and not (fell and fell[i] == nil) or false
+    end
+    for _, id in T.order do
+        local m = T.mem[id]
+        if m.land and m.mobile and not m.naval and not m.command and m.stats and m.stats.dps > 0 then
+            -- (the dead stay in R.at till the threat map has forgotten them, up to 90 s: taken off at once they came back onto
+            -- the list with the next look, and it stood at twice the truth from 30:00 on, 65,148 for 32,662 at 39:56, xc7_c500a)
+            local r = R.at[id]
+            if (not r) or (r.u ~= m.unit) then
+                if fell then
+                    for k, o in ipairs(R.list) do
+                        if o.passed and o.uid == m.uid and (o.army == m.army or IsAlly(o.army, m.army)) then
+                            table.remove(R.list, k)
+                            R.n[m.uid] = R.n[m.uid] - 1
+                            break
+                        end
+                    end
+                end
+                r = { u = m.unit, uid = m.uid, army = m.army, id = id }
+                R.at[id] = r
+                table.insert(R.list, r)
+                if not R.n[m.uid] then
+                    R.n[m.uid], R.dead[m.uid], R.off[m.uid] = 0, 0, 0
+                    table.insert(R.types, m.uid)
+                end
+                R.n[m.uid] = R.n[m.uid] + 1
+            end
+            r.tick = m.tick
+        end
+    end
+    -- (an army out of the game: its dead come off the count of the dead, its living off the list below)
+    for i, b in ipairs(ArmyBrains) do
+        if R.by[i] and not R.fell[i] and Fell(i) then
+            R.fell[i] = true
+            for _, uid in R.types do
+                local d = R.by[i][uid] or 0
+                R.n[uid], R.dead[uid], R.off[uid] = R.n[uid] - d, R.dead[uid] - d, R.off[uid] + d
+            end
+        end
+    end
+    -- (those seen to die, and those of a fallen army; what is left by type, the old ones at half)
+    local keep, old = {}, {}
+    local wars = table.getn(st.enemies) > 1
+    for _, r in R.list do
+        local out = Fell(r.army)
+        if out or (r.u and r.u.Dead and tick - r.tick <= 30 and not r.passed and not Fallen(r)) then
+            table.insert(R.dust, r)
+            if out then R.n[r.uid] = R.n[r.uid] - 1 else
+                R.dead[r.uid] = R.dead[r.uid] + 1
+                local y = R.by[r.army or 0] or {}
+                R.by[r.army or 0] = y
+                y[r.uid] = (y[r.uid] or 0) + 1
+            end
+        else
+            table.insert(keep, r)
+            if wars and tick - r.tick > K.rosterOld then old[r.uid] = (old[r.uid] or 0) + 1 end
+        end
+    end
+    R.list = keep
+    -- (the dead the threat map has forgotten)
+    local dust = {}
+    for _, r in R.dust do
+        if T.mem[r.id] then table.insert(dust, r) elseif R.at[r.id] == r then R.at[r.id] = nil end
+    end
+    R.dust = dust
+    local sum = 0
+    for _, uid in R.types do
+        local kills = 0
+        if categories[uid] then
+            for i, b in ipairs(ArmyBrains) do
+                if i == st.index or IsAlly(st.index, i) then kills = kills + (b:GetBlueprintStat('Enemies_Killed', categories[uid]) or 0) end
+            end
+        end
+        local left = math.max(0, R.n[uid] - math.max(R.dead[uid], kills - R.off[uid]))
+        sum = sum + (left - 0.5 * math.min(left, old[uid] or 0)) * math.max(10, Cost(uid))
+    end
+    R.mass = sum
+    return sum
+end
+
 function Know(st, C, P, tick)
     local T = C.T
     local dt = tick - (P.knowTick or tick)
     if P.knowTick and dt < 10 then return P.know end
     P.knowTick = tick
     local seen, guns, inc = 0, 0, 0
+    -- (r22Dead: the roster and the extractors' mass are kept by army as well, and an army's go with it: on SCMP_009
+    -- (yr_n4_09a) the roster stood at 55,681 with one of the four enemies out)
+    local by = P.dead and Out(st, P, T.fell)
     for _, id in T.order do
         local m = T.mem[id]
-        if m.land and m.mobile and not m.naval and not m.command and m.stats and m.stats.dps > 0 then
+        if by and Fallen(m) then
+            -- (nothing of theirs counts)
+        elseif m.land and m.mobile and not m.naval and not m.command and m.stats and m.stats.dps > 0 then
             seen = seen + m.land * (m.hp or 1)
             if not P.roster[id] then
                 P.roster[id] = true
-                P.rosterMass = P.rosterMass + m.land
+                local new = m.land
+                if by and by.twice > 0 then
+                    new = math.max(0, m.land - by.twice)
+                    by.twice = by.twice - (m.land - new)
+                end
+                P.rosterMass = P.rosterMass + new
+                if by and m.army then by.roster[m.army] = (by.roster[m.army] or 0) + new end
             end
         end
-        if m.guns and not m.mobile then guns = guns + m.guns end
-        if m.uid and not m.mobile and m.eco then inc = inc + Yield(m.uid) end
+        if not (by and Fallen(m)) then
+            if m.guns and not m.mobile then guns = guns + m.guns end
+            if m.uid and not m.mobile and m.eco then
+                inc = inc + Yield(m.uid)
+                if by and m.army then by.model[m.army] = (by.model[m.army] or 0) + Yield(m.uid) * dt / 10 end
+            end
+        end
     end
     P.model = P.model + inc * dt / 10
     -- their base looked at: five places, one of ours within 40 of each
-    local ex, ez = Enemy(st)
+    local ex, ez, _, _, goal = Enemy(st)
+    if P.dead and P.goal ~= goal then
+        -- (another enemy than the one it went to, who is out as a rule: the places round his start that were seen empty, the
+        -- looks at his base and a march to his start are nothing to the new one. Army 3 of yr_n4_09a marched from 35:23 to
+        -- 39:52 to the empty start of an army that was out)
+        -- (between two who live, as the ways by land are found out: each keeps his own)
+        if P.goal then
+            P.bases = P.bases or {}
+            local was = { ban = {}, sweep = P.sweep, looks = P.looks }
+            for k = 0, 12 do
+                was.ban[k] = P.ban['s' .. k]
+                P.ban['s' .. k] = nil
+            end
+            P.bases[P.goal] = (not ArmyBrains[P.goal]:IsDefeated()) and was or nil
+            local B = goal and P.bases[goal]
+            P.sweep, P.looks = B and B.sweep, B and B.looks or {}
+            for k = 0, 12 do P.ban['s' .. k] = B and B.ban[k] end
+            if P.obj and P.obj.place then P.obj = nil end
+            LOG(string.format('Reforged r19 army %d: %s from army %d to army %d', st.index, Clock(tick), P.goal, goal or 0))
+        end
+        P.goal = goal
+    end
     local fresh = 0
     if ex then
         for i = 0, 4 do
@@ -221,7 +416,8 @@ function Know(st, C, P, tick)
             if P.looks[i] and tick - P.looks[i] <= K.freshFor then fresh = fresh + 1 end
         end
     end
-    local roster = math.max(0, P.rosterMass - Stat(st, 'Enemies_MassValue_Destroyed'))
+    local roster = math.max(0, P.rosterMass - math.max(0, Stat(st, 'Enemies_MassValue_Destroyed') - (by and by.off or 0)))
+    if st.L.r22Roster then roster = Roster(st, T, P, tick) end
     local model = P.model * K.modelShare
     -- (looked at lately: what is seen and the roster; else what their extractors can have paid for as well)
     local e = math.max(seen * K.seenPad, roster)
@@ -235,6 +431,9 @@ function Know(st, C, P, tick)
             if m.land and m.mobile and not m.naval and not m.command and m.stats and m.stats.dps > 0 and His(st, m, ex, ez) then his = his + m.land * (m.hp or 1) end
         end
         e = math.max(e / P.shares, his * K.seenPad)
+        -- (tried and taken out, 2026-12-29: no less than one enemy of our own income till 15:00, and no less than one enemy's part
+        -- of what their extractors can have made. It kept the thin early attacks at home, army 4 of SCMP_022 seed 907 at 9:23, and
+        -- the side that had it did worse, killed over lost .73 to 1.29 and .45 to 2.19: xac_l13, xac_l24)
     end
     P.know = { seen = seen, roster = roster, model = model, inc = inc, guns = guns, fresh = fresh, army = math.max(300, e) }
     return P.know
@@ -385,7 +584,7 @@ local function Say(st, P, tick, text)
 end
 
 local function End(st, C, P, tick, why)
-    local lost = Stat(st, 'Units_MassValue_Lost') - P.lost0
+    local lost = Lost(st) - P.lost0
     local killed = Stat(st, 'Enemies_MassValue_Destroyed') - P.killed0
     local good = killed >= lost
     P.bar = math.max(K.barLeast, math.min(K.barMost, (P.bar or K.bar) * (good and K.barDown or K.barUp)))
@@ -404,12 +603,6 @@ local function End(st, C, P, tick, why)
     P.on, P.mode, P.rest = false, 'home', tick + K.restTicks
     P.n.home = P.n.home + 1
     C.tx = nil   -- (the body's next order is given whatever it was)
-end
-
--- (what a defeated army leaves in our memory is no objective: the front marched half a minute at a dead one's buildings)
-local function Fallen(m)
-    local b = m.army and ArmyBrains[m.army]
-    return b and b:IsDefeated() and true or false
 end
 
 -- their nearest building that is no great detour on the way to (ex, ez), and what it is worth
@@ -560,7 +753,7 @@ local function Begin(st, C, P, body, gx, gz, tick)
         end
     end
     P.on, P.mode, P.since, P.modeTick = true, 'muster', tick, tick
-    P.lost0, P.killed0 = Stat(st, 'Units_MassValue_Lost'), Stat(st, 'Enemies_MassValue_Destroyed')
+    P.lost0, P.killed0 = Lost(st), Stat(st, 'Enemies_MassValue_Destroyed')
     P.sent, P.regroups, P.trail, P.obj, P.aa = Mass(front), 0, {}, nil, {}
     P.peak = nil
     P.gx, P.gz = gx, gz
@@ -581,6 +774,8 @@ local function Run(st, C, P, tick)
     end
     local core, join = Core(front)
     if not core[1] then return End(st, C, P, tick, 'no front left') end
+    -- (tried and taken out, 2026-12-29: a front led by its main part, with stragglers made followers and a halt for them. It marched
+    -- no faster, 42 and 25 a minute with it on SCMP_009, 74 and 51 without, and killed over lost was better on one map of six)
     local cx, cz = Middle(core)
     local coreMass = Mass(core)
     local ex, ez, d0, can = Enemy(st)
@@ -623,7 +818,7 @@ local function Run(st, C, P, tick)
     P.homeUnder = hm > 0.2 * wm + 300
     if hm > K.homeThreat * coreMass and Dist(cx, cz, ex, ez) > 0.35 * d0 then return End(st, C, P, tick, string.format('home attacked by %.0f', hm)) end
     -- bled out for less than it cost them
-    local lost = Stat(st, 'Units_MassValue_Lost') - P.lost0
+    local lost = Lost(st) - P.lost0
     local killed = Stat(st, 'Enemies_MassValue_Destroyed') - P.killed0
     -- (with the waves on their way: without them QA1's campaigns ended at 26:44 and 32:29, 60,219 of 133,904 "left" after 23,484
     -- lost, and QA7's at 39:58, 92,316 of 211,159 after 39,003)
@@ -799,13 +994,20 @@ Kit = { K = K, Mass = Mass, Worth = Worth, Cost = Cost, Middle = Middle, Rec = R
 -- (r19Parity: called from the start of the game)
 function Watch(st, C, tick)
     if not C.push then C.push = New(st, tick) end
+    C.push.dead = st.L.r22Dead or nil
     if Enemy(st) then Know(st, C, C.push, tick) end
+end
+
+-- (r22Roster: the roster alone from the start of the game)
+function WatchRoster(st, C, tick)
+    if not C.push then C.push = New(st, tick) end
+    Roster(st, C.T, C.push, tick)
 end
 
 -- (the Survival modes: the waves come from the map's edges and the wave army has no base. The front marched at its empty
 -- start and home stood open: 1,054 lost for 156 killed, then the same again. The army stays at home there, as in ui-105)
 local Survival = nil
-local function NoBase()
+function NoBase()   -- (isle.lua asks too)
     if Survival == nil then
         local o = (ScenarioInfo or {}).Options or {}
         Survival = (o.ReforgedSurvival == 'on' or o.ReforgedRSurvival == 'on') and import('/moho64ui/reforged/survival_sim.lua').Active() or false
@@ -823,6 +1025,7 @@ function Step(st, C, body, bx, bz, main, gx, gz, tick)
     if not Enemy(st) then return nil end
     Ways(st, P, P.on and C.body or body, tick)
     P.four = st.L.r20Fore and true or nil
+    P.dead = st.L.r22Dead or nil
     Know(st, C, P, tick)
     if tick - P.said >= 600 then
         P.said = tick

@@ -607,7 +607,7 @@ local Comm = Class(moho.lobby_methods) {
 function CreateLobby(protocol, port, name, uid)
     S.comm = InternalCreateLobby(Comm, protocol, port, 17, name, uid, nil)
     if not S.comm then
-        Problem(tostring(name) .. "'s game couldn't open its network port.")
+        Problem(tostring(name) .. "'s game couldn't open its network port " .. tostring(port) .. ". Most likely another program on that PC uses it. Start the battle again: the game then normally gets another port.")
         return nil
     end
     ShowScreen()

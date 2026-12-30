@@ -11,7 +11,7 @@ local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
 
 -- for the tests: what the interface showed
 State = { last = nil, lines = {}, panel = {}, created = false, ended = false, said = {} }
--- a test may make the language 'en' or 'ru': Config.language
+-- a test may make the language 'en' or 'ru': Config.language; and the news 'full', 'short' or 'none': Config.news
 Config = {}
 
 local Text = {
@@ -52,7 +52,15 @@ local Text = {
         "Враг построил стратегическую ракетную установку в %s карты, примерно в %d юнитов от ближайшей вашей базы. Постройте ПРО или уничтожьте её." },
     pocketDoom = { "The enemy has set up a doomsday weapon in the %s of the map, about %d units from your nearest base. Destroy it before it destroys you.",
         "Враг построил оружие конца света в %s карты, примерно в %d юнитов от ближайшей вашей базы. Уничтожьте его, пока оно не уничтожило вас." },
+    -- (the lobby's Enemy News on Short: enough to go and look, not what stands where)
+    spawnShort = { "Wave %d is coming from: %s", "Идёт волна %d, откуда: %s" },
+    spawnBossShort = { "BOSS WAVE %d is coming from: %s", "ВОЛНА С БОССОМ %d, откуда: %s" },
+    pocketShort = { "The enemy is building something out there. Send scouts to find it.", "Враг что-то строит на карте. Отправьте разведку." },
+    nukeFireShort = { "A strategic missile was launched!", "Запущена стратегическая ракета!" },
+    aliveShort = { "Enemy units alive: %d", "Вражеских юнитов: %d" },
+    sitesShort = { "Enemy sites: %d", "Вражеских объектов: %d" },
     pocketDown = { "Enemy site destroyed: %s.", "Вражеский объект уничтожен: %s." },
+    pocketDownShort = { "An enemy site was destroyed.", "Вражеский объект уничтожен." },
     kindArty = { "artillery position", "артиллерийская позиция" },
     kindNuke = { "missile launcher", "ракетная установка" },
     kindDoom = { "doomsday weapon", "оружие конца света" },
@@ -81,6 +89,14 @@ function Say(key, ...)
     local text = Russian() and row[2] or row[1]
     if arg.n > 0 then return string.format(text, unpack(arg)) end
     return text
+end
+
+-- how much the interface tells of the enemy (the lobby's ReforgedSurvivalNews): 'full' (default) | 'short' | 'none'. Only what is shown: the game
+-- is the same with each.
+local function News()
+    local v = Config.news
+    if not v then pcall(function() v = SessionGetScenarioInfo().Options.ReforgedSurvivalNews end) end
+    return (v == 'short' or v == 'none') and v or 'full'
 end
 
 local function Clock(seconds)
@@ -138,6 +154,7 @@ end
 function PanelText(t)
     local one, two, three, four, five, color = '', '', '', '', '', 'ffe8eef2'
     local total = t.n or 0
+    local news = News()
     if t.s == 'wait' then
         one = Say('title') .. ": " .. Say('firstIn', Clock(t.t))
         if t.boss then color = 'fff0b070' end
@@ -152,7 +169,8 @@ function PanelText(t)
         color = 'fff0b070'
     end
     if t.s == 'run' or t.s == 'final' then
-        three = Say('alive', t.alive or 0, t.cap or 0)
+        if news == 'full' then three = Say('alive', t.alive or 0, t.cap or 0)
+        elseif news == 'short' then three = Say('aliveShort', t.alive or 0) end
     end
     if (t.nestsTotal or 0) > 0 then
         local nests = Say('nests', t.nests or 0, t.nestsTotal)
@@ -164,7 +182,8 @@ function PanelText(t)
         four = Say('adaptive', word)
     end
     if (t.pa or 0) + (t.pn or 0) + (t.pd or 0) > 0 then
-        five = Say('sites', t.pa or 0, t.pn or 0, t.pd or 0)
+        if news == 'full' then five = Say('sites', t.pa or 0, t.pn or 0, t.pd or 0)
+        elseif news == 'short' then five = Say('sitesShort', (t.pa or 0) + (t.pn or 0) + (t.pd or 0)) end
     end
     return one, two, three, color, four, five
 end
@@ -191,7 +210,7 @@ function Update(t)
     end
     local one, two, three, color, four, five = PanelText(t)
     local nukeLine = ''
-    if t.nk and t.nk <= 90 then nukeLine = Say('nukeIn', Clock(t.nk)) end
+    if t.nk and t.nk <= 90 and News() == 'full' then nukeLine = Say('nukeIn', Clock(t.nk)) end
     State.panel = { one, two, three, four, five, nukeLine }
     CreatePanel()
     if not controls.group then return end
@@ -236,7 +255,7 @@ local function ShowEnd(e)
         table.insert(lines, Say('lose', e.survived or 0))
     end
     table.insert(lines, Say('stats', e.killed or 0, e.nestsDestroyed or 0, e.nestsTotal or 0, Clock(e.seconds)))
-    if (e.pockets or 0) > 0 then table.insert(lines, Say('sitesEnd', e.pocketsCleared or 0, e.pockets)) end
+    if (e.pockets or 0) > 0 and News() ~= 'none' then table.insert(lines, Say('sitesEnd', e.pocketsCleared or 0, e.pockets)) end
     State.endLines = lines
     for i, line in lines do Notice(line, e.win and 'ff90e090' or 'fff08080') end
     if not GetFrame then return end
@@ -282,6 +301,9 @@ end
 
 local function Happened(e)
     local k = e.k
+    local news = News()
+    if news == 'none' and (k == 'wave' or k == 'held' or k == 'pocket' or k == 'pocketDown') then return end
+    if news ~= 'full' and k == 'nukeWarn' then return end
     if k == 'start' then
         if (e.n or 0) > 0 then
             Notice(Say('start', e.n, Say(e.d or 'normal'), Clock(e.first)))
@@ -290,20 +312,25 @@ local function Happened(e)
         end
     elseif k == 'wave' then
         local key = e.boss and 'spawnBoss' or 'spawn'
-        Notice(Say(key, e.w or 0, e.units or 0, Directions(e.dirs)), e.boss and 'fff0b070' or 'ffe8eef2')
+        local color = e.boss and 'fff0b070' or 'ffe8eef2'
+        if news == 'short' then Notice(Say(key .. 'Short', e.w or 0, Directions(e.dirs)), color)
+        else Notice(Say(key, e.w or 0, e.units or 0, Directions(e.dirs)), color) end
     elseif k == 'held' then
         Notice(Say('held', e.w or 0, e.alive or 0, e.cap or 0), 'ffe0a060')
     elseif k == 'nest' then
         Notice(Say('nest', Say(e.dir or 'n'), e.destroyed or 0, e.total or 0), 'ff90e090')
     elseif k == 'pocket' then
+        if news == 'short' then return Notice(Say('pocketShort'), 'fff08060') end
         local key = e.type == 'nuke' and 'pocketNuke' or (e.type == 'doom' and 'pocketDoom' or 'pocketArty')
         Notice(Say(key, Say('part_' .. (e.dir or 'n')), e.dist or 0), 'fff08060')
     elseif k == 'pocketDown' then
+        if news == 'short' then return Notice(Say('pocketDownShort'), 'ff90e090') end   -- (its guns can fall unseen: which kind it was is not told)
         local key = e.type == 'nuke' and 'kindNuke' or (e.type == 'doom' and 'kindDoom' or 'kindArty')
         Notice(Say('pocketDown', Say(key)), 'ff90e090')
     elseif k == 'nukeWarn' then
         Notice(Say('nukeWarn', e.t or 0), 'fff06060')
     elseif k == 'nukeFire' then
+        if news ~= 'full' then return Notice(Say('nukeFireShort'), 'fff06060') end   -- (the game's own voice tells of a launch too)
         Notice(Say('nukeFire', Say('part_' .. (e.dir or 'n'))), 'fff06060')
     elseif k == 'final' then
         Notice(Say('final'), 'fff0b070')

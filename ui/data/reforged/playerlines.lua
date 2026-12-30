@@ -40,6 +40,9 @@ local ru = {
         "Нет связи с %s, поэтому сейчас вернуться в бой нельзя. Остальные играют дальше. Эта игра закроется через %d с; попробуйте ещё раз из лаунчера.",
     ["The rest of the battle did not arrive, so you cannot come back into it now. The others play on. This game closes in %d s; you can try again from the launcher."] =
         "Остаток боя не пришёл, поэтому сейчас вернуться нельзя. Остальные играют дальше. Эта игра закроется через %d с; попробуйте ещё раз из лаунчера.",
+    -- (TODO 284: main.lua SC64RejoinFailed)
+    ["This game could not come back into the battle: %s.\n\nIt closes in 20 s; you can try again from the launcher."] =
+        "Игра не смогла вернуться в бой: %s.\n\nОна закроется через 20 с; попробуйте ещё раз из лаунчера.",
     ["Nobody is left in the battle. This game closes in %d s."] = "В бою никого не осталось. Эта игра закроется через %d с.",
 }
 Config = {}      -- (for the tests: language = 'ru' or 'en')

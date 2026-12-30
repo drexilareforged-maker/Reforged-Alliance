@@ -235,6 +235,9 @@ function Jobs(st, A, zone, out)
     -- rules), outside the defence share: 'def:exp' begins one (a tier-3 engineer), 'def:exphelp' helps the one under way)
     if st.L.r17Exp and A.R13.ExperimentalWanted then
         local help, may = A.R13.ExperimentalWanted(st)
+        -- (round 22: no land way to any enemy: 28,000 mass of a land experimental stood at home from 27:00 on, xb_gNX9: that is a
+        -- launcher and its missile)
+        if st.L.r22IsleNuke and st.isle and st.isle.air then may = false end
         local function ExpJob(key, n, minTech, prio)
             return {
                 key = key, priority = prio, zone = zone, bp = R.bp * n, minTech = minTech, x = st.x, z = st.z, maxEngineers = n,
@@ -262,6 +265,8 @@ function Jobs(st, A, zone, out)
         if may then table.insert(out, ExpJob('def:exp', 1, 3, 42)) end
         if help > 0 then table.insert(out, ExpJob('def:exphelp', math.min(help, 6), 1, 44)) end
     end
+    -- (round 22, r22IsleNuke: with no land way to any enemy a launcher for a strategic missile, isle.lua)
+    if st.L.r22IsleNuke and st.isle and st.isle.on then import('/moho64ui/reforged/isle.lua').Jobs(st, A, zone, out) end
     -- (round 15 S, r15Siege: the siege set's job, eco/siege.lua, under the same share)
     if st.L.r15Siege then
         local ok, Siege = pcall(import, '/moho64ui/reforged/eco/siege.lua')

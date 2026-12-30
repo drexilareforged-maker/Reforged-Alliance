@@ -3197,8 +3197,19 @@ function R12Choose(st, C, body, bx, bz, groups, tick, forced)
         if pick then best, why = { kind = 'strike', key = 'r12' .. pick.key, x = pick.x, z = pick.z }, pick.kind end
     end
     if not best then best, why = { kind = 'hold', key = 'r12guard', x = gx, z = gz }, 'guard' end
+    -- (round 22, isle.lua: nobody walks over: the army stands by the commander and meets what lands within bodyFar. 49 of it
+    -- stood on the shore 170 away, sent at extractors over the water, when four missile launchers and a gunship landed at
+    -- home and killed him, SCMP_008, xb_iL08)
+    local isle = st.isle and st.isle.air and import('/moho64ui/reforged/isle.lua').K
+    if isle then
+        if Dist(best.x, best.z, st.x, st.z) > (best.kind == 'hold' and isle.holdAt or isle.bodyFar) then
+            local f = isle.holdAt / math.max(1, Dist(gx, gz, st.x, st.z))
+            best, why = { kind = 'hold', key = 'r12guard', x = st.x + (gx - st.x) * math.min(1, f), z = st.z + (gz - st.z) * math.min(1, f) }, 'guard'
+        end
+        S.target = nil
+    end
     best.score, best.win, best.exchange, best.lo, best.lt = 0, true, 99, 0, 0
-    R12Raid(st, C, S, body, bx, bz, list, D, tick, why)
+    if not isle then R12Raid(st, C, S, body, bx, bz, list, D, tick, why) end
     S.lastList = list
     R12Say(st, C, S, best, why, tick, D)
     return best
@@ -3247,10 +3258,12 @@ function ThinkV2(st)
     local T = C.T
     local tick = GetGameTick()
     if tick - C.threatTick >= ((st.L.r17Large and C.large) and R17L.every or 10) then
+        T.forget = st.L.r22Dead or nil
         Threat.Update(T)
         C.threatTick = tick
         -- (round 19, r19Parity: what they have is counted from the start, not from 8:00)
         if st.L.r19Parity then Campaign.Watch(st, C, tick) end
+        if st.L.r22Roster then Campaign.WatchRoster(st, C, tick) end   -- (round 22: the roster too)
     end
     if st.L.r17Quiet then
         local bx, bz = st.x, st.z
@@ -3336,6 +3349,12 @@ function ThinkV2(st)
         hx = math.max(12, math.min(st.mapW - 12, hx))
         hz = math.max(12, math.min(st.mapH - 12, hz))
     end
+    -- (round 22, isle.lua: no land way to any enemy: it stands at home, by the commander)
+    local isle = st.isle and st.isle.air and import('/moho64ui/reforged/isle.lua').K
+    if isle and Dist(hx, hz, st.x, st.z) > isle.holdAt then
+        local f = isle.holdAt / Dist(hx, hz, st.x, st.z)
+        hx, hz = st.x + (hx - st.x) * f, st.z + (hz - st.z) * f
+    end
     C.hx, C.hz = hx, hz
     table.insert(options, { kind = 'hold', key = 'hold', x = hx, z = hz, score = 0, win = true })
     -- meet each group where it is (the largest eight)
@@ -3406,13 +3425,15 @@ function ThinkV2(st)
     end
     options = open
     -- (round 5, the economy race: the army fights only within 150 of home; no strikes, no meets beyond)
-    if st.L.econ then
+    -- (round 22: nor where nobody walks over)
+    if st.L.econ or isle then
+        local far = st.L.econ and 150 or isle.bodyFar
         local kept = {}
         for _, o in options do
-            if o.kind == 'hold' or Dist(o.x, o.z, st.x, st.z) <= 150 then table.insert(kept, o) end
+            if o.kind == 'hold' or Dist(o.x, o.z, st.x, st.z) <= far then table.insert(kept, o) end
         end
         options = kept
-        if forced and Dist(forced.x, forced.z, st.x, st.z) > 150 then forced = nil end
+        if forced and Dist(forced.x, forced.z, st.x, st.z) > far then forced = nil end
     end
     -- (round 4, the keep: a missile launcher of theirs remembered within 300 of our commander, a tactical missile
     -- building or a launcher on wheels, is the body's first target; seven of ten games ended by a snipe of it)

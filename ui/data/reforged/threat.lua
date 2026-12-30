@@ -111,12 +111,80 @@ end
 -- (round 2) the cell of a place, for command.lua's enemy groups
 function CellIndex(T, x, z) return Index(T, x, z) end
 
+-- (r22Dead, 2026-12-29) an army is out, as everyone is told, and the rule of who gets its units was in the lobby for all to read.
+-- Nobody gets them: what is remembered of it goes (its launchers and guns stayed on the map to the end of the game, for the
+-- commander's place, the siege and the forecast). An ally of it gets them ('allies' all, 'partial' the buildings): the same units
+-- stand where they stood and are remembered as that ally's, a moving one until it was not seen for kForget as ever. The engine
+-- makes a new unit of each, with a new id: the first of the kind that comes in sight (a building: at the place) takes the
+-- remembered one's place. (All of it went at first: in xa_g1t 149 units went over at 36:35, and army 4's count of what
+-- they had fell from 14,918 to nothing while the units were still there.)
+-- T.fell[i]: false, its army is gone; else the ally who has it
+local function Key(m)
+    if m.mobile then return m.uid end
+    return m.uid .. ':' .. math.floor(m.x) .. ':' .. math.floor(m.z)
+end
+
+local function Falls(T)
+    T.fell = T.fell or {}
+    for i, b in ipairs(ArmyBrains) do
+        if T.fell[i] == nil and b:IsDefeated() then
+            local opt = ScenarioInfo.Options or {}
+            local rule = opt.ReforgedMode ~= 'vanilla' and not b.ReforgedRecalled and opt.ReforgedShare
+            local heir
+            if rule == 'allies' or rule == 'partial' then
+                for k, o in ipairs(ArmyBrains) do
+                    if k ~= i and IsAlly(i, k) and not ArmyIsCivilian(k) and not o:IsDefeated() then heir = k break end
+                end
+            end
+            T.fell[i] = heir and rule == 'allies' and heir or false
+            local list = {}
+            for n, id in T.order do
+                local m = T.mem[id]
+                if m.army == i then
+                    if heir and (rule == 'allies' or not m.mobile or m.eco) and not m.command then
+                        m.army = heir
+                        table.insert(list, { id = id, n = n, tick = m.tick })
+                    else m.lost = true end
+                end
+            end
+            table.sort(list, function(a, c)
+                if a.tick ~= c.tick then return a.tick > c.tick end
+                return a.n < c.n
+            end)
+            T.passed = T.passed or {}
+            for _, it in list do
+                local key = Key(T.mem[it.id])
+                T.passed[key] = T.passed[key] or {}
+                table.insert(T.passed[key], it.id)
+            end
+        end
+    end
+end
+
+-- a unit seen for the first time: is it one of those handed over? Then the remembered one goes
+local function Passed(T, m)
+    local key = Key(m)
+    local list = T.passed[key]
+    if not list then return end
+    local k = 1
+    while list[k] do
+        local o = T.mem[list[k]]
+        local his = o and not o.lost and (o.army == m.army or IsAlly(o.army, m.army))
+        if his then o.lost = true end
+        -- (one already forgotten goes from the list too)
+        if his or not o or o.lost then table.remove(list, k) else k = k + 1 end
+        if his then break end
+    end
+    if not list[1] then T.passed[key] = nil end
+end
+
 function Update(T)
     local tick = GetGameTick()
     T.tick = tick
     local brain = T.brain
     local seen = brain:GetUnitsAroundPoint(T.cats.all, { T.cx, 0, T.cz }, T.radius, 'Enemy') or {}
     local now = {}
+    if T.forget then Falls(T) end
     for _, u in seen do
         if not u.Dead and not u:BeenDestroyed() then
             local id = u:GetEntityId()
@@ -131,6 +199,7 @@ function Update(T)
             -- (round 4: when it last moved, for the volley at a commander standing still)
             if (not m.x) or math.abs(m.x - x) + math.abs(m.z - z) > 3 then m.moved = tick end
             m.x, m.z = x, z
+            if T.passed and not m.tick then Passed(T, m) end
             m.hp = u:GetHealth() / math.max(1, u:GetMaxHealth())
             m.tick = tick
         end
@@ -141,7 +210,9 @@ function Update(T)
         local m = T.mem[id]
         local drop = false
         if not now[id] then
-            if m.mobile and tick - m.tick > kForget then
+            if m.lost then
+                drop = true
+            elseif m.mobile and tick - m.tick > kForget then
                 drop = true
             elseif (brain:GetNumUnitsAroundPoint(categories.ALLUNITS - categories.WALL, { m.x, 0, m.z }, kLookRadius, 'Ally') or 0) > 0 then
                 drop = true

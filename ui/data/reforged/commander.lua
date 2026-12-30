@@ -163,7 +163,102 @@ function IsUnsafe(st, x, z) return Unsafe(st, x, z) end
 -- a missile the commander stood under 60%, and this took the six engineers nearest it every 1.2 s: the tier-2 one
 -- building the seat's missile defence among them, its build cleared each time (r12tml-777-B: 12 begun, none stood))
 local kDefJobs = { keep = true, strong = true, post = true, r13def = true, r11tmd = true, defence = true }
+-- (r22Mend, 2026-12-29) Who is repaired gains his full health times the builder's rate a second over his own build time,
+-- and a commander's build time is 6,000,000: a tier-1 engineer gives him 0.01 health a second, his own body 10. On
+-- X1MP_005 (yx_NB, 8:58 to 17:56) up to 12 of 15 engineers stood at the commander and he gained 2.5% each half minute, the
+-- same with 2 of them as with 12, while no generator was begun for twelve minutes. So nobody mends him unless an engineer
+-- gives at least kMendLeast of his health a second (a mod's commander), and those who help him, with a repair or with the
+-- work on his upgrade, are one count: at most a third of the engineers, a quarter while there are fewer than twelve or the
+-- board's jobs for extractors want hands, a sixth while the energy is short by the board's word (who is too many goes back);
+-- the board leaves them there (their EcoJob is this one, eco/board.lua) and has them back when they have not been asked for in
+-- kCrewTicks; a repair that has not brought kMendGain in a minute rests for two
+local kMendLeast = 0.0005
+local kMendGain = 0.05
+local kCrewTicks = 50
+function Mendable(acu)
+    if Gone(acu) then return false end
+    local e = (acu:GetBlueprint() or {}).Economy or {}
+    return 5 / math.max(1, e.BuildTime or 1) >= kMendLeast
+end
+
+-- do the board's extractor jobs of the last cycle want hands?
+local function MexWanting(b)
+    for _, job in (b and b.jobs or {}) do
+        if job.r12mex and not (job.failed or job.cooling or job.full) and (job.count or 0) < (job.maxEngineers or 1) then return true end
+    end
+    return false
+end
+
+-- the engineers who help the commander, at most n: those at it stay, the nearest with the least to lose are added
+local function Crew(st, n, acu, verb)
+    local tick = st.tick
+    if verb == 'repair' then
+        if not Mendable(acu) then return end
+        local hp = acu:GetHealth() / math.max(1, acu:GetMaxHealth())
+        local M = acu.R22Mend
+        if not M or tick - M.seen > 100 then M = { tick = tick, hp = hp } acu.R22Mend = M end
+        M.seen = tick
+        if M.rest then
+            if tick < M.rest then return end
+            M.rest, M.tick, M.hp = nil, tick, hp
+        elseif tick - M.tick >= 600 then
+            if hp - M.hp < kMendGain then M.rest = tick + 1200 return end
+            M.tick, M.hp = tick, hp
+        end
+    end
+    local ax, az = PosOf(acu)
+    local all, crew, list, ran = 0, {}, {}, false
+    for _, e in st.engineers do
+        if not Gone(e) and e:GetFractionComplete() == 1 then
+            all = all + 1
+            local j, rec = e.ReforgedJob, e.EcoJob
+            if e.EcoRunUntil and e.EcoRunUntil > tick and Dist(e.EcoRunX or 0, e.EcoRunZ or 0, ax, az) < 50 then ran = true end
+            if rec and rec.acu then
+                table.insert(crew, e)
+            elseif not ((j and kDefJobs[j.kind]) or e:IsUnitState('Building') or e.EcoScript or (rec and rec.spare == 'mex') or (e.EcoRunUntil and e.EcoRunUntil > tick)) then
+                local x, z = PosOf(e)
+                local d = Dist(x, z, ax, az)
+                local key = rec and not rec.spare and tostring(rec.key) or ''
+                -- (only who has no job, reclaims or lends a factory a hand: with the others taken too, two on their way to
+                -- begin a new factory were called back in one upgrade, xar_a 9:04 and 9:24)
+                local lends = string.find(key, ':fachelp:', 1, true) or string.find(key, ':help:', 1, true)
+                if d < 120 and (key == '' or lends or string.sub(key, 1, 7) == 'reclaim') then
+                    if lends then d = d + 1000 end
+                    table.insert(list, { e = e, d = d, id = tonumber(e:GetEntityId()) or 0 })
+                end
+            end
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.d ~= b.d then return a.d < b.d end
+        return a.id < b.id
+    end)
+    local b = st.eco and st.eco.board
+    local part = 3
+    if (st.energyRatio or 1) < 0.2 or (b and b.r12 and b.r12.short) then part = 6
+    elseif all < 12 or MexWanting(b) then part = 4 end
+    local most = math.min(n, math.floor(all / part))
+    -- (who is too many: the last ones, back to the board; one too many is borne, or he goes to and fro on the edge)
+    local have = table.getn(crew)
+    local stay = have > most + 1 and most or have
+    for i, e in crew do
+        if i <= stay then e.EcoJob.untilTick = tick + kCrewTicks else
+            IssueClearCommands({ e })
+            e.EcoJob, e.ReforgedJob = nil, nil
+        end
+    end
+    -- (nobody new to where one has just run from the enemy, eco/safety.lua: xac_a 9:13, four ran and four others were sent)
+    for i = 1, ran and 0 or math.min(most - have, table.getn(list)) do
+        local e = list[i].e
+        IssueClearCommands({ e })
+        if verb == 'repair' then IssueRepair({ e }, acu) else IssueGuard({ e }, acu) end
+        e.ReforgedJob = { kind = 'acu', tick = tick, acu = acu }
+        e.EcoJob = { key = 'acu:' .. verb, since = tick, acu = true, untilTick = tick + kCrewTicks }
+    end
+end
+
 local function Engineers(st, n, acu, verb)
+    if st.L.r22Mend then return Crew(st, n, acu, verb) end
     local ax, az = PosOf(acu)
     local list = {}
     local spare = st.L.r12Tml or st.L.r13Def
@@ -319,6 +414,11 @@ end
 
 -- the seat: 25 behind home, away from the nearest enemy start
 function SeatOf(st)
+    -- (round 22, r22Dry, isle.lua: with ships of theirs near his place is dry ground)
+    if st.isle and st.isle.on then
+        local x, z = import('/moho64ui/reforged/isle.lua').DryPlace(st)
+        if x then return x, z end
+    end
     if st.seat then return st.seat[1], st.seat[2] end
     local ex, ez, best
     for _, e in st.enemies do
@@ -425,6 +525,7 @@ local function R12Range(u)
 end
 
 local function R12Go(st, acu, x, z, attack)
+    if st.isle and st.isle.on then x, z = import('/moho64ui/reforged/isle.lua').DryGoal(st, x, z) end   -- (round 22)
     local ax, az = PosOf(acu)
     if Dist(ax, az, x, z) > 8 and ((not acu.ReforgedGo) or st.tick - acu.ReforgedGo > 30) then
         acu.ReforgedGo = st.tick
@@ -472,6 +573,9 @@ local function R12Threats(st, tick)
         end
     end
     local M = st.r12m
+    -- (r22Dead: the launcher was taken to be this enemy's, and he is out and nobody has his units)
+    local fell = st.cmd and st.cmd.T and st.cmd.T.fell
+    if M and M.foe and st.L.r22Dead and fell and fell[M.foe] == false then M.ax, M.az, M.foe = nil, nil, nil end
     if M and tick < M.untilTick and M.ax then table.insert(out, { x = M.ax, z = M.az, r = R12T.tmlReach + R12T.margin, uid = 'assumed', missile = true }) end
     return out
 end
@@ -541,6 +645,8 @@ function R12Step(st)
     if acu:IsUnitState('Enhancing') or acu:IsUnitState('Upgrading') then return end
     local tick = st.tick
     local ax, az = PosOf(acu)
+    -- (round 22, r22Dry, isle.lua: out of the water while ships of theirs are near)
+    if st.isle and st.isle.on and st.L.r22Dry and import('/moho64ui/reforged/isle.lua').Dry(st, acu, ax, az) then return end
     local hp = acu:GetHealth() / math.max(1, acu:GetMaxHealth())
     local clock = string.format('%d:%02d', math.floor(tick / 600), math.mod(math.floor(tick / 10), 60))
     -- its health over the last 5 s
@@ -631,12 +737,12 @@ function R12Step(st)
                     if t.uid ~= 'assumed' and Dist(t.x, t.z, ax, az) <= t.r then known = true end
                 end
                 if not known then
-                    local ex, ez, bd
+                    local ex, ez, bd, foe
                     for _, e in st.enemies do
                         local d = Dist(e.x, e.z, ax, az)
-                        if (not bd) or d < bd then ex, ez, bd = e.x, e.z, d end
+                        if (not bd) or d < bd then ex, ez, bd, foe = e.x, e.z, d, e.index end
                     end
-                    if ex then M.ax, M.az = ax + (ex - ax) / math.max(1, bd) * R12T.assumeAt, az + (ez - az) / math.max(1, bd) * R12T.assumeAt end
+                    if ex then M.foe = foe M.ax, M.az = ax + (ex - ax) / math.max(1, bd) * R12T.assumeAt, az + (ez - az) / math.max(1, bd) * R12T.assumeAt end
                 end
                 st.r12bad = st.r12bad or {}
                 table.insert(st.r12bad, { x = ax, z = az, untilTick = tick + R12A.shun })
@@ -650,6 +756,7 @@ function R12Step(st)
             end
             table.insert(keep, { x = ax, z = az, untilTick = tick + R12A.shun })
             st.r12bad = keep
+            if st.isle and st.isle.on then x, z = import('/moho64ui/reforged/isle.lua').DryGoal(st, x, z) end   -- (round 22)
             acu.R12Flee = { x = x, z = z, untilTick = tick + (big and 3 or 1) * R12A.flee }
             acu.ReforgedGo = tick
             IssueClearCommands({ acu })

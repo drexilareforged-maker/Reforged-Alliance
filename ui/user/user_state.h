@@ -882,6 +882,9 @@ struct LookSettings {
   // OURS (TODO 272, 2026-12-29): the Options' Reload Bars (console remaster_reload_bars): 0 as the original, a gun's firing cycle only while
   // it is selected or pointed at; 1 at any time over one's own artillery and missile launchers. The renderer's World::reloadBars.
   bool reloadBars = false;
+  // OURS (TODO 114, 274; 2026-12-30): the Options' Select Building Sites (console remaster_select_sites): 0 as the original, only an unfinished
+  // factory may be selected; 1 a plain click takes any own building under construction, to see it and to destroy it (user_units.cpp ClickedSite).
+  bool selectSites = false;
   // OURS (fix-ui2, 2026-12-21, ENGINE CHANGE; sheet No. 112 / PR-40: "the mex icons are very hard to see"): the Options' Mass Marker Look (console
   // remaster_deposit_marks, 0 as the original, which a Vanilla game keeps; 1 clear: the mass and hydrocarbon marks in a brighter picture with a dark
   // outline, drawn over wrecks and from near too, where no building stands on the deposit). The renderer's World::depositMarks.

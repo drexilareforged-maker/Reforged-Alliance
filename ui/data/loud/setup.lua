@@ -82,6 +82,12 @@ function Run()
             if not ok then WARN("LOUD AI: teams of " .. tostring(brain.Nickname) .. ": " .. tostring(why)) end
         end
     end
+    -- the units mods offer to the AI (their lua/CustomUnits lists), before any AI chooses what to build; LOUD does this at the
+    -- same place, once for each AI army (TODO 235). With no mod on there is nothing to read.
+    for _, brain in loud do
+        local ok, why = pcall(LU.AddCustomUnitSupport, brain)
+        if not ok then WARN("LOUD AI: units of mods for " .. tostring(brain.Nickname) .. ": " .. tostring(why)) end
+    end
     for _, brain in loud do
         local told, reason = pcall(import('/moho64ui/loud/signals.lua').Commanders, brain)
         if not told then WARN("LOUD AI: start signals of " .. tostring(brain.Nickname) .. ": " .. tostring(reason)) end

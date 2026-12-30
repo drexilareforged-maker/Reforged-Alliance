@@ -2565,7 +2565,7 @@ function AddCustomUnitSupport( aiBrain )
         
 		if eOk then
 			for _, e in env do
-				if e.mod then
+				if type(e) == 'table' and e.mod then
 					if not interExcludes[e.mod] then
 						interExcludes[e.mod] = {}
 					end
@@ -2589,13 +2589,28 @@ function AddCustomUnitSupport( aiBrain )
 			end
 		end
 		-- Check every exclusion block to see if modconfig activates it
+		-- [Reforged, TODO 235] a mod's broken file costs that file alone, never the units of the mods after it: hence the checks and
+		-- the pcall for each file. The first few faults of a mod are named in the log, the others only counted.
+		local faults = 0
+		local function LeftOut(file, plat, fac, why)
+			faults = faults + 1
+			if faults <= 3 then
+				LOG("LOUD AI: " .. tostring(m.name) .. ", " .. tostring(file) .. ": left out (" .. tostring(plat) .. ", " .. tostring(fac) .. "): " .. why)
+			end
+		end
+
 		for _, e in env do
+			if type(e) ~= 'table' then
+				continue
+			end
 			if e.mod and e.mod ~= m.uid then
 				continue -- Ignore exclusions bound for other mods
 			end
-			if e.key == m.config[e.combo] or e.always then
+			if (e.key == m.config[e.combo] or e.always) and type(e.values) == 'table' then
 				for _, ex in e.values do
-					excl[string.lower(ex)] = true
+					if type(ex) == 'string' then
+						excl[string.lower(ex)] = true
+					end
 				end
 			end
 		end
@@ -2626,17 +2641,38 @@ function AddCustomUnitSupport( aiBrain )
 		
 			--LoudDebug("*AI DEBUG: Adding Custom unit file "..repr(v))
 		
-			local tempfile = import(v).UnitList
+			local read, tempfile = pcall(function() return import(v).UnitList end)
+
+			if not read or type(tempfile) ~= 'table' then
+				WARN("LOUD AI: " .. tostring(m.name) .. ", " .. tostring(v) .. ": no list of units read from it: " .. (read and "UnitList is not a table" or tostring(tempfile)))
+				continue
+			end
 			
 			--Add each files entry into the appropriate table
 			for plat, tbl in tempfile do
+
+				if type(tbl) ~= 'table' then
+					LeftOut(v, plat, '-', "not a table")
+					continue
+				end
 			
 				for fac, entry in tbl do
 				
 					-- only add those that are same faction as the AI
 					if fac == aiBrain.FactionName then
 					
+						if type(entry) ~= 'table' or type(entry[1]) ~= 'string' then
+							LeftOut(v, plat, fac, "no unit's name in it")
+							continue
+						end
+
 						if excl and entry[1] and excl[string.lower(entry[1])] then
+							continue
+						end
+
+						-- [Reforged, TODO 235] a list may name a unit the mod does not have: the job would fail each time it is chosen
+						if not __blueprints[string.lower(entry[1])] then
+							LeftOut(v, plat, fac, "a unit that does not exist, " .. entry[1])
 							continue
 						end
 						
@@ -2662,6 +2698,10 @@ function AddCustomUnitSupport( aiBrain )
 					end
 				end
 			end
+		end
+
+		if faults > 3 then
+			LOG("LOUD AI: " .. tostring(m.name) .. ": " .. faults .. " entries left out in all")
 		end
 	end
 end

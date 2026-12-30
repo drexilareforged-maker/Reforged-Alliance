@@ -92,9 +92,65 @@ ForkThread(function()
     local t = NS.Table('reforged_network_stats', fake)
     check("statistics: title", t.title, "Network statistics")
     check("statistics: three rows", table.getn(t.rows), 3)
-    check("statistics: no note with a network", t.note, nil)
-    check("statistics: my row", table.concat(t.rows[1].cells, '|'), "Alpha|-|-|this PC|1.0 KB/s|2.0 KB/s")
-    check("statistics: a player's row", table.concat(t.rows[2].cells, '|'), "Bravo|45 ms|120 ms|UDP|20.0 KB/s|5.0 KB/s")
+    check("statistics: the note says what PC speed is", string.find(t.note or '', '^PC speed: ') ~= nil, true)
+    check("statistics: my row, no measure yet", table.concat(t.rows[1].cells, '|'), "Alpha|-|-|-|-|this PC|1.0 KB/s|2.0 KB/s")
+    check("statistics: a player's row", table.concat(t.rows[2].cells, '|'), "Bravo|-|45 ms|120 ms|-|UDP|20.0 KB/s|5.0 KB/s")
+    -- (sheet No. 111: who holds the game up)
+    local asked = NS.Asked
+    NS.Asked = function() return 0 end
+    local function with(mine, his, quiet)
+        fake[1].maxSP, fake[2].maxSP, fake[2].quiet = mine, his, quiet or 120
+        return NS.Table('reforged_network_stats', fake)
+    end
+    t = with(12, 4)
+    check("both fast enough: the note says what PC speed is", string.find(t.note, '^PC speed: ') ~= nil, true)
+    check("their PC speeds", t.rows[1].cells[2] .. ' ' .. t.rows[2].cells[2], '+12 +4')
+    t = with(12, -3)
+    check("Bravo too slow: said", t.note, "Bravo holds the game at -3: their PC can't run it faster now.")
+    check("Bravo's line yellow, mine not", t.rows[2].colour .. ' ' .. t.rows[1].colour, 'ffffd36b ffe8eef2')
+    t = with(-4, -3)
+    check("the slowest is named: this PC", t.note, "Your PC holds the game at -4: your PC can't run it faster now.")
+    t = with(12, -3, 6000)
+    check("silence comes first", t.note, "The game waits for Bravo: nothing heard for 6.0 s.")
+    NS.Asked = function() return 10 end
+    t = with(12, 4)
+    check("asked for +10, one manages +4", t.note, "Bravo holds the game at +4: their PC can't run it faster now.")
+    -- (TODO 294: whose link loses packets; the counts of eleven seconds, one more every half second)
+    NS.Asked = function() return 0 end
+    local function lossy(perMilleB, perMilleC, steps, c3)
+        fake[1].maxSP, fake[2].maxSP, fake[2].quiet = 12, 4, 120
+        local b, c = { out = 1000, again = 7 }, { out = 500, again = 0 }
+        for i = 1, steps do
+            b.out, b.again, c.out, c.again = b.out + 10, b.again + perMilleB / 100, c.out + 10, c.again + perMilleC / 100
+            fake[2].packetsOut, fake[2].resends = b.out, b.again
+            c3.packetsOut, c3.resends = c.out, c.again
+            NS.Losses({ fake[1], fake[2], c3 })
+        end
+        local tt = NS.Table('reforged_network_stats', { fake[1], fake[2], c3 })
+        NS.Close()
+        fake[2].packetsOut, fake[2].resends = 1000, 7
+        return tt
+    end
+    local function third() return { name = 'Delta', uid = '4', ['local'] = false, connected = true, ping = 60, quiet = 90, protocol = 'UDP', maxSP = 9 } end
+    t = lossy(120, 10, 25, third())
+    check("lost: Bravo 12%, Delta 1%, mine none", t.rows[2].cells[5] .. ' ' .. t.rows[3].cells[5] .. ' ' .. t.rows[1].cells[5], '12% 1% -')
+    check("lost: Bravo is named", t.note, "The connection between you and Bravo loses packets: 12% in the last 10 seconds.")
+    check("lost: Bravo's line yellow, Delta's not", t.rows[2].colour .. ' ' .. t.rows[3].colour, 'ffffd36b ffe8eef2')
+    t = lossy(120, 200, 25, third())
+    check("lost to everyone: this PC's own connection", t.note, "Packets get lost on the way to every player: likely your own connection.")
+    t = lossy(20, 10, 25, third())
+    check("a little lost: nobody named", string.find(t.note, '^PC speed: ') ~= nil, true)
+    t = lossy(120, 10, 2, third())
+    check("too few packets yet: no figure", t.rows[2].cells[5], '-')
+    fake[2].lost = nil
+    local tcp = third()
+    tcp.protocol = 'TCP'
+    t = lossy(0, 200, 25, tcp)
+    check("a TCP link: no figure", t.rows[3].cells[5], '-')
+    fake[2].lost = nil
+    NS.Asked = asked
+    fake[1].maxSP, fake[2].maxSP, fake[2].quiet = nil, nil, 120
+    t = NS.Table('reforged_network_stats', fake)
     check("statistics: a lost player's colour", t.rows[3].colour, 'fff08080')
     check("statistics: a fine player's colour", t.rows[2].colour, 'ffe8eef2')
     t = NS.Table('reforged_connection_details', fake)
@@ -175,5 +231,12 @@ ForkThread(function()
     check("the X closes the window", NS.IsOpen(), false)
     check("no window left after the X", NS.Panel() and true or false, false)
     NS.Source = saved
+    -- F11 (the original's connectivity window's key) opens the statistics in a game with other players, and closes them; alone it does nothing, as always
+    local map = import('/lua/keymap/keymapper.lua').GetKeyMappings and import('/lua/keymap/keymapper.lua').GetCurrentKeyMap() or {}
+    check("F11 is still the connectivity key", map['F11'] == nil or map['F11'] == 'toggle_disconnect_screen', true)
+    local conn = import('/lua/ui/game/connectivity.lua')
+    conn.CreateUI()
+    WaitSeconds(0.3)
+    check("F11 alone: nothing", NS.IsOpen(), false)
     LOG("TEST done: " .. failed .. " failed")
 end)

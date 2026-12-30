@@ -2564,7 +2564,7 @@ bool GameSession::LaunchRejoin(lua_State* L, int config, std::string* why) {
   session.focusArmy = focus;
   std::unique_ptr<net::Connector> connector = net::MakeUdpConnector(static_cast<uint16_t>(port));
   if (!connector) {
-    *why = "the game's port " + std::to_string(port) + " could not be opened";
+    *why = "the game's port " + std::to_string(port) + " could not be opened: " + net::BindRefused();
     return false;
   }
   if (session.reconnectSeconds > 0) connector->SetTimeoutMs(session.reconnectSeconds * 1000);

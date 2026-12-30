@@ -107,6 +107,91 @@ K = {
     oTopPer = 60, oTopMax = 12,   -- T3 engineers with the store half full: one per so much income (six times a T1 one's hands, a place each in the unit cap)
 }
 
+-- (round 23) the numbers of its steps, by the flag they belong to (ai.lua R23). K is one table for every army, and in a game
+-- against ourselves one army may have a flag the other has not: so a step never writes into K, it asks N(st, name). A name
+-- stands under one flag only
+K23 = {
+    r23Hop = { hopR = 90, hopTries = 3 },   -- the next point: within this, so many of the nearest tried
+    r23T1 = {},
+    r23Energy = {
+        eFloor = 10, eFloorBig = 12,       -- energy made at least, for each mass of the extractors' income (and half the reclaim) ...
+        eFloorAt = 80, eFloorTo = 100,     -- ... the first up to this income, the second from that one on, even between them ...
+        eFloorFrom = 100,                  -- ... from this much energy on (the first hydro)
+        eStopTick = 3000, eStopStore = 0.95, eStopOver = 1.25,   -- from here on nothing new over this store and so many times what is asked
+        eKeep = 400,                       -- two tier-2 engineers and this much energy: the job stays while anything is under way
+        eHelp = 12, eHelpLow = 4, eHelpDry = 0.10,   -- hands on one big generator under way; with the store under this
+    },
+    r23Hands = {
+        handsUntil = 3000,                     -- the shares below until 5:00
+        handsPow = 0.3, handsPowLow = 0.45,    -- of the engineers: on power at most, and with the energy store under 10%
+        handsMex = 0.45,                       -- on extractors before the factories are served
+        handsE = 10,                           -- power before the extractors while the energy made is under so much for each mass
+    },
+    r23Hydro = { hyMin = 2, hyUntil = 3000 },   -- engineers on power at least while the first hydro is awaited, no later than this
+    r23Open = {
+        opHold = 1650,                     -- to here factories and chained points wait for the first hydro, and the small-map factory clock
+        opFar = 90, opFarFrom = 3000,      -- no hydro farther from home than this before this tick
+        opHost = 40,                       -- the commander's generators within this of the first factory ...
+        opOut = 30, opClose = 0.5,         -- ... or beside the hydro when it is this far out, with the enemy's start this little close and nobody about:
+        opEnd = 3600, opStore = 0.2,       -- then his opening lasts to here while the store is over this
+    },
+    r23Share = {},
+    r23Fac = {},
+    r23Field = {},
+    r23Place = { plWait = 200, plSpeed = 1.2, plBad = 1800 },   -- a builder's way to a generator's place: ticks, and world units a second; the place left alone so long
+    r23Turn = { tuLess = 0.5 },            -- engineers under this share of those wanted
+}
+K23Flags = { 'r23Hop', 'r23T1', 'r23Energy', 'r23Hands', 'r23Hydro', 'r23Open', 'r23Share', 'r23Fac', 'r23Field', 'r23Place', 'r23Turn' }
+
+-- the number for this army: K23's when it plays with the flag the number belongs to, else K's (nil for a new one).
+-- (TEST ONLY: a test game's r23K = { name = number } goes before K23's, for this army alone and only with the flag on)
+function N(st, name)
+    local L = st.L
+    for i = 1, table.getn(K23Flags) do
+        local flag = K23Flags[i]
+        local v = K23[flag][name]
+        if v ~= nil then
+            if not (L and L[flag]) then return K[name] end
+            if L.r23K and L.r23K[name] ~= nil then return L.r23K[name] end
+            return v
+        end
+    end
+    return K[name]
+end
+
+-- [r25] (round 25: small and poor maps, one enemy. The units' share of the income is lent to one upgrade at a time) its numbers. As
+-- K23: never written into, a name once; a step asks N25(st, name)
+K25 = {
+    offAt = 60, onAt = 45,           -- no small economy any more from this income on, and again one under the other
+    -- r25Loan
+    loFrom = 2400, loFacs = 3, loArmy = 300, loKnown = 0.9, loThreat = 1,   -- the gate (Gate25): tick, land factories, our army, its part of theirs known
+    loHands = 6, loBy = 3600, loEng = 14,   -- engineers before any upgrade; with the gate closed none before this tick, and to upBy not under so many
+    loGrow = 0.7,                    -- their army grows by this part of our income ...
+    loNeed = 0.8,                    -- ... and ours is to be this part of it when the upgrade ends
+    loLeast = 0.15,                  -- the units keep this part of the income whatever the loan asks
+    loSecs = 20,                     -- (the time left, at least, seconds)
+    loRetry = 20,                    -- a refused loan asks again after so many ticks
+    loOne = 25,                      -- no other extractor goes up beside a loan under this income
+    loGrace = 50,                    -- (an upgrade ordered says so after a moment, ticks)
+    -- r25Pause
+    paNear = 0.5, paKnown = 0.6, paLooks = 3,          -- paused: near home over this part of ours, and ours under this part of theirs known
+    paNearOn = 0.25, paKnownOn = 0.8, paMost = 900,    -- ... on again
+    paBuf = 0.35, paUnits = 0.5, paMassLooks = 10,     -- the loan alone: the store under this part of the buffer, the units under this part of their firm share
+    paBufOn = 60, paMassMost = 300,                    -- ... on again: so much over the buffer, or so long
+    paDone = 0.85, paRest = 300,     -- not so near its end, nor so soon again
+    waStep = 0.05, waMost = 0.15,    -- a loan the store could not carry makes the next dearer, one that went well cheaper
+    -- r25Tech
+    teWait = 600, teFresh = 100,     -- the extractors' loan waits so long for the first tier-2 land factory
+    -- r25Hands
+    haMost = 2, haLeast = 8, haSmooth = 0.04,
+    haSmall = 1,                     -- (0: the small things at home are left alone, eco/reclaim.lua)
+}
+function N25(st, name)
+    local own = st.L and st.L.r25K   -- (TEST ONLY: a test game's numbers for this army)
+    if own and own[name] ~= nil then return own[name] end
+    return K25[name]
+end
+
 local Fast = nil
 local function F()
     if Fast == nil then
@@ -134,7 +219,8 @@ local function Is(cat, u) return cat and EntityCategoryContains(cat, u) and true
 local function Clock(t) return string.format('%d:%02d', math.floor(t / 600), math.mod(math.floor(t / 10), 60)) end
 
 local function NewMinute()
-    return { sure = 0, bet = 0, noMass = 0, noEnergy = 0, noShare = 0, held = 0, dry = 0, secs = 0, unitsHeld = 0 }
+    return { sure = 0, bet = 0, noMass = 0, noEnergy = 0, noShare = 0, held = 0, dry = 0, secs = 0, unitsHeld = 0,
+        first = 0, hands = 0, army = 0, loan = 0, busy = 0, unsafe = 0, loans = 0, paused = 0 }   -- [r25]
 end
 
 function State(st)
@@ -143,7 +229,8 @@ function State(st)
     if not G then
         G = { tick = -9999, eng = {}, engN = 0, rate = 0, aheadTick = -9999, exp = {}, trust = 0.1, fit = 1, ratios = {}, checks = {},
               checkTick = 0, recHist = {}, bets = {}, begun = {}, held = {}, heldN = 0, unitBal = 0, minute = NewMinute(), logTick = 0,
-              n = { sure = 0, sureDry = 0, bet = 0, right = 0, wrong = 0, lost = 0, dryS = 0 }, buf = K.bufMin }
+              n = { sure = 0, sureDry = 0, bet = 0, right = 0, wrong = 0, lost = 0, dryS = 0 }, buf = K.bufMin,
+              wait25 = {}, wary = 0, armyLooks = 0, massLooks = 0 }   -- [r25]
         for i = 1, K.buckets do G.exp[i] = 0 end
         st.eco.grow = G
     end
@@ -341,6 +428,8 @@ local function KindOf(u, f, upgrading)
     if Is(c.MASSPRODUCTION, f) then return 'up' end
     -- (round 20, r20Point: what the crew of a point builds, eco/front.lua: held after the units and the home defences)
     if u.EcoJob and import('/moho64ui/reforged/eco/front.lua').Crew(u) then return 'front' end
+    -- (round 22: the launcher that decides the game is no defence to be held after the units: a commitment)
+    if u.EcoJob and type(u.EcoJob.key) == 'string' and string.sub(u.EcoJob.key, 1, 5) == 'isle:' then return 'other' end
     return 'def'
 end
 
@@ -388,6 +477,7 @@ local function Books(st, A, G)
     b.ce = (re > 0.01) and b.e / re or (G.b and G.b.ce) or 4000
     local rows, n = F().EcoUnits(st.index)
     local groups, order = {}, {}
+    local askM = 0
     for i = 0, n - 1 do
         local u, pm, pe, cm, ce = rows[i * 5 + 1], rows[i * 5 + 2], rows[i * 5 + 3], rows[i * 5 + 4], rows[i * 5 + 5]
         if not Gone(u) then
@@ -404,6 +494,7 @@ local function Books(st, A, G)
             b.pe = b.pe + pe
             if cm > 0 or ce > 0 then
                 b.askE = b.askE + ce
+                askM = askM + cm
                 local paused = u.IsPaused and u:IsPaused()
                 local f = u.GetFocusUnit and u:GetFocusUnit()
                 if f and f ~= u and not f.Dead and f.GetFractionComplete and f:GetFractionComplete() < 1 and f.GetBlueprint then
@@ -468,6 +559,14 @@ local function Books(st, A, G)
         end
     end
     b.prod = b.pm + b.pmu
+    -- (round 22, isle.lua: the missile in a silo asks beside what the engine lists)
+    if st.isle and st.isle.on then
+        local m, e = import('/moho64ui/reforged/isle.lua').SiloAsk(st, askM, b.askE)
+        if m + e > 0 then
+            b.ask.other, b.askE = b.ask.other + m, b.askE + e
+            table.insert(b.jobs, { m = m, e = e, dF = 1 / 1200, left = 1, at = 0 })
+        end
+    end
     b.commit = b.ask.up + b.ask.tech + b.ask.power + b.ask.mex + b.ask.store + b.ask.eng + b.ask.fac + b.ask.other
     -- (round 19, r19Outlet: the units' account pays the support factories' steps, not the upgrades' share: with them among the
     -- commitments the extractors fell behind, 63 against 81 made at 10:00 in Ob3)
@@ -483,9 +582,47 @@ end
 -- ---------------------------------------------------------------------------------------------------------------
 -- the shares
 
+-- [r25] a small map with one enemy and a small economy: where the rules of round 25 may act at all
+function On25(st)
+    if not (st.L and st.L.r18Grow and st.r15m and st.r15m.small) then return false end
+    if st.isle and (st.isle.on or st.isle.air) then return false end
+    return table.getn(st.enemies or {}) == 1 and not State(st).off25
+end
+
+-- [r25] ... and from when they may change what we do: the opening is as it was
+function Acts25(st) return st.tick >= N25(st, 'loFrom') and On25(st) end
+
+-- [r25] the way to the enemy's start
+function D25(st)
+    local e = st.enemies and st.enemies[1]
+    if not e then return 9999 end
+    local G = State(st)
+    if not G.d25 or G.d25x ~= e.x or G.d25z ~= e.z then G.d25, G.d25x, G.d25z = VDist2(e.x, e.z, st.x, st.z), e.x, e.z end
+    return G.d25
+end
+
+-- [r25] Threat0 with what came really near (R16's seen25): 250 of home is their own base where the starts are 207 apart
+function Threat25(st)
+    if st.L and st.L.r23TestThreat then return st.L.r23TestThreat end
+    local R = st.eco and st.eco.live and st.eco.live.r16
+    if (st.isle and st.isle.air) or not (R and R.seen25) then return Threat0(st) end
+    if R.seen25 < 200 then return 0 end
+    return math.min(1.5, R.seen25 / math.max(1, R.ours or 0))
+end
+
+function Threat(st)
+    if st.L and st.L.r25Threat and Acts25(st) then return Threat25(st) end
+    return Threat0(st)
+end
+
 -- enemies near home (eco/live.lua's R16 keeps what the threat map remembers within 250 of home in the last 2 minutes)
 -- against our army: 0 none to speak of, 1 they are as strong as we are there
-function Threat(st)
+-- (TEST ONLY: a test game's r23TestThreat is the answer itself. The quiet test place has no enemy, and no rule with a
+-- threat condition would ever act there)
+function Threat0(st)
+    if st.L and st.L.r23TestThreat then return st.L.r23TestThreat end
+    -- (round 22: no land way to any enemy: what is near and can come over the water)
+    if st.isle and st.isle.air then return import('/moho64ui/reforged/isle.lua').Threat(st) end
     local R = st.eco and st.eco.live and st.eco.live.r16
     if not R then return 0 end
     local seen, ours = R.seen or 0, R.ours or 0
@@ -496,6 +633,7 @@ end
 -- how close the nearest enemy's start is: 0 at closeFar or more, 1 at closeNear or less. Close by, units come earlier and
 -- take more (lab game F1f, 321 away: two units against 29 at 5:00, and the game lost at 11:38)
 function Close(st)
+    if st.isle and st.isle.air then return 0 end   -- (round 22: nobody walks over)
     local G = State(st)
     if G.close then return G.close end
     local best
@@ -527,8 +665,14 @@ local function Parity(st)
 end
 function ArmyShare(st)
     local v = ArmyShare18(st)
+    if st.isle and st.isle.air then return import('/moho64ui/reforged/isle.lua').Share(st, v) end   -- (round 22)
     local Pa = Parity(st)
     return Pa and Pa.Share(st, v) or v
+end
+
+-- (round 23) growth's share of the income, for Most and EnergyWant alike: what the units' share leaves
+function GrowthShare(st)
+    return 1 - ArmyShare(st)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -578,7 +722,7 @@ function UnitNeed(st)
 end
 
 -- the units' firm part of the income: no forecast counts on it
-function UnitFloor(st)
+function UnitFloor0(st)
     local b = State(st).b
     local c = Close(st)
     local from, full = K.armyFrom - c * (K.armyFrom - K.closeFrom), K.armyFull - c * (K.armyFull - K.closeFull)
@@ -589,6 +733,38 @@ function UnitFloor(st)
     return (K.armyFloor + c * (1 - K.armyFloor)) * ArmyShare(st) * b.prod * ramp
 end
 
+-- [r25] ... while an upgrade has the units' share on loan: what our army needs to stand against what theirs can be in secs
+-- seconds. And that army of theirs
+function Floor25(st, secs)
+    local G = State(st)
+    local b, S = G.b, st.r15m
+    if not b or not S then return UnitFloor0(st), 0 end
+    local E = math.max(S.known or 0, S.ours or 0) + N25(st, 'loGrow') * b.prod * secs
+    local need = math.max(0, (N25(st, 'loNeed') + (G.wary or 0)) * E - (S.ours or 0)) / secs
+    return math.min(UnitFloor0(st), math.max(N25(st, 'loLeast') * b.prod, need)), E
+end
+
+-- [r25] does a loan run? (paused, the units have their full part; and past offAt, where nothing keeps the two armies' numbers
+-- fresh: the rest of the loan is paid beside it)
+function Lent(st)
+    local o = State(st).loan
+    return o ~= nil and not Gone(o.u) and not o.u:IsPaused() and On25(st)
+end
+
+function UnitFloor(st)
+    local o = State(st).loan
+    if not Lent(st) then return UnitFloor0(st) end
+    local floor = Floor25(st, math.max(N25(st, 'loSecs'), o.ticks / 10 * (1 - (o.u:GetWorkProgress() or 0))))
+    return floor
+end
+
+-- [r25] may the units' share be lent at all? (their army near home by Threat25, whatever r25Threat says)
+function Gate25(st)
+    local S = st.r15m
+    return On25(st) and st.tick >= N25(st, 'loFrom') and (S.landDone or 0) >= N25(st, 'loFacs') and (S.ours or 0) >= N25(st, 'loArmy')
+        and S.ours >= N25(st, 'loKnown') * (S.known or 0) and Threat25(st) < N25(st, 'loThreat')
+end
+
 local function Ahead(G, share)
     if share <= 0 then return nil end
     local rec = {}
@@ -596,9 +772,10 @@ local function Ahead(G, share)
     return rec
 end
 
-local function Foretell(G, job, share, ticks)
+-- (floor, floorM: [r25] a loan's own. The others go by the units' full part, so a loan makes nobody else's forecast softer)
+local function Foretell(G, job, share, ticks, floor, floorM)
     local b = G.b
-    local s = { m = b.m, e = b.e, cm = b.cm, ce = b.ce, pm = b.pm - (G.floorU or 0), pmu = b.pmu, pe = b.pe, up = b.up, jobs = {}, rec = Ahead(G, share), recT = K.bucketT, floorM = G.buf }
+    local s = { m = b.m, e = b.e, cm = b.cm, ce = b.ce, pm = b.pm - (floor or G.floor0 or 0), pmu = b.pmu, pe = b.pe, up = b.up, jobs = {}, rec = Ahead(G, share), recT = K.bucketT, floorM = floorM or G.buf }
     for _, j in ipairs(b.jobs) do table.insert(s.jobs, j) end
     for _, j in ipairs(G.begun) do table.insert(s.jobs, j) end
     if job then table.insert(s.jobs, job) end
@@ -632,7 +809,13 @@ local function Most(st, G, ticks)
     local rec = Sum(G.exp, span, true) / (span / 10)
     -- (the reclaim at its median here: whether a bet is good is for the odds, MayStart)
     local r = st.L.r18Trust or math.min(1, ShareAt(G, 0.5))
-    return (1 - ArmyShare(st)) * (b.prod + r * rec) + math.max(0, b.m - G.buf) / (ticks / 10)
+    return GrowthShare(st) * (b.prod + r * rec) + math.max(0, b.m - G.buf) / (ticks / 10)
+end
+
+-- (round 22, r22Cap: eco/cap.lua, the unit limit's word)
+function CapPart(st)
+    if st.L and st.L.r22Cap then return import('/moho64ui/reforged/eco/cap.lua') end
+    return nil
 end
 
 -- room for a small commitment (a storage)?
@@ -641,19 +824,43 @@ function Room(st, dm)
     if not G.b then return false end
     -- (round 19, r19Outlet: 123 storages stood in A01 when the unit cap stopped its army at 585)
     if Out(st, 'Cap') and CapFill(st) >= K.oCap then return false end
+    local Cap = CapPart(st)
+    if Cap and not Cap.Storage(st) then return false end
     return G.b.commit + dm <= Most(st, G, 600)
 end
 
--- may the job begin now? true, the predicted ticks, the job, 'sure' or 'bet' and the share of the reclaim it needs; or
--- false and why
-function MayStart(st, A, cls, upId, br, fromId, u, hqStep)
+-- hands before upgrades: the reason why no extractor may go up yet, or nil
+function HandsFirst(st, G)
+    local n = st.eco.live and st.eco.live.engAll or 99
+    if st.L.r25Loan and On25(st) then   -- [r25]
+        if n < N25(st, 'loHands') then
+            G.minute.hands = G.minute.hands + 1
+            return 'hands'
+        end
+        -- (to upBy only, as without round 25: r25Hands keeps us under loEng for good, and an upgrade that asks no loan was refused with
+        -- it, 108 s in one game on SCMP_013)
+        if (st.tick < N25(st, 'loBy') or (st.tick < K.upBy and n < N25(st, 'loEng'))) and not Gate25(st) then
+            G.minute.army = G.minute.army + 1
+            return 'army'
+        end
+    elseif st.tick < K.upBy and n < K.upEng then
+        G.minute.hands = G.minute.hands + 1
+        return 'hands'
+    end
+    return nil
+end
+
+-- MayStart by the shares as they are. On a refusal the job comes third
+function MayStart0(st, A, cls, upId, br, fromId, u, hqStep)
     local G = State(st)
     local b = G.b
     if not b then return false, 'no books yet' end
     local M = G.minute
     local Pa = Parity(st)
     if cls == 'up' and Pa and Pa.Hold(st) then return false, 'army' end
-    if cls == 'up' and st.tick < K.upBy and (st.eco.live and st.eco.live.engAll or 99) < K.upEng then return false, 'hands' end
+    if cls == 'up' and st.isle and st.isle.air and import('/moho64ui/reforged/isle.lua').EnergyBound(st) then return false, 'energy' end   -- (round 22)
+    local no = cls == 'up' and HandsFirst(st, G)
+    if no then return false, no end
     local job = JobOf(upId, br, fromId, u)
     -- (energy first: the store and the net to its end)
     local ticks = math.floor(math.max(600, math.min(4500, job.ticks * K.late)))
@@ -662,7 +869,11 @@ function MayStart(st, A, cls, upId, br, fromId, u, hqStep)
     local begun = 0
     -- (a factory step that waits for its share goes before the next extractor)
     if cls == 'up' and G.techWait and st.tick - G.techWait.tick <= 100 then begun = G.techWait.m end
-    if cls == 'tech' then G.techWait = { tick = st.tick, m = job.m } end
+    if cls == 'tech' then
+        G.techWait = { tick = st.tick, m = job.m }
+        -- [r25] (LoanTurn waits for the first tier-2 land factory alone: no other step can take the loan)
+        G.techWait.first = (st.L.r25Tech and hqStep and FirstLand2(st, A, upId)) and true or false
+    end
     for _, j in ipairs(G.begun) do begun = begun + j.m end
     -- (the first tier-2 and tier-3 land factory open the next tier for everything: the store may carry them (hqStore of the cost
     -- lies there over the buffer), or they are a small part of the income. The forecast below still says whether they hold.
@@ -672,14 +883,20 @@ function MayStart(st, A, cls, upId, br, fromId, u, hqStep)
     if b.commit + begun + job.m > most and not light then
         M.noShare = M.noShare + 1
         if cls == 'tech' then G.techWhy = string.format('%s share: commitments %.0f + %.0f of %.0f', upId, b.commit, job.m, most) end
-        return false, 'share'
+        return false, 'share', job
     end
-    local f0, n = Foretell(G, job, 0, ticks)
+    return Weigh(st, G, cls, upId, job, ticks, light)
+end
+
+-- the job against the forecast to its end: the energy, the mass alone, the mass with the reclaim (floor, floorM: Foretell's)
+function Weigh(st, G, cls, upId, job, ticks, light, floor, floorM)
+    local b, M = G.b, G.minute
+    local f0, n = Foretell(G, job, 0, ticks, floor, floorM)
     local dryE = f0.stallE or 0
     local lowE = f0.lowE < K.lowE * b.ce and f0.e < b.e
     if light and job.e <= K.hqPart * b.pe and (dryE > 20 or lowE) then
         -- (what the others will be short of anyway is not laid to it)
-        local fe = Foretell(G, nil, 0, ticks)
+        local fe = Foretell(G, nil, 0, ticks, floor, floorM)
         dryE, lowE = dryE - (fe.stallE or 0) - 60, false
     end
     if dryE > 20 or lowE then
@@ -691,27 +908,126 @@ function MayStart(st, A, cls, upId, br, fromId, u, hqStep)
     local fin0 = f0.finish[n]
     local base = 0
     if cls == 'tech' and job.m < 0.12 * b.prod then
-        local fb = Foretell(G, nil, 0, ticks)
+        local fb = Foretell(G, nil, 0, ticks, floor, floorM)
         base = fb.stallM or 0
     end
     if Holds(f0, n, job, base) then
         M.sure = M.sure + 1
         return true, fin0, job, 'sure', 0
     end
-    local f1 = Foretell(G, job, G.trust, ticks)
+    local f1 = Foretell(G, job, G.trust, ticks, floor, floorM)
     if not Holds(f1, n, job) then
         M.noMass = M.noMass + 1
         if cls == 'tech' then G.techWhy = string.format('%s mass: ends %d of %d, dry %d and %d with the reclaim, base %d', upId, f1.finish[n], job.ticks, f0.stallM or 0, f1.stallM or 0, base) end
-        return false, 'mass'
+        return false, 'mass', job
     end
     -- (the share of the expected reclaim it takes: four halvings)
     local lo, hi = 0, G.trust
     for i = 1, 4 do
         local mid = (lo + hi) / 2
-        if Holds(Foretell(G, job, mid, ticks), n, job) then hi = mid else lo = mid end
+        if Holds(Foretell(G, job, mid, ticks, floor, floorM), n, job) then hi = mid else lo = mid end
     end
     M.bet = M.bet + 1
     return true, f1.finish[n], job, 'bet', hi
+end
+
+-- [r25] our tier-2 and tier-3 extractors, and those going up
+function Mexes25(st)
+    local U = st.eco.upgrades or {}
+    return (U.ourT2 or 0) + (U.ourT3 or 0), U.running or 0
+end
+
+function TechWaits(st, G)
+    return G.techWait ~= nil and st.tick - G.techWait.tick <= N25(st, 'teFresh')
+end
+
+-- ... and it is the one the extractors' loan waits for (r25Tech)
+function FirstWaits(st, G)
+    return TechWaits(st, G) and G.techWait.first
+end
+
+-- [r25] is the step for the first tier-2 land factory (none stands, none goes up)?
+function FirstLand2(st, A, upId)
+    if A.Fact(upId).tech ~= 2 or not EntityCategoryContains(categories.LAND, upId) then return false end
+    for _, f in ipairs(st.factories or {}) do
+        if not Gone(f) and Is(categories.LAND, f) and ((A.Fact(f:GetUnitId()).tech or 1) >= 2 or f:IsUnitState('Upgrading')) then return false end
+    end
+    return true
+end
+
+-- [r25] the units' share lent to this one job, at the price of Floor25: what the units need while it runs. Nothing else that can
+-- wait is asked for (floorM out of reach): it is in the floor, and the valve holds it
+function Loan25(st, G, cls, upId, job)
+    local b = G.b
+    local secs = job.ticks / 10
+    local floor, E = Floor25(st, secs)
+    local span = math.min(job.ticks, K.buckets * K.bucketT)
+    local rec = math.min(1, ShareAt(G, 0.5)) * Sum(G.exp, span, true) / (span / 10)
+    local begun = 0
+    for _, j in ipairs(G.begun) do begun = begun + j.m end
+    -- (a factory step that waits goes first, but not before the first extractors: two, one with r25Tech, where the wait for the
+    -- first tier-2 land factory is LoanTurn's and is over when it comes here)
+    if cls == 'up' and TechWaits(st, G) then
+        local up, running = Mexes25(st)
+        if up + running >= (st.L.r25Tech and 1 or 2) and not (FirstWaits(st, G) and up >= 1) then begun = begun + G.techWait.m end
+    end
+    local room = b.prod + rec - floor + math.max(0, b.m - G.buf) / secs
+    if b.commit + begun + job.m > room then
+        G.minute.loan = G.minute.loan + 1
+        if cls == 'tech' then G.techWhy = string.format('%s loan: commitments %.0f + %.0f of %.0f, the units %.1f', upId, b.commit + begun, job.m, room, floor) end
+        return false, 'loan'
+    end
+    local ok, pred, j, how, need = Weigh(st, G, cls, upId, job, math.floor(math.max(600, math.min(4500, job.ticks * K.late))), false, floor, 1e9)
+    if ok then job.loan, job.loanE, job.loanFloor = true, E, floor end
+    return ok, pred, j, how, need
+end
+
+-- [r25] an extractor's turn for a loan? With r25Tech the first tier-2 land factory that waits comes first once a tier-2 extractor
+-- stands, for teWait at most; then one extractor, and the wait begins anew (Started)
+function LoanTurn(st, G)
+    if st.tick - (G.techOk or -9999) < 45 then return false end   -- (one granted to a factory that still finishes a unit: eco/factories.lua kPlanTicks)
+    if not st.L.r25Tech or not FirstWaits(st, G) or Mexes25(st) < 1 then return true end
+    G.techSince = G.techSince or st.tick
+    return st.tick - G.techSince >= N25(st, 'teWait')
+end
+
+-- may the job begin now? true, the predicted ticks, the job, 'sure' or 'bet' and the share of the reclaim it needs; or
+-- false and why
+function MayStart(st, A, cls, upId, br, fromId, u, hqStep)
+    local G = State(st)
+    local M = G.minute
+    if cls == 'up' and G.loan and G.b and G.b.prod < N25(st, 'loOne') then   -- [r25]
+        M.busy = M.busy + 1
+        return false, 'loan'
+    end
+    -- (nor while one is paused: it is in no commitments then, the share looked free, and five were begun and paused at 1% in ten
+    -- seconds on SCMP_016, to go on all at once with an empty store)
+    -- (G.letGo: one went on in this second, and the books do not have it back yet)
+    if (G.wait25[1] or G.letGo) and (cls == 'up' or cls == 'tech') then
+        -- (a factory's step the same: it began in the units' pause and then ran beside the upgrade)
+        if cls == 'up' then M.busy = M.busy + 1 else G.techWhy = upId .. ' waits: an upgrade is paused' end
+        return false, 'one waits'
+    end
+    local ok, pred, job, how, need = MayStart0(st, A, cls, upId, br, fromId, u, hqStep)
+    if ok then return ok, pred, job, how, need end
+    -- [r25] refused for the units' share: on loan, one at a time
+    if not job or G.loan or G.wait25[1] or not (st.L.r25Loan or st.L.r25Tech) then return false, pred end
+    local up = cls == 'up' and st.L.r25Loan and st.tick >= (G.loanNext or 0)
+    local tech = cls == 'tech' and st.L.r25Tech and hqStep and st.tick >= (G.techNext or 0) and Mexes25(st) >= 1 and FirstLand2(st, A, upId)
+    if not (up or tech) or not Gate25(st) then return false, pred end
+    -- (counted once, by the last answer)
+    if pred == 'share' then M.noShare = M.noShare - 1 else M.noMass = M.noMass - 1 end
+    if up and not LoanTurn(st, G) then
+        M.busy = M.busy + 1
+        return false, 'tech first'
+    end
+    ok, pred, job, how, need = Loan25(st, G, cls, upId, job)
+    if ok then
+        if tech then G.techOk = st.tick end
+        return ok, pred, job, how, need
+    end
+    if up then G.loanNext = st.tick + N25(st, 'loRetry') else G.techNext = st.tick + N25(st, 'loRetry') end
+    return false, pred
 end
 
 -- what a commander's upgrade adds: its own numbers less those of the one it takes the place of (the Aeon and Seraphim second
@@ -749,11 +1065,121 @@ end
 function Started(st, cls, u, job, pred, how, need, what)
     local G = State(st)
     if cls == 'tech' then G.techWait = nil end
+    G.techSince = nil   -- [r25] (a factory's step or an extractor went: the wait of LoanTurn begins anew)
+    if job.loan then Lend(st, G, cls, u, job, what) end
     table.insert(G.begun, job)
     G.b.n[cls] = (G.b.n[cls] or 0) + 1
     local p = u:GetPosition()
     table.insert(G.bets, { u = u, cls = cls, start = st.tick, pred = pred, how = how, need = need or 0, what = what, x = p[1], z = p[3], tech = 0, dry = 0, held = 0, secs = 0,
         odds = (need or 0) > 0 and OddsOf(G, need) or 1, ticks = job.ticks, cost = job.cost, exp = Sum(G.exp, job.ticks, true), trust = G.trust, taken = G.taken or 0, flex = G.flexSum or 0, m = G.b.m })
+end
+
+-- does what went up at this place stand (its old unit is gone)?
+local function Stands(st, A, cls, x, z)
+    local cat = (cls == 'up') and categories.MASSEXTRACTION or categories.FACTORY
+    for _, v in (st.brain:GetUnitsAroundPoint(cat * categories.STRUCTURE, A.Ground(x, z), 2, 'Ally') or {}) do
+        if not Gone(v) and v:GetFractionComplete() >= 1 then return true end
+    end
+    return false
+end
+
+-- [r25] the loan begins (the line and EndLoan's say whether their army was foretold right)
+function Lend(st, G, cls, u, job, what)
+    local S, p = st.r15m or {}, u:GetPosition()
+    G.techOk = nil
+    G.loan = { u = u, ticks = job.ticks, start = st.tick, cls = cls, x = p[1], z = p[3], E = job.loanE or 0 }
+    G.minute.loans = G.minute.loans + 1
+    LOG(string.format('LOAN army %d %s begun: %s; their army then %.0f, known %.0f, ours %.0f; the units keep %.1f of %.1f made, store %.0f, careful %.2f',
+        st.index, Clock(st.tick), what or cls, job.loanE or 0, S.known or 0, S.ours or 0, job.loanFloor or 0, G.b.prod, G.b.m, G.wary or 0))
+end
+
+function EndLoan(st, A, G)
+    local o = G.loan
+    if not o then return end
+    local how
+    if Gone(o.u) then
+        how = Stands(st, A, o.cls, o.x, o.z) and 'done' or 'lost'
+    elseif not o.u:IsUnitState('Upgrading') and st.tick - o.start > N25(st, 'loGrace') then
+        how = 'stopped'
+    else
+        return
+    end
+    G.loan = nil
+    if st.L.r25Pause and not o.wary and (o.dry or 0) > K.dryTol then
+        G.wary = math.min(N25(st, 'waMost'), G.wary + N25(st, 'waStep'))
+    elseif how == 'done' and not o.paused then
+        G.wary = math.max(0, G.wary - N25(st, 'waStep'))
+    end
+    local S = st.r15m or {}
+    LOG(string.format('LOAN army %d %s %s after %d s, dry %d s%s: our land army %.0f, theirs foretold %.0f, known %.0f', st.index, Clock(st.tick), how,
+        math.floor((st.tick - o.start) / 10), o.dry or 0, o.paused and ' (paused in it)' or '', S.ours or 0, o.E, S.known or 0))
+end
+
+-- [r25] (r25Pause) an upgrade is paused, never cancelled: all of them when their army is at home and ours too small for it, the
+-- loan alone when the store runs out and the units go short. One a second goes on again, the oldest first
+local function PauseUp(st, G, u, why)
+    if Gone(u) or not u:IsUnitState('Upgrading') or u:IsPaused() or u.ReforgedShed or u.EcoPaused then return end
+    if (u:GetWorkProgress() or 0) >= N25(st, 'paDone') or st.tick < (u.R25Rest or 0) then return end
+    u:SetPaused(true)
+    u.EcoPaused = true
+    table.insert(G.wait25, { u = u, tick = st.tick, why = why })
+    G.minute.paused = G.minute.paused + 1
+    if G.loan and G.loan.u == u then
+        G.loan.paused = true
+        if why == 'mass' then
+            G.loan.wary = true   -- (one that only ran dry: EndLoan)
+            G.wary = math.min(N25(st, 'waMost'), G.wary + N25(st, 'waStep'))
+        end
+    end
+    LOG(string.format('LOAN army %d %s paused for the %s: %s at %.0f%%', st.index, Clock(st.tick), why, u:GetUnitId(), 100 * (u:GetWorkProgress() or 0)))
+end
+
+function Pause25(st, G)
+    local on = st.L.r25Pause and On25(st)
+    if not on and not G.wait25[1] then return end
+    local b, S = G.b, st.r15m or {}
+    local R = st.eco.live and st.eco.live.r16 or {}
+    local near, ours, known = R.near25 or 0, S.ours or 0, S.known or 0
+    local keep, let = {}, false
+    for _, w in ipairs(G.wait25) do
+        local u, age = w.u, st.tick - w.tick
+        if Gone(u) or not u:IsPaused() then
+            -- (gone, or let go by another: ai.lua's Shed lets go of what it marked itself)
+            if not Gone(u) then u.EcoPaused = nil end
+        else
+            local go = not on
+            if w.why == 'army' then
+                go = go or near < N25(st, 'paNearOn') * ours or ours >= N25(st, 'paKnownOn') * known or (age >= N25(st, 'paMost') and Threat(st) < 1)
+            else
+                go = go or b.m >= G.buf + N25(st, 'paBufOn') or age >= N25(st, 'paMassMost')
+            end
+            if go and not let then
+                let = true
+                G.letGo = true
+                u.EcoPaused = nil
+                u.R25Rest = st.tick + N25(st, 'paRest')
+                if not u.ReforgedShed then u:SetPaused(false) end
+                LOG(string.format('LOAN army %d %s on again after %d s: %s', st.index, Clock(st.tick), math.floor(age / 10), u:GetUnitId()))
+            else
+                table.insert(keep, w)
+            end
+        end
+    end
+    G.wait25 = keep
+    if not on then return end
+    local army = near > N25(st, 'paNear') * ours and ours < N25(st, 'paKnown') * known
+    G.armyLooks = army and G.armyLooks + 1 or 0
+    -- (what the units are paid, not what they ask: with an empty store that is less)
+    local paid = math.min(1, (st.brain:GetEconomyUsage('MASS') or 0) / math.max(0.1, st.brain:GetEconomyRequested('MASS') or 0.1))
+    -- (or the store dry at all: since the valve keeps the units' least, they seldom fall under that part, and a loan ran on dry for 54 s)
+    local mass = G.loan and b.m < N25(st, 'paBuf') * G.buf and (G.dry or b.ask.units * paid < N25(st, 'paUnits') * (G.floorU or 0))
+    G.massLooks = mass and G.massLooks + 1 or 0
+    if G.armyLooks >= N25(st, 'paLooks') then
+        for _, u in ipairs(st.mexes or {}) do PauseUp(st, G, u, 'army') end
+        if G.loan and G.loan.cls == 'tech' then PauseUp(st, G, G.loan.u, 'army') end
+    elseif G.massLooks >= N25(st, 'paMassLooks') then
+        PauseUp(st, G, G.loan.u, 'mass')
+    end
 end
 
 -- every start to its end
@@ -772,11 +1198,7 @@ local function Follow(st, A, G)
         local over, how = false, ''
         if Gone(u) then
             over = true
-            how = 'lost'
-            local cat = (r.cls == 'up') and categories.MASSEXTRACTION or categories.FACTORY
-            for _, v in (brain:GetUnitsAroundPoint(cat * categories.STRUCTURE, A.Ground(r.x, r.z), 2, 'Ally') or {}) do
-                if not Gone(v) and v:GetFractionComplete() >= 1 then how = 'done' end
-            end
+            how = Stands(st, A, r.cls, r.x, r.z) and 'done' or 'lost'
         elseif not u:IsUnitState('Upgrading') and st.tick - r.start > 50 then
             over, how = true, 'stopped'
         end
@@ -888,7 +1310,9 @@ local function Valve(st, A, G)
     local room = flow + (b.m - math.min(0.9 * b.cm, G.buf + G.need)) / K.tau
     -- (enemies at home: the units keep their share whatever the upgrades ask)
     local floor = G.floorU or 0
-    if Threat(st) > 0.5 then floor = math.max(floor, ArmyShare(st) * b.prod * 0.9) end
+    -- ([r25] but a loan: what it leaves them is worked out from that enemy)
+    local lent = Lent(st)
+    if Threat(st) > 0.5 and not lent then floor = math.max(floor, ArmyShare(st) * b.prod * 0.9) end
     if room < floor then room = floor end
     table.sort(list, function(x, y)
         if x.rank ~= y.rank then return x.rank > y.rank end
@@ -896,12 +1320,19 @@ local function Valve(st, A, G)
         return x.id < y.id
     end)
     local sum, heldN, heldM = 0, 0, 0
+    -- [r25] (beside a loan the units have their least before the room is asked: they stand last in it, and engineers, power and
+    -- defences took all of it. SCMP_013 3101: nothing for them in 327 of 678 s, once for 96 s)
+    local least, unitsOn = lent and N25(st, 'loLeast') * b.prod or 0, 0
     local heldU, heldO = 0, 0
     for _, w in ipairs(list) do
         sum = sum + w.m
         -- (a hold ends with a little more room than it began with, so nothing flickers)
         local r = kLate[w.kind] and math.max(room, roomLate) or room
         local fits = sum <= r * (w.held and 0.92 or 1.08) + (w.held and 0 or 0.5)
+        if w.kind == 'units' then
+            fits = fits or unitsOn < least
+            if fits then unitsOn = unitsOn + w.m end
+        end
         if fits then
             if w.held then for _, u in ipairs(w.builders) do Let(G, u) end end
         else
@@ -963,12 +1394,23 @@ function Credit(st)
     return (G.unitCap or 0) > 0 and (G.unitBal or 0) > K.oCredit * G.unitCap
 end
 
+-- (round 23, r23Turn) every other turn of a factory is an engineer's while they are far under what is wanted, whatever the units
+-- are owed. Measured 2026-12-29 on SCMP_007 with the share at 0.6 (b-tro-007-780-a): the units' account lay at its most from
+-- 3:15 to 12:15, four factories could not spend it, every turn was theirs: 17 to 27 engineers with 30 to 110 wanted
+function HandsTurn(st, factory, n)
+    if Threat(st) >= 0.6 or n >= N(st, 'tuLess') * EngineersWant(st) then return false end
+    factory.R23Hands = not factory.R23Hands
+    return factory.R23Hands
+end
+
 function MayUnit(st)
     if not On(st) then return true end
     local G = State(st)
     local b = G.b
     if not b then return true end
     if G.oExpHold then return false end
+    local Cap = CapPart(st)
+    if Cap and not Cap.MayUnit(st) then return false end
     if (st.massRatio or 0) >= 0.7 then return true end
     if b.m >= math.max(K.oUnitMass, K.oUnitBufs * G.buf) and Out(st) then return true end
     if G.unitBal > 0 and (b.m > G.buf or b.ask.units < (G.floorU or 0)) then return true end
@@ -977,6 +1419,27 @@ function MayUnit(st)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
+-- (round 23, r23Energy) never under a floor by the income: what is asked now says little about a minute from now. Measured
+-- 2026-12-29 on SCMP_009: 640 to 720 energy from 9:00 to 12:00 with 83 to 107 mass made, then a store at nothing for minutes with
+-- the mass full. M28AI makes about 10.5 for each mass at 8:00; a floor of 12 from 3:00 on cost extractors (65 against 79 at 10:00).
+-- Half the reclaim of the last minute only: a field of wrecks ends, the generators stay
+function EnergyFloor(st, G, want, coming)
+    local b = G.b
+    if b.pe >= N(st, 'eFloorFrom') then
+        local lo, hi, at, to = N(st, 'eFloor'), N(st, 'eFloorBig'), N(st, 'eFloorAt'), N(st, 'eFloorTo')
+        local f = lo + (hi - lo) * math.max(0, math.min(1, (b.prod - at) / math.max(1, to - at)))
+        want = math.max(want, f * (b.prod + 0.5 * (G.naive or 0)))
+    end
+    G.eNeed = want
+    local gap = math.max(0, want - b.pe)
+    -- (a full store and far more made than asked: what is under way is finished, nothing new is begun. Not before 5:00: at
+    -- 2:45 the store was 95% full with 65 asked of 120 made, a minute before four factories asked)
+    if st.tick >= N(st, 'eStopTick') and (st.energyRatio or 0) > N(st, 'eStopStore') and b.pe > N(st, 'eStopOver') * b.askE then
+        return math.min(gap, coming), 0
+    end
+    return gap, math.max(0, gap - coming)
+end
+
 -- energy ahead: what is asked now but for the upgrades, and what the upgrades will ask once the income is spent as it should
 -- be; a net kept over it. The generators under way come off.
 function EnergyWant(st)
@@ -987,12 +1450,16 @@ function EnergyWant(st)
     for _, j in ipairs(b.jobs) do
         if (j.ye or 0) > 0 then coming = coming + j.ye end
     end
-    local spend = (1 - ArmyShare(st)) * (b.prod + G.trust * Sum(G.exp, 600, true) / 60)
+    local spend = GrowthShare(st) * (b.prod + G.trust * Sum(G.exp, 600, true) / 60)
     local others = b.ask.power + b.ask.mex + b.ask.store + b.ask.eng + b.ask.other
     local ups = math.max(b.ask.up + b.ask.tech, math.max(0, spend - others) * (st.tick > 2400 and 1 or 0.3))
     local upsE = 0
     for _, j in ipairs(b.jobs) do
         if j.kind == 'up' or j.kind == 'tech' then upsE = upsE + j.e end
+        -- (round 23, r23Energy: what the generators under way ask ends when they stand. Counted, twelve hands on one asked for the
+        -- next: 2,082 made with 627 asked at 14:00 on SCMP_012. Not before there is energy for big ones: at 2:00 it took the small
+        -- ones away there, 7 extractors at 5:00 against 10)
+        if j.kind == 'power' and st.L.r23Energy and b.pe >= N(st, 'eKeep') then upsE = upsE + j.e end
     end
     -- (our own growth of the last minute goes on)
     local H = G.prodHist or {}
@@ -1002,6 +1469,12 @@ function EnergyWant(st)
     local grow = math.max(K.growMin, math.min(K.growMax, b.prod / math.max(1, H[1][2])))
     G.growth = grow
     local need = (b.askE - upsE) * (1 + (grow - 1) * 0.6) + ups * K.energyPerMass * grow
+    if st.isle and st.isle.on then   -- (round 22)
+        local I = import('/moho64ui/reforged/isle.lua')
+        local least, soon = I.LeastEnergy(st)
+        need = math.max(need + soon + I.Unspent(st, b.prod, 0.5 * b.pe), least / K.energyLead)
+    end
+    if st.L.r23Energy then return EnergyFloor(st, G, need * K.energyLead, coming) end
     G.eNeed = need * K.energyLead
     return math.max(0, need * K.energyLead - b.pe), math.max(0, need * K.energyLead - b.pe - coming)
 end
@@ -1017,9 +1490,17 @@ function EngineersWant(st)
     local want = 5 + K.engPer * inc
     if Out(st, 'Cap') and CapFill(st) >= K.oCap then want = math.min(want, K.oCapEng) end
     local least = math.min(24, K.engLeast + K.engMin * t)
+    local Cap = CapPart(st)
+    local most = Cap and Cap.Engineers(st)
+    if most then want, least = math.min(want, most), math.min(least, most) end
     -- (no more while many of them only look for something to reclaim: 61 were out for it with one at work at 9:04, F5h)
     local all, idle = st.eco.live and st.eco.live.engAll, G.idleRec or 0
     if all and idle > K.engIdle then want = math.min(want, all - idle + K.engIdle) end
+    -- [r25] (r25Hands: none beside those without work. The clock's least gave way to nothing: 14 at 8:00 on SCMP_013, 5 to 7 without a job)
+    if all and st.L.r25Hands and (G.jobless or 0) > N25(st, 'haMost') and Acts25(st) then
+        local top = math.max(N25(st, 'haLeast'), all - G.jobless + N25(st, 'haMost'))
+        want, least = math.min(want, top), math.min(least, top)
+    end
     return math.min(K.engCap, math.max(least, want))
 end
 
@@ -1069,6 +1550,14 @@ function TechWant(st, C)
     local b = G.b
     if not b then return nil end
     local inc = b.prod + (G.naive or 0) * 0.5
+    -- (round 22, r22Types: no tier-1 army allowed: the first step at once. With the income in the air isle.lua says the steps, the
+    -- first of them by land as well)
+    if st.L.r22Types and not (st.isle and st.isle.air) then
+        local Ty = import('/moho64ui/reforged/types.lua')
+        if Ty.NoT1(st) and C.landTier[2] + C.landTier[3] == 0 then
+            return C.upgrading[1] == nil and inc >= Ty.K.t1Inc and C.landTier[1] >= 2 and 'land2' or nil
+        end
+    end
     local landUp, t3up = 0, false
     for i = 1, table.getn(C.upgrading) do
         local r = C.upgrading[i]
@@ -1076,6 +1565,10 @@ function TechWant(st, C)
             landUp = landUp + 1
             if r.tech == 2 then t3up = true end
         end
+    end
+    -- (round 22: no land way to any enemy: the air first)
+    if st.isle and st.isle.air then
+        return import('/moho64ui/reforged/isle.lua').TechWant(st, C, inc, { K = K, UnitNeed = UnitNeed })
     end
     local t2 = C.landTier[2] + C.landTier[3]
     if t2 > 0 and st.tick >= K.oFrom and Out(st, 'Steps') then return OutTech(st, C, inc) end
@@ -1219,16 +1712,23 @@ local function Status(st, A, G)
     if st.tick - G.logTick < K.logTicks then return end
     G.logTick = st.tick
     local b, M, N = G.b, G.minute, G.n
-    A.Log(st, 'grow', string.format('%s: makes %.1f, reclaim %.1f by %d engineers (%d at work), ahead %.0f in a minute, trust %.2f (fit %.2f); asked: up %.1f tech %.1f power %.1f mex %.1f store %.1f eng %.1f units %.1f fac %.1f def %.1f other %.1f; store %.0f of %.0f (buffer %.0f, bets need %.0f), energy %.0f of %.0f store %.0f%% need %.0f; upgrades %d, steps %d; this minute: sure %d, bets %d, no: share %d mass %d energy %d; dry %d s, held %d s, units waiting %d; in all: sure %d (dry %d), bets %d right %d wrong %d, lost %d, dry %d s; army share %.2f, engineers wanted %.0f; step held: %s',
+    A.Log(st, 'grow', string.format('%s: makes %.1f, reclaim %.1f by %d engineers (%d at work), ahead %.0f in a minute, trust %.2f (fit %.2f); asked: up %.1f tech %.1f power %.1f mex %.1f store %.1f eng %.1f units %.1f fac %.1f def %.1f other %.1f; store %.0f of %.0f (buffer %.0f, bets need %.0f), energy %.0f of %.0f store %.0f%% need %.0f; upgrades %d, steps %d; this minute: sure %d, bets %d, no: share %d mass %d energy %d; dry %d s, held %d s, units waiting %d; in all: sure %d (dry %d), bets %d right %d wrong %d, lost %d, dry %d s; army share %.2f, engineers wanted %.0f; step held: %s; r25: loans %d, no: first %d hands %d army %d loan %d busy %d unsafe %d; paused %d, waiting %d, jobless %.1f',
         Clock(st.tick), b.prod, G.rate, G.engN, G.working or 0, Sum(G.exp, 600, true), G.trust, G.fit, b.ask.up, b.ask.tech, b.ask.power, b.ask.mex, b.ask.store, b.ask.eng, b.ask.units, b.ask.fac, b.ask.def, b.ask.other,
         b.m, b.cm, G.buf, G.need or 0, b.askE, b.pe, 100 * (st.energyRatio or 0), G.eNeed or 0, b.n.up, b.n.tech, M.sure, M.bet, M.noShare, M.noMass, M.noEnergy, M.dry, M.held, M.unitsHeld,
-        N.sure, N.sureDry, N.bet, N.right, N.wrong, N.lost, N.dryS, ArmyShare(st), EngineersWant(st), G.techWhy or '-'))
+        N.sure, N.sureDry, N.bet, N.right, N.wrong, N.lost, N.dryS, ArmyShare(st), EngineersWant(st), G.techWhy or '-',
+        M.loans, M.first, M.hands, M.army, M.loan, M.busy, M.unsafe, M.paused, table.getn(G.wait25), G.jobless or 0))
     if Out(st) then
         A.Log(st, 'grow', string.format('%s: outlet: %s; unit cap %.0f%%, let go %d (T2 %d, mass %.0f); units held %d s, others held %d s, account %.0f of %.0f; experimentals held for the store %d', Clock(st.tick), G.oSay or '-', 100 * CapFill(st), G.oGone or 0, G.oGone2 or 0, G.oGoneM or 0,
             G.minute.heldU or 0, G.minute.heldO or 0, G.unitBal or 0, G.unitCap or 0, G.oExpNo or 0))
     end
     G.techWhy = nil
     G.minute = NewMinute()
+end
+
+-- (round 23) the first hydro is still to come: one near home, the commander's opening running, under 100 energy made
+function HydroWaited(st, untilTick)
+    local o = st.eco and st.eco.opening
+    return st.tick < untilTick and o ~= nil and o.hydro ~= nil and not o.done and (st.energyIn or 0) < 100
 end
 
 -- the opening's energy: until the first hydro (or 100 energy) stands, the engineers on extractors walk to their places but
@@ -1245,7 +1745,8 @@ function OpenHold(st, A, G)
             local k = e.EcoJob and tostring(e.EcoJob.key) or ''
             local mex = string.sub(k, 1, 3) == 'nb:' or string.sub(k, 1, 4) == 'mex:'
             -- (r19Open: and those on factories and the chained points: on 016 two factories begun at 1:35 kept the energy at nothing to 2:45)
-            if st.L.r19Open and (string.sub(k, 1, 7) == 'factory' or string.sub(k, 1, 4) == 'r16:') then mex = true end
+            -- (r23Open: the same, to 2:45 only)
+            if (st.L.r19Open or (st.L.r23Open and st.tick < N(st, 'opHold'))) and (string.sub(k, 1, 7) == 'factory' or string.sub(k, 1, 4) == 'r16:') then mex = true end
             if e.R18Held and not (hold and mex) then
                 e.R18Held = nil
                 e:SetPaused(false)
@@ -1269,15 +1770,26 @@ function Step(st, A)
     if st.L.r19K then import('/moho64ui/reforged/eco/knobs.lua').Apply(st) end
     -- (the small-map rules of round 15 only with the enemy's start close by, and after 6:00 only while his army is about:
     -- measured 2026-12-28 against M28: 321 away 11:41 with them, 7:42 without; 361 away 13:08 with, 16:09 without)
+    -- ([r25] by Threat0: the cover, the commander's place and the factory clock do not move with r25Threat)
     if st.L.r18Small then
-        st.L.r15Small = Close(st) >= 0.5 and (st.tick < 3600 or Threat(st) >= 0.3)
+        st.L.r15Small = Close(st) >= 0.5 and (st.tick < 3600 or Threat0(st) >= 0.3)
         -- (r19Loose, to try: those rules came from games against the Rush AI; only while his army is about)
-        if st.L.r19Loose and Threat(st) < 0.3 then st.L.r15Small = false end
+        if st.L.r19Loose and Threat0(st) < 0.3 then st.L.r15Small = false end
+        -- (round 22: those rules are the land army's)
+        if st.L.r22Types and st.r22types and (st.r22types.noT1 or (st.r22types.noLand and st.isle and st.isle.on)) then st.L.r15Small = false end
     end
     if st.eco.live then
-        local n = 0
-        for _, e in (st.engineers or {}) do if not Gone(e) and e:GetFractionComplete() >= 1 then n = n + 1 end end
+        local n, n0 = 0, 0
+        for _, e in (st.engineers or {}) do
+            if not Gone(e) and e:GetFractionComplete() >= 1 then
+                n = n + 1
+                -- [r25] (without work, or on the small things at home)
+                local j = e.EcoJob
+                if e ~= st.acu and ((j and j.small) or (not j and e:IsIdleState())) and not e:IsPaused() then n0 = n0 + 1 end
+            end
+        end
         st.eco.live.engAll = n
+        G.jobless = (G.jobless or 0) + (n0 - (G.jobless or 0)) * N25(st, 'haSmooth')
     end
     if st.L.r18Grow then OpenHold(st, A, G) end
     Reclaim(st, A, G)
@@ -1287,13 +1799,20 @@ function Step(st, A)
     -- (only measuring, or while the opening plan runs: no more than that)
     if not st.L.r18Grow or (st.eco.plan and st.eco.plan.active) then return end
     Books(st, A, G)
-    G.floorU = UnitFloor(st)
+    -- [r25]
+    G.letGo = nil
+    if G.b.prod >= N25(st, 'offAt') then G.off25 = true elseif G.b.prod < N25(st, 'onAt') then G.off25 = nil end
+    if G.techSince and not FirstWaits(st, G) then G.techSince = nil end
+    EndLoan(st, A, G)
+    G.floorU, G.floor0 = UnitFloor(st), UnitFloor0(st)
     -- (round 19, r19Outlet: what the support factories' steps draw is taken off the units' firm part. With both in full the
     -- forecast and the valve kept the same share of the income twice, and the extractors' steps waited for it)
-    if K.oOneBook and (G.b.supp or 0) > 0 then G.floorU = math.max(0, G.floorU - G.b.supp) end
+    if K.oOneBook and (G.b.supp or 0) > 0 then G.floorU, G.floor0 = math.max(0, G.floorU - G.b.supp), math.max(0, G.floor0 - G.b.supp) end
     Follow(st, A, G)
+    if G.dry and Lent(st) then G.loan.dry = (G.loan.dry or 0) + 1 end   -- [r25]
     Account(st, G, dt)
     if st.L.r18Valve ~= false then Valve(st, A, G) end
+    Pause25(st, G)
     if st.L.r19First then import('/moho64ui/reforged/eco/first.lua').Step(st, G) end
     G.want, G.wantNet = EnergyWant(st)
     if Out(st, 'Cap') then CapMakeRoom(st, G) end

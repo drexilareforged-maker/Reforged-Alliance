@@ -51,6 +51,9 @@ constexpr uint8_t kCompression = MOHO64_NET_DEFLATE ? 1 : 0;
 // Ours: how long a destroyed connector's thread keeps going to see its goodbyes out (the original's lives until its
 // last connection is done; INFERRED, not read).
 constexpr int64_t kShutdownLinger = 3000000;
+// Ours (TODO 284): the thread looks for something to send at least this often. Until ui-108 it slept until its wake-up
+// datagram came, for ever when that was lost or taken by another program.
+constexpr int kLongestWaitMs = 1000;
 
 enum State { Pending, Connecting, Answering, Established, TimedOut, Errored };
 
@@ -716,7 +719,7 @@ class UdpCore {
   // The thread (0x489f90): receive, send, wait for the socket or the next thing due.
   void Run() {
     for (;;) {
-      int waitMs = -1;
+      int waitMs = kLongestWaitMs;
       {
         std::lock_guard<std::mutex> g(mu_);
         ReceiveAll();
@@ -724,8 +727,8 @@ class UdpCore {
         int64_t wake = SendPass(now);
         if (!held_.empty() && (wake < 0 || held_.front().at < wake)) wake = held_.front().at;  // (the test's delay)
         if (shuttingDown_ && (conns_.empty() || now - shutdownAt_ > kShutdownLinger)) break;
-        if (wake >= 0) waitMs = static_cast<int>(std::clamp<int64_t>((wake - now + 999) / 1000, 0, 60000));
-        if (shuttingDown_) waitMs = waitMs < 0 ? 50 : std::min(waitMs, 50);
+        if (wake >= 0) waitMs = static_cast<int>(std::clamp<int64_t>((wake - now + 999) / 1000, 0, kLongestWaitMs));
+        if (shuttingDown_) waitMs = std::min(waitMs, 50);
       }
       if (sock_.Wait(waitMs) < 0) {
         std::lock_guard<std::mutex> g(mu_);

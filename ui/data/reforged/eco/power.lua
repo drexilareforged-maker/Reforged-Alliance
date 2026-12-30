@@ -236,7 +236,29 @@ end
 -- where to build
 
 -- free for building, and not on a hydrocarbon point (A.Free keeps only the mass points clear)
+-- (round 23, r23Place) a place nobody could come to is left alone for a while. The own generators close places in: on SCMP_007
+-- (b-trf-007-880-n) engineers walked round -36, -38 from home for up to 200 s, seven at once, and energy stood at 1,120 from 11:30
+-- to 14:45 with 800 to 1,500 missing: each counted as a generator under way, and the tier-2 ones went to help them
+function BadPlace(st, p, x, z)
+    for _, b in ipairs(p.badPlaces or {}) do
+        if b.till > st.tick and math.abs(b.x - x) < 1 and math.abs(b.z - z) < 1 then return true end
+    end
+    return false
+end
+
+function GiveUp(st, A, eng, w)
+    local p = st.eco and st.eco.power
+    if not p or not w.till or st.tick < w.till or eng:IsUnitState('Building') then return false end
+    local keep = {}
+    for _, b in ipairs(p.badPlaces or {}) do if b.till > st.tick then table.insert(keep, b) end end
+    table.insert(keep, { x = w.x, z = w.z, till = st.tick + Gn(st, 'plBad') })
+    p.badPlaces = keep
+    IssueClearCommands({ eng })
+    return true
+end
+
 local function FreeHere(st, A, p, id, x, z, size)
+    if p.badPlaces and BadPlace(st, p, x, z) then return false end
     local keep = size / 2 + kHydroKeep
     for _, h in ipairs(p.hydros or {}) do
         if math.abs(x - h.x) < keep and math.abs(z - h.z) < keep then return false end
@@ -466,6 +488,7 @@ local function JobDone(st, A, eng)
             for _, u in there do
                 if not A.Gone(u) and u:GetUnitId() == w.id and u:GetFractionComplete() >= 1 then return true end
             end
+            if w.till and GiveUp(st, A, eng, w) then return true end
         end
     end
     if tick - w.tick > kIdleGrace and eng:IsIdleState() then return true end
@@ -528,10 +551,16 @@ local function StartGen(st, A, eng, job, tier, cap)
     local parts = {}
     if zi then
         for _, r in ipairs(zi.partial) do
-            if not A.Gone(r.u) and r.u:GetFractionComplete() < 1 then table.insert(parts, r.u) end
+            if not A.Gone(r.u) and r.u:GetFractionComplete() < 1 and not (st.L.r23Place and r.tier < tier) then table.insert(parts, r.u) end
         end
     end
     local builders = Builders(st, A, eng, zid, nil)
+    -- (round 23, r23Place: small ones, begun or on the way, take no place of a big one)
+    if st.L.r23Place and tier >= 2 then
+        local big = {}
+        for _, b in ipairs(builders) do if (A.Fact(b.EcoPower.id).tech or 1) >= tier then table.insert(big, b) end end
+        builders = big
+    end
     local underway = math.max(table.getn(parts), table.getn(builders))
     -- (round 10, E1c: under the mass brake no new generator, only a hand on one under way)
     local brake = E1cBrake(st)
@@ -554,8 +583,52 @@ local function StartGen(st, A, eng, job, tier, cap)
     end
     if not A.Build(st, eng, 'power', id, x, z, kHoldGen) then return R18No(p, 'build') end
     eng.EcoPower = { key = job.key, mode = 'build', x = x, z = z, id = id, tick = st.tick, zid = zid, job = eng.ReforgedJob }
+    if st.L.r23Place then
+        local ex, ez = A.PosOf(eng)
+        eng.EcoPower.till = st.tick + Gn(st, 'plWait') + 10 * A.Dist(ex, ez, x, z) / Gn(st, 'plSpeed')
+    end
     p.started = (p.started or 0) + 1
     return true
+end
+
+-- (round 23, r23Energy) hands on a tier-2 or tier-3 generator under way, of any tier: one generator at a time, the one nearest its end
+function Gn(st, name) return import('/moho64ui/reforged/eco/grow.lua').N(st, name) end
+
+function BigPart(A, zi)
+    local best, bestF
+    for _, r in ipairs((zi and zi.partial) or {}) do
+        if r.tier >= 2 and not A.Gone(r.u) then
+            local f = r.u:GetFractionComplete()
+            if f < 1 and (not best or f > bestF) then best, bestF = r.u, f end
+        end
+    end
+    return best
+end
+
+function StartHelp(st, A, eng, job)
+    local p = st.eco and st.eco.power
+    if A.Gone(eng) or not p then return false end
+    local u = BigPart(A, p.byZone[job.zone.id])
+    if not u then return false end
+    return Help(st, A, eng, job.key, 'repair', u)
+end
+
+function HelpJob(zone, n, x, z)
+    local job = { key = 'power:' .. zone.id .. ':help', priority = 13, zone = zone, bp = n * kBP[1], minTech = 1,
+        x = x, z = z, maxEngineers = n, Done = JobDone }
+    job.Start = function(st, A, eng) return StartHelp(st, A, eng, job) end
+    return job
+end
+
+-- the number of generators of the tier to have under way at once: those that are, and what is still missing (small ones under
+-- way come on top as the second number where StartGen counts them all, without r23Place)
+function GensNow(p, A, zone, tier, net, out)
+    local same, small = 0, 0
+    local zi = p.byZone[zone.id]
+    for _, r in ipairs((zi and zi.partial) or {}) do
+        if not A.Gone(r.u) then if r.tier == tier then same = same + 1 else small = small + 1 end end
+    end
+    return same + math.ceil(math.max(0, net) / out), small
 end
 
 -- a hydro job: help our part-built plant there, or the engineer already sent; else begin it
@@ -830,7 +903,15 @@ local function OldZone(st, p, tick)
     else
         return
     end
-    if p.low or p.want or (p.stallTick and tick - p.stallTick <= kOldNoStall) then return end
+    -- (round 22, r22Cap: at the unit limit the tier-1 ones go while a new one is still wanted, on a full store and a fifth of
+    -- the income spare: 29 of them held a ninth of 250 places to 40:00, the new tier-3 one found none, xc4_c250r)
+    if st.L.r22Cap and p.want and not p.low and (st.energyRatio or 0) >= 0.9 and (p.netAvg or 0) > 0.2 * (p.gross or 0)
+        and import('/moho64ui/reforged/eco/cap.lua').Full(st) then
+        p.oldMax = 1
+    elseif p.want then
+        return
+    end
+    if p.low or (p.stallTick and tick - p.stallTick <= kOldNoStall) then return end
     local zones = st.eco.zones
     if not zones then return end
     for _, z in ipairs(zones) do
@@ -900,6 +981,10 @@ local function Flags(st, A, p, tick, gross, er, mr, stalled, recent)
     p.growGap = nil
     if st.L.r18Grow and st.eco.grow and st.eco.grow.wantNet and not (st.eco.plan and st.eco.plan.active) then
         p.growGap = st.eco.grow.wantNet
+        -- (round 23, r23Energy: with engineers who can build a big one the job stays until it stands, what is under way in the
+        -- gap: it went as soon as one was begun, and one to three engineers built a tier-2 generator alone for 2 to 4 minutes)
+        p.growNet = p.growGap
+        if st.L.r23Energy and tech >= 2 and gross >= Gn(st, 'eKeep') then p.growGap = st.eco.grow.want end
         -- (the commander's hydro is on its way in the opening: its 100 count)
         local o = st.eco.opening
         if tick < 2100 and o and not o.done and o.hydro and (p.hydroCount or 0) == 0 then p.growGap = 0 end
@@ -963,23 +1048,27 @@ local function HydroJobs(st, A, p, zone, zi, tick, home, base, basic, recent, ou
     local took = false
     -- (round 9, E1b: under the energy floor)
     local e1b = st.L.eco_e1b and p.e1bUnder
+    -- (round 23, r23Open: with a hydro near home none far off in the first minutes: the walk is long and it draws the opening's store)
+    local far = st.L.r23Open and st.eco.opening and st.eco.opening.hydro and tick < Gn(st, 'opFarFrom') and Gn(st, 'opFar') or nil
     for _, h in ipairs(p.hydrosOf[zone.id] or {}) do
         if (h.state == 'free' or h.state == 'partial') and h.badUntil <= tick
             and DangerAt(st, A, h.x, h.z, kHydroDangerR) <= kHydroDanger then
             local pri, n = 85, nil
             local d = A.Dist(h.x, h.z, st.x, st.z)
-            if basic then
+            if far and d > far then
+                pri = nil
+            elseif basic then
                 pri = 10
                 took = true
             elseif (p.low or p.want or recent) and (base or d <= kHydroNear) then
                 pri = 15
             end
             -- (E1b: a hydro first, ahead of the floor's generators, with more hands)
-            if e1b and (base or d <= kE1bHydroReach) then
+            if e1b and pri and (base or d <= kE1bHydroReach) then
                 if kE1bHydroPriority < pri then pri = kE1bHydroPriority end
                 n = kE1bHydroEngineers
             end
-            table.insert(out, HydroJob(zone, h, pri, n))
+            if pri then table.insert(out, HydroJob(zone, h, pri, n)) end
         end
     end
     return took
@@ -1012,23 +1101,48 @@ local function MainJobs(st, A, p, zone, tick, recent, ax, az, out)
             local may = ask * gross + math.max(0, er - 0.15) * ((G.b and G.b.ce) or 4000) / 25
             -- (a tier-3 one asks 57,600 energy: one or two of them on a store that has some, and tier-2 ones beside them)
             if tier >= 3 then
-                if er >= 0.35 then
+                -- (round 23, r23Energy: those under way, and new ones by what is still missing)
+                if st.L.r23Energy then
+                    local net = p.growNet or 0
+                    local on = GensNow(p, A, zone, 3, 0, kR18Out[3])
+                    local new = net > 0 and math.max(on > 0 and 0 or 1, math.floor(net / kR18Out[3])) or 0
+                    if er < 0.35 then new = 0 end
+                    local g3 = math.min(kR18Gens[3], on + new)
+                    if g3 > 0 then table.insert(out, GenJob(zone, 'big', 16, 3, 3, g3 * kR18Eng[3] * kBP[3], g3 * kR18Eng[3], g3, ax, az)) end
+                    gap = math.max(0, net - 0.5 * new * kR18Out[3])
+                elseif er >= 0.35 and (gap > 0 or not (st.isle and st.isle.on)) then   -- (round 22, isle.lua: with nothing missing none:
+                    -- one was always begun, 1,219 at 46:00 grew to 29,187 at 59:00 with 7,700 asked, ten of 3,240 mass each on an income
+                    -- of 122, xbc_d1_32_2601. The same on maps with a land way: left)
                     local g3 = math.min(kR18Gens[3], math.max(1, math.floor(gap / kR18Out[3])))
                     table.insert(out, GenJob(zone, 'big', 16, 3, 3, g3 * kR18Eng[3] * kBP[3], g3 * kR18Eng[3], g3, ax, az))
                     gap = gap - 0.5 * g3 * kR18Out[3]
                 end
                 tier, bp1 = 2, kBP[2]
             end
-            local gens = math.ceil(gap / (kR18Out[tier] or 20))
+            local gens, small, big = math.ceil(gap / (kR18Out[tier] or 20)), 0, nil
+            if st.L.r23Energy then
+                if (p.wantTech or 1) >= 2 then gens, small = GensNow(p, A, zone, 2, p.wantTech >= 3 and gap or p.growNet or 0, kR18Out[2]) end
+                if st.L.r23Place then small = 0 end
+                big = BigPart(A, p.byZone[zone.id])
+                if big then table.insert(out, HelpJob(zone, Gn(st, er < Gn(st, 'eHelpDry') and 'eHelpLow' or 'eHelp'), ax, az)) end
+            end
             if gens > 0 then
                 p.r18Say = string.format('gap %.0f may %.0f tier %d', gap, may, tier)
                 gens = math.min(gens, kR18Gens[tier] or 1, math.max(1, math.floor(may / (kR18Draw[tier] or 30))))
                 local n = gens * (kR18Eng[tier] or 1)
-                table.insert(out, GenJob(zone, 'more', (er < 0.5) and 12 or 17, tier, tier, n * bp1, n, gens, ax, az))
+                table.insert(out, GenJob(zone, 'more', (er < 0.5) and 12 or 17, tier, tier, n * bp1, n, gens + small, ax, az))
                 -- (and small ones beside them while the store runs dry)
                 if tier >= 2 and er < 0.3 then
                     local g1 = math.max(1, math.min(8, math.ceil(p.growGap / 40), math.floor(may / 30)))
-                    table.insert(out, GenJob(zone, 'small', 13, 1, 1, g1 * kBP[1], g1, g1, ax, az))
+                    local job = GenJob(zone, 'small', 13, 1, 1, g1 * kBP[1], g1, g1, ax, az)
+                    -- (r23Place: who can build a tier-2 one builds that, whatever job sent him)
+                    if st.L.r23Place then
+                        job.Start = function(st, A, eng)
+                            if not EntityCategoryContains(categories.TECH1, eng) and eng ~= st.acu then return StartGen(st, A, eng, job, 2, gens) end
+                            return StartGen(st, A, eng, job, 1, g1)
+                        end
+                    end
+                    table.insert(out, job)
                 end
             end
         elseif p.low or recent or p.liveWant or (p.baseTech >= 2 and gross < kOneGen[p.baseTech]) then
@@ -1330,6 +1444,9 @@ function Jobs(st, A, zone, out)
     end
     -- 125: old power
     if zid == p.oldZone and (p.oldMax or 0) > 0 and p.oldX then
-        table.insert(out, OldJob(zone, p.oldX, p.oldZ))
+        local old = OldJob(zone, p.oldX, p.oldZ)
+        -- (round 22, r22Cap: at the unit limit their places are wanted; eco/cap.lua)
+        if st.L.r22Cap and import('/moho64ui/reforged/eco/cap.lua').Full(st) then old.priority = 16 end
+        table.insert(out, old)
     end
 end

@@ -2646,6 +2646,10 @@ do
             Row("Reload Bars", 'reforged_reload_bars', 0,
                 "When the reload bar of your own artillery and missile launchers shows. When pointed at: only while the unit is selected or under the mouse, as the original game. Always: over each of them that is reloading (tier 2 and 3 artillery, the experimental artillery, mobile missile launchers, most ships and submarines with cruise missiles). While you play, other players' units never show it.",
                 { { text = "When pointed at", key = 0 }, { text = "Always", key = 1 } }),
+            -- (TODO 114, 274, the wish of two players)
+            Row("Select Building Sites", 'reforged_select_sites', 0,
+                "An unfinished building of yours can be selected with a click on it, to see how far it is and to destroy it with the self-destruct key. It takes no orders until it stands; an unfinished factory always could be selected and given orders. Boxes, double clicks and the selection keys never take one. Off: as the original game.",
+                { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } }),
             Row("Projectile Marks", 'reforged_shot_marks', 150,
                 "The marks that show shells and missiles in flight when the camera is far out (artillery shells are hard to see otherwise): their size, and with the larger ones a dark edge, and a soft glow round the picture marks. Normal: as the original game.",
                 { { text = "Normal", key = 100 }, { text = "Larger", key = 150 }, { text = "Largest", key = 200 } }),

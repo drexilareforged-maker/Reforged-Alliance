@@ -144,7 +144,8 @@ local function FilterList(list)
 end
 
 -- Pools without the ids this game lacks: Pools.land[f][role][tier], Pools.land[f].ex, Pools.air[f][role][tier], ...
-function Setup()
+-- more: the units the waves have only with the enemy's surprises on (AddMore; the lobby's option, survival_surprises.lua)
+function Setup(more)
     local P = { land = {}, air = {}, navy = {}, sites = Sites }
     for _, kind in { { 'land', Land }, { 'air', Air }, { 'navy', Navy } } do
         for f = 1, 4 do
@@ -156,7 +157,18 @@ function Setup()
         end
     end
     Pools = P
+    if more then AddMore(More) end
     return P
+end
+
+-- More kinds of units for a longer game: the Gatling and the rocket bot, the two fighter-bombers; from minute 40 on the support commanders.
+More = { { 'land', 1, 'core', 2, 'del0204' }, { 'land', 3, 'core', 2, 'drl0204' }, { 'air', 1, 'bomber', 2, 'dea0202' }, { 'air', 3, 'bomber', 2, 'dra0202' } }
+Late = { { 'land', 1, 'heavy', 3, 'uel0301' }, { 'land', 2, 'heavy', 3, 'ual0301' }, { 'land', 3, 'heavy', 3, 'url0301' }, { 'land', 4, 'heavy', 3, 'xsl0301' } }
+function AddMore(rows)
+    for _, r in rows do
+        local list = Pools[r[1]][r[2]][r[3]][r[4]]
+        if Known(r[5]) then table.insert(list, r[5]) end
+    end
 end
 
 -- ---- what a unit's weapons can hit -------------------------------------------------------------------------------------

@@ -16,6 +16,10 @@
 
 #include "net/connector.h"
 
+#ifdef _WIN32
+#include <winsock2.h>
+#endif
+
 using namespace moho::net;
 
 namespace {
@@ -180,6 +184,45 @@ void TcpTraffic() {
   Check("tcp traffic: a rate out and in", ta.rateOut > 0 && tb.rateIn > 0);
 }
 
+// (TODO 284) A port another program holds on 127.0.0.1 is refused, and nobody can put himself beside the connector
+// afterwards, not even with SO_REUSEADDR.
+// (With MOHO64_NET_TEST_LOOPBACK both sides are 127.0.0.1, which Windows refuses anyway: only a build without it shows
+// the fault with the old Bind, and needs a program path the Windows firewall already knows, or it asks.)
+void PortIsOurs() {
+#ifdef _WIN32
+  auto take = [](uint16_t port, bool reuse) {
+    SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    int one = 1;
+    if (reuse) setsockopt(s, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one), sizeof one);
+    sockaddr_in sa{};
+    sa.sin_family = AF_INET, sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK), sa.sin_port = htons(port);
+    if (bind(s, reinterpret_cast<const sockaddr*>(&sa), sizeof sa) == 0) return s;
+    closesocket(s);
+    return INVALID_SOCKET;
+  };
+  auto c = MakeConnector("UDP", 0);
+  if (!c) return Check("the port is ours: open", false);
+  const uint16_t port = c->LocalPort();
+  for (const bool reuse : {false, true}) {
+    const SOCKET s = take(port, reuse);
+    Check(reuse ? "the port is ours: nobody beside it, with SO_REUSEADDR" : "the port is ours: nobody beside it", s == INVALID_SOCKET);
+    if (s != INVALID_SOCKET) closesocket(s);
+  }
+  for (const bool reuse : {false, true}) {
+    UdpSocket find;  // (a free port: held, looked at, let go)
+    find.Bind(0, false);
+    const uint16_t free = find.LocalPort();
+    find.Close();
+    const SOCKET s = take(free, reuse);
+    const bool refused = MakeConnector("UDP", free) == nullptr;
+    Check(reuse ? "a port held with SO_REUSEADDR is refused" : "a port held on 127.0.0.1 is refused", s != INVALID_SOCKET && refused);
+    std::printf("     why: %s\n", BindRefused().c_str());
+    if (s != INVALID_SOCKET) closesocket(s);
+    Check("and taken once it is free", MakeConnector("UDP", free) != nullptr);
+  }
+#endif
+}
+
 }  // namespace
 
 int main() {
@@ -188,6 +231,7 @@ int main() {
   Exchange("clean", 60);
   BothConnect();
   DestroyedIsLost();
+  PortIsOurs();
 #ifdef _WIN32
   _putenv_s("MOHO64_NET_DROP", "200");
 #else

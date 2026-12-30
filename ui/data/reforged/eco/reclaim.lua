@@ -1650,6 +1650,38 @@ function R12Spare(st, A, eng, key, mode)
             end
         end
     end
+    if mode == 'r12' and Small25(st) then return R25Small(st, A, R, eng, key, ex, ez) end
+    return false
+end
+
+-- [r25] r25Hands: may a hand without a board job, an extractor or a better cell clear the small things? (its number haSmall at 0: no)
+function Small25(st)
+    if not (st.L.r25Hands and st.L.r18Grow and st.eco.grow) then return false end
+    local G = import('/moho64ui/reforged/eco/grow.lua')
+    local acts, n = rawget(G, 'Acts25'), rawget(G, 'N25')
+    if not (acts and acts(st)) then return false end
+    return not (n and n(st, 'haSmall') == 0)
+end
+
+-- [r25] ... in the zones that are ours only, within kR12NearReach: what the value mode leaves (cells from 2 mass, items
+-- from 0.8, any mode without a name of its own), about 490 mass a side on SCMP_013. True, 'small': it has orders
+function R25Small(st, A, R, eng, key, ex, ez)
+    local zones, lists = st.eco.zones, {}
+    for i = 1, table.getn(zones) do
+        local zn = zones[i]
+        local zs = zn and zn.id and R.zs[zn.id]
+        if zs and (zn.home or zn.ownership == 'ours') and (zs.mass or 0) > 0 then table.insert(lists, zs.cells) end
+    end
+    if not lists[1] then return false end
+    local cand = PickCells(st, R, ex, ez, lists, 'small', kR12NearReach)
+    for i = 1, table.getn(cand) do
+        local idx = cand[i]
+        if CellSafe(st, A, R, idx) then
+            if WorkFrom(st, A, R, eng, idx, 'small', key) then return true, 'small' end
+        else
+            R.cellBad[idx] = st.tick + kFailHold
+        end
+    end
     return false
 end
 

@@ -408,14 +408,36 @@ local function AdjacentTo(st, A, id, cx, cz, cs)
     return nil
 end
 
+-- (round 23, r23Open) may the commander stay out by the hydro: it stands and he is out there, his opening not over by the clock,
+-- the enemy's start not close and nobody of his about
+function GrowMod() return import('/moho64ui/reforged/eco/grow.lua') end
+
+function OutAtHydro(st, A)
+    local Gr = GrowMod()
+    local o, acu = st.eco.opening, st.acu
+    if not o.hydro or (st.tick or 0) >= Gr.N(st, 'opEnd') or not acu or A.Gone(acu) then return false end
+    local ax, az = A.PosOf(acu)
+    return A.Dist(ax, az, st.x, st.z) > Gr.N(st, 'opOut') and HydroAt(st, A, o) == 'done' and Gr.Close(st) < Gr.N(st, 'opClose') and Gr.Threat(st) <= 0
+end
+
 -- a generator's place: touching one of our factories near home (an air factory first once there is one, else the
 -- land factories, the oldest first), else the nearest free place by the first factory
 local function PowerPlace(st, A, o, id)
-    local hosts = {}
+    local hosts, near = {}, nil
+    -- (round 23, r23Open: far out at the hydro he builds beside himself, no walk back for it; else by the first factory)
+    if st.L.r23Open then
+        local Gr = GrowMod()
+        if OutAtHydro(st, A) then
+            local ax, az = A.PosOf(st.acu)
+            local x, z = A.FindPlace(st, id, ax, az, 1, 5)
+            if x then return x, z, false end
+        end
+        if o.f1 then near = Gr.N(st, 'opHost') end
+    end
     for _, f in ipairs(st.factories or {}) do
         if not A.Gone(f) and not EntityCategoryContains(categories.NAVAL, f) then
             local fx, fz = A.PosOf(f)
-            if A.Dist(fx, fz, st.x, st.z) < kHostR then
+            if A.Dist(fx, fz, st.x, st.z) < kHostR and not (near and A.Dist(fx, fz, o.f1[1], o.f1[2]) > near) then
                 table.insert(hosts, { x = fx, z = fz, s = A.Fact(f:GetUnitId()).size or 8,
                     air = EntityCategoryContains(categories.AIR, f) and 1 or 0, id = Id(f) })
             end
@@ -501,10 +523,13 @@ end
 
 -- the next factory's kind: the second is the air one on big maps (and on an island), else the third when none stands
 local function NextKind(st, o, land, air)
+    -- (round 22, r22Types: no aircraft allowed)
+    if st.L.r22Types and import('/moho64ui/reforged/types.lua').NoAir(st) then return 'landFactory' end
     if st.landPath == false and land >= 1 then return 'airFactory' end
     -- (round 15 M, P2, r15Small: a small map's air factory waits, ai.lua R15MNoAir)
     if st.L.r15Small and st.r15m and st.r15m.noAir then return 'landFactory' end
-    if air == 0 and (o.big or land + air >= 2) then return 'airFactory' end
+    -- (round 23, r23Open: the second is a land one: the air one at 2:37 on SCMP_009 made no engineer)
+    if air == 0 and ((o.big and not (st.L.r23Open and land < 2)) or land + air >= 2) then return 'airFactory' end
     return 'landFactory'
 end
 
@@ -804,6 +829,9 @@ end
 
 -- a land and an air factory standing, 250 E/s, 20 mass/s and the home zone's points all taken
 local function Ended(st, A, o, acu)
+    -- (round 23, r23Open: he goes on with generators while there is mass for them: at 3:53 the opening was over with the store at 95%)
+    if st.L.r23Open and OutAtHydro(st, A) and (st.massRatio or 0) > GrowMod().N(st, 'opStore')
+        and (st.energyIn or 0) + Coming(st, A, o) < ((st.eco.grow and st.eco.grow.eNeed) or 0) then return false end
     if (st.energyIn or 0) < kEndEnergy or (st.massIn or 0) < kEndMass then return false end
     local _, _, _, doneLand, doneAir = Census(st, A)
     if doneLand < 1 or (doneAir < 1 and not (st.L.r15Small and st.r15m and st.r15m.noAir)) then return false end
@@ -993,10 +1021,14 @@ function R18Opening(st, A, o, acu, F)
     local E = (st.energyIn or 0) + F.Coming(st, A, o)
     local h = F.HydroAt(st, A, o)
     local hydro = (h == 'open' or h == 'coming' or h == 'part')
+    -- (r23Open: somebody else's now: nothing waits for it any more)
+    if st.L.r23Open and h == 'lost' then o.hydro = nil end
     if mexes < 3 and F.TryMex(st, A, o, acu, 'reach') then return true end
     if hydro and F.HelpHydro(st, A, o, acu) then return true end
     if E < 60 and F.TryPower(st, A, o, acu) then return true end
     if mexes < 4 and F.TryMex(st, A, o, acu, 'reach') then return true end
+    -- (round 23, r23Open: after the hydro he builds generators to what is wanted, eco/grow.lua's need)
+    if st.L.r23Open and h == 'done' and E < ((st.eco.grow and st.eco.grow.eNeed) or 0) and F.TryPower(st, A, o, acu) then return true end
     if E < math.max(100, R18OpenE * mexes) and F.TryPower(st, A, o, acu) then return true end
     if (st.tick or 0) < R18Second and (st.massRatio or 0) < 0.6 then
         if F.TryMex(st, A, o, acu, 'home') then return true end

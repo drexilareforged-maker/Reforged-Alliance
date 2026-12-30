@@ -201,7 +201,8 @@ int l_InternalCreateLobby(lua_State* L) {
   if (protocol != "None") {
     connector = net::MakeConnector(protocol, static_cast<uint16_t>(port));
     if (!connector) {  // (the original: nil when the port cannot be opened)
-      Logf(LogLevel::Warning, "LOBBY: cannot open game port %d [%s]", port, protocol.c_str());
+      Logf(LogLevel::Warning, "LOBBY: cannot open game port %d [%s]%s", port, protocol.c_str(),
+           protocol == "UDP" ? (": " + net::BindRefused()).c_str() : "");
       lua_pushnil(L);
       return 1;
     }

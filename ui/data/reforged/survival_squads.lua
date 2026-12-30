@@ -47,6 +47,22 @@ function RefreshTargets(S)
             end
         end
     end
+    if S.surprise and list[1] then   -- (with the enemy's surprises on it goes for what blows up best and for the builders first: NearestTarget reads `pull`;
+                                     --  a player without any building: everything they have, as always, or a hidden engineer would shield the commander)
+        for _, t in list do
+            if EntityCategoryContains(categories.ENERGYSTORAGE + categories.MASSFABRICATION, t.u) then t.pull = 0.12 end
+        end
+        for _, brain in S.players do
+            if not brain:IsDefeated() then
+                for _, u in brain:GetListOfUnits(categories.ENGINEER * categories.MOBILE - categories.COMMAND - categories.SUBCOMMANDER, false) or {} do
+                    if table.getn(list) >= 700 then break end
+                    if Alive(u) and not u:IsUnitState('Attached') then
+                        table.insert(list, { u = u, pos = u:GetPosition(), layer = u:GetCurrentLayer() or 'Land', key = u:GetEntityId(), pull = 0.3, walks = true })
+                    end
+                end
+            end
+        end
+    end
     if S.rs then   -- [rsbal1] (Reforged Survival: the wave attacks the players' units too, not only their buildings; aircraft are left to the fighters)
         for _, brain in S.players do
             if not brain:IsDefeated() then
@@ -107,6 +123,7 @@ local function NearestTarget(S, sq, cx, cz)
     for _, t in S.targets do
         if (t.point or Alive(t.u)) and not Bad(S, sq, t) and Fits(sq, t) then
             local d = Dist2(cx, cz, t.pos[1], t.pos[3])
+            if t.pull then d = d * t.pull end   -- (an energy store counts as standing at a third of its way, an engineer at half of it)
             if t.point then d = d + 1e9 end    -- (a bare start position only when nothing else fits)
             if not bd or d < bd then best, bd = t, d end
         end
@@ -439,7 +456,7 @@ end
 local Support = { aa = true, shield = true, stealth = true, disrupt = true, cover = true, fighter = true }
 
 local function Recycle(S, sq, u, p, why, now)
-    S.refund = S.refund + Units.Cost(u:GetUnitId())
+    if not u.SvSurprise then S.refund = S.refund + Units.Cost(u:GetUnitId()) end   -- (a surprise was never paid out of a wave's budget)
     u:Destroy()
     if why == 'arrived' then
         S.recycledArrived = (S.recycledArrived or 0) + 1
@@ -588,6 +605,9 @@ local function StepSquad(S, sq, now)
         if Dist2(cx, cz, t.pos[1], t.pos[3]) < 35 * 35 and now - (sq.targetAt or 0) > 100 then t = nil; sq.target = nil end
     end
     if t and Bad(S, sq, t) then t = nil; sq.target = nil end
+    -- (an engineer walks: the squad looks again every 10 seconds instead of going where it was)
+    local walked, since = nil, nil
+    if t and t.walks and now - (sq.targetAt or 0) >= 100 then walked, since = t.key, sq.nearSince; t = nil; sq.target = nil end
     -- (a target is looked at again now and then: something nearer, or something it can hit, may have appeared)
     if t and t.point and not sq.fixed and sq.class ~= 'navy' and S.hasRealTargets and now - (sq.targetAt or 0) >= 100 then t = nil; sq.target = nil end
     if not t then
@@ -599,7 +619,7 @@ local function StepSquad(S, sq, now)
         end
         t = sq.target
         sq.targetAt = now
-        sq.nearSince = nil
+        sq.nearSince = t and t.key == walked and since or nil
         sq.reorder = true
         if t and sq.firstTarget == nil then sq.firstTarget = now end
     end

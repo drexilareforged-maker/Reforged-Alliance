@@ -24,7 +24,11 @@ bool SendMessage(UdpSocket& s, const Address& to, const Message& m) {
 uint8_t ProtocolNumber(const std::string& name) { return name == "TCP" ? 1 : name == "UDP" ? 2 : 0; }
 std::string ProtocolName(uint8_t number) { return number == 1 ? "TCP" : number == 2 ? "UDP" : "None"; }
 
-bool DiscoveryListener::Open() { return sock_.Bind(kDiscoveryPort, false); }
+bool DiscoveryListener::Open() {
+  // (not alone: what it hears are broadcasts, which reach every holder of the port; a program on one address of it must
+  // not take the LAN list away)
+  return sock_.Bind(kDiscoveryPort, false, false);
+}
 
 void DiscoveryListener::Poll(std::vector<Address>* requests) {
   char buf[512];  // (the original's datagrams: 512 bytes at most)

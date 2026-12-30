@@ -248,6 +248,22 @@ ForkThread(function()
         LOG("TEST note: measured maxSP at tick " .. GameTick() .. ": host " .. tostring(cl[1].maxSP) .. ", joiner " ..
             tostring(cl[2].maxSP) .. "; GetSimRate " .. tostring(GetSimRate()) .. ", GetGameSpeed " .. tostring(GetGameSpeed()))
         check("the joiner reports -3", WaitFor(function() return GetSessionClients()[2].maxSP == -3 end, 60), true)
+        do  -- (sheet No. 111) F11 opens our network statistics, which say whose PC holds the game up; the same key closes them
+            local NS = import('/moho64ui/reforged/netstats.lua')
+            local conn = import('/lua/ui/game/connectivity.lua')
+            conn.CreateUI()
+            WaitSeconds(1.2)
+            local vanilla = import('/moho64ui/reforged/mode.lua').Vanilla()
+            check("F11: the network statistics (not in Vanilla)", NS.State.mode, not vanilla and 'reforged_network_stats')
+            if not vanilla then
+                for _, row in NS.State.rows do LOG("TEST note: F11 " .. table.concat(row, ' | ')) end
+                LOG("TEST note: F11 " .. tostring(NS.State.note))
+                check("F11: the joiner's PC speed", NS.State.rows[2][2], '-3')
+                check("F11: the joiner is named", string.find(NS.State.note, ' holds the game at -3: their PC ', 1, true) ~= nil, true)
+            end
+            conn.CreateUI()
+            check("F11 again: closed", NS.IsOpen(), false)
+        end
         check("our game runs at -3", WaitFor(function() return GetSimRate() == -3 end, 5), true)
         check("the speed asked for stays 0", GetGameSpeed(), 0)
         -- (each frame of a run without a window is 1/60 s of the game's clock: 600 frames are 10 s, 50 beats at -3 and

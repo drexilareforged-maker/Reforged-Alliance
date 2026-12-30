@@ -26,6 +26,7 @@ K = {
     -- (M28's does; its army of the same mass kept ours at home through the forecast, and it took 16 of the 26 points of 016)
     frontMost = 430, frontFrom = 2400, frontUntil = 6600, frontFacs = 3, frontArmy = 250,
     frontHp = 0.7, frontShare = 0.42, frontMax = 0.5, behind = 8, withR = 70, frontLeash = 0.6,
+    stay = 0.3, stayLeast = 40,    -- (r22Stay)
 }
 
 local function Gone(u) return (not u) or u.Dead or u:BeenDestroyed() end
@@ -42,6 +43,13 @@ local function EnemyD(st)
     end
     st.r19EnemyD = best or 9999
     return st.r19EnemyD
+end
+
+-- (round 22, r22Stay) how far from home he fights where the starts are close: K.stay of the way to the nearest. On SCMP_015 they
+-- are 153 apart and his 85 and R15MHome's 100 are more than half of it: in seven early losses he had been 38 to 92 out in six,
+-- with 5 and 4 of ours by him and 20 and 16 of theirs in the two farthest (xcc_f12081, xcc_f1207o)
+function Stay(st, leash)
+    return math.min(leash, math.max(K.stayLeast, K.stay * EnemyD(st)))
 end
 
 -- whether he is of the front now (once out he stays so until hurt, or the time is over)
@@ -233,6 +241,7 @@ function Acu(st)
     local x, _, z = target:GetPositionXYZ()
     -- (too far out: he does not begin it, and leaves it but for what is in his reach)
     local leash = S.front and math.max(K.leash, K.frontLeash * EnemyD(st)) or K.leash
+    if st.L.r22Stay and not S.front then leash = Stay(st, leash) end
     if Dist(x, z, st.x, st.z) > (S.on and leash + 10 or leash) then
         if not S.on then
             if S.front then return GoFront(st, S, acu, ax, az) end

@@ -621,7 +621,9 @@ local function DonePoint(st, A, eng, zid, i, key)
     local p = zone and zone.points and zone.points[i]
     if type(p) ~= 'table' then return true end
     local x, z = PX(p), PZ(p)
-    if MexStands(st, A, x, z) then return true end
+    if MexStands(st, A, x, z) then
+        return not (st.L.r23Hop and (R16Key(key) or not zone.home) and Hop(st, A, State(st), eng, R16Key(key)))
+    end
     local s = State(st)
     local unsafe = (not zone.home) and Unsafe(st, zone)
     if R16Key(key) then unsafe = not R16Safe(st, A, x, z) end
@@ -858,6 +860,67 @@ local function R12Buildable(st, A, s, c, pk)
     s.r12chk[pk] = { tick = st.tick, ok = ok }
     if not ok then s.r12blocked = (s.r12blocked or 0) + 1 end
     return ok
+end
+
+-- (round 23, r23Hop) the engineer whose extractor stands takes the nearest free point within hopR at once, by the job
+-- list's own tests (near, reachable, not theirs, the engine's word on the place) and the board's own gate for every
+-- engineer it sends (safety's MayGo: the way, the place itself, the places someone ran from, its own last run); true
+-- when it is on its way.
+-- Before: it was free, and the board gave the point next to it to another from home (the neighbour point built by the
+-- same engineer in 5 of 27 cases, 24 of 43 for the neighbour we were measured against). Outside home, and not while more
+-- are on extractors than their share; chain: from point to point of r16Chain's list, on the small maps (the only one
+-- that acts on SCMP_012 and 016). Fewer jobs listed a zone (a third, a half), hands kept back for reclaim or for short
+-- energy, and a hop at the end of a walk through a neighbour zone were each tried: no gain
+function Hop(st, A, s, eng, chain)
+    local G = import('/moho64ui/reforged/eco/grow.lua')
+    local R = st.eco.board and st.eco.board.r12
+    if chain then
+        if not R16On(st) then return false end
+    elseif not R12(st) or not R or (R.mexOn or 0) > (R.mexCap or 0) then
+        return false
+    end
+    local r = G.N(st, 'hopR')
+    local May = import('/moho64ui/reforged/eco/safety.lua').MayGo
+    -- (as the board's RanBlock: an engineer that ran lately goes into no zone that saw a run lately)
+    local ran = eng.EcoRunUntil and st.tick - eng.EcoRunUntil < 300
+    local ex, ez = A.PosOf(eng)
+    local c = {}
+    for _, zone in ipairs(Zones(st) or {}) do
+        if ran and not zone.home and zone.lastRunTick and st.tick - zone.lastRunTick < 300 then
+            -- (none)
+        elseif chain then
+            for i, p in ipairs(zone.points or {}) do
+                local x, z = PX(p), PZ(p)
+                local d = x and z and not p.hydro and VDist2(ex, ez, x, z)
+                if d and d <= r and st.r15m.covered(st, x, z) then
+                    local pk = PKey(x, z)
+                    if not LiveClaim(st, s, A, pk) and (s.bad[pk] or 0) <= st.tick and not MexStands(st, A, x, z) then
+                        table.insert(c, { d = d, zid = zone.id, i = i, x = x, z = z, pk = pk })
+                    end
+                end
+            end
+        elseif not zone.home and zone.ownership ~= 'theirs' and VDist2(ex, ez, zone.x, zone.z) <= r + Radius(s, zone)
+            and R12Near(st, zone) and R12ZoneOk(st, zone) and not Unsafe(st, zone) then
+            for _, q in ipairs(OpenPoints(st, s, A, zone, '', nil)) do
+                local d = VDist2(ex, ez, q.x, q.z)
+                if d <= r then table.insert(c, { d = d, zid = zone.id, i = q.i, x = q.x, z = q.z, pk = q.pk, part = q.part }) end
+            end
+        end
+    end
+    table.sort(c, function(a, b)
+        if a.d ~= b.d then return a.d < b.d end
+        return a.pk < b.pk
+    end)
+    for j = 1, math.min(G.N(st, 'hopTries'), table.getn(c)) do
+        local q = c[j]
+        local key = (chain and 'r16:' or 'mex:') .. q.zid .. ':' .. q.i
+        if R12Buildable(st, A, s, q, q.pk) and May(st, A, eng, q.x, q.z) and StartPoint(st, A, eng, q.zid, q.i, key) then
+            eng.EcoJob = { key = key, zone = q.zid, since = st.tick, prio = eng.EcoJob and eng.EcoJob.prio }
+            s.hops = (s.hops or 0) + 1
+            return true
+        end
+    end
+    return false
 end
 
 -- (closed: a zone we keep out of; only the jobs under way are listed, so the board keeps counting their engineers)
@@ -1196,6 +1259,7 @@ local function Status(st, A, s, zones)
     end
     -- (round 16, r16Chain)
     if s.r16 then text = text .. string.format('; r16 chain: %d under way, %d free safe points in the cover', s.r16.mine or 0, s.r16.free or 0) end
+    if s.hops then text = text .. string.format('; r23: %d went on to the next point (all game)', s.hops) end
     if A and A.Log then
         A.Log(st, 'expand', text)
     else

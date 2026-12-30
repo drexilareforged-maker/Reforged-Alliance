@@ -614,7 +614,9 @@ local function Gangs(st, s, weakList, tick)
             local free = {}
             for _, c in w.engs do
                 local eng = c.eng
-                if not GoneU(eng) and not eng.EcoSafetyGang and not Staying(st, s, eng) then table.insert(free, c) end
+                -- (round 22: nor the builder of a launcher, isle.lua: taken off after 6 s, xb_wL32a)
+                if not GoneU(eng) and not eng.EcoSafetyGang and not Staying(st, s, eng)
+                    and not (eng.EcoJob and (eng.EcoJob.key == 'isle:nuke' or eng.EcoJob.key == 'isle:antinuke')) then table.insert(free, c) end
             end
             local need = w.building and kGangMinBuilding or kGangMin
             if have < kGangMax and free[1] and have + table.getn(free) >= need then

@@ -45,6 +45,8 @@ void CloseNative(Native s) { close(s); }
 bool SetNonBlocking(Native s) { return fcntl(s, F_SETFL, fcntl(s, F_GETFL, 0) | O_NONBLOCK) == 0; }
 #endif
 
+thread_local int t_bindError = 0;  // (BindRefused)
+
 sockaddr_in ToSockaddr(const Address& a) {
   sockaddr_in sa{};
   sa.sin_family = AF_INET;
@@ -220,18 +222,41 @@ void UdpSocket::Close() {
   fd_ = kNone;
 }
 
-bool UdpSocket::Bind(uint16_t port, bool broadcast) {
+std::string BindRefused() {
+  const char* who = "";
+#ifdef _WIN32
+  if (t_bindError == WSAEADDRINUSE) who = "another program holds it, ";
+  if (t_bindError == WSAEACCES) who = "another program holds it alone or Windows keeps it for itself, ";
+#else
+  if (t_bindError == EADDRINUSE) who = "another program holds it, ";
+#endif
+  return who + ("error " + std::to_string(t_bindError));
+}
+
+bool UdpSocket::Bind(uint16_t port, bool broadcast, [[maybe_unused]] bool alone) {
+  t_bindError = 0;
   if (!NetStartup()) return false;
   Close();
   Native s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 #ifdef _WIN32
-  if (s == INVALID_SOCKET) return false;
+  if (s == INVALID_SOCKET) {
+    t_bindError = WSAGetLastError();
+    return false;
+  }
 #else
-  if (s < 0) return false;
+  if (s < 0) {
+    t_bindError = errno;
+    return false;
+  }
 #endif
   SetNonBlocking(s);
   int one = 1;
   if (broadcast) setsockopt(s, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&one), sizeof one);
+#ifdef _WIN32
+  // (TODO 284: without it this bind succeeds while another program holds 127.0.0.1:port, and that program gets what is
+  // sent to us there. Linux refuses both by itself as long as nobody sets SO_REUSEADDR, and we don't)
+  if (alone) setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&one), sizeof one);
+#endif
   sockaddr_in sa{};
   sa.sin_family = AF_INET;
 #ifdef MOHO64_NET_TEST_LOOPBACK  // (as Listen's)
@@ -241,6 +266,11 @@ bool UdpSocket::Bind(uint16_t port, bool broadcast) {
 #endif
   sa.sin_port = htons(port);
   if (bind(s, reinterpret_cast<const sockaddr*>(&sa), sizeof sa) != 0) {
+#ifdef _WIN32
+    t_bindError = WSAGetLastError();
+#else
+    t_bindError = errno;
+#endif
     CloseNative(s);
     return false;
   }

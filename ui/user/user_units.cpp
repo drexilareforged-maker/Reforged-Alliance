@@ -209,6 +209,7 @@ struct UnitStore : UserState::Extra {
   // the simulation leaves the selection without a word (RefreshUserUnits), and CheckForNecessaryUIRefresh, after the
   // beat's OnSync, finds the selection smaller than this.
   size_t selectionSetSize = 0;
+  uint32_t clickedSite = 0xffffffffu;  // (ours, TODO 114/274: the unfinished building the last click selected; ClickedSite)
   std::unique_ptr<CommandWriter> writer;  // the player's orders since the last beat
   uint32_t queueFactory = 0xffffffffu;    // the factory whose queue the construction panel shows
   std::string queueKey;                   // that queue as it was last handed to the script
@@ -435,6 +436,8 @@ void SetSelection(lua_State* L, std::vector<UserUnit*> now, bool always = false)
   std::vector<UserUnit*> before = store.selection;
   store.selection = std::move(now);
   store.selectionSetSize = store.selection.size();  // (0x89637b .. 0x896387)
+  if (std::none_of(store.selection.begin(), store.selection.end(), [&](const UserUnit* u) { return u->view.id == store.clickedSite; }))
+    store.clickedSite = 0xffffffffu;
   ReportSelection(L, before, store.selection);
 }
 
@@ -474,6 +477,24 @@ bool IsSelectable(lua_State* L, const UserUnit* u) {
   if (u->view.beingBuilt && !InCategory(L, u, "FACTORY") && !InCategory(L, u, "CQUEMOV")) return false;
   if (u->view.attached && Moves(L, u) && !InCategory(L, u, "POD")) return false;
   return true;
+}
+// OURS (TODO 114, 274; the option Select Building Sites, off at the start): one building under construction the original lets nobody select
+// (it is no factory), taken by a plain click. It is only looked at and destroyed: the panels offer nothing for it (GetUnitCommandData), no
+// order, switch or callback goes out with it (OwnIds) but the self-destruct. Only this one unit passes, so that boxes, double clicks, the
+// selection keys and the control groups keep the original's rule. The simulation refuses every order to such a unit anyway (commands.cpp
+// RefusesOrderWhileBuilt), but not the switches and callbacks.
+bool Unfinished(lua_State* L, const UserUnit* u) {
+  return u->view.beingBuilt && !InCategory(L, u, "FACTORY") && !InCategory(L, u, "CQUEMOV");
+}
+bool ClickedSite(lua_State* L, const UserUnit* u) {
+  return u->view.id == Store(L).clickedSite && !u->gone && Unfinished(L, u);
+}
+bool BeingUpgraded(lua_State* L, Sim* sim, const UserUnit* u);  // (below)
+int FocusArmyNow(lua_State* L);
+bool SiteMayBeClicked(lua_State* L, const UserUnit* u) {
+  const int focus = FocusArmyNow(L);
+  return Looks().selectSites && focus >= 0 && u->view.army == focus + 1 && !u->gone && !u->view.dead && u->view.selectable &&
+         u->view.parent == 0xffffffffu && !u->view.attached && InCategory(L, u, "SELECTABLE") && Unfinished(L, u) && !BeingUpgraded(L, nullptr, u);
 }
 // What the mouse may select (CWldSession::CanSelectUnit 0x865830, read 2026-10-16; notes in the ui
 // chat's scratchpad helper_selectable\findings.md): the click, the box and the double click all ask
@@ -627,7 +648,7 @@ bool AnyCanAttack(lua_State* L, const std::vector<UserUnit*>& units, const UserU
 }
 
 void DropUnselectable(lua_State* L, std::vector<UserUnit*>* list) {
-  list->erase(std::remove_if(list->begin(), list->end(), [L](const UserUnit* u) { return !IsSelectable(L, u); }), list->end());
+  list->erase(std::remove_if(list->begin(), list->end(), [L](const UserUnit* u) { return !IsSelectable(L, u) && !ClickedSite(L, u); }), list->end());
 }
 // (FA exe 0x8bd8f0, read by the engine track, "ui 36": a unit that may not be selected gives its
 // place to the unit it hangs on, if that one may be selected and is a TRANSPORTATION: one level.)
@@ -638,7 +659,7 @@ int l_SelectUnits(lua_State* L) {
   for (UserUnit* u : list) {
     if (u->view.dead) continue;
     UserUnit* take = u;
-    if (!IsSelectable(L, u)) {
+    if (!IsSelectable(L, u) && !ClickedSite(L, u)) {
       auto parent = store.units.find(u->view.parent);
       take = u->view.parent != 0xffffffffu && parent != store.units.end() && IsSelectable(L, parent->second.get()) &&
                      InCategory(L, parent->second.get(), "TRANSPORTATION")
@@ -1037,6 +1058,11 @@ int l_GetUnitCommandData(lua_State* L) {
   uint32_t masks[4] = {0, 0, 0, 0};  // the bits for the tables at stack index 2 (orders) and 3 (toggles)
   bool first = true;
   for (UserUnit* u : list) {
+    if (ClickedSite(L, u)) {  // (it can do nothing yet, so it offers nothing and builds nothing)
+      std::fill(total.begin(), total.end(), 0);
+      first = false;
+      continue;
+    }
     // What the unit can do right now: its caps as the beat's copy has them (engine ui 26: the
     // unit's own, no asking the simulation for each unit). The orders and toggles of all the units.
     masks[2] |= u->view.commandCaps;
@@ -1599,7 +1625,7 @@ void NoteIssued(lua_State* L, const std::vector<uint32_t>& ids, const StreamIssu
   const uint64_t firstSync = user->syncCount + static_cast<uint64_t>(owed) + 1 + static_cast<uint64_t>(std::max(echoLead, 0));
   for (uint32_t unit : ids) {
     auto it = store.units.find(unit);
-    if (it == store.units.end() || it->second->gone) continue;
+    if (it == store.units.end() || it->second->gone || ClickedSite(L, it->second.get())) continue;
     UnitStateView s;
     if (!StateOf(L, it->second.get(), &s)) continue;
     if (factory && !s.hasFactoryQueue) continue;  // (no rally queue: the unit's slot 0x20 gives none)
@@ -2769,6 +2795,7 @@ std::string RightClickOrder(lua_State* L, uint32_t under) {
   own.clear();
   for (UserUnit* u : store.selection) {
     if (u->gone || u->view.dead || u->view.army != army) continue;
+    if (ClickedSite(L, u)) continue;  // (takes no order)
     caps |= u->view.commandCaps;
     own.push_back(u);
   }
@@ -3001,10 +3028,11 @@ bool CommandByName(std::string name, CommandType* type, const char** plain) {
 }
 
 // The entity ids of the player's own living units in a list.
-void OwnIds(lua_State* L, const std::vector<UserUnit*>& list, std::vector<uint32_t>* ids, std::vector<UserUnit*>* units) {
+// (`sites`: with the unfinished building a click selected, which only the self-destruct is for)
+void OwnIds(lua_State* L, const std::vector<UserUnit*>& list, std::vector<uint32_t>* ids, std::vector<UserUnit*>* units, bool sites = false) {
   int army = FocusArmyNow(L) + 1;
   for (UserUnit* u : list)
-    if (!u->gone && !u->view.dead && u->view.army == army) ids->push_back(u->view.id), units->push_back(u);
+    if (!u->gone && !u->view.dead && u->view.army == army && (sites || !ClickedSite(L, u))) ids->push_back(u->view.id), units->push_back(u);
 }
 
 // One order without a place for a list of units: `params` (a stack index or 0) is the order's Lua
@@ -3128,7 +3156,10 @@ int l_SimCallback(lua_State* L) {
   lua_pop(L, 1);
   std::vector<uint32_t> ids;
   std::vector<UserUnit*> units;
-  if (lua_toboolean(L, 2)) OwnIds(L, Store(L).selection, &ids, &units);
+  if (lua_toboolean(L, 2)) {
+    OwnIds(L, Store(L).selection, &ids, &units, name == "ReforgedSelfDestruct");
+    if (ids.empty() && Store(L).clickedSite != 0xffffffffu) return 0;  // (for the unfinished building alone: not sent)
+  }
   if (!name.empty()) Writer(L).LuaSimCallback(name, args, ids);
   return 0;
 }
@@ -3274,6 +3305,7 @@ void InfoPair(lua_State* L, int listIdx, const char* key, const std::string& val
 int l_UnitProcessInfo(lua_State* L) {
   UserUnit* u = CheckUnit(L, 1);
   const std::string key = luaL_checkstring(L, 2), value = luaL_checkstring(L, 3);
+  if (ClickedSite(L, u)) return 0;
   if (!UserState::From(L)->HasSim() || u->gone || u->view.dead || u->view.army != FocusArmyNow(L) + 1) return 0;
   Writer(L).ProcessInfoPair(u->view.id, key, value);
   return 0;
@@ -4407,6 +4439,11 @@ void ClickSelect(lua_State* L, uint32_t unit, bool shift, bool ctrl, bool alt) {
     if (Sim* sim = UserState::From(L)->config().liveSim) sim->RequestFocusArmy(u->view.army - 1);
     return;
   }
+  if (u && !shift && !ctrl && !alt && !CanSelectUnit(L, u) && SiteMayBeClicked(L, u)) {
+    store.clickedSite = u->view.id;
+    SetSelection(L, {u});
+    return;
+  }
   if (!u || !CanSelectUnit(L, u)) {
     if (!shift && !ctrl) SetSelection(L, {});
     return;
@@ -4498,6 +4535,7 @@ bool DoubleClickSelect(lua_State* L, uint32_t unit, const std::vector<uint32_t>&
   Sim* const sim = nullptr;  // (BeingUpgraded reads the views only)
   UserUnit* u = unit == 0xffffffffu ? nullptr : LiveUnit(L, unit);
   if (!UserState::From(L)->HasSim() || !u || u->view.army != FocusArmyNow(L) + 1) return false;
+  if (ClickedSite(L, u)) return true;  // (the first click's unfinished building stays alone)
   std::vector<UserUnit*> now = Store(L).selection;
   for (uint32_t id : inView) {
     UserUnit* o = LiveUnit(L, id);
@@ -7123,6 +7161,7 @@ void CheckForNecessaryUIRefresh(lua_State* L) {
   bool refresh = false;
   std::vector<UserUnit*> kept;
   for (UserUnit* u : store.selection) {
+    if (u->view.id == store.clickedSite && !u->view.beingBuilt) refresh = true, store.clickedSite = 0xffffffffu;  // (finished: its panels)
     if (u->view.refreshUI) refresh = true;
     if (!u->view.dead) kept.push_back(u);
   }

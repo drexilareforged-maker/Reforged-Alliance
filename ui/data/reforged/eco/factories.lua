@@ -683,9 +683,13 @@ local function AirWanted(st, land, air)
     return 1 + math.floor((land - first) * per)
 end
 
+-- (round 22, r22Types: what the game's options forbid, types.lua)
+local function Types() return import('/moho64ui/reforged/types.lua') end
+
 -- the kind of the next factory: 'landFactory' or 'airFactory'
 local function NextKind(st, A, C, P)
     local land, air = C.land + P.land, C.air + P.air
+    if st.L.r22Types and Types().NoAir(st) then return 'landFactory' end   -- (round 22: no aircraft allowed)
     if st.landPath == false then
         -- (an island start: one land factory for the engineers, the rest air)
         if land < 1 then return 'landFactory' end
@@ -1058,11 +1062,17 @@ function Jobs(st, A, zone, out)
     if e1b and not Gr and E1bEarlyJobs(st, A, S, zone, C, P, out) then return end
     local have = C.total + P.land + P.air
     local want = math.max(early, more)
+    local isleKind
     -- (round 18: as many as the income keeps busy, eco/grow.lua)
     if Gr then
         want = C.air + P.air + Gr.FactoryWant(st, C.land + P.land, st.tick)
+        if st.L.r22Types and Types().NoT1(st) and C.landTier[2] + C.landTier[3] == 0 then want = math.min(want, 2) end
         if (st.massIn or 0) >= Gr.K.airFrom and C.air + P.air < 1 then want = want + 1 end
         early = 0
+        -- (round 22, isle.lua: no land way to any enemy, a wide water: the hands to spend the income with are air factories)
+        if st.isle and st.isle.air then
+            want, isleKind = import('/moho64ui/reforged/isle.lua').Factories(st, C.land + P.land, C.air + P.air, Gr.FactoryWant(st, have, st.tick))
+        end
     end
     -- (E1b, the float rule: the mass store over half, energy at its floor and every land factory busy (none part-built
     -- or on the way either): one more factory, begun by one engineer)
@@ -1091,13 +1101,18 @@ function Jobs(st, A, zone, out)
     local r13 = R13On(st)
     if r13 then want = math.min(want, math.max(kR13FacMin, math.floor(MassIn(st) / kR13FacPer))) end
     -- (round 15 M, r15Small: a small map's land factories on the Rush AI's clock to 6:00, ai.lua R15MFactories)
-    if st.L.r15Small and st.r15m and (st.r15m.facWant or 0) > want then want = st.r15m.facWant end
+    -- (round 23, r23Open: not while the first hydro is awaited: two factories begun at 1:35 on SCMP_016 kept the energy at nothing)
+    if st.L.r15Small and st.r15m and (st.r15m.facWant or 0) > want and not (Gr and st.L.r23Open and Gr.HydroWaited(st, Gr.N(st, 'opHold'))) then want = st.r15m.facWant end
     if have >= want then return end
     local kind = NextKind(st, A, C, P)
     if Gr and st.landPath ~= false then
         kind = 'landFactory'
         if C.land + P.land >= math.min(4, Gr.FactoryWant(st, C.land + P.land, st.tick)) and C.air + P.air < 1 + math.floor((st.massIn or 0) / 90) and (st.massIn or 0) >= Gr.K.airFrom then kind = 'airFactory' end
+        -- (round 23, r23Open: two land ones before the first air one, as the commander's)
+        if st.L.r23Open and C.land + P.land < 2 then kind = 'landFactory' end
+        if kind == 'airFactory' and st.L.r22Types and Types().NoAir(st) then kind = 'landFactory' end
     end
+    if isleKind then kind = isleKind end
     local part = partLand
     if kind == 'airFactory' then part = partAir end
     if part > 0 and not high then
@@ -1134,7 +1149,7 @@ function Jobs(st, A, zone, out)
     if high and want - have >= 2 then
         local P2 = { land = P.land, air = P.air }
         if kind == 'airFactory' then P2.air = P2.air + 1 else P2.land = P2.land + 1 end
-        local kind2 = NextKind(st, A, C, P2)
+        local kind2 = isleKind or NextKind(st, A, C, P2)
         local prio2 = kMorePriority
         if have + 1 < early then prio2 = kEarlyPriority end
         local mt2 = CapTier(st, S, kind2, have + 1 < early, nT1 + 1, cap)
@@ -1499,10 +1514,11 @@ local function LiveTech(st, A, S, C)
     local want
     if Gr then want = Gr.TechWant(st, C) else want = Lv.TechWant(st, C) end
     if not want then return true end
-    local wantAir = (want == 'air2')
-    local cheapest = (want == 'support' or want == 'support3')
+    -- (round 22, isle.lua's steps: 'air3', and 'airs2' and 'airs3', the air factories after the first)
+    local wantAir = (want == 'air2' or want == 'air3' or want == 'airs2' or want == 'airs3')
+    local cheapest = (want == 'support' or want == 'support3' or want == 'airs2' or want == 'airs3')
     local wantTech = 1
-    if want == 'land3' or want == 'support3' then wantTech = 2 end
+    if want == 'land3' or want == 'support3' or want == 'air3' or want == 'airs3' then wantTech = 2 end
     local maxTech = (st.L and st.L.maxTech) or 3
     local best, bestKey
     local outlet = Gr and Gr.Out(st, 'Steps')
@@ -1512,7 +1528,7 @@ local function LiveTech(st, A, S, C)
             local up = A.Fact(r.f:GetUnitId()).up
             -- (a support factory: the cheapest tier-2 land factory it may go up to, the HQ when there is no other)
             if cheapest then
-                local list = A.Choices(st, r.f, 'landFactory') or {}
+                local list = A.Choices(st, r.f, wantAir and 'airFactory' or 'landFactory') or {}
                 for j = 1, table.getn(list) do
                     local id = list[j]
                     if A.Fact(id).tech == wantTech + 1 and (not up or A.Fact(id).mass < A.Fact(up).mass or A.Fact(up).tech ~= wantTech + 1) then up = id end
@@ -1551,11 +1567,11 @@ local function LiveTech(st, A, S, C)
     -- (its draw counted with its helpers, eco/live.lua's Jobs: 2 on a support factory, else 4; the forecast's rate with
     -- the share of them there on average)
     local nh = Lv.K.facHelpers
-    if want == 'support' or want == 'support3' then nh = Lv.K.facHelpersSupport end
+    if cheapest then nh = Lv.K.facHelpersSupport end
     local brh = br + nh * 5
     local ok, pred, job, how, need
     if Gr then
-        ok, pred, job, how, need = Gr.MayStart(st, A, 'tech', best.up, br, fid, nil, want == 'land2' or want == 'land3' or (outlet and cheapest))
+        ok, pred, job, how, need = Gr.MayStart(st, A, 'tech', best.up, br, fid, nil, want == 'land2' or want == 'land3' or want == 'air3' or (st.isle and st.isle.air and want == 'air2') or (outlet and cheapest))
     else
         ok, pred, job = Lv.MayStart(st, A, 'tech', m * brh / t, en * brh / t, best.up, br + nh * 5 * Lv.K.helperShare, fid, want == 'land2')
     end
@@ -2169,8 +2185,17 @@ function R18Want(st, A, S, factory, ftech, E, boardWant, hand)
     local G = R18(st)
     local n = E.total + E.making[1] + E.making[2] + E.making[3] + S.handNow[1] + S.handNow[2] + S.handNow[3]
     local want = boardWant(st, A, S, E)
+    -- (round 22, isle.lua: the tier-1 factories, most of them air, leave room for the engineers who build the big generators)
+    if st.isle and st.isle.air then
+        local r = import('/moho64ui/reforged/isle.lua').EngTier(st, ftech, E, S.handNow)
+        if r == 0 then return nil end
+        if r then
+            local got = hand(st, A, S, factory, r)
+            if got then return got end
+        end
+    end
     if n >= G.EngineersWant(st) then return nil end
-    if n >= G.EngineersFirst(st) and G.UnitTurn(st) then return nil end
+    if n >= G.EngineersFirst(st) and G.UnitTurn(st) and not (st.L.r23Turn and G.HandsTurn(st, factory, n)) then return nil end
     local t = 1
     for k = ftech, 2, -1 do
         if (want[k] or 0) > 0 then
@@ -2195,6 +2220,8 @@ local function WantCore(st, A, factory)
     end
     local ftech = Tier(A.Fact(factory:GetUnitId()).tech)
     local isLand = EntityCategoryContains(categories.LAND, factory) and not EntityCategoryContains(categories.AIR, factory)
+    -- (round 22, isle.lua: with no land way to any enemy the air factories make the engineers as well)
+    if st.isle and st.isle.air then isLand = true end
     -- (round 16, r16Split: below the security target, with our engineers at the plan's count, the turn is the army's)
     if isLand and st.L.r16Split and not R18(st) then
         local Lv = Mod('live')

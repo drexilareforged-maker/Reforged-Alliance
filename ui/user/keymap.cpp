@@ -326,7 +326,7 @@ const std::vector<const char*>& ConsoleNames() {
         "remaster_palette", "remaster_timeline", "remaster_follow_cam", "remaster_lamp_colour", "remaster_scorch",
         "remaster_ocean_glitter", "remaster_shore_soak", "remaster_shield_bend", "remaster_unit_glow", "remaster_sharpen",
         "remaster_shield_opacity",  // ([shieldlook])
-        "remaster_pause_icon_size", "remaster_unfinished_dim", "remaster_drone_display", "remaster_reload_bars", "remaster_shot_marks",  // ([ui8])
+        "remaster_pause_icon_size", "remaster_unfinished_dim", "remaster_drone_display", "remaster_reload_bars", "remaster_select_sites", "remaster_shot_marks",  // ([ui8])
         "remaster_deposit_marks", "remaster_planned_look",  // ([depositmarks], [plannedlook] fix-ui2)
         "remaster_extractor_snap",  // ([farsnap])
         "remaster_dome",  // ([rsurv1] Reforged Survival's dark world)
@@ -504,6 +504,9 @@ int l_LooksForTests(lua_State* L) {
   lua_rawset(L, -3);
   lua_pushstring(L, "reloadBars");  // ([reloadbars])
   lua_pushboolean(L, looks.reloadBars);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "selectSites");
+  lua_pushboolean(L, looks.selectSites);
   lua_rawset(L, -3);
   lua_pushstring(L, "extractorSnap");  // ([farsnap])
   lua_pushnumber(L, looks.extractorSnap);
@@ -1894,6 +1897,10 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     }
     if (key == "REMASTER_RELOAD_BARS") {  // ([reloadbars] see user_state.h)
       if (!value.empty()) looks.reloadBars = std::atof(value.c_str()) >= 0.5;
+      return;
+    }
+    if (key == "REMASTER_SELECT_SITES") {  // (see user_state.h)
+      if (!value.empty()) looks.selectSites = std::atof(value.c_str()) >= 0.5;
       return;
     }
     if (key == "REMASTER_EXTRACTOR_SNAP") {  // ([farsnap] see user_state.h)
