@@ -1,6 +1,6 @@
 -- The Options dialog with our Remastered tab (2026-11-08; docs/ui-options-layout.md): five tab buttons narrowed
 -- to fit the panel (ui/data/hook/lua/ui/dialogs/options.lua), the chosen one's lit picture as wide, each label inside
--- its button; the Remastered tab's 64 rows ([birdsgrass] 61 before Birds and Grass); the Remastered Preset setting its looks on that page (Sharpen and Shore
+-- its button; the Remastered tab's rows, every option of its list; the Remastered Preset setting its looks on that page (Sharpen and Shore
 -- Soak too: a slider and a toggle) and showing Custom once one of them is changed by hand, "Go to Section" scrolling to
 -- a header, Video's "Show" button choosing the Remastered tab, a hover on one of our titles showing its tip; OK saving
 -- what the preset set. In the front end:
@@ -115,7 +115,19 @@ ForkThread(function()
     local row, grid = Row('remaster_goto_section')
     local lines = nil
     if grid then _, lines = grid:GetScrollValues('Vert') end
-    check("64 rows on the page", lines, 64)  -- ([gpudrive] GPU-Driven Rendering: 63 before; [birdsgrass] Birds and Grass: 61 before)
+    -- ([keys112]: no fixed number, which every new option made wrong: every row of the tab's list is on the page, each
+    -- option once, under the eight headers)
+    local seen, twice, headers = {}, {}, 0
+    for _, item in O.options.remaster.items do
+        if item.type == 'header' then headers = headers + 1
+        elseif item.key then
+            if seen[item.key] then table.insert(twice, item.key) end
+            seen[item.key] = true
+        end
+    end
+    check("every row of the list on the page", lines, table.getn(O.options.remaster.items))
+    check("each option once", table.concat(twice, ', '), '')
+    check("the eight headers", headers, 8)
     -- the two rows of 2026-11-14 (the test of 11-13): Allies' Pause Marks (on: the original's way) and Head Lamp
     -- Colour (Team at first: his "is best"); the program's settings follow the console as the rows' set does
     local looks = moho64ui_Looks()
@@ -230,7 +242,7 @@ ForkThread(function()
     Choose('remaster_goto_section', 8)
     local _, _, vmin, vmax = grid:GetScrollValues('Vert')
     local picture = Index(items, function(item) return item.type == 'header' and item.title == "Picture & Camera" end)
-    check("the last, Picture & Camera: scrolled to the end, its header in view", vmax == 64 and picture > vmin and picture <= vmax, true)
+    check("the last, Picture & Camera: scrolled to the end, its header in view", vmax == lines and picture > vmin and picture <= vmax, true)
 
     -- Video: the game's own rows, then our header and the Show button, which chooses the Remastered tab
     Button(buttons, 'video'):OnClick()

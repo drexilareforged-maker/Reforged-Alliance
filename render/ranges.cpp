@@ -1,7 +1,10 @@
 #include "ranges.h"
 
 #include <algorithm>
+#include <array>  // [ringfsr]
 #include <cmath>
+#include <cstdio>  // [ringfsr]
+#include <iterator>  // [ringfsr]
 
 namespace render {
 namespace {
@@ -130,6 +133,62 @@ float4 PS(float4 position : SV_Position) : SV_Target {
 }
 )hlsl";
 
+// [ringfsr] Where the outlines of the rings that moved are now, and where the frame before had them (its picture, found by
+// the ground under the pixel through that frame's camera), two pixels wider on every side: the upscaler reads its mask
+// between pixels and makes a lock beside the line too. A line covers at least 0.75 of some pixel across it; under 0.6 is
+// a group's fill. A line no moved ring runs along is left out: marked, a standing ring's edge flickered with the jitter.
+const char kMarkShader[] = R"hlsl(
+Texture2D now : register(t0);
+Texture2D last : register(t2);
+cbuffer RangeMark : register(b2) {
+  row_major float4x4 lastViewProj;
+  float4 have;  // x: 1 = there are outlines now; y: 1 = there were in the frame before; z: how many rings of `moved` (0:
+                // too many to list, every line counts); w: the thickest line
+  float4 moved[256];  // x, z of the middle; the radius; the inner radius: those that moved, as they are and as they were
+};
+bool AlongMoved(float2 place, float pixel) {
+  if (have.z < 0.5) return true;
+  float margin = pixel * 4, reach = max(have.w, pixel * 1.5) + margin;
+  for (int i = 0; i < int(have.z); ++i) {
+    float d = length(place - moved[i].xy), outer = moved[i].z - d, inner = d - moved[i].w;
+    if (outer > -margin && outer < reach) return true;
+    if (moved[i].w > 0 && inner > -margin && inner < reach) return true;
+  }
+  return false;
+}
+float Near(Texture2D lines, int2 at) {
+  float most = 0;
+  [unroll] for (int y = -2; y <= 2; ++y)
+    [unroll] for (int x = -2; x <= 2; ++x) most = max(most, lines.Load(int3(at + int2(x, y), 0)).a);  // (outside the picture: 0)
+  return most;
+}
+float4 PS(float4 position : SV_Position) : SV_Target {
+  float depth = DepthAt(int2(position.xy));
+  if (depth <= 0) return 0;
+  float3 world = WorldAt(position.xy, depth);
+  if (world.y < lineInfo.z) {  // (as the outlines were found: on the water's surface)
+    float3 ray = world - cameraPosition;
+    world = cameraPosition + ray * ((lineInfo.z - cameraPosition.y) / min(ray.y, -1e-4));
+  }
+  bool marked = have.x > 0.5 && Near(now, int2(position.xy)) > 0.6;
+  if (!marked && have.y > 0.5) {
+    float4 clip = mul(lastViewProj, float4(world, 1));
+    if (clip.w > 0) {
+      float2 at = float2(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5) * viewport.xy;
+      marked = Near(last, int2(floor(at))) > 0.6;
+    }
+  }
+  if (!marked) return 0;
+  float pixel = max(dot(world - cameraPosition, -cameraBack.xyz) * 2 * cameraRight.w * viewport.w, 1e-4);
+  return AlongMoved(world.xz, pixel) ? 1 : 0;
+}
+)hlsl";
+
+const char kLayMarksShader[] = R"hlsl(
+Texture2D marks : register(t0);
+float4 PS(float4 position : SV_Position) : SV_Target { return marks.Load(int3(position.xy, 0)).r; }
+)hlsl";
+
 }  // namespace
 
 bool Ranges::Init(std::string* error) {
@@ -209,6 +268,9 @@ void Ranges::Build(const View& view, const Camera& camera, gfx::Texture sceneDep
     if (maskTarget_) device_->Destroy(maskTarget_);
     if (lines_) device_->Destroy(lines_);
     if (linesBefore_) device_->Destroy(linesBefore_);
+    for (gfx::Texture* t : {&last_, &marks_})  // [ringfsr]
+      if (*t) device_->Destroy(*t), *t = {};
+    haveLast_ = false;
     gfx::TargetDesc td;
     td.width = view.width;
     td.height = view.height;
@@ -289,6 +351,112 @@ void Ranges::Build(const View& view, const Camera& camera, gfx::Texture sceneDep
     first = false;
   }
   built_ = !first;
+  viewProj_ = view.constants.viewProj;  // [ringfsr]
+}
+
+void Ranges::Follow(bool on) {  // [ringfsr]
+  haveLast_ = on && built_ && lines_;
+  if (haveLast_) {
+    std::swap(lines_, last_);
+    lastViewProj_ = viewProj_;
+    if (!lines_) {  // (the first time: a third picture)
+      gfx::TargetDesc td;
+      td.width = width_;
+      td.height = height_;
+      td.format = kSceneFormat;
+      lines_ = device_->CreateTarget(td);
+    }
+  }
+  built_ = marked_ = false;
+  if (!on) ringsBefore_.clear();
+}
+
+bool Ranges::MarkReady() {  // [ringfsr] (the two passes made the first time a ring moves under the upscaler)
+  if (!markTried_) {
+    markTried_ = true;
+    const std::string head = std::string(gSceneSamples > 1 ? "#define MSAA 1\n" : "") + kViewShaderBlock + kCommon + kFullScreen;
+    const std::string markSource = head + kMarkShader, laySource = head + kLayMarksShader;
+    std::string why;
+    gfx::PipelineDesc pd;
+    pd.name = "moving range outlines, for the upscaler";
+    pd.vertexSource = pd.pixelSource = markSource;
+    pd.cull = gfx::Cull::None;
+    pd.depthTest = pd.depthWrite = false;
+    pd.depthTarget = false;
+    pd.colorFormat = gfx::Format::R8;
+    mark_ = device_->CreatePipeline(pd, &why);
+    pd.name = "moving range outlines, into the composition mask";
+    pd.vertexSource = pd.pixelSource = laySource;
+    pd.blend = gfx::Blend::Additive;  // (over the snow's)
+    if (mark_) layMarks_ = device_->CreatePipeline(pd, &why);
+    if (!layMarks_) fprintf(stderr, "render: moving range rings cannot mark the upscaler's composition mask (%s)\n", why.c_str());
+  }
+  return mark_ && layMarks_;
+}
+
+bool Ranges::Mark(const View& view, const Camera& camera, gfx::Texture sceneDepth) {  // [ringfsr]
+  std::vector<std::array<float, 5>> rings, moved;
+  float widest = 0;
+  for (size_t g = 0; g < groups.size(); ++g) {
+    if (groups[g].rings.empty()) continue;
+    // (by its colour, not by its number: a group that comes or goes before it moves none of the others')
+    for (const RangeRing& r : groups[g].rings) rings.push_back({static_cast<float>(groups[g].color & 0xffffff), r.centre.x, r.centre.z, r.radius, r.innerRadius});
+  }
+  {  // (the thickest line, between the nearest and the farthest zoom's, as Build has it)
+    const float zoom = std::clamp((camera.distance - zoomNear) / std::max(zoomFar - zoomNear, 1e-3f), 0.0f, 1.0f);
+    for (const RangeGroup& g : groups)
+      if (!g.rings.empty()) widest = std::max({widest, g.outerNear + (g.outerFar - g.outerNear) * zoom, g.innerNear + (g.innerFar - g.innerNear) * zoom});
+  }
+  std::sort(rings.begin(), rings.end());
+  std::set_symmetric_difference(rings.begin(), rings.end(), ringsBefore_.begin(), ringsBefore_.end(), std::back_inserter(moved));
+  ringsBefore_.swap(rings);
+  const float thickest = std::max(widest, widestBefore_);
+  widestBefore_ = widest;
+  const bool last = haveLast_ && view.width == width_ && view.height == height_;
+  if (moved.empty() || (!built_ && !last) || !MarkReady()) return false;
+  if (!marks_) {
+    gfx::TargetDesc td;
+    td.width = width_;
+    td.height = height_;
+    td.format = gfx::Format::R8;
+    marks_ = device_->CreateTarget(td);
+    if (!marks_) return false;
+  }
+  float constants[28] = {};
+  CameraConstants(view, camera, constants);
+  constants[14] = waterLevel;
+  struct {
+    Mat4 lastViewProj;
+    float have[4];
+    float moved[256][4];
+  } k = {lastViewProj_, {built_ ? 1.0f : 0.0f, last ? 1.0f : 0.0f, 0, thickest}, {}};
+  if (moved.size() <= 256) {
+    k.have[2] = static_cast<float>(moved.size());
+    for (size_t i = 0; i < moved.size(); ++i) std::copy(moved[i].begin() + 1, moved[i].end(), k.moved[i]);
+  }
+  gfx::PassDesc pass;
+  pass.color = marks_;
+  pass.clearColor = false;  // (drawn over every pixel)
+  device_->BeginPass(pass);
+  device_->SetPipeline(mark_);
+  device_->SetConstants(0, &view.constants, sizeof view.constants);
+  device_->SetConstants(1, constants, sizeof constants);
+  device_->SetConstants(2, &k, sizeof k);
+  device_->SetTexture(0, built_ ? lines_ : last_);
+  device_->SetTexture(1, sceneDepth);
+  device_->SetTexture(2, last ? last_ : lines_);
+  device_->Draw(3);
+  for (int slot = 0; slot < 3; ++slot) device_->SetTexture(slot, {});
+  marked_ = true;
+  return true;
+}
+
+void Ranges::DrawMarks() {  // [ringfsr]
+  if (!marked_) return;
+  device_->SetPipeline(layMarks_);
+  device_->SetTexture(0, marks_);
+  device_->Draw(3);
+  device_->SetTexture(0, {});
 }
 
 void Ranges::Lay(const View& view, const Camera& camera, gfx::Texture sceneDepth, bool onWater) {

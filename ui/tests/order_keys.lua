@@ -252,26 +252,33 @@ ForkThread(function()
             WaitSeconds(1)
             return o
         end
-        -- (a factory's assist of a factory is a Guard in its rally queue: GetCommandQueue gives that queue)
-        local function guards(u)
-            for _, c in queue(u) do if c.type == 'Guard' then return true end end
-            return false
+        -- ([keys112] 2026-12-31: a factory's assist of a factory is the unit's own guard; its rally queue, which
+        -- GetCommandQueue gives for a factory, keeps the rally point alone)
+        local function guards(u, target)
+            local g = u:GetGuardedEntity()
+            if not g then return false end
+            return target == nil or g:GetEntityId() == target:GetEntityId()
         end
         SelectUnits({ fb })
         WaitSeconds(0.3)
         check("B on A: the order", rightOn(fa), 'RULEUCC_Guard')
-        check("B assists A", guards(fb), true)
+        check("B assists A", guards(fb, fa), true)
         SelectUnits({ fa })
         IssueBlueprintCommand("UNITCOMMAND_BuildFactory", 'uel0105', 3)
         WaitSeconds(0.5)
-        check("A has 3 engineers queued", table.getn(GetQueueOrders(fa) or {}) == 1 and (GetQueueOrders(fa)[1].count == 3), true)
+        -- (B, which assists A, takes one of the three out of A's queue and starts it a moment later)
+        local shares = waitFor(6, function() return fb:GetFocus() ~= nil end)
+        local qa = GetQueueOrders(fa) or {}
+        local fbp = shares and fb:GetFocus() and fb:GetFocus():GetBlueprint().BlueprintId
+        check("three engineers for A: two in its queue, the third built by B", tostring(qa[1] and qa[1].id) .. ' x' .. tostring(qa[1] and qa[1].count)
+            .. ', ' .. table.getn(qa) .. ' row, B: ' .. tostring(fbp), 'uel0105 x2, 1 row, B: uel0105')
         OK.Last = {}
         rightOn(fb)
         WaitSeconds(0.5)
         check("A on B: a loop, A's orders cleared", tostring(OK.Last.what) .. " " .. tostring(OK.Last.cleared), "assist loop 1")
         check("A assists nobody", guards(fa), false)
         check("A's queue empty", table.getn(GetQueueOrders(fa) or {}), 0)
-        check("B still assists A", guards(fb), true)
+        check("B still assists A", guards(fb, fa), true)
         -- a third factory: C on B is no loop
         local fc = facs[3]
         if fc then
@@ -279,7 +286,7 @@ ForkThread(function()
             WaitSeconds(0.3)
             OK.Last = {}
             rightOn(fb)
-            check("C on B: no loop, C assists B", tostring(OK.Last.what) .. " " .. tostring(guards(fc)), "nil true")
+            check("C on B: no loop, C assists B", tostring(OK.Last.what) .. " " .. tostring(guards(fc, fb)), "nil true")
             -- and A on C now closes the ring A -> C -> B -> A
             SelectUnits({ fa })
             WaitSeconds(0.3)

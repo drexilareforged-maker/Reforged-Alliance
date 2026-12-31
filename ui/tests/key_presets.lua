@@ -106,6 +106,33 @@ ForkThread(function()
         return fams
     end
 
+    -- ([keys112]) a Vanilla game: whatever preset the profile has, every key of the lists gives what the game's own keys
+    -- give there, no hotbuild family, and the Options and Key Bindings offer no preset
+    if import('/moho64ui/reforged/mode.lua').Vanilla() then
+        for name, list in { community = community, hotbuild = hotbuild } do
+            HK.SetPreset(name)
+            WaitSeconds(0.3)
+            local o, wrong = orders(), {}
+            for _, e in list do
+                if o[e[1]] ~= game[e[1]] then table.insert(wrong, e[1] .. '=' .. tostring(o[e[1]])) end
+            end
+            check("Vanilla: the profile on " .. name .. ": the game's own keys", table.concat(wrong, ', '), '')
+            check("Vanilla: " .. name .. ": no family", next(HK.Current(false).build) == nil and next(HK.Current(false).unit) == nil, true)
+        end
+        local offered = false
+        for _, item in import('/lua/options/options.lua').options.ui.items do
+            if item.key == 'reforged_hotkeys' then offered = true end
+        end
+        check("Vanilla: the Options offer no Hotkey Preset", offered, false)
+        KB.CreateUI()
+        WaitSeconds(0.5)
+        check("Vanilla: Key Bindings opens without preset buttons", tostring(KB.ReforgedKeyState().panel and true) .. ' ' .. tostring(KB.ReforgedKeyState().presetButtons), 'true nil')
+        KB.ReforgedKeyClose()
+        HK.SetPreset(before)
+        LOG("TEST done: " .. failed .. " failed")
+        return
+    end
+
     -- 1. the lists
     check("Community: no hotbuild keys", scan('community', community), 0)
     -- (Ctrl-Tab free once the templates key is in the game; the game's own order until then)

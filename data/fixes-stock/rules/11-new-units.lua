@@ -14,7 +14,12 @@
 --   - the anti-air weapon's numbers, put on the original unit's one weapon (its script draws and fires it). Its
 --     projectile is an original one (the table's are new projectiles): the Aeon and Cybran units fire the
 --     original's homing anti-air missiles (of their T3 anti-air launchers), the UEF and Seraphim ones their base
---     unit's flak; for those two the flak's own blast radius and aim stay (a flak shell that does not home needs them);
+--     unit's flak, aimed ahead of the target;
+--   - `set` puts right what the table means for another number of barrels, or for a beam (2026-12-31, two players' reports;
+--     ui/tests/aa_t3.lua measures it). A cycle's damage is the table's: UEF 14 shells of 100 (it has two barrels that fire
+--     together: seven each; 28 before, with the flak's blast of 4), Cybran 1,200 (four launchers of one missile: 300 each;
+--     100 before), Seraphim the beam's seven hits of 200 (seven quick shells; one slow one before). Damage a second on one
+--     gunship, measured: Aeon 146, UEF 190 > 137, Cybran 61 > 139, Seraphim 10 > 176 (it costs a fifth more);
 --   - not their second weapons (the Cybran unit's light ground gun and the Seraphim unit's ground beam), nor the
 --     zero-damage placeholder weapons, which only set the distance at which a unit stops on attack-move: that
 --     distance is set as the field itself (AI.GuardScanRadius), at what the placeholder (or the first weapon) gives.
@@ -26,15 +31,17 @@ local Plans = {
         scale = 1.25, guard = 38, name = 'Aeon Missile Walker', desc = 'Mobile Anti-Air Missile Launcher',
     },
     rel0311 = {
-        base = 'uel0205', weapon = 'GatlingCannon', keep = { DamageRadius = true, LeadTarget = true },
+        base = 'uel0205', weapon = 'GatlingCannon', keep = { LeadTarget = true },
+        set = { {'MuzzleSalvoSize', 7}, {'MuzzleSalvoDelay', 0.2} },
         scale = 1.25, guard = 38, name = 'UEF Flak Tank', desc = 'Mobile Anti-Air Flak Cannon',
     },
     rrl0311 = {
-        base = 'url0205', weapon = 'AAGun', projectile = '/projectiles/caamissilenanite02/caamissilenanite02_proj.bp',
+        base = 'url0205', weapon = 'AAGun', set = { {'Damage', 300}, {'RackSalvoReloadTime', 3.2} }, projectile = '/projectiles/caamissilenanite02/caamissilenanite02_proj.bp',
         scale = 1.25, guard = 68.2, name = 'Cybran Missile Walker', desc = 'Mobile Anti-Air Missile Launcher',
     },
     rsl0311 = {
-        base = 'xsl0205', weapon = 'AA beam', keep = { DamageRadius = true, LeadTarget = true },
+        base = 'xsl0205', weapon = 'AA beam', keep = { LeadTarget = true },
+        set = { {'MuzzleSalvoSize', 7}, {'MuzzleSalvoDelay', 0.1}, {'MuzzleVelocity', 100}, {'DamageRadius', 1.5} },
         scale = 1.25, guard = 30.8, name = 'Seraphim Anti-Air Tank', desc = 'Mobile Anti-Air Cannon',
     },
     rrl0312 = { base = 'xrl0002', egg = true, desc = 'Crab Egg (Anti-Air)' },
@@ -122,6 +129,7 @@ local function Make(bps, id, plan, rows)
                 local top = string.gsub(field, '%..*$', '')
                 if not KeepWeapon[top] and not (plan.keep and plan.keep[top]) then Set(w, field, f[2]) end
             end
+            for _, f in ipairs(plan.set or {}) do Set(w, f[1], f[2]) end
             if plan.projectile then w.ProjectileId = plan.projectile end
             for i = table.getn(bp.Weapon), 2, -1 do table.remove(bp.Weapon, i) end
         end

@@ -164,7 +164,9 @@ ForkThread(function()
     for _, line in entries() do table.insert(typed, line.action) end
     table.sort(typed)
     local a1 = table.concat(typed, ',')
-    check(where .. "'alt+e' finds actions", a1 ~= '', true)
+    -- ([keys112]: a Vanilla game's own keys have nothing on Alt-E, so there the list is empty)
+    if vanilla then check(where .. "Vanilla: 'alt+e' finds nothing (no key on it)", a1, '')
+    else check(where .. "'alt+e' finds actions", a1 ~= '', true) end
     check(where .. "'Alt + E' finds the same", actionsOf("Alt + E"), a1)
     check(where .. "'ALT e' finds the same", actionsOf("ALT e"), a1)
     check(where .. "'alt e': each matches, under its header", wellFormed(st().lines, 'alt e'), 'ok')

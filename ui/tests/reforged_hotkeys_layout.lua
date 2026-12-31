@@ -118,11 +118,16 @@ ForkThread(function()
     WaitSeconds(0.5)
     local st = KB.ReforgedKeyState()
     local buttons = st.presetButtons or {}
-    -- ([Q3-keys] 2026-12-11) five presets since the Community preset: Hotbuild the last
+    -- ([keys112]: one button a preset, in the presets' order, whichever is the last)
     local n = table.getn(buttons)
     check("Key Bindings opens with every preset", n, table.getn(HK.PresetOrder))
-    check("the last is Hotbuild", buttons[n] and buttons[n].preset, 'hotbuild')
-    check("its button's text", buttons[n] and buttons[n].label and buttons[n].label:GetText(), 'Hotbuild')
+    local names, hbButton = {}, nil
+    for _, b in buttons do
+        table.insert(names, b.preset)
+        if b.preset == 'hotbuild' then hbButton = b end
+    end
+    check("in the presets' order", joined(names), joined(HK.PresetOrder))
+    check("Hotbuild's button's text", hbButton and hbButton.label and hbButton.label:GetText(), 'Hotbuild')
     local inside = buttons[n] and st.panel and buttons[n].Right() <= st.panel.Right() - 8
     LOG("TEST note: the last button ends at " .. tostring(buttons[n] and buttons[n].Right()) .. ", the panel at " .. tostring(st.panel and st.panel.Right()))
     check("all the buttons inside the panel", inside, true)
@@ -176,33 +181,46 @@ ForkThread(function()
             local last = press(char, mods)
             local m = mode()
             table.insert(got, (last.did == 'build' and string.sub(m, 1, 6) == 'build ') and string.sub(m, 7) or (tostring(last.did) .. ':' .. tostring(last.action)))
-            CM.EndCommandMode(true)
-            WaitSeconds(0.1)
         end
+        -- ([Q3-ui2] the placing ended starts the cycle again: so only after the last press)
+        CM.EndCommandMode(true)
         WaitSeconds(2.1)
         return joined(got)
     end
+    -- ([keys112] the order since PR-09, 2026-12-12: the family's kinds in their order, of each kind the highest tier first.
+    -- The factories: with the three tech 3 HQs standing, the support factories too (rules/20-factories.lua))
     pick({ eng })
-    check("W: land, air, naval factory, then the quantum gateway, then round", sequence('w', 5), 'ueb0101,ueb0102,ueb0103,ueb0304,ueb0101')
+    check("W: land, air, naval factories, each from tech 3 down, then the quantum gateway, then round", sequence('w', 11),
+        'ueb0311,ueb0211,ueb0101,ueb0312,ueb0212,ueb0102,ueb0313,ueb0213,ueb0103,ueb0304,ueb0311')
     check("E: omni first (the highest tier), then the sonar platform, radar, sonar", sequence('e', 6), 'ueb3104,ues0305,ueb3201,ueb3202,ueb3101,ueb3102')
     check("R: the heavy shield, the shield, then the stealth field", sequence('r', 3), 'ueb4301,ueb4202,ueb4203')
-    check("T: tactical, then strategic missile defense", sequence('t', 2), 'ueb4201,ueb4302')
+    check("T: missile defense from tech 3 (strategic) down, then round", sequence('t', 3), 'ueb4302,ueb4201,ueb4302')
     local y = press('y')
     local yBuilt = HB.State.built
     check("Y: an experimental", tostring(y.did) .. ' ' .. tostring(yBuilt and EntityCategoryContains(categories.EXPERIMENTAL, yBuilt)), 'build true')
     LOG("TEST note: Y placed " .. tostring(yBuilt) .. " (" .. mode() .. ")")
     CM.EndCommandMode(true)
     WaitSeconds(2.1)
-    check("S: the extractors from tech 1 up, then mass storage", sequence('s', 4), 'ueb1103,ueb1202,ueb1302,ueb1106')
+    check("S: the extractors from tech 3 down, then mass storage", sequence('s', 4), 'ueb1302,ueb1202,ueb1103,ueb1106')
     check("D: the tech 3 mass fabricator first", sequence('d', 2), 'ueb1303,ueb1104')
     check("F: power from tech 3 down, then hydrocarbon, energy storage", sequence('f', 5), 'ueb1301,ueb1201,ueb1101,ueb1102,ueb1105')
     check("H: the engineering station", sequence('h', 1), 'xeb0104')
-    check("X: point defense from tech 1 up, then wall", sequence('x', 4), 'ueb2101,ueb2301,xeb2306,ueb5101')
-    check("C: anti-air from tech 1 up, then air staging", sequence('c', 4), 'ueb2104,ueb2204,ueb2304,ueb5202')
-    check("V: torpedo defense", sequence('v', 2), 'ueb2109,ueb2205')
-    check("B: artillery", sequence('b', 2), 'ueb2303,ueb2302')
+    check("X: point defense from tech 3 down, then wall", sequence('x', 4), 'xeb2306,ueb2301,ueb2101,ueb5101')
+    check("C: anti-air from tech 3 down, then air staging", sequence('c', 4), 'ueb2304,ueb2204,ueb2104,ueb5202')
+    check("V: torpedo defense", sequence('v', 2), 'ueb2205,ueb2109')
+    check("B: artillery", sequence('b', 2), 'ueb2302,ueb2303')
     check("N: tactical, then strategic missile launcher", sequence('n', 2), 'ueb2108,ueb2305')
-    check("Shift-W places a factory too (Shift keeps placing)", sequence('w', 1, 'Shift'), 'ueb0101')
+    check("Shift-W places a factory too (Shift keeps placing)", sequence('w', 1, 'Shift'), 'ueb0311')
+    -- ([keys112]) the Novax Center is a factory with the AIR category in Reforged, but no air factory: it is on no factory
+    -- key, only on the experimentals' key
+    local function choices(action) return HB.Choices(HB.Family(action), { eng }) end
+    local function holds(list, id)
+        for _, x in list do if x == id then return true end end
+        return false
+    end
+    check("the tech 3 engineer's air factory key: tech 3 to 1, no Novax Center", joined(choices('reforged_hotbuild_air')), 'ueb0312,ueb0212,ueb0102')
+    check("nor on Hotbuild's factory key", holds(choices('reforged_hb_factory'), 'xeb2402'), false)
+    check("it is on the experimentals' key", holds(choices('reforged_hotbuild_experimental'), 'xeb2402'), true)
     -- the keys with no building family for an engineer: their orders (M Move, U Transport, L Launch Tactical), J and K
     -- none at all (the error sound)
     check("M with an engineer: Move (nothing to upgrade, no unit)", sequence('m', 1), 'order:move')
@@ -278,13 +296,13 @@ ForkThread(function()
     if landF and airF and navalF then
         rows(landF, { W = 'eng1', E = 'uel0101', R = 'uel0106', T = 'uel0201', Y = 'uel0104', U = 'uel0103',
                       S = 'eng2', D = 'del0204', F = 'uel0202', G = 'uel0203', H = 'uel0205', J = 'uel0111', K = 'uel0307', L = 'xel0209',
-                      X = 'eng3', C = 'uel0303', V = 'xel0305', B = 'uel0304', N = 'xel0306' },
-             "the UEF tech 3 land factory: every key's unit (W..U tech 1, S..L tech 2, X..N tech 3; M none)")
+                      X = 'eng3', C = 'uel0303', V = 'xel0305', B = 'uel0304', N = 'xel0306', M = 'rel0311' },
+             "the UEF tech 3 land factory: every key's unit (W..U tech 1, S..L tech 2, X..M tech 3)")
         rows(airF, { W = 'eng1', E = 'uea0101', R = 'uea0102', T = 'uea0103', Y = 'uea0107',
-                     S = 'eng2', D = 'dea0202', F = 'uea0204', G = 'uea0203', H = 'uea0104',
+                     S = 'eng2', D = 'dea0202', F = 'uea0204', G = 'uea0203', H = 'uea0104', L = 'xel0209',
                      X = 'eng3', C = 'uea0302', V = 'uea0303', B = 'uea0304', N = 'uea0305', M = 'xea0306' },
-             "the UEF tech 3 air factory: every key's unit (U, J, K, L none)")
-        rows(navalF, { W = 'eng1', E = 'ues0203', R = 'ues0103', S = 'eng2', D = 'xes0102', F = 'ues0201', G = 'ues0202', H = 'xes0205',
+             "the UEF tech 3 air factory: every key's unit (L the field engineer, rules/20-factories.lua; U, J, K none)")
+        rows(navalF, { W = 'eng1', E = 'ues0203', R = 'ues0103', S = 'eng2', D = 'xes0102', F = 'ues0201', G = 'ues0202', H = 'xes0205', L = 'xel0209',
                        X = 'eng3', C = 'ues0304', V = 'ues0302', B = 'xes0307' },
              "the UEF tech 3 naval factory: every key's unit (Y not pressed: its order is the radial ping menu)", { Y = true })
         pick({ navalF })
@@ -348,7 +366,8 @@ ForkThread(function()
                     for _, action in L.unit do
                         if HB.Holds(HB.Family(action), id) then keyed = true end
                     end
-                    if not keyed then table.insert(unkeyed, id) end
+                    -- (the support commanders with their upgrades, <id>_rf_<preset>, have no key here on purpose: 2026-12-31)
+                    if not keyed and not string.find(id, '_rf_', 1, true) then table.insert(unkeyed, id) end
                 end
             end
         end
@@ -437,7 +456,7 @@ ForkThread(function()
     -- Esc while placing: the placing ends (the selection stays), as Escape always did
     pick({ eng })
     press('s')
-    check("S: placing an extractor", mode(), 'build ueb1103')
+    check("S: placing an extractor (the highest tier)", mode(), 'build ueb1302')
     local e2 = press(27)
     check("Esc while placing: Escape (the placing ends)", tostring(e2.action) .. ' ' .. mode(), 'escape none')
     sel = GetSelectedUnits() or {}
@@ -494,6 +513,40 @@ ForkThread(function()
         check("the land factory's tank shows T", HK.LabelFor('uel0201'), 'T')
         check("its Percival shows V", HK.LabelFor('xel0305'), 'V')
         check("its field engineer shows L", HK.LabelFor('xel0209'), 'L')
+    end
+
+    -- 8. ([keys112]) each faction's tech 3 land factory: its tech 3 mobile anti-air on M here (queued at once) and first on
+    -- D in the Alternative preset (the choosing: a click on the map queues it)
+    local aa = { ueb0301 = 'rel0311', uab0301 = 'ral0311', urb0301 = 'rrl0311', xsb0301 = 'rsl0311' }
+    local function countOf(f, id)
+        local total = 0
+        for _, o in GetQueueOrders(f) or {} do if o.id == id then total = total + (o.count or 0) end end
+        return total
+    end
+    for _, preset in { 'hotbuild', 'alternative' } do
+        HK.SetPreset(preset)
+        WaitSeconds(0.3)
+        for _, bp in { 'ueb0301', 'uab0301', 'urb0301', 'xsb0301' } do
+            local f, id = one(bp), aa[bp]
+            pick({ f })
+            IssueCommand('Stop')   -- (the queue of the checks before)
+            WaitSeconds(0.6)
+            local n0 = countOf(f, id)
+            local got = queueOf(preset == 'hotbuild' and 'm' or 'd')
+            if HB.Choose.open then
+                local view = import('/lua/ui/game/worldview.lua').viewLeft
+                local x, y = (view.Left() + view.Right()) / 2, view.Top() + (view.Bottom() - view.Top()) * 0.3
+                moho64ui_MouseMove(x, y)
+                WaitSeconds(0.2)
+                moho64ui_MouseButton("Left", true, x, y)
+                moho64ui_MouseButton("Left", false, x, y)
+                WaitSeconds(0.2)
+                moho64ui_MouseButton("Right", true, x, y)
+                moho64ui_MouseButton("Right", false, x, y)
+            end
+            WaitSeconds(0.6)
+            check(preset .. ": " .. bp .. (preset == 'hotbuild' and ", M" or ", D") .. ": its tech 3 anti-air queued", tostring(got) .. ' ' .. (countOf(f, id) - n0), id .. ' 1')
+        end
     end
 
     -- back to the default for whatever runs next

@@ -780,6 +780,14 @@ local function EarlyLook(st, A, s, tick)
     EarlyAnswer(st, A, s, tick, air)
 end
 
+-- (round 62, r62Air; off) nobody runs from an aircraft: it is six times as fast as he is. Measured 2026-12-31, twelve games against M28AI
+-- on large maps to 9:00: of 143 walks to an extractor's place broken off by a run 81 were runs from aircraft, 66 of them from tier-1
+-- bombers; each cost the walk, 20 s and more, and the zone 30 s; of the walks begun after 5:00 one in five ended with an extractor. A
+-- place or a zone is refused for aircraft only when those near it are worth more than r62_mass (400: four such bombers)
+function AirLimit(st)
+    return st.L and st.L.r62Air and (st.L.r62_mass or 400) or nil
+end
+
 local function StepBody(st, A, s, tick)
     Minute(st, A, s, tick)
     -- (round 14 addendum: the early threat at home, with the flag)
@@ -825,7 +833,7 @@ local function StepBody(st, A, s, tick)
         for _, u in found do
             if not GoneU(u) then
                 local f = FoeFact(u)
-                if f.weak or f.reach > 0 then
+                if (f.weak or f.reach > 0) and not (f.air and AirLimit(st)) then
                     local ux, uz = PosOf(u)
                     local reach = f.reach
                     if f.air then reach = reach + kAirPad end
@@ -855,6 +863,7 @@ local function SafeBody(st, A, s, x, z, isHome)
     -- (round 20, r20Point: a point the army covers: nearer, and against half the army's mass, not kDangerLimit)
     local fort = st.front and not isHome and import('/moho64ui/reforged/eco/front.lua').Cover(st, x, z)
     if fort then margin = math.min(margin, kFrontMargin) end
+    local airMost, air = AirLimit(st), 0
     local found = st.brain:GetUnitsAroundPoint(s.fightCat, Ground(x, z), kLook, 'Enemy') or {}
     s.calls = s.calls + 1
     for _, u in found do
@@ -863,8 +872,13 @@ local function SafeBody(st, A, s, x, z, isHome)
             if f.reach > 0 and not f.weak then
                 local ux, uz = PosOf(u)
                 if Dist(x, z, ux, uz) <= f.reach + margin then
-                    ok = false
-                    break
+                    if f.air and airMost then   -- (round 62)
+                        air = air + f.mass
+                    end
+                    if not (f.air and airMost and air <= airMost) then
+                        ok = false
+                        break
+                    end
                 end
             end
         end
@@ -949,28 +963,29 @@ local function MayGoBody(st, A, s, eng, x, z)
     if live and eng.EcoRunUntil and eng.EcoRunUntil > tick and eng.EcoRunX then
         if tick - (eng.EcoRunTick or 0) < kRunCommit then
             -- just ran: an outer runner may only take a safe job at home, by a safe way; a home runner nothing
-            if eng.EcoRunHome or not tHome then return false end
+            if eng.EcoRunHome or not tHome then st.eco.why62 = 'just ran' return false end
             if not RouteBody(st, A, s, ex, ez, x, z) then return false end
             return SafeBody(st, A, s, x, z, true)
         end
         if eng.EcoRunHome then
             if Dist(x, z, eng.EcoRunX, eng.EcoRunZ) < kHomeRunAvoid then return false end
         elseif not tHome then
-            if tz and eng.EcoRunZone and tz.id == eng.EcoRunZone then return false end
-            if Dist(x, z, eng.EcoRunX, eng.EcoRunZ) < kRunAvoid then return false end
-            if Beyond(st, eng.EcoRunX, eng.EcoRunZ, x, z) then return false end
+            if tz and eng.EcoRunZone and tz.id == eng.EcoRunZone then st.eco.why62 = 'ran there' return false end
+            if Dist(x, z, eng.EcoRunX, eng.EcoRunZ) < kRunAvoid then st.eco.why62 = 'ran near' return false end
+            if Beyond(st, eng.EcoRunX, eng.EcoRunZ, x, z) then st.eco.why62 = 'ran before it' return false end
         end
     end
     -- a zone someone ran from lately (the home zone is never closed)
     if not tHome then
-        if tz and tz.lastRunTick and tick - tz.lastRunTick < ZoneRest(st) then return false end
+        if tz and tz.lastRunTick and tick - tz.lastRunTick < ZoneRest(st) then st.eco.why62 = 'zone rests' return false end
         for _, sp in s.spots do
-            if not sp.home and tick - sp.tick < ZoneRest(st) and Dist(x, z, sp.x, sp.z) < SpotRadius(st) then return false end
+            if not sp.home and tick - sp.tick < ZoneRest(st) and Dist(x, z, sp.x, sp.z) < SpotRadius(st) then st.eco.why62 = 'spot rests' return false end
         end
     end
     -- the way there and the place
     if tHome and IsHomeAt(st, ZoneAt(st, ex, ez), ex, ez) then return SafeBody(st, A, s, x, z, true) end
-    if not RouteBody(st, A, s, ex, ez, x, z) then return false end
+    if not RouteBody(st, A, s, ex, ez, x, z) then st.eco.why62 = 'the way' return false end
+    st.eco.why62 = 'the place'
     return SafeBody(st, A, s, x, z, tHome)
 end
 

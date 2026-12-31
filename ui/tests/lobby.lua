@@ -114,7 +114,13 @@ do
     end
     check("none empty, and no look left over for a section More", empty .. " " .. tostring(more), "0 false")
     check("Go to Section names the eight", table.getn(items[1].custom.states) .. " " .. items[1].custom.states[5].text, "8 Water")
-    check("61 rows: Go to Section, 8 headers, 52 options", table.getn(items), 61)
+    -- ([keys112]: no fixed number, which every new option made wrong: Go to Section first, and each option once)
+    local once, twice = {}, {}
+    for _, item in items do
+        if item.key and once[item.key] then table.insert(twice, item.key) end
+        if item.key then once[item.key] = true end
+    end
+    check("Go to Section is the first row, each option there once", tostring(items[1].key) .. " " .. table.concat(twice, ", "), "remaster_goto_section ")
     check("Haze & Mist is on the tab, set by no preset level (a taste setting)", tostring(remaster.remaster_haze_mist ~= nil) .. " " ..
         tostring(O.RemasterPresetValues(4).remaster_haze_mist) .. " " .. tostring(O.RemasterPresetValues(0).remaster_haze_mist), "true nil nil")
     local missing = {}

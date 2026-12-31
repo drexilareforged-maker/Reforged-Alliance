@@ -27,7 +27,7 @@ ForkThread(function()
         local x, z, heading = 12, h * part, 3.1415927
         if edge == 2 then x, z, heading = w * part, h - 12, 0 end
         cam:SnapTo({ x, moho64ui_TerrainHeightAt(x, z), z }, { heading, 1.35, 0 }, distance)
-        WaitSeconds(3.5)
+        WaitSeconds(3.5) WaitFrames(400)  -- (it settles over frames: at 45 a second 3.5 s left up to 180 places at the strip's edges, in ui-111 too)
         local line = "STRIP " .. n .. " " .. edge .. " " .. distance
         for k = -16, 16 do
             local along = (edge == 1 and z or x) + k * distance / 40
@@ -40,7 +40,7 @@ ForkThread(function()
         LOG(line)
         for f = 0, 7 do WaitFrames(1) moho64ui_CaptureForTests(out .. "-" .. string.format("%02d_%d", n, f) .. ".png") end
         WaitSeconds(1)
-        ConExecute("remaster_ray_tracing 0") WaitSeconds(1.5)
+        ConExecute("remaster_ray_tracing 0") WaitSeconds(1.5) WaitFrames(200)
         moho64ui_CaptureForTests(out .. "-" .. string.format("%02d_off", n) .. ".png") WaitSeconds(0.7)
         ConExecute("remaster_ray_tracing 1")
     end end end

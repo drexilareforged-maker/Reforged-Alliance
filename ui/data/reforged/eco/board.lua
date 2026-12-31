@@ -604,6 +604,11 @@ local function R12Count(st, A, b)
     end
     if st.L.r29Hands then R.recFloor = math.max(R.recFloor, import('/moho64ui/reforged/eco/hands.lua').Floor(st, n)) end   -- (round 29)
     R.facCap = math.max(kR12FactoryMin, math.floor(n * kR12FactoryShare))
+    -- (round 62, r62Fac; off) more hands at the factories while mass lies unused: 20 to 50 factory jobs a minute turned away by that
+    -- share from 4:00 to 7:00 with the store 60 % full (M28AI's 30), 4.8 factories to its 5.8 at 6:00
+    if st.L.r62Fac and st.tick >= 1800 and st.tick <= (st.L.r62_facTo or 4800) and (st.massRatio or 0) >= (st.L.r62_facStore or 0.4) and not R.short then
+        R.facCap = math.max(R.facCap, math.ceil(n * (st.L.r62_fac or 0.4)))
+    end
     -- (power first: more on power than E1c's third)
     if R.short and b.e1cPowerCap then b.e1cPowerCap = math.max(b.e1cPowerCap, math.floor(n * kR12PowerShare)) end
     -- (round 23, r23Hands) the opening's hands to 5:00: at 4:00 2 to 4 of 10 engineers were on extractors and 5 or 6 on
@@ -622,6 +627,11 @@ local function R12Count(st, A, b)
             R.hands = { mex = math.ceil(n * N(st, 'handsMex')),
                 power = (st.energyRatio or 1) < kR12EnergyLow or (st.energyIn or 0) < N(st, 'handsE') * (G and G.prod or 0) }
         end
+    end
+    -- (round 62, r62Power; off) with the energy store over r62_full no more than r62_pow of them on power: 90 % full from 6:00 to 9:00
+    -- against M28AI, whose own stood at 49 to 75
+    if st.L.r62Power and b.e1cPowerCap and not R.short and st.tick >= (st.L.r62_powAt or 2700) and (st.energyRatio or 0) >= (st.L.r62_full or 0.7) then
+        b.e1cPowerCap = math.min(b.e1cPowerCap, math.max(kE1cPowerMin, math.ceil(n * (st.L.r62_pow or 0.12))))
     end
     if st.L.r31Early and import('/moho64ui/reforged/eco/hands.lua').EnergyEarly(st) > (st.energyIn or 0) then   -- (round 31)
         if b.e1cPowerCap then b.e1cPowerCap = math.max(b.e1cPowerCap, math.ceil(n * (st.L.r31_cap or 0.34))) end
@@ -941,10 +951,51 @@ end
 -- (round 51, test only, r51Say) why an engineer lost its extractor job: job, seconds since it took it, how far from home it is
 function Say51(st, e, why, more)
     local r = e.EcoJob
-    if not st.L.r51Say or not r or not r.key or not (string.find(r.key, '^r16') or string.find(r.key, '^mex')) then return end
+    if not st.L.r51Say or not r or not r.key or not (string.find(r.key, '^r16') or string.find(r.key, '^mex') or string.find(r.key, '^nb')) then return end
     local p = e:GetPosition()
     LOG(string.format('LOST51 %d:%02d e%s %s after %d s, %.0f from home, building %s: %s %s', math.floor(st.tick / 600), math.floor(math.mod(st.tick, 600) / 10), tostring(e:GetEntityId()), r.key,
         (st.tick - (r.since or 0)) / 10, VDist2(p[1], p[3], st.x, st.z), tostring(e:IsUnitState('Building')), why, tostring(more or '')))
+end
+
+-- (test only, r51Say) free engineers there are, but none for this job: by the first reason that holds for one of them
+function Held62(free, job, tick)
+    local ran, tier
+    for i = 1, table.getn(free) do
+        local f = free[i]
+        if not f.used then
+            if f.tier < job.minTech then tier = true
+            elseif RanBlock(f, job.zone, tick) then ran = true
+            elseif job.r12noRec and f.rec then return 'gatherers kept' end
+        end
+    end
+    return ran and 'ran lately' or tier and 'tier' or 'nobody free'
+end
+
+-- (test only, r51Say) why extractor jobs find nobody, second by second, a line a minute: with nobody free, each one asked refused
+-- (by which of safety.lua's tests), or none could start
+function Why62(st)
+    local w = st.eco.w62
+    if not w or st.tick >= w.till then
+        if w then
+            local t, g = {}, {}
+            for _, k in { 'all used', 'gatherers kept', 'ran lately', 'tier', 'nobody free', 'refused', 'no start' } do table.insert(t, k .. ' ' .. (w[k] or 0)) end
+            local ks = {}
+            for k in w.gate do table.insert(ks, k) end
+            table.sort(ks)
+            for _, k in ks do table.insert(g, k .. ' ' .. w.gate[k]) end
+            LOG(string.format('WHY62 %d:%02d army %d: extractor jobs that found nobody, by the second: %s; the gate: %s', math.floor(st.tick / 600), math.floor(math.mod(st.tick, 600) / 10), st.index or 0, table.concat(t, ', '), table.concat(g, ', ')))
+        end
+        w = { till = st.tick + 300, gate = {} }
+        st.eco.w62 = w
+    end
+    return w
+end
+
+-- (test only, r51Say) an engineer takes an extractor job: how far it stands from it, and what it did until then
+function Took51(st, f, job, tick)
+    if not (string.find(job.key, '^r16') or string.find(job.key, '^mex') or string.find(job.key, '^nb')) then return end
+    LOG(string.format('TOOK51 %d:%02d e%s %s way %.0f, from home %.0f, the place %.0f from home%s', math.floor(tick / 600), math.floor(math.mod(tick, 600) / 10),
+        tostring(f.e:GetEntityId()), job.key, VDist2(f.x, f.z, job.x, job.z), VDist2(f.x, f.z, st.x, st.z), VDist2(job.x, job.z, st.x, st.z), f.rec and ', gathered' or ''))
 end
 
 -- (round 44, r44Stay; off) an engineer gathering, or on the way to it, is not free for every job that comes: on SCMP_012 one reached
@@ -1076,6 +1127,7 @@ end
 
 local function Assign(st, A, b, jobs, free, tick)
     local left = table.getn(free)
+    if left <= 0 and st.L.r51Say and jobs[1] and jobs[1].r12mex then Why62(st)['all used'] = (Why62(st)['all used'] or 0) + 1 end
     for ji = 1, table.getn(jobs) do
         if left <= 0 then break end
         local job = jobs[ji]
@@ -1102,17 +1154,26 @@ local function Assign(st, A, b, jobs, free, tick)
                     break
                 end
                 local i = Nearest(free, job, skip, tick)
-                if not i then break end
+                local w62 = st.L.r51Say and job.r12mex and Why62(st)
+                if not i then
+                    if w62 and added < 1 then
+                        local k = refusals > 0 and 'refused' or tries > 0 and 'no start' or Held62(free, job, tick)
+                        w62[k] = (w62[k] or 0) + 1
+                    end
+                    break
+                end
                 local f = free[i]
                 local wasSpareRec = (f.e.EcoJob and f.e.EcoJob.spare == 'reclaim' and not f.e.EcoJob.small) and true or false
                 if not MayGoOk(st, A, b, f.e, job.x, job.z) then
                     skip[i] = true
                     refusals = refusals + 1
+                    if w62 then w62.gate[st.eco.why62 or '?'] = (w62.gate[st.eco.why62 or '?'] or 0) + 1 end
                     if refusals >= kMayGoTries then break end
                 elseif CallStart(st, A, b, job, f.e) then
                     f.used = true
                     left = left - 1
                     f.e.EcoJob = { key = job.key, zone = job.zone.id, since = tick, prio = job.priority }
+                    if st.L.r51Say then Took51(st, f, job, tick) end
                     job.cover = job.cover + f.rate
                     job.count = job.count + 1
                     added = added + 1
@@ -1902,6 +1963,20 @@ local function R12Assign(st, A, b, jobs, free, tick)
             j0, j1 = n0, n1
         end
         Assign(st, A, b, j0, free, tick)
+        -- (round 62, r62First; off) the extractors before the pass below, which takes every free engineer until the gatherers' floor is
+        -- full: at 5:00 11 free points in our own cover, 5 of 24 engineers on them, 9 gathering (on the way 336 of 420 looks on
+        -- SCMP_009). While the store holds something (r62_store), to r62_mex of the engineers; r35Mex alone came after the pass
+        if st.L.r62First and tick <= (st.L.r62_to or 6000) and (st.massRatio or 0) >= (st.L.r62_store or 0.05) then
+            local mex = {}
+            for i = 1, table.getn(j1) do
+                if j1[i].r12mex then j1[i].r12noRec = false table.insert(mex, j1[i]) end
+            end
+            local cap = R.mexCap
+            R.mexCap = math.min(cap, math.max(kR12MexMin, math.ceil(R.n * (st.L.r62_mex or 0.45))))
+            Assign(st, A, b, mex, free, tick)
+            R.mexCap = cap
+            for i = 1, table.getn(mex) do mex[i].full = false end
+        end
         R12Pass(st, A, b, free, tick, R.recFloor)
         -- (round 35, r35Mex; off) extractors before the gatherers' floor. Measured 2026-12-30 against M28AI, SCMP_009 at 4:31: 37 free
         -- points in our own half, a job listed for each, 6 of 19 engineers gathering and none of them allowed to an extractor, the
@@ -2141,6 +2216,7 @@ local function R12Status(st, A, b, tick)
     if st.L.r55Kill then text = text .. import('/moho64ui/reforged/eco/kill.lua').Status(st) end
     if st.L.r30Posts then text = text .. import('/moho64ui/reforged/eco/posts.lua').Status(st) end
     if st.L.r32Hunt then text = text .. import('/moho64ui/reforged/eco/hunt.lua').Status(st) end
+    if st.L.r58Answer then text = text .. import('/moho64ui/reforged/eco/answer.lua').Status(st) end
     if st.L.r26Big then text = text .. string.format('; at the wrecks %d of %d wanted (sent %d times, %.0f mass lies there)', R.bigOn or 0, R.bigWant or 0, (rc and rc.big26N) or 0, (rc and rc.big26 and rc.big26.mass) or 0) end   -- [r26]
     LOG(string.format('Reforged eco board army %d: %s', st.index or 0, text))
     R.lastExcess = excess

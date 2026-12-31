@@ -354,6 +354,12 @@
 //           interface, in steady rain, the last written to the --picture file; `minimap`: the minimap's ground drawn before the last
 //           four of them (a side picture: WorldPicture::DrawMinimap, its first drawing). A side picture leaves the game's
 //           next frames alone, so the two runs' files must be the same picture: the renderer's gate_side.sh compares them
+// --range-walk x,z  [ringfsr] with --ranges: the red group moves so many world units a frame, as with a unit that walks; the
+//           cyan one stands. --range-walk-until <frame>: it stops there. --range-gone <frame>: no rings from there on.
+// --range-commander  [ringfsr] with --ranges: in their place a commander's: yellow (12 units) and red (22) that walk, and a
+//           cyan one (7) that stands, their lines 0.2 units wide, without a glow
+// --range-trails  [ringfsr] with FSR 3 moving rings not marked for the upscaler, as before (World::rangeNoLocks off)
+// --dolly <factor>  [ringfsr] the camera's distance times this every frame (--pan's sister)
 // --range-fill  [range fill] with --ranges: the red group filled inside its lines (the original's range_Fill)
 // --wrecks-once-seen  [wrecksseen] a wreck made in the game is drawn only once the army the picture is for (--focus) has
 //           had its place in sight (World::wrecksOnceSeen; off: the original's way, drawn under the fog at once)
@@ -1452,6 +1458,9 @@ struct Options {
   bool minimapTestSpaced = false, minimapTestWait = false;  // [weather] (,spaced  ,wait)
   float minimapTestStep = 0.25f;  // [weather] (,step=<s>: how far the clouds move each time)
   std::string sideCheck;          // (gate G7) --side-check
+  float rangeWalk[2] = {0, 0}, dolly = 1;       // [ringfsr] --range-walk, --dolly
+  int rangeWalkUntil = 1 << 30, rangeGone = 1 << 30;
+  bool rangeTrails = false, rangeCommander = false;  // --range-trails, --range-commander
   bool rangeFill = false;                       // [range fill] --range-fill
   std::string enhancement;
   float soften = -1;                    // --soften
@@ -1744,6 +1753,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--ping-test") o->pingTest = true;  // [pings]
     else if (a == "--minimap-meshes") o->minimapMeshes = true;  // [pings]
     else if (a == "--no-minimap-resources") o->minimapResources = false;  // [minimap deposits]
+    else if (a == "--range-commander") o->ranges = o->rangeCommander = true;  // [ringfsr]
+    else if (a == "--range-trails") o->rangeTrails = true;  // [ringfsr]
     else if (a == "--range-fill") o->rangeFill = true;  // [range fill]
     else if (a == "--shielded") o->shielded = true;
     else if (a == "--shields-at-rest") o->shieldsAtRest = 2;  // [shieldhit]
@@ -2034,6 +2045,12 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     }
     else if (a == "--settings") o->settings = v;
     else if (a == "--motion-view") o->motionView = atoi(v);
+    else if (a == "--range-walk") {  // [ringfsr]
+      if (sscanf(v, "%f,%f", &o->rangeWalk[0], &o->rangeWalk[1]) != 2) return false;
+    }
+    else if (a == "--range-walk-until") o->rangeWalkUntil = atoi(v);
+    else if (a == "--range-gone") o->rangeGone = atoi(v);
+    else if (a == "--dolly") o->dolly = static_cast<float>(atof(v));
     else if (a == "--pan") {
       if (sscanf(v, "%f,%f", &o->pan[0], &o->pan[1]) != 2) return false;
     }
@@ -3220,6 +3237,7 @@ int main(int argc, char** argv) {
   world.fallFadeHigh = opt.fallFadeHigh;       // [fallhigh]
   world.fallNoLocks = !opt.fallTrails;         // [falltrail]
   world.fsr3Steady = !opt.fsr3Plain;           // [fsrthin]
+  world.rangeNoLocks = !opt.rangeTrails;       // [ringfsr]
   world.shadowSize = opt.shadowSize;
   world.meshes.depthPrepass = opt.prepass;
   if (opt.shadowFitMargin >= 0) world.shadows.fitMargin = opt.shadowFitMargin;  // [shadowtri]
@@ -3298,6 +3316,13 @@ int main(int argc, char** argv) {
     cyan.rings = {{at + Vec3{40, 0, -30}, 15, 0}};
     fire.fill = opt.rangeFill;  // [range fill] (--range-fill: the red group)
     world.ranges.groups = {yellow, cyan, fire, radar};
+    if (opt.rangeCommander) {  // [ringfsr]
+      RangeGroup build, reach, stands;
+      build.color = 0xffefdf6cu, reach.color = 0xfff07070u, stands.color = 0xff20e0ffu;
+      build.rings = {{at, 12, 0}}, reach.rings = {{at, 22, 0}}, stands.rings = {{at, 7, 0}};
+      for (RangeGroup* g : {&build, &reach, &stands}) g->outerNear = g->innerNear = 0.2f, g->outerFar = g->innerFar = 2;
+      world.ranges.groups = {build, reach, stands};
+    }
     // ... and the meshes the game's script places: a rally point's flag, and an order's mark half way through its life
     PlacedMesh flag, mark;
     flag.mesh = "/meshes/game/flag02d_lod0.scm";
@@ -4328,6 +4353,13 @@ int main(int argc, char** argv) {
       if (window->KeyDown('D') || window->KeyDown(kKeyRight)) camera.target += r * step;
       if (window->KeyDown('A') || window->KeyDown(kKeyLeft)) camera.target -= r * step;
     }
+    if (automatic) {  // [ringfsr] (--range-walk, --range-gone, --dolly)
+      if (opt.dolly != 1) camera.distance *= opt.dolly;
+      if (opt.ranges && frameCount >= opt.rangeGone) world.ranges.groups.clear();
+      if (opt.ranges && frameCount < opt.rangeWalkUntil && (opt.rangeWalk[0] != 0 || opt.rangeWalk[1] != 0))
+        for (size_t g = 0; g + 1 < world.ranges.groups.size(); ++g)
+          for (RangeRing& r : world.ranges.groups[g].rings) r.centre.x += opt.rangeWalk[0], r.centre.z += opt.rangeWalk[1];
+    }
     camera.target.x += opt.pan[0];  // (--pan)
     camera.target.z += opt.pan[1];
     if (haveMap) {
@@ -5218,7 +5250,7 @@ int main(int argc, char** argv) {
       lights.Add({at.x, groundHeight(at.x, at.z) + 1.2f, at.z}, 6,
                  Vec3{0.5f + 0.5f * std::cos(hue), 0.5f + 0.5f * std::cos(hue + 2.1f), 0.5f + 0.5f * std::cos(hue + 4.2f)} * 3.0f);
     }
-    if (opt.ranges) {  // (... and with the test rings: a quantum gate's field and the Cybran zapper's three balls)
+    if (opt.ranges && !opt.rangeCommander) {  // (... and with the test rings: a quantum gate's field and the Cybran zapper's three balls)
       const Vec3 base{opt.cam[0] + 6, (world.HaveMap() ? world.GroundHeight(opt.cam[0] + 6, opt.cam[1] + 6) : 0) + 1.2f, opt.cam[1] + 6};
       static const char* const kTest[] = {"/effects/entities/forcefield01/forcefield01_mesh.bp", "/effects/entities/cybranphalanxsphere01/cybranphalanxsphere01_mesh.bp",
                                           "/effects/entities/cybranphalanxsphere01/cybranphalanxsphere02_mesh.bp", "/effects/entities/cybranphalanxsphere01/cybranphalanxsphere03_mesh.bp"};

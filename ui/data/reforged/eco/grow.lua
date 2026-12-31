@@ -1437,6 +1437,7 @@ function MayUnit(st)
     if (st.massRatio or 0) >= 0.7 then return true end
     if b.m >= math.max(K.oUnitMass, K.oUnitBufs * G.buf) and Out(st) then return true end
     if G.unitBal > 0 and (b.m > G.buf or b.ask.units < (G.floorU or 0)) then return true end
+    if st.L.r61Float and import('/moho64ui/reforged/eco/float.lua').May(st) then return true end   -- (round 61)
     G.minute.unitsHeld = G.minute.unitsHeld + 1
     return false
 end
@@ -1664,6 +1665,7 @@ function FactoryWant(st, land, tick)
     if (st.landT2 or 0) < 1 then
         n = 1 + math.floor(inc / K.facPer + 0.3)
         if (st.massRatio or 0) > 0.6 and tick > 1200 then n = n + 1 end
+        if st.L.r62Fac and st.L.r62_facMore and tick >= 1800 and (st.massRatio or 0) >= (st.L.r62_facStore or 0.4) then n = n + st.L.r62_facMore end   -- (round 62)
         n = math.min(n, K.facMax)
         if st.L.r42Spend then n = import('/moho64ui/reforged/eco/spend.lua').Factories(st, n) end   -- (round 42)
     else

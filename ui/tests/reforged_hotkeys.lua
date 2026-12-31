@@ -134,6 +134,14 @@ ForkThread(function()
 
     -- 1. the default preset, Reforged (Alt): today's keys where they were
     check("the default preset is Reforged (Alt)", HK.Preset(), 'alt')
+    -- ([keys112]) this game has cheats on (for the test callbacks): then the game's debug keys win where they are, on
+    -- purpose, and this preset, which takes only free keys, leaves Alt-Q to one. Everything below is a game without cheats:
+    -- the key map made again without the debug keys, as such a game's start makes it
+    check("cheats on: a debug key wins over the family on Alt-Q", string.find(tostring(HK.Current().orders['Alt-Q']), '^debug_') ~= nil
+        and HK.Current().unit['Alt-Q'] == nil, true)
+    HK.EngineTable(false)
+    HK.Changed()
+    WaitSeconds(0.3)
     local map = KM.GetCurrentKeyMap()
     check("Alt-E the extractor's", map['Alt-E'], 'reforged_hotbuild_extractor')
     check("Alt-F the land factory's", map['Alt-F'], 'reforged_hotbuild_land')

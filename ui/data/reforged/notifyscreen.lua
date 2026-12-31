@@ -205,9 +205,14 @@ function Open()
         local body = Panel(g, 'f0101820')
         LayoutHelpers.FillParent(body, g)
         d.body = body
+        body.ReforgedKeysPass = true  -- (the keys go on working while it is open, except in a row's text box: keymap.cpp)
         -- a click anywhere in the window gives it the keyboard back (Escape); nothing goes through to the world
         body.HandleEvent = function(self, event)
             if event.Type == 'ButtonPress' or event.Type == 'ButtonDClick' then
+                -- (a click on a row's text box comes here too, after the box took the keyboard: it keeps it)
+                for _, r in d.rows or {} do
+                    if r.edit and r.edit:HitTest(event.MouseX, event.MouseY) then return true end
+                end
                 pcall(function() self:AcquireKeyboardFocus(false) end)
                 return true
             end

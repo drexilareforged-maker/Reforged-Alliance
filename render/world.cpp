@@ -7053,10 +7053,16 @@ void World::Render() {
                      static_cast<float>(map.height), litSmokeNow_);
       Stage("units, over the movement dust");
     };
+    ranges.Follow(temporalNow_ && rangeNoLocks);  // [ringfsr]
+    if (temporalNow_ && rangeNoLocks && !ranges.Any() && ranges.Mark(view, camera, post.Depth())) {  // [ringfsr] (the last ring has just gone)
+      post.ContinueScene();
+      lights.Bind();
+    }
     if (ranges.Any()) {
       ranges.waterLevel = map.water.present ? map.water.elevation : -1e9f;
       ranges.night = lights.night;
       ranges.Build(view, camera, post.Depth());
+      if (temporalNow_ && rangeNoLocks) ranges.Mark(view, camera, post.Depth());  // [ringfsr]
       // (the trees and rocks first, the lines over them, then the units over the lines: in the
       // original a ring shows across a wood and is hidden where a unit stands)
       post.ContinueScene();
@@ -7436,8 +7442,13 @@ void World::Render() {
     Stage("temporal upscale (FSR 3)");
     Fsr3::Inputs in;
     in.motion = motion.Texture();
-    if (fallNoLocks && falling.WantsComposition())  // [falltrail] (while it snows; before Reactive, which ends the fall's masks)
-      in.composition = post.Composition([&] { falling.DrawComposition(view); });
+    // [falltrail] (while it snows; before Reactive, which ends the fall's masks) [ringfsr] (while a range ring moves)
+    const bool snowMarked = fallNoLocks && falling.WantsComposition();
+    if (snowMarked || ranges.Marked())
+      in.composition = post.Composition([&] {
+        if (snowMarked) falling.DrawComposition(view);
+        ranges.DrawMarks();
+      });
     {  // [fsrthin] (what is animated without motion: the water, and what came after the solid scene; before Reactive)
       Vec3 right, up, back;
       camera.Axes(&right, &up, &back);

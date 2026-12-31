@@ -1,7 +1,7 @@
 -- [ui-58] (2026-12-11) The order buttons' key labels (the Options' "Hotkey Labels"; our orders.lua hook) against what
 -- the keys really do (a player's report on ui-56: "the hotkeys listed on the bottom-left panel are flat-out wrong; for
--- instance, 'E' is labeled for reclaim, but it doesn't actually work in-game"). For every hotkey preset (Original,
--- Reforged (Alt), Reforged (single key), Hotbuild) and a range of selections (each faction's commander, engineers of
+-- instance, 'E' is labeled for reclaim, but it doesn't actually work in-game"). For every hotkey preset (all of
+-- PresetOrder) and a range of selections (each faction's commander, engineers of
 -- every tech, a support commander, a field engineer, tanks, artillery, anti-air, scouts, air units, a transport,
 -- submarines, factories, missile launchers, a shield, radar and fabricator, the Fatboy, and mixes):
 --   1. every labelled button: its key pressed (the engine's key map, as a player presses it); the key gives that
@@ -11,7 +11,8 @@
 --   3. its tooltip's title names the label's key ("Reclaim (Alt + E)"), and no key without a label.
 -- Then the labels with the units kept selected: a preset chosen, a key bound, the keys reset (they follow at once).
 -- A Vanilla game (-Options 'ReforgedMode=vanilla'): no labels at all.
--- Run by run_test58.ps1 -ThreeArmies -Callbacks (the test callback TestSpawn). Every check logs "TEST ok ..." or
+-- ([keys112] 2026-12-31) Run with -Solo -Callbacks -Frames 400000 -Options 'Victory=sandbox' (no enemy: it is a long game,
+-- in which one killed the units; 20000 frames ended in the second preset). OklPresets=<names>: only those presets. Every check logs "TEST ok ..." or
 -- "TEST FAIL ..."; the last line is "TEST done: <n> failed".
 local failed, oks = 0, 0
 local function check(what, got, want)
@@ -183,15 +184,73 @@ ForkThread(function()
         return title
     end
 
+    -- ([keys112]) the labels with the units kept selected: first, while the commander is surely there
+    if not vanilla then
+        -- the labels follow the keys at once, the units kept selected (no new selection)
+        local function reclaimNow() return buttonsNow()['RULEUCC_Reclaim'] or {} end
+        local function reselect()
+            SelectUnits({ cdr })
+            WaitSeconds(0.3)
+        end
+        HK.SetPreset('alt')
+        SelectUnits(nil)
+        WaitSeconds(0.2)
+        SelectUnits({ cdr })
+        WaitSeconds(0.6)
+        check("kept selected: Reforged (Alt), the commander's Reclaim shows E", reclaimNow().text, 'E')
+        HK.SetPreset('single')
+        WaitSeconds(0.5)
+        local r = reclaimNow()
+        check("kept selected: Reforged (single key) chosen, Reclaim shows A+E at once", r.text, 'A+E')
+        if r.key then
+            check("kept selected: " .. r.key .. " gives Reclaim", gives(r.key, 'reclaim'), 'yes')
+            reselect()
+        end
+        HK.Bind('reclaim', 'Ctrl-Shift-K')
+        WaitSeconds(0.5)
+        r = reclaimNow()
+        check("kept selected: Reclaim bound to Ctrl-Shift-K, its label C+S+K at once", r.text, 'C+S+K')
+        if r.key then
+            check("kept selected: " .. r.key .. " gives Reclaim", gives(r.key, 'reclaim'), 'yes')
+            reselect()
+        end
+        HK.Reset()
+        WaitSeconds(0.5)
+        check("kept selected: the keys reset, Reclaim shows A+E again", reclaimNow().text, 'A+E')
+        if HK.Presets.hotbuild then
+            HK.SetPreset('hotbuild')
+            WaitSeconds(0.5)
+            r = reclaimNow()
+            check("kept selected: Hotbuild chosen, Reclaim shows A at once", r.text, 'A')
+            if r.key then
+                check("kept selected: " .. r.key .. " gives Reclaim", gives(r.key, 'reclaim'), 'yes')
+                reselect()
+            end
+        end
+        HK.SetPreset('alt')
+        WaitSeconds(0.5)
+        check("kept selected: back to Reforged (Alt), Reclaim shows E", reclaimNow().text, 'E')
+    end
+
+    -- the presets: all, or those named by the game option OklPresets (hotbuild,wasd: a run split in parts)
     local presets = vanilla and { false } or HK.PresetOrder
+    if not vanilla and options.OklPresets then
+        presets = {}
+        for name in string.gfind(options.OklPresets, '[^,]+') do table.insert(presets, name) end
+    end
+    local reached = {}
     local labelled, unlabelled = 0, 0
     for _, preset in presets do
         if preset then
-            HK.SetPreset(preset)
+            check(preset .. ": chosen", HK.SetPreset(preset) and HK.Preset(), preset)
             WaitSeconds(0.3)
         end
         local pname = preset or 'vanilla'
         for _, g in groups do
+            -- (a dead unit's selection shows no orders of its own: such a run says nothing about the labels)
+            local dead = 0
+            for _, u in g.units do if u:IsDead() then dead = dead + 1 end end
+            if dead > 0 then check(pname .. " " .. g.name .. ": its units still live", false, true) end
             SelectUnits(nil)
             WaitSeconds(0.2)
             SelectUnits(g.units)
@@ -251,55 +310,11 @@ ForkThread(function()
                 end
             end
         end
+        if preset then table.insert(reached, preset) end
     end
+    LOG("TEST note: presets done: " .. table.concat(reached, ','))
     LOG(string.format("TEST note: %d labelled buttons pressed, %d buttons without a label tried", labelled, unlabelled))
     if not vanilla then check("some labels were pressed", labelled > 50, true) end
-    if not vanilla then
-        -- the labels follow the keys at once, the units kept selected (no new selection)
-        local function reclaimNow() return buttonsNow()['RULEUCC_Reclaim'] or {} end
-        local function reselect()
-            SelectUnits({ cdr })
-            WaitSeconds(0.3)
-        end
-        HK.SetPreset('alt')
-        SelectUnits(nil)
-        WaitSeconds(0.2)
-        SelectUnits({ cdr })
-        WaitSeconds(0.6)
-        check("kept selected: Reforged (Alt), the commander's Reclaim shows E", reclaimNow().text, 'E')
-        HK.SetPreset('single')
-        WaitSeconds(0.5)
-        local r = reclaimNow()
-        check("kept selected: Reforged (single key) chosen, Reclaim shows A+E at once", r.text, 'A+E')
-        if r.key then
-            check("kept selected: " .. r.key .. " gives Reclaim", gives(r.key, 'reclaim'), 'yes')
-            reselect()
-        end
-        HK.Bind('reclaim', 'Ctrl-Shift-K')
-        WaitSeconds(0.5)
-        r = reclaimNow()
-        check("kept selected: Reclaim bound to Ctrl-Shift-K, its label C+S+K at once", r.text, 'C+S+K')
-        if r.key then
-            check("kept selected: " .. r.key .. " gives Reclaim", gives(r.key, 'reclaim'), 'yes')
-            reselect()
-        end
-        HK.Reset()
-        WaitSeconds(0.5)
-        check("kept selected: the keys reset, Reclaim shows A+E again", reclaimNow().text, 'A+E')
-        if HK.Presets.hotbuild then
-            HK.SetPreset('hotbuild')
-            WaitSeconds(0.5)
-            r = reclaimNow()
-            check("kept selected: Hotbuild chosen, Reclaim shows A at once", r.text, 'A')
-            if r.key then
-                check("kept selected: " .. r.key .. " gives Reclaim", gives(r.key, 'reclaim'), 'yes')
-                reselect()
-            end
-        end
-        HK.SetPreset('alt')
-        WaitSeconds(0.5)
-        check("kept selected: back to Reforged (Alt), Reclaim shows E", reclaimNow().text, 'E')
-    end
     SelectUnits(nil)
     LOG("TEST done: " .. failed .. " failed")
 end)

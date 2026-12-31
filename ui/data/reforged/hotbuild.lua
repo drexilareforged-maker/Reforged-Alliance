@@ -33,7 +33,7 @@
 -- passes to the unit family or the order instead).
 Families = {
     { action = 'reforged_hotbuild_land', key = 'Alt-F', kind = 'build', name = 'Land factory', cat = 'STRUCTURE FACTORY LAND' },
-    { action = 'reforged_hotbuild_air', key = 'Alt-G', kind = 'build', name = 'Air factory', cat = 'STRUCTURE FACTORY AIR' },
+    { action = 'reforged_hotbuild_air', key = 'Alt-G', kind = 'build', name = 'Air factory', cat = { { 'STRUCTURE FACTORY AIR', no = 'EXPERIMENTAL' } } },
     { action = 'reforged_hotbuild_naval', key = 'Alt-H', kind = 'build', name = 'Naval factory', cat = 'STRUCTURE FACTORY NAVAL' },
     { action = 'reforged_hotbuild_extractor', key = 'Alt-E', kind = 'build', name = 'Mass extractor', cat = 'STRUCTURE MASSEXTRACTION' },
     { action = 'reforged_hotbuild_power', key = 'Alt-R', kind = 'build', name = 'Power generator (and hydrocarbon)', cat = 'STRUCTURE ENERGYPRODUCTION' },
@@ -77,7 +77,7 @@ Families = {
     -- marked (added): it has the same icon on the picture, or no key there at all.
     { action = 'reforged_hb_factory', kind = 'build', group = 'layout', noUpgrade = true, ordered = true,
       name = 'Factory: land, air, naval (added: then the quantum gateway)',
-      cat = { { 'STRUCTURE FACTORY LAND' }, { 'STRUCTURE FACTORY AIR' }, { 'STRUCTURE FACTORY NAVAL' }, { 'STRUCTURE GATE' } } },
+      cat = { { 'STRUCTURE FACTORY LAND' }, { 'STRUCTURE FACTORY AIR', no = 'EXPERIMENTAL' }, { 'STRUCTURE FACTORY NAVAL' }, { 'STRUCTURE GATE' } } },
     { action = 'reforged_hb_intel', kind = 'build', group = 'layout', noUpgrade = true, high = true,
       name = 'Radar, sonar, omni and optics (the highest tier first)',
       cat = 'STRUCTURE RADAR,STRUCTURE SONAR,STRUCTURE OMNI,STRUCTURE OPTICS,MOBILESONAR' },
@@ -85,7 +85,7 @@ Families = {
       name = 'Shield generator (the highest tier first), then stealth field generator',
       cat = { { 'STRUCTURE SHIELD' }, { 'STRUCTURE COUNTERINTELLIGENCE' } } },
     { action = 'reforged_hb_antimissile', kind = 'build', group = 'layout', noUpgrade = true,
-      name = 'Missile defense: tactical, then strategic', cat = 'STRUCTURE ANTIMISSILE' },
+      name = 'Missile defense: strategic, then tactical', cat = 'STRUCTURE ANTIMISSILE' },
     { action = 'reforged_hb_extractor', kind = 'build', group = 'layout', noUpgrade = true, ordered = true,
       name = 'Mass extractor (added: then mass storage)', cat = { { 'STRUCTURE MASSEXTRACTION' }, { 'STRUCTURE MASSSTORAGE' } } },
     { action = 'reforged_hb_fabricator', kind = 'build', group = 'layout', noUpgrade = true, high = true,
@@ -158,8 +158,8 @@ Families = {
               'xes0307', 'uas0303', 'urs0303', 'xss0303' } },
     { action = 'reforged_hu_t3_special', kind = 'unit', group = 'layout', name = 'Tech 3 missile platform, shield disruptor or mobile shield; heavy or anti-air gunship; missile ship',
       ids = { 'xel0306', 'dal0310', 'xsl0307', 'uea0305', 'xra0305', 'xaa0305', 'xas0306' } },
-    { action = 'reforged_hu_t3_transport', kind = 'unit', group = 'layout', name = 'Tech 3 heavy air transport or torpedo bomber',
-      ids = { 'xea0306', 'xaa0306' } },
+    { action = 'reforged_hu_t3_transport', kind = 'unit', group = 'layout', name = 'Tech 3 mobile anti-air, heavy air transport or torpedo bomber',
+      ids = { 'rel0311', 'ral0311', 'rrl0311', 'rsl0311', 'xea0306', 'xaa0306' } },
 
     -- [Q3-ui2] (2026-12-11) the community's alternative hotbuild preset (keys.md column A; the preset "Alternative
     -- hotbuild" in hotkeys.lua, `group = 'altlayout'`). Where its letter holds what a Hotbuild family above holds, that
@@ -215,7 +215,7 @@ Families = {
       name = 'Field engineer', ids = { 'xel0209' } },
     { action = 'reforged_hau_antiair', kind = 'unit', group = 'altlayout', idOrder = true,
       name = 'Mobile anti-air, fighters, carriers, cruisers, anti-air boat (the highest tier first)',
-      ids = { 'uel0205', 'ual0205', 'url0205', 'xsl0205', 'uel0104', 'ual0104', 'url0104', 'xsl0104',
+      ids = { 'rel0311', 'ral0311', 'rrl0311', 'rsl0311', 'uel0205', 'ual0205', 'url0205', 'xsl0205', 'uel0104', 'ual0104', 'url0104', 'xsl0104',
               'uea0303', 'uaa0303', 'ura0303', 'xsa0303', 'xaa0202', 'uea0102', 'uaa0102', 'ura0102', 'xsa0102',
               'uas0303', 'urs0303', 'xss0303', 'ues0202', 'uas0202', 'urs0202', 'xss0202', 'uas0102' } },
     { action = 'reforged_hau_navy', kind = 'unit', group = 'altlayout', idOrder = true,
@@ -332,6 +332,7 @@ do
         { 'unit', 't3_siege_bot', 'Tech 3 siege assault bot', 'url0303' },
         { 'unit', 't3_sniper_bot', 'Tech 3 sniper bot', 'xal0305 xsl0305' },
         { 'unit', 't3_artillery', 'Tech 3 mobile heavy artillery', 'uel0304 ual0304 url0304 xsl0304' },
+        { 'unit', 't3_antiair', 'Tech 3 mobile anti-air', 'rel0311 ral0311 rrl0311 rsl0311' },
         { 'unit', 't3_missile_platform', 'Tech 3 mobile missile platform', 'xel0306' },
         { 'unit', 't3_mobile_shield', 'Tech 3 mobile shield', 'xsl0307' },
         { 'unit', 't3_shield_disruptor', 'Tech 3 shield disruptor', 'dal0310' },

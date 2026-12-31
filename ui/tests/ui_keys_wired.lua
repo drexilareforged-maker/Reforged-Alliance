@@ -7,6 +7,9 @@
 --      own keys; the other three on no key in any preset (the keys the player gives them are kept, see key_presets);
 --   3. keys pressed as a player presses them: F12 opens the Scenario window and F12 again closes it; Ctrl-Alt-F1 opens
 --      the Notify screen and again closes it;
+--   3b. ([keys112] 2026-12-31) an open window of these keeps no key but Escape: with the Scenario window open E still
+--      gives the commander's Reclaim, and Escape closes the window without reaching the key map; in Notify Management a
+--      row's text box keeps every key (typed, no hotkey);
 --   4. the three unbound ones run through their console command: the fabricator panel's switch turns over and back, the
 --      weapon set and the intel set go on, then the weapon set off again with the intel set staying on.
 -- In a Vanilla game (-Options ReforgedMode=vanilla): none of the five is a key action, and F12 and Ctrl-Alt-F1 give nothing.
@@ -131,6 +134,57 @@ ForkThread(function()
     check("hotbuild: F12 opens the Scenario window", scenario.IsOpen(), true)
     press('F12')
     check("hotbuild: F12 again closes it", scenario.IsOpen(), false)
+
+    -- 3b. ([keys112]) the keys while a window is open
+    HK.SetPreset('community')
+    WaitSeconds(0.3)
+    local CM = import('/lua/ui/game/commandmode.lua')
+    local function mode()
+        local m = CM.GetCommandMode()
+        return m and m[1] and (tostring(m[1]) .. ' ' .. tostring(m[2] and m[2].name)) or 'none'
+    end
+    local cdr = GetArmyAvatars()[1]
+    SelectUnits({ cdr })
+    WaitSeconds(0.4)
+    press('F12')
+    moho64ui_Key('e')
+    WaitSeconds(0.4)
+    check("the Scenario window open: E still gives Reclaim", tostring(scenario.IsOpen()) .. ' ' .. mode(), 'true order RULEUCC_Reclaim')
+    moho64ui_Key(27)
+    WaitSeconds(0.4)
+    check("Escape closes the Scenario window", scenario.IsOpen(), false)
+    check("and is the window's own: the order's cursor and the selection stay", mode() .. ' ' .. table.getn(GetSelectedUnits() or {}), 'order RULEUCC_Reclaim 1')
+    CM.EndCommandMode(true)
+    press('Ctrl-Alt-F1')
+    check("Notify Management open", notify.IsOpen(), true)
+    -- (a row's text box: the only shown edit controls with a handler for a changed text and one for Escape)
+    local box = nil
+    GetFrame(0):ApplyFunction(function(control)
+        if not box and rawget(control, 'OnTextChanged') and rawget(control, 'OnEscPressed') and not IsDestroyed(control) and not control:IsHidden() then
+            local x, y = (control.Left() + control.Right()) / 2, (control.Top() + control.Bottom()) / 2
+            if moho64ui_ControlAt(x, y) == control then box = control end
+        end
+    end)
+    check("a row's text box under the mouse", box ~= nil, true)
+    if box then
+        local x, y = (box.Left() + box.Right()) / 2, (box.Top() + box.Bottom()) / 2
+        moho64ui_MouseMove(x, y)
+        moho64ui_MouseButton("Left", true, x, y)
+        moho64ui_MouseButton("Left", false, x, y)
+        WaitSeconds(0.4)
+        check("clicked: it holds the keyboard", GetFrame(0):GetCurrentFocusControl() == box, true)
+        moho64ui_Key('e')
+        moho64ui_Key('m')
+        WaitSeconds(0.4)
+        check("E and M typed there are text", box:GetText(), 'em')
+        check("and no order", mode(), 'none')
+        press('F12')
+        check("F12 there opens nothing", tostring(scenario.IsOpen()) .. ' ' .. tostring(notify.IsOpen()), 'false true')
+    end
+    moho64ui_Key(27)
+    WaitSeconds(0.5)
+    check("Escape closes Notify Management", notify.IsOpen(), false)
+    SelectUnits(nil)
 
     -- 4. the unbound three, by their console command
     local function run(n)

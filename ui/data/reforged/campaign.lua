@@ -484,6 +484,8 @@ local function Foretell(P, units, theirs, x, z, gap, ghost)
     if not ours[1] then return nil end
     P.n.runs = P.n.runs + 1
     for i, r in ours do r.n = i end
+    -- (round 20, r20Hold: a part of them waits at home, the rest stands at the line: played as if they had come together)
+    if P.whole then import('/moho64ui/reforged/fortress.lua').Gather(ours) end
     local cx, cz, n = 0, 0, 0
     for _, r in ours do cx, cz, n = cx + r.x, cz + r.z, n + 1 end
     cx, cz = cx / n, cz / n

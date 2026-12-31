@@ -14,6 +14,7 @@
 #pragma once
 #include <utility>  // [views] (std::swap)
 #include <initializer_list>  // [views]
+#include <array>  // [ringfsr]
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -69,21 +70,37 @@ class Ranges {
 
   int drawnRings = 0;
 
+  // [ringfsr] For the temporal upscaler (FSR 3): a ring that follows its unit moves over ground that stands still, so it
+  // has no motion vectors of its own, and the upscaler's locks on a thin bright line kept dots of it where it had been.
+  // Follow: once a frame before Build, `on` while the upscaler runs (the last frame's outlines are kept; off: nothing is
+  // kept and nothing differs). Mark: after Build, or without it where the last ring has just gone, with the ground's
+  // depth: the outlines' places, now and then, of the rings that moved, came or went since the frame before go into a mask,
+  // nothing where all stand still, wherever the camera goes. It begins a pass of its own; whether it did.
+  // DrawMarks: that mask into the upscaler's transparency and composition mask (Post::Composition's pass, R8).
+  void Follow(bool on);
+  bool Mark(const View& view, const Camera& camera, gfx::Texture sceneDepth);
+  bool Marked() const { return marked_; }
+  void DrawMarks();
+
   // [views] What it keeps for one view (its pictures at that view's size, what it keeps of the frames before) swapped
   // with another's, so each of a picture's views has its own (views.h, ViewSide); its pipelines and settings stay.
   void SwapView(Ranges& o) {
     std::swap(maskTarget_, o.maskTarget_), std::swap(lines_, o.lines_), std::swap(linesBefore_, o.linesBefore_);
     std::swap(width_, o.width_), std::swap(height_, o.height_), std::swap(built_, o.built_);
+    std::swap(last_, o.last_), std::swap(marks_, o.marks_), std::swap(viewProj_, o.viewProj_), std::swap(lastViewProj_, o.lastViewProj_);  // [ringfsr]
+    std::swap(ringsBefore_, o.ringsBefore_), std::swap(widestBefore_, o.widestBefore_), std::swap(haveLast_, o.haveLast_), std::swap(marked_, o.marked_);
   }
   // [views] A view's own (views.h, ViewSide) let go of: the pictures SwapView swaps, destroyed (a class without a
   // destructor of its own: the world's are let go of with the device).
   void ReleaseView() {
-    for (gfx::Texture* t : {&maskTarget_, &lines_, &linesBefore_})
+    for (gfx::Texture* t : {&maskTarget_, &lines_, &linesBefore_, &last_, &marks_})
       if (*t) {
         device_->Destroy(*t);
         *t = {};
       }
     width_ = height_ = 0;
+    built_ = haveLast_ = marked_ = false;  // [ringfsr]
+    ringsBefore_.clear();
   }
  private:
   void CameraConstants(const View& view, const Camera& camera, float* out) const;
@@ -93,6 +110,14 @@ class Ranges {
   gfx::Texture maskTarget_, lines_, linesBefore_;  // (the outlines, and the picture of them one group back)
   int width_ = 0, height_ = 0;
   bool built_ = false;
+  // [ringfsr] (the outlines of the frame before with the camera they were drawn by, and what Mark draws)
+  bool MarkReady();
+  gfx::Pipeline mark_, layMarks_;
+  gfx::Texture last_, marks_;
+  Mat4 viewProj_{}, lastViewProj_{};
+  std::vector<std::array<float, 5>> ringsBefore_;  // (every ring of the frame before, sorted: its colour, x, z, the two radii)
+  float widestBefore_ = 0;                         // (and the thickest line)
+  bool haveLast_ = false, marked_ = false, markTried_ = false;
 };
 
 }  // namespace render

@@ -703,6 +703,24 @@ static bool IsActionOf(const std::string& action, const char* upperName) {
 }
 static bool IsPhotoModeAction(const std::string& action) { return IsActionOf(action, "REMASTER_PHOTO_MODE"); }
 
+// Whether the control with the keyboard focus lets the keys through to the key map: a window of ours that holds the focus
+// only for its Escape (its script sets ReforgedKeysPass on it: Scenario, Notify Management, the network window, the team
+// kill question). Before, every hotkey was dead while such a window was open, and the key that opened it could not close
+// it. Escape stays the window's own, and a text box in the window has the focus itself.
+static bool KeysPass(lua_State* L, Control* focus) {
+  if (focus->dead()) return false;
+  const int top = lua_gettop(L);
+  PushObject(L, focus);
+  bool pass = false;
+  if (lua_istable(L, -1)) {
+    lua_pushstring(L, "ReforgedKeysPass");
+    lua_rawget(L, -2);
+    pass = lua_toboolean(L, -1) != 0;
+  }
+  lua_settop(L, top);
+  return pass;
+}
+
 // Whether the command palette (ours: ui/data/lua/palette.lua, mounted at /moho64ui) is open: its State.open. Asked
 // only when the palette's own key is pressed while a control has the focus.
 static bool PaletteOpen(lua_State* L) {
@@ -781,7 +799,8 @@ void KeyMapKeyDown(lua_State* L, int vk, bool shift, bool ctrl, bool alt, bool r
   if (vk == KeycodeMauiToMSW(306) && !wasDown && !PhotoModeOpen(L)) CommandGraphShown(L, true);
   uint32_t code = static_cast<uint32_t>(vk) | (shift ? kShift : 0) | (ctrl ? kCtrl : 0) | (alt ? kAlt : 0);
   auto it = map.actions.find(code);
-  if (UserState::From(L)->ui().focus) {
+  Control* const focus = UserState::From(L)->ui().focus;
+  if (focus && (vk == KeycodeMauiToMSW(27) || !KeysPass(L, focus))) {
     // A control with the keyboard focus keeps the key map away (a text box: the key is typed). One exception, ours:
     // while the command palette is open (its search line has the focus) the key the player bound to it closes it
     // again (Ctrl-Shift-P at first), as the photo mode's own key closes the photo mode.
@@ -827,7 +846,8 @@ void KeyMapAllKeysUp(lua_State* L) {
 void CameraMoveKeys(lua_State* L, int* dx, int* dy) {
   *dx = 0, *dy = 0;
   KeyMap& map = Map(L);
-  if (map.down.empty() || map.actions.empty() || UserState::From(L)->ui().focus) return;
+  if (map.down.empty() || map.actions.empty()) return;
+  if (Control* const focus = UserState::From(L)->ui().focus; focus && !KeysPass(L, focus)) return;
   const uint32_t mods = (KeyIsDown(L, 306) ? kShift : 0) | (KeyIsDown(L, 308) ? kCtrl : 0) | (KeyIsDown(L, 309) ? kAlt : 0);
   for (int vk : map.down) {
     auto it = map.actions.find(static_cast<uint32_t>(vk) | mods);

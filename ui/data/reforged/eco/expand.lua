@@ -355,8 +355,20 @@ local function AirThreat(st, A, s, zone)
     local cat = st.cats and st.cats.striker
     if not cat then cat = categories.AIR * categories.MOBILE * (categories.BOMBER + categories.GROUNDATTACK) end
     local n = st.brain:GetNumUnitsAroundPoint(cat, A.Ground(zone.x, zone.z), Radius(s, zone) + kAirPad, 'Enemy') or 0
-    s.air[zone.id] = { tick = s.lastTick, v = n > 0 }
-    return n > 0
+    local v = n > 0
+    if v then   -- (round 62, r62Air: aircraft close a zone only when they are many)
+        local most = import('/moho64ui/reforged/eco/safety.lua').AirLimit(st)
+        if most then
+            local mass = 0
+            for _, u in (st.brain:GetUnitsAroundPoint(cat, A.Ground(zone.x, zone.z), Radius(s, zone) + kAirPad, 'Enemy') or {}) do
+                local bp = u:GetBlueprint()
+                mass = mass + ((bp and bp.Economy and bp.Economy.BuildCostMass) or 0)
+            end
+            v = mass > most
+        end
+    end
+    s.air[zone.id] = { tick = s.lastTick, v = v }
+    return v
 end
 
 local function TargetSafe(st, A, s, zone)

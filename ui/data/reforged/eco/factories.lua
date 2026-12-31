@@ -2196,6 +2196,7 @@ function R18Want(st, A, S, factory, ftech, E, boardWant, hand)
         end
     end
     if n >= G.EngineersWant(st) then return nil end
+    if st.L.r61Float and import('/moho64ui/reforged/eco/float.lua').Turn(st, factory, n) then return nil end   -- (round 61)
     if n >= G.EngineersFirst(st) and G.UnitTurn(st) and not (st.L.r23Turn and G.HandsTurn(st, factory, n)) then
         -- (round 29, r29Hands with r29_turn: a part of the factories makes engineers while hands are missing)
         local C = st.L.r29_turn and Census(st, A, S)

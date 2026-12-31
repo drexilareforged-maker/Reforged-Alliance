@@ -103,6 +103,7 @@ function Open(t)
     LayoutHelpers.AtCenterIn(g, root)
     local back = Panel(g, 'f0101820')
     LayoutHelpers.FillParent(back, g)
+    back.ReforgedKeysPass = true  -- (the battle goes on: the keys go on working while it asks: keymap.cpp)
     -- [notify2] (PR-48) the controls are children of the background, so above it; Escape closes the window
     back.HandleEvent = function(self, event)
         if event.Type == 'ButtonPress' or event.Type == 'ButtonDClick' then

@@ -43,7 +43,7 @@ ForkThread(function()
         end
     end
     LOG("TEST note: one-role actions: " .. table.getn(singles) .. " (" .. builds .. " buildings, " .. units .. " units)")
-    check("one-role actions: 36 buildings, 66 units", builds .. " " .. units, "36 66")
+    check("one-role actions: 36 buildings, 67 units", builds .. " " .. units, "36 67")
     if vanilla then
         local any = nil
         for _, f in singles do

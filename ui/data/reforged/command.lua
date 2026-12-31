@@ -3248,7 +3248,8 @@ function R12Choose(st, C, body, bx, bz, groups, tick, forced)
         -- (round 20: it gathers at the line in front of the newest point)
         local mx, mz = gx, gz
         if st.front and st.front.lx and st.front.state ~= 'drop' then mx, mz = st.front.lx, st.front.lz end
-        local o = Campaign.Step(st, C, body, bx, bz, D.main, mx, mz, tick)
+        -- (round 20, r20Hold: it counts those who wait at home too, while the body is the fortress's)
+        local o = Campaign.Step(st, C, st.L.r20Hold and import('/moho64ui/reforged/fortress.lua').Whole(st, C, body) or body, bx, bz, D.main, mx, mz, tick)
         if o then
             if S.raid then R12RaidEnd(st, C, S, 'campaign', tick) end
             S.lastList = nil
@@ -3260,7 +3261,11 @@ function R12Choose(st, C, body, bx, bz, groups, tick, forced)
     if st.L.r20Hold then
         local o = import('/moho64ui/reforged/fortress.lua').Step(st, C, body, bx, bz, D, gx, gz, tick)
         if o then
-            if S.raid then R12RaidEnd(st, C, S, 'fortress', tick) end
+            -- (its raids on our half go on, by the same gate)
+            if o.raid then
+                R12Raid(st, C, S, o.raid, bx, bz, R12Targets(st, C, groups, D, tick), D, tick, 'fortress')
+                o.raid = nil
+            end
             S.lastList = nil
             return o
         end
@@ -3438,6 +3443,7 @@ function ThinkV2(st)
     if st.L.r49Escort then import('/moho64ui/reforged/eco/escort.lua').Step(st, C, tick) end   -- (round 49: a light unit with each engineer outside)
     if st.L.r30Posts then import('/moho64ui/reforged/eco/posts.lua').Step(st, C, tick) end   -- (round 30: posts at the outer extractors)
     if st.L.r32Hunt then import('/moho64ui/reforged/eco/hunt.lua').Step(st, C, tick) end   -- (round 32: small groups at their outer engineers)
+    if st.L.r58Answer then import('/moho64ui/reforged/eco/answer.lua').Step(st, C, tick) end   -- (round 58: a small group answers a raid on our outer extractors)
     local army = Army(st, C)
     local body, waiting = Body(st, C, army)
     -- (round 12, r12Army: the raiders are not the body's while they raid)

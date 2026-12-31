@@ -207,6 +207,19 @@ ForkThread(function()
     check(where .. "the Options open", openOptions(), true)
     local dialog = optionsDialog()
     check(where .. "the Options hold the input (their own capture)", dialog ~= nil and GetInputCapture() == dialog, true)
+    -- ([keys112]: a Vanilla game's Options have neither the Key Bindings row nor the Hotkey Preset; F1 opens the dialog)
+    local vanilla = import('/moho64ui/reforged/mode.lua').Vanilla()
+    if vanilla then
+        local offered = {}
+        for _, item in O.options.ui.items do
+            if item.key == 'reforged_key_bindings' or item.key == 'reforged_hotkeys' then table.insert(offered, item.key) end
+        end
+        check(where .. "Vanilla: the Options offer no Key Bindings row and no preset", table.concat(offered, ','), '')
+        check(where .. "Vanilla: no such row on the Interface tab", openButton(), nil)
+        escape()
+        check(where .. "Vanilla: Escape closes the Options", waitFor(3, function() return optionsDialog() == nil end), true)
+    end
+    if not vanilla then
     local open = openButton()
     check(where .. "the Key Bindings row's Open button in view", open ~= nil, true)
     check(where .. "the Open button is on top under the mouse", open ~= nil and onTop(open), true)
@@ -304,6 +317,8 @@ ForkThread(function()
         check(where .. "the main menu is back", waitFor(10, function() return shownText(LOC("<LOC _Exit>")) ~= nil end), true)
         check(where .. "no capture left on the main menu", GetInputCapture() == nil, true)
     end
+
+    end  -- (not Vanilla)
 
     -- 5. F1 in a game: the dialog, a row chosen by a click, Close by a click, no capture left (a second F1 is noted
     -- only: the dialog holds the keyboard, which keeps the key map away)

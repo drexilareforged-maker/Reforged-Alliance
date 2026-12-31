@@ -844,6 +844,32 @@ if R18Engine and not (rawget(_G, 'ReforgedR18Off') or rawget(_G, 'ReforgedR40Off
     end
 end
 
+-- [r60] (rounds 59 and 60: the moving fortress. Against the same AI without it, 24 games to 35:00 on six maps from both sides: 2 won, 7
+-- ahead, 9 even, 4 behind, 2 lost; it is as strong, and the army goes forward from line to line with fortified points behind it.
+-- r20Shape, the engine's formation on the march, stays off. Not there at all under the test global ReforgedR60Off)
+--   r20Hold    the army goes forward in bounds and stands on a line, each step foretold first (fortress.lua)
+--   r20Point   engineers behind it build radar, guns, anti-air, missile defence, a shield and a forward factory (eco/front.lua)
+--   r20Art     and tier-2 artillery (eco/front.lua)
+--   r20Scout   the scouts go ahead in waves with an escort (scoutwaves.lua)
+if R18Engine and not (rawget(_G, 'ReforgedR18Off') or rawget(_G, 'ReforgedR40Off') or rawget(_G, 'ReforgedR60Off')) then
+    for _, name in { 'advanced', 'extreme' } do
+        for _, k in { 'r20Hold', 'r20Point', 'r20Art', 'r20Scout' } do Levels[name][k] = true end
+    end
+end
+
+-- [r62] (rounds 61 and 62, 2026-12-31: why we stand at 16 extractors at 8:00 where M28AI has 26. The three rules together: extractors at
+-- 8:00 from 16.3 to 18.4 and, on new seeds and other factions, from 18.3 to 19.5; our share of both armies at 12:00 from 0.24 to 0.27 and
+-- from 0.24 to 0.30 (24 starts); against LOUD's AI 21.3 to 25.3 extractors, 10 of 12 won in 40 minutes, 9 without them. What lost or did
+-- nothing stays in the files, off: r61Float, r61Wing, r62Rich. Not there at all under the test global ReforgedR62Off)
+--   r62Air     nobody runs from an aircraft or two, no place is given up for them (eco/safety.lua, eco/expand.lua)
+--   r62First   free engineers go to the extractors before the gatherers' floor is filled (eco/board.lua)
+--   r62Power   with the energy store nearly full few engineers stay on generators (eco/board.lua)
+if R18Engine and not (rawget(_G, 'ReforgedR18Off') or rawget(_G, 'ReforgedR40Off') or rawget(_G, 'ReforgedR62Off')) then
+    for _, name in { 'advanced', 'extreme' } do
+        for _, k in { 'r62Air', 'r62First', 'r62Power' } do Levels[name][k] = true end
+    end
+end
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- the map's resource points
 
@@ -7830,7 +7856,7 @@ end
 -- scout, in id order, to its post, again when it is idle away from it)
 function Pickets(st)
     -- (round 20, r20Scout: the scouts in waves, scoutwaves.lua)
-    if st.L.r20Scout then import('/moho64ui/reforged/scoutwaves.lua').Step(st) return end
+    if st.L.r20Scout and import('/moho64ui/reforged/scoutwaves.lua').Step(st) then return end   -- (nil before 8:00: the posts below)
     local hx, hz = st.rx or st.x, st.rz or st.z
     if st.cmd and st.cmd.hx then hx, hz = st.cmd.hx, st.cmd.hz end
     local posts = {}
@@ -10344,6 +10370,12 @@ function R19AirOrder(st, f)
     end
     if L.r19Fighters then
         local id = Best(st, f, 'fighter')
+        -- (round 61, r61Wing; off: the first interceptors before the first bomber, seen or not. 12 games against M28AI: a third of the
+        -- engineers lost to 10:00, four a game, fell to single tier-1 bombers, and our air factory's first three aircraft were bombers)
+        if L.r61Wing and id and st.tick < 7200 and S.fN < (L.r61_first or 2) and Order(st, f, 'fighter') then
+            S.fN, S.fMass = S.fN + 1, S.fMass + Fact(id).mass
+            return true
+        end
         if id and (S.fN < R19K.fightFloor + S.extra or S.fMass < S.fWant) and (S.peak > 0 or S.sN >= (L.strikeSize or 3) * 2) and Order(st, f, 'fighter') then
             S.fN, S.fMass = S.fN + 1, S.fMass + Fact(id).mass
             return true
@@ -10361,6 +10393,18 @@ function R19Guns(st, x, z, r)
         if not m.air then s = s + m.aa * (m.hp or 1) end
     end
     return s
+end
+
+-- (round 61, r61Wing) is one of our engineers this near, no farther from home than the wing goes?
+function R61Hands(st, x, z)
+    if st.tick > 9000 or Dist(x, z, st.x, st.z) > R19K.reach * 1.5 then return false end
+    for _, e in (st.engineers or {}) do
+        if not Gone(e) then
+            local ex, ez = PosOf(e)
+            if Dist(ex, ez, x, z) <= 50 then return true end
+        end
+    end
+    return false
 end
 
 -- the fighters as one wing: onto the aircraft of theirs over our ground worth most (what hits our extractors first)
@@ -10402,6 +10446,7 @@ function R19Wing(st)
                 if Dist(k.x, k.z, m.x, m.z) <= R19K.mexR then over = true break end
             end
         end
+        if not over and st.L.r61Wing then over = R61Hands(st, m.x, m.z) end   -- (round 61: or our engineers on their way)
         if over then
             local fight, hit, risk = 0, 0, 0
             local kx, kz = math.floor(m.x / g0), math.floor(m.z / g0)

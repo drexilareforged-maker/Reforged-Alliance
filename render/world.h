@@ -818,6 +818,9 @@ class World {
   // [falltrail] With FSR 3, what falls marked in its transparency and composition mask too (Fsr3::Inputs::composition): no
   // lock on a flake, so no trail of its light where it was. False: the reactive mask alone, as before.
   bool fallNoLocks = true;
+  // [ringfsr] With FSR 3, range rings that move with their units marked in that mask too, where they are and where they
+  // were (Ranges::Mark): no dots of a line left behind it. False: not marked, as before (the viewer's --range-trails).
+  bool rangeNoLocks = true;
   // [fsrthin] With FSR 3: still thin features held steady (Fsr3::Inputs::steady; the test of 2026-11-13, the
   // flickering light strip in the UEF land factory's bay): edges and slivers of what stands up off the ground keep their
   // gathered picture instead of jumping with the jitter. Never on the water, on dust and smoke, or on the ground itself

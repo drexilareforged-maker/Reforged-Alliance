@@ -851,6 +851,7 @@ local function PickCells(st, R, ex, ez, lists, mode, range)
     local vm = (mode == 'energy' and 1) or (mode == 'rush' and 2) or (mode == 'big' and 3) or ((mode == 'r12' or mode == 'ring') and 4) or 5
     local r15 = mode == 'r12' and R.r15
     local r12 = mode == 'r12'
+    local cap = r12 and st.L.r62Rich and st.L.r62_take or kTakeCap
     for l = 1, table.getn(lists) do
         local cells = lists[l]
         for i = 1, table.getn(cells) do
@@ -871,7 +872,7 @@ local function PickCells(st, R, ex, ez, lists, mode, range)
                         if r15 then
                             -- (reclaim15: the seconds of engineer time a mass: the walk and the work at the measured
                             -- rates (wrecks or trees), the cell's take per engineer on it capped)
-                            local take = math.min(kTakeCap, v / (1 + k))
+                            local take = math.min(cap, v / (1 + k))
                             local rate = kTreeRate
                             if (rec.wreck or 0) >= 0.5 * v then rate = kWreckRate end
                             d = ((d + kCrowdDist * k) / kEngSpeed + take / rate) / math.max(1, take)
@@ -1849,19 +1850,25 @@ function R12Spare(st, A, eng, key, mode)
     -- (every zone not theirs that reaches within kR12SpareRange of the engineer, in the zones' order)
     local zones = st.eco.zones
     if type(zones) ~= 'table' then return false end
+    -- (round 62, r62Rich; off) what brings the most mass for the time of the way and the work, near or far, at once: with the near things
+    -- first an engineer took any stone of 3 mass within 90 before a field of wrecks at 100. Seen against M28AI, mass a minute for each
+    -- engineer reclaiming: 75, 61, 26 at 8:00, 10:00, 12:00, M28AI's 158, 109, 77, with 24,000 mass known on our side
+    local rich = mode == 'r12' and st.L.r62Rich and R.r15
+    local far = rich and (st.L.r62_reach or kR12SpareRange) or kR12SpareRange
     local lists = {}
     for i = 1, table.getn(zones) do
         local zn = zones[i]
         local zs = zn and zn.id and R.zs[zn.id]
         if zs and zn.ownership ~= 'theirs' and (zs.mass or 0) > 0
-            and VDist2(ex, ez, zn.x, zn.z) <= kR12SpareRange + (zn.radius or 0) + kR12ZonePad then
+            and VDist2(ex, ez, zn.x, zn.z) <= far + (zn.radius or 0) + kR12ZonePad then
             table.insert(lists, zs.cells)
         end
     end
     if not lists[1] then return false end
     -- (near first: the cells within kR12NearReach, then the whole range; a long walk is most of a reclaimer's time)
     local reaches = { kR12NearReach, kR12SpareRange }
-    for r = 1, 2 do
+    if rich then reaches = { far } end
+    for r = 1, table.getn(reaches) do
         local cand = PickCells(st, R, ex, ez, lists, mode, reaches[r])
         for i = 1, table.getn(cand) do
             local idx = cand[i]
