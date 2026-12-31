@@ -38,7 +38,7 @@ ForkThread(function()
         local function size_of(t) local n = 0 for _ in t or {} do n = n + 1 end return n end
 
         check('off at the start', moho64ui_Looks().selectSites, false)
-        clear() click('gun') check('off: a click on the site', sel(), '')
+        clear() click('gun') check('off: a click on the site (a gun\'s: taken for its first target, TODO 304)', sel(), vanilla and '' or 'gun')
         clear() click('factory') check('off: a click on the unfinished factory', sel(), 'factory')
         if sel() == 'factory' then
             local f = GetSelectedUnits()[1]
@@ -52,7 +52,7 @@ ForkThread(function()
         if vanilla then check('Vanilla: a click on the site', sel(), '') return end
         check('on: a click on the site', sel(), 'gun')
         local orders, toggles, build = GetUnitCommandData(GetSelectedUnits())
-        check('no orders offered', size_of(orders), 0) check('no switches offered', size_of(toggles), 0)
+        check('attack and stop offered, nothing else (TODO 304)', size_of(orders), 2) check('no switches offered', size_of(toggles), 0)
         check('nothing to build offered', size_of(EntityCategoryGetUnitList(build)), 0)
         IssueCommand('Stop') SetPaused(GetSelectedUnits(), true)
         SimCallback({ Func = 'GiveUnitsToPlayer', Args = { From = 1, To = 2 } }, true) WaitSeconds(1)
@@ -74,7 +74,7 @@ ForkThread(function()
             moho64ui_MouseButton('Left', false, q.x + 25, q.y + 25) WaitSeconds(0.4)
         end
         clear() box('gun', 'power') check('a box over two sites and a finished building', sel(), 'power')
-        clear() box('gun', 'gun2') check('a box over two sites', sel(), '')
+        clear() box('gun', 'gun2') check('a box over two sites, guns both (TODO 304)', sel(), 'gun,gun2')
         -- a control group made with a site in it brings back nothing while it is unfinished
         clear() click('gun') local groups = import('/lua/ui/game/selection.lua')
         groups.AddSelectionSet('7', GetSelectedUnits()) clear() groups.ApplySelectionSet('7') WaitSeconds(0.3) check('a control group of the site', sel(), '')

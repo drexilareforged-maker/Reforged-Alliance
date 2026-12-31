@@ -425,8 +425,8 @@ do
     table.insert(globalOpts, {
         default = 1,
         label = Tr("Reforged Survival", "Reforged Survival"),
-        help = Tr("Alone in the middle of the map under a peacetime dome with four extractors. After the build time the dome goes down and a wave of enemy units appears at once at the edge of the dark; destroy it and the dome comes back, a little bigger, over more mass points. Units left outside when it closes are destroyed. No radar of any kind; outside the dome it is dark and you see only what your units see. You lose when your commander dies",
-            "Вы один в центре карты под мирным куполом с четырьмя экстракторами. После времени на постройку купол опускается, и на краю тьмы сразу появляется волна врагов; уничтожьте её, и купол вернётся чуть больше, накрыв новые точки массы. Юниты, оставшиеся снаружи, когда он закроется, уничтожаются. Никакого радара; вне купола темно, видно только то, что видят ваши юниты. Вы проигрываете, когда погибает командир"),
+        help = Tr("Alone in the middle of the map under a peacetime dome with four extractors. Four minutes later the dome goes down and the first wave appears at the edge of the dark; the others follow by the clock, whether the last one is dead or not, closer and closer until there is no pause at all. Destroy a wave early and the dome comes back until the next one, a little bigger, over more mass points. Units left outside when it closes are destroyed. In a long game the enemy builds artillery and missile launchers. No radar of any kind; outside the dome it is dark and you see only what your units see. You lose when your commander dies",
+            "Вы один в центре карты под мирным куполом с четырьмя экстракторами. Через четыре минуты купол опускается, и на краю тьмы появляется первая волна; остальные идут по часам, даже если прошлая ещё жива, всё чаще и наконец совсем без пауз. Уничтожьте волну раньше срока, и купол вернётся до следующей, чуть больше, накрыв новые точки массы. Юниты, оставшиеся снаружи, когда он закроется, уничтожаются. В долгой игре враг строит артиллерию и ракетные установки. Никакого радара; вне купола темно, видно только то, что видят ваши юниты. Вы проигрываете, когда погибает командир"),
         key = 'ReforgedRSurvival',
         pref = 'Lobby_Reforged_RSurvival',
         values = {
@@ -458,8 +458,8 @@ do
         pcall(function()
             local arg = rawget(_G, 'GetCommandLineArg') and GetCommandLineArg('/reforgedweekseed', 1)
             if type(arg) == 'table' and type(arg[1]) == 'string' then
-                local _, _, w, sd = string.find(arg[1], '^(%d+):(%d+)$')
-                if w and sd and string.len(w) <= 6 and string.len(sd) >= 1 and string.len(sd) <= 9 then given = { week = w, seed = sd } end
+                local _, _, w, sd, tb = string.find(arg[1], '^(%d+):(%d+):?(%d*)$')   -- (a third number: the wave table the week is played on)
+                if w and sd and string.len(w) <= 6 and string.len(sd) >= 1 and string.len(sd) <= 9 then given = { week = w, seed = sd, table = tb } end
             end
         end)
         if given then
@@ -480,6 +480,18 @@ do
             key = 'ReforgedRSurvivalSeed',
             pref = 'Lobby_Reforged_RSurvival_Seed',
             values = seedValues,
+        })
+        -- (2026-12-30) the wave table (rsurv_mode.lua TableOf). The launcher gives the Ranked week's own.
+        table.insert(globalOpts, {
+            default = given and given.table == '1' and 2 or 1,
+            label = Tr("Reforged Survival Waves", "Волны Reforged Survival"),
+            help = Tr("Which table of waves is played. Results of the two are never compared", "По какой таблице идут волны. Результаты двух таблиц не сравниваются"),
+            key = 'ReforgedRSurvivalTable',
+            pref = 'Lobby_Reforged_RSurvival_Table',
+            values = {
+                V('2', "New", "Новые", "The waves come by the clock with shorter and shorter pauses; from round 8 they are drawn anew in every game: mixed factions, land and air, other experimentals; later enemy artillery and missiles", "Волны идут по часам, паузы всё короче; с раунда 8 они в каждой игре другие: разные фракции, земля и воздух, другие экспериментальные юниты; позже вражеская артиллерия и ракеты"),
+                V('1', "As before", "Как раньше", "The waves as they were until the end of 2026: the next one comes after the last one is dead or its time is up", "Волны, какими они были до конца 2026 года: следующая приходит, когда прошлая уничтожена или её время вышло"),
+            },
         })
     end
 end

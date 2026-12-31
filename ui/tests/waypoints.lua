@@ -6,8 +6,7 @@
 -- (moho64ui_OrderGraph().dragged), the legs follow the mouse, and the release gives the order its new place (the
 -- command stream's SetCommandTarget) for all the units that share it; an attack on a unit dragged near another unit
 -- of that army goes onto that unit; a drag cancelled by a dragger posted over it puts the waypoint back and sends
--- nothing. Units made by the game's cheat callback. Run it like orderlines.lua (a launched game with CheatsEnabled =
--- "true"), with --frames 6500.
+-- nothing. Units made by the test callbacks (TestSpawn: the runner's -Callbacks), with --frames 6500.
 local failed = 0
 local function check(what, got, want)
     if got == want then
@@ -96,7 +95,7 @@ ForkThread(function()
     local army = GetFocusArmy()
     local enemy = army == 1 and 2 or 1
     local spawn = function(bp, at, count, who)
-        SimCallback({Func = "CheatSpawnUnit", Args = {army = who or army, pos = at, bpId = bp, count = count or 1, yaw = 0}})
+        SimCallback({Func = "TestSpawn", Args = {army = who or army, bp = bp, x = at[1], z = at[3], count = count or 1}})  -- (run_test -Callbacks)
     end
     spawn("uel0201", spot, 3)
     -- two of the enemy's power generators beside them, for an attack on a unit, and our radar between them (its

@@ -516,9 +516,11 @@ for Reforged; not under this project's MIT licence; non-commercial. It is a sepa
 `mods/M28AI-Reforged/`, with its LICENSE unchanged, CREDITS.md and CHANGES.md, which lists every change:
 only what it needs to run on this engine, its decisions are M28AI's. The files in its `reforged/` folder
 are ours (MIT). The game loads it only when an army in the lobby is an M28 one. A copy of M28AI in the
-player's own mods folder goes on working as a mod. No M28 code is in the engine or in any other part of
-the game. The tool that makes the folder from maudlin27's release (`tools/m28_import.py`) quotes the lines
-it changes; those passages are maudlin27's, under the same CC BY-NC-SA 4.0 licence.
+player's own mods folder goes on working as a mod. No code of maudlin27's is
+in the engine or in any other part of the game. The navigation mesh generator that M28AI brings along is by
+Willem 'Jip' Wijnia (MIT); the engine makes the same mesh in C++, written after it, in `src/sim/m28_nav.cpp`
+(the notice is in the file). The tool that makes the folder from maudlin27's release (`tools/m28_import.py`)
+quotes the lines it changes; those passages are maudlin27's, under the same CC BY-NC-SA 4.0 licence.
 
 Supreme Commander and Forged Alliance are trademarks of their owners.
 

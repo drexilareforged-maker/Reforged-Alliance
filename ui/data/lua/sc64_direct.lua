@@ -201,6 +201,9 @@ local function ContentFor(config)
     end
     -- (a resumed online game: this copy's saved game, by its SHA-256 as the launcher checked it; task F)
     if config and config.SC64Resume then content.save = S.resumeSha or "none" end
+    -- [cheats] (TODO 300) whether this game's launcher said that the lobby has cheats on (the engine's --online-cheats):
+    -- a game that was not told plays without them, another battle than the others'
+    content.cheats = HasCommandLineArg('/onlinecheats') and "on" or "off"
     return content
 end
 
@@ -460,6 +463,10 @@ local function HostThread()
                                 table.insert(problems, name .. (theirs == "none" and " doesn't have the mod " or "'s copy of the mod ") .. title .. (theirs == "none" and "." or " differs from the host's."))
                             end
                         end
+                        if (p.content.cheats or "off") ~= mine.cheats then
+                            table.insert(problems, mine.cheats == "on" and (name .. "'s game was not told that cheats are on. Their launcher needs an update.")
+                                or (name .. "'s game was told that cheats are on, the host's was not. The host's launcher needs an update."))
+                        end
                         if mine.save and p.content.save ~= mine.save then
                             table.insert(problems, name .. (p.content.save == "none" and " doesn't have the saved game." or "'s copy of the saved game differs from the host's."))
                         end
@@ -630,7 +637,9 @@ function SetSetup(text)
     S.config = env.GameConfig
     S.config.Observers = S.config.Observers or {}
     -- [coop] (2026-12-27) a campaign mission with partners: its own armies beside the players'
-    if S.config.GameOptions.ReforgedCoop == 'on' then
+    -- (a saved mission resumed needs none of it: the engine takes the setup from the save)
+    local together = S.config.GameOptions.ReforgedCoop
+    if (together == 'on' or together == 'shared') and not S.config.SC64Resume then
         local ok2, made, reason = pcall(function() return import('/moho64ui/reforged/coop_setup.lua').MissionSetup(S.config) end)
         if not ok2 or not made then return Problem("The mission's setup couldn't be made: " .. tostring(ok2 and reason or made)) end
         S.config = made

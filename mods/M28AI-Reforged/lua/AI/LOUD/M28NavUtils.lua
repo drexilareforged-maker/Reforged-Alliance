@@ -1074,6 +1074,11 @@ function GetTerrainLabel(layer, position)
     return GetTerrainLabelXZ(layer, position[1], position[3])
 end
 
+--Reforged: the engine's own way to the same answers, where it has one
+if rawget(_G, 'Remastered') and Remastered.M28Labels then
+    GetTerrainLabelXZ, GetTerrainLabel, GetLabel = Remastered.M28Labels(NavGenerator, GetTerrainLabelXZ, GetTerrainLabel, GetLabel)
+end
+
 ---@param layer NavLayers
 ---@param position Vector
 ---@param distance number

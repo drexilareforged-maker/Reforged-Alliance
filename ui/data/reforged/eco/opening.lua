@@ -535,7 +535,7 @@ end
 
 -- a factory: a part-built one near finished first; an air factory beside our hydro when there is one, else by the
 -- first factory, else anywhere near the start
-local function TryFactory(st, A, o, acu, kind, why)
+local function TryFactory(st, A, o, acu, kind, why, here)
     if Skipped(o, 'factory', st.tick) then return false end
     if FinishNear(st, A, o, acu, st.cats.factory, kFinishBelow, kFinishReach, 'finishes a factory') then return true end
     local id = Cheapest(st, A, acu, kind)
@@ -547,6 +547,11 @@ local function TryFactory(st, A, o, acu, kind, why)
             local hx, hz = A.PosOf(h)
             x, z = AdjacentTo(st, A, id, hx, hz, A.Fact(h:GetUnitId()).size or 6)
         end
+    end
+    if here then
+        local ax, az = A.PosOf(acu)   -- (round 34: where he stands, no walk home for it)
+        x, z = A.FindPlace(st, id, ax, az, 1, 8)
+        if x and not Safe(st, A, x, z) then x = nil end
     end
     if not x and o.f1 then x, z = A.FindPlace(st, id, o.f1[1], o.f1[2], 1, 6) end
     if not x then x, z = A.FindPlace(st, id, st.x, st.z, 1, 12) end
@@ -1010,6 +1015,19 @@ end
 -- (round 18, with eco/grow.lua: the factory must never wait for energy, its engineers are the growth: three extractors, then
 -- the commander itself builds the hydro (100 energy for the mass of two small generators), one generator at a time, and
 -- the second factory once the first has made its first engineers)
+-- (round 34, r34Fac; on since ui-110) the commander's own second factory as soon as the hydro stands, more while the mass lies unused. Measured
+-- 2026-12-30 against M28AI, 24 games: from 2:30 to 4:00 our mass store stood 50 to 80% full on three maps of four, with one factory to
+-- 3:15 (begun at 2:28 to 2:51 by one engineer) and so one engineer in 13 s; it began its second at about 2:00, and had three or four at
+-- 4:00 and half as many engineers more at 5:00. e: gross energy a second for the 2nd, 3rd and 4th, m: the store's share it wants
+R34 = { from = 1000, upto = 2700, most = 2, stored = 180, e = { 0, 90, 150, 200 }, m = { 0, 0.3, 0.4, 0.45 } }
+local function Fac34(st, A, o, acu, F, land, air)
+    if not st.L.r34Fac or st.tick < R34.from or st.tick > R34.upto or st.landPath == false then return false end
+    local k = land + air + 1
+    if land < 1 or k > (st.L.r34_most or R34.most) then return false end
+    if (st.energyIn or 0) < R34.e[k] or (st.massRatio or 0) < R34.m[k] or (st.brain:GetEconomyStored('MASS') or 0) < R34.stored then return false end
+    return F.TryFactory(st, A, o, acu, 'landFactory', 'mass unused', OutAtHydro(st, A))
+end
+
 function R18Opening(st, A, o, acu, F)
     local mexes, land, air, doneLand, doneAir = F.Census(st, A)
     local factories = land + air
@@ -1025,6 +1043,7 @@ function R18Opening(st, A, o, acu, F)
     if st.L.r23Open and h == 'lost' then o.hydro = nil end
     if mexes < 3 and F.TryMex(st, A, o, acu, 'reach') then return true end
     if hydro and F.HelpHydro(st, A, o, acu) then return true end
+    if Fac34(st, A, o, acu, F, land, air) then return true end
     if E < 60 and F.TryPower(st, A, o, acu) then return true end
     if mexes < 4 and F.TryMex(st, A, o, acu, 'reach') then return true end
     -- (round 23, r23Open: after the hydro he builds generators to what is wanted, eco/grow.lua's need)
@@ -1042,7 +1061,7 @@ R18OpenE, R18Second = 20, 1800
 local function Decide(st, A, o, acu)
     if st.L and st.L.r18Grow then
         local r = R18Opening(st, A, o, acu, { Census = Census, FirstFactory = FirstFactory, FinishNear = FinishNear, Coming = Coming, HydroAt = HydroAt,
-            TryMex = TryMex, HelpHydro = HelpHydro, TryPower = TryPower })
+            TryMex = TryMex, HelpHydro = HelpHydro, TryPower = TryPower, TryFactory = TryFactory })
         if r then return end
         -- (nothing of that due before its time: the rest below only once the second factory's time has come)
         if r == false and (st.tick or 0) < R18Second and (st.massRatio or 0) < 0.6 then return end

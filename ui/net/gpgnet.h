@@ -34,6 +34,10 @@ bool GpgNetConnected();
 // game of the Reforged online server, which never plays with cheats (game_session.cpp RefuseOnlineCheats). Set once
 // GpgNetConnect is called and never cleared, so that a link closed before the battle starts changes nothing.
 bool GpgNetLaunched();
+// [cheats] (TODO 300) Whether the launcher said that the server's lobby has cheats on, for all its players to see
+// (--online-cheats, main.cpp): only then does an online game keep the cheats of its setup.
+void SetOnlineCheats(bool on);
+bool OnlineCheats();
 // Sent as soon as the stream takes it (what it cannot take now goes with the next send or poll).
 void GpgNetSendMessage(const GpgNetMessage& m);
 // The next message received, if any (reads what has come, without waiting).

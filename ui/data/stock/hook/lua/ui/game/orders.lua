@@ -445,6 +445,11 @@ do
             return TransportBefore(self, modifiers)
         end
     end
+
+    -- (for the tests) the Unload button
+    function ReforgedUnloadButtonForTests()
+        return orderCheckboxMap and orderCheckboxMap.RULEUCC_Transport or nil
+    end
 end
 
 -- [supcom-fork] (2026-12-11, builder fact) Mobile factories (clean-room F-sim-374): a selection of mobile factories

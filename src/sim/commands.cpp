@@ -1900,7 +1900,25 @@ bool FactoryCommand(CommandType t) {
 // category named at 0x12931fc, "CQUEMOV" (the hook's second pass, 0x128daec); any other is refused (0x6eface). Seen:
 // Skirmish 2109, M28 gives army 1's land unit 0x100036, begun by its factory this beat, an IssueMove: the original's
 // queue stays empty while it is built (2 commands when it stands, at 2140); ours took the Move and had 3.
-bool RefusesOrderWhileBuilt(Sim& sim, const Unit* u) {
+//
+// SiteTakesTarget (ours, TODO 304; Reforged games only): one's own standing artillery and missile
+// launchers (a STRUCTURE with the Attack cap in ARTILLERY, or with the Nuke or Tactical cap) under construction take a target of their
+// kind, and a Stop. The orders wait in the queue as an unfinished factory's do (StartHead: nothing is dispatched while the unit is being
+// built) and are carried out once it stands. A human army's only: what the computer players' scripts tell a site stays refused.
+bool SiteTakesTarget(Sim& sim, const Unit* u, CommandType type) {
+  if (!u->beingBuilt || !sim.ReforgedRules() || !u->army || !u->army->human || !BpInCategory(sim, u->blueprint, "STRUCTURE")) return false;
+  const uint32_t caps = LiveCommandCaps(sim.L(), u);
+  const bool gun = (caps & 0x4u) && BpInCategory(sim, u->blueprint, "ARTILLERY");
+  switch (type) {
+    case CommandType::Attack: case CommandType::FormAttack: return gun;
+    case CommandType::Nuke: return (caps & 0x400u) != 0;
+    case CommandType::Tactical: return (caps & 0x800u) != 0;
+    case CommandType::Stop: return gun || (caps & 0xc00u);
+    default: return false;
+  }
+}
+bool RefusesOrderWhileBuilt(Sim& sim, const Unit* u, CommandType type = CommandType::None) {
+  if (u->beingBuilt && SiteTakesTarget(sim, u, type)) return false;
   return u->beingBuilt && !BpInCategory(sim, u->blueprint, "FACTORY") && !BpInCategory(sim, u->blueprint, "CQUEMOV");
 }
 
@@ -1912,7 +1930,8 @@ bool RefusesOrderWhileBuilt(Sim& sim, const Unit* u) {
 // place goes through. Seen: 6v6_1 (FAF 3840) 5860, army 1's player gives a Repair (clear) of 0x10005b to the Hive
 // 0x10006b and the Hive 0x100071 (xrb0104: CQUEMOV, half built), and a Guard at 5862: the original's 0x100071 keeps its
 // AssistCommander until it is finished; ours took both orders.
-const Entity* TargetSeenWhileBuilt(Sim& sim, const Unit* u, const Entity* target) {
+const Entity* TargetSeenWhileBuilt(Sim& sim, const Unit* u, const Entity* target, CommandType type) {
+  if (u->beingBuilt && SiteTakesTarget(sim, u, type)) return target;
   return u->beingBuilt && !BpInCategory(sim, u->blueprint, "FACTORY") ? nullptr : target;
 }
 
@@ -2052,8 +2071,8 @@ std::shared_ptr<UnitCommand> Issue(lua_State* L, const std::vector<Unit*>& units
     // FilterByCommandCap 0x6eecf0 drops immobile factories (their orders go to the rally queue only
     // through IssueFactoryRallyPoint / IssueFactoryCommand, factory_handoff.md 3.2)
     if (FactoryCommand(type) && IsImmobileFactory(*sim, u)) continue;
-    if (RefusesOrderWhileBuilt(*sim, u)) continue;
-    const Entity* seen = TargetSeenWhileBuilt(*sim, u, targetEntity);  // (FAF's hook: CQUEMOV while built)
+    if (RefusesOrderWhileBuilt(*sim, u, type)) continue;
+    const Entity* seen = TargetSeenWhileBuilt(*sim, u, targetEntity, type);  // (FAF's hook: CQUEMOV while built)
     if (type == CommandType::Guard && RefusesGuard(*sim, L, u, seen)) continue;
     if (type == CommandType::Repair && RefusesRepair(*sim, u, seen)) continue;
     if (RefusesTargetOutside(*sim, u, target)) continue;
@@ -2409,9 +2428,13 @@ std::shared_ptr<UnitCommand> IssueFromStream(Sim& sim, const std::vector<Unit*>&
   for (Unit* u : units) {
     // ProcessUnitCommand 0x6ef9e0 (outline only, command_stream.md 5.2): dead units refuse
     if (!IsAlive(u)) continue;
-    if (RefusesOrderWhileBuilt(sim, u)) continue;  // (the being-built rule, above)
+    if (RefusesOrderWhileBuilt(sim, u, static_cast<CommandType>(d.type))) continue;  // (the being-built rule, above)
+    if (d.type == static_cast<int>(CommandType::Stop) && SiteTakesTarget(sim, u, CommandType::Stop)) {
+      IssueClearCommandsTo(sim, u);  // (a gun or launcher under construction: its planned targets go, and no Stop waits in their place)
+      continue;
+    }
     if (sameOrderAgain(u)) continue;
-    const Entity* seen = TargetSeenWhileBuilt(sim, u, targetEntity);  // (FAF's hook: CQUEMOV while built)
+    const Entity* seen = TargetSeenWhileBuilt(sim, u, targetEntity, static_cast<CommandType>(d.type));  // (FAF's hook: CQUEMOV while built)
     if (d.type == static_cast<int>(CommandType::Guard) && RefusesGuard(sim, sim.L(), u, seen)) continue;
     if (d.type == static_cast<int>(CommandType::Repair) && RefusesRepair(sim, u, seen)) continue;
     // The Reclaim case (0x6f059c..0x6f0743, as IssueReclaim: ReclaimOrderValid): a unit outside RECLAIM (0xe204a8)

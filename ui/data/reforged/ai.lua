@@ -802,6 +802,20 @@ if R18Engine and not (rawget(_G, 'ReforgedR18Off') or rawget(_G, 'ReforgedR25Off
     end
 end
 
+-- [r35] (rounds 28 to 36, 2026-12-30: the first ten minutes against M28AI, which had more engineers and more factories. Each step was tried
+-- by itself; these three won together: against M28AI our share of both armies at 20:00 from 0.20 to 0.28 and at 25:00 from 0.13 to 0.21
+-- (48 games, 9 pairs still running at 20:00), against the AI of ui-109 14 games better, 5 worse, 5 even (24 games to 40:00, both seats).
+-- What lost or did nothing stays in the files, off: r30*, r31*, r32Hunt, r35Mex, r36*. Not there at all under the test global ReforgedR35Off)
+--   r29Hands   while engineers are fewer than the work there is, nothing goes up a tier; not over 95 % of the mass store (eco/hands.lua)
+--   r33Walk    an engineer that walks a way round, out of a base on a hill, is not stuck (eco/expand.lua)
+--   r34Fac     the commander builds the second to fourth factory himself while the mass lies unused (eco/opening.lua)
+if R18Engine and not (rawget(_G, 'ReforgedR18Off') or rawget(_G, 'ReforgedR35Off')) then
+    local R35 = { r29Hands = true, r29_store = 0.95, r33Walk = true, r34Fac = true }
+    for _, name in { 'advanced', 'extreme' } do
+        for k, v in R35 do Levels[name][k] = v end
+    end
+end
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- the map's resource points
 
@@ -1199,7 +1213,7 @@ local Trace = false   -- (the opening's jobs in the log, for working on it)
 -- three land factories and no air factory, two tanks per engineer from the second factory to 6:00, no air factory
 -- until three land factories stand and before 6:00 none unless their aircraft were seen; the commander kept with the
 -- army at a hold by home, and extractors only within its cover. A test game may set any of these as r15_<name>)
-R15M = { dist = 380, points = 40, ratio = 1.2, minEng = 6, engOpen = 4, engMax = 8, scoutAt = 1200, upto = 3600, hold = 45,
+R15M = { dist = 380, points = 40, ratio = 1.2, minEng = 6, engOpen = 4, engMax = 8, engTurn = 3, scoutAt = 1200, upto = 3600, hold = 45,
     cover = 150, fight = 60, leash = 100, hurt = 0.5, every = 10, pile = 0.4, ecoHp = 0.8, engLate = 14, eLow = 0.25,
     facEvery = 600, facMax = 5, eBase = 40, ePer = 40, coverGrow = 30, coverMax = 320, firstUntil = 6000,
     shelled = 0.03, shellTicks = 50, shellLook = 90, homeFight = 70, coverFrom = 2400, engLateMax = 24,
@@ -1371,6 +1385,15 @@ end
 function R15MStep(st)
     R15MSmall(st)
     local S = st.r15m
+    -- (round 26, r26Water, 2026-12-30: a small map with no land way to any enemy, isle.lua Look at about 1:40, has nobody to hurry
+    -- tanks against. On SCMP_032 against M28AI we had 34 to 52 land units at 5:00 to its 0 to 8, none of them ever at an enemy, and
+    -- stayed at 8 engineers and 5 to 9 extractors; it had 13 to 26 engineers then and 23 extractors at 9:00. The usual game there)
+    if st.L.r26Water and st.isle and (S.small and st.isle.on or S.water and not st.isle.on) then
+        S.water = st.isle.on and true or false
+        S.small, S.behind = not S.water, false
+        LOG(string.format('Reforged r15 army %d: %d:%02d: %s', st.index, math.floor(st.tick / 600), math.mod(math.floor(st.tick / 10), 60),
+            S.water and 'no way by land: the small map rules go off' or 'a way by land: the small map rules again'))
+    end
     if st.tick - (S.at or -9999) >= R15MP(st, 'every') then
         S.at = st.tick
         local ours = 0
@@ -1472,7 +1495,8 @@ function R15MTurn(st, f, orders, engineers, early, engineerTurn)
         if f == st.bpEngF and engineers < R15MP(st, 'engOpen') then return false, true end
         -- (and to 6:00 no more than R15M.engMax: r15b, seed 777, had 15 at 5:59 to the Rush AI's 5, the energy at 0%
         -- to 4:00 with the engineers' builds drawing it and the mass store full)
-        return false, math.mod(orders, 3) == 2 and engineers < R15MP(st, 'engMax')
+        local turn = R15MP(st, 'engTurn')
+        return false, math.mod(orders, turn) == turn - 1 and engineers < R15MP(st, 'engMax')
     end
     -- (after 6:00 on a small map at most R15M.engLate: r15d seed 4242 had 30 from 9:00 with no point free to build on)
     -- (one more for each free point in the cover, to R15M.engLateMax: r15o SCMP_007 had 8 to 19 extractors of 23 points
@@ -6390,6 +6414,27 @@ function R18MayUnit(st)
     return G.MayUnit(st)
 end
 
+-- (round 26, r26Flak, 2026-12-30) mobile anti-air at home on a small map before their first aircraft comes, not after: two at 4:30,
+-- three at 6:00, four at 7:30. Until now it was ordered with the first bomber over the base and stood half a minute later: one
+-- bomber of M28AI killed 5 to 9 engineers from 5:30 on in four games of six on SCMP_013 and 016
+R26F = { from = 2700, every = 900, least = 2, most = 4, upto = 9000, wait = 300 }
+function R26Flak(st, f)
+    local S = st.r15m
+    if not (S and S.small) or st.tick < R26F.from or st.tick > R26F.upto then return false end
+    local n, orders = st.brain:GetCurrentUnits(st.cats.mobileAA), {}
+    for _, t in (S.flak or {}) do
+        if st.tick - t < R26F.wait then
+            table.insert(orders, t)
+            n = n + 1
+        end
+    end
+    S.flak = orders
+    if n >= math.min(R26F.most, R26F.least + math.floor((st.tick - R26F.from) / R26F.every)) then return false end
+    if not Order(st, f, 'mobileAA') then return false end
+    table.insert(S.flak, st.tick)
+    return true
+end
+
 local function Factories(st)
     local brain, cats, L = st.brain, st.cats, st.L
     if L.r15Small then R15MStep(st) else R25MStep(st) end   -- (round 15 M: the army against theirs seen, their air, the 2:00 scout)
@@ -6631,7 +6676,13 @@ local function Factories(st)
                     local _, ok = R15MTurn(st, f, orders, engineers, true, true)
                     r15Block = not ok
                 end
-                if L.m28eco and Eco and not r15Block and EcoEngineer(st, f) then
+                if L.r26Flak and R26Flak(st, f) then
+                    mobileAA = mobileAA + 1   -- (round 26: two at home before their first bomber)
+                elseif L.r30Posts and import('/moho64ui/reforged/eco/posts.lua').Make(st, f, orders) then
+                    tanks = tanks + 1   -- (round 30: a light unit for the posts at the outer extractors)
+                elseif L.r32Hunt and import('/moho64ui/reforged/eco/hunt.lua').Make(st, f, orders) then
+                    tanks = tanks + 1   -- (round 32: a light unit for the hunt)
+                elseif L.m28eco and Eco and not r15Block and EcoEngineer(st, f) then
                     engineers = engineers + 1
                 elseif pickets and math.mod(orders, 8) == 4 and Order(st, f, 'landScout') then
                     -- (a picket ordered)
@@ -10026,6 +10077,27 @@ function R19MobileAA(st, f, tech, orders)
         S.maWant = math.min(math.max(R19K.maFloor, R19K.maShare * S.peak), math.max(R19K.maLeast, R19K.maMost * army))
         if S.peak <= 0 and st.L.r15Small and st.r15m and st.r15m.small then S.maWant = 0 end
     end
+    -- (round 28, cover.lua: tier-2 flak in step with the army, from a tier-2 factory, before their gunships come)
+    if st.L.r28Cover and tech >= 2 then
+        local C = import('/moho64ui/reforged/cover.lua')
+        if C.On(st) then
+            if S.r28Tick ~= st.tick then
+                S.r28Tick, S.r28Have = st.tick, R19MassOf(st, st.cats.mobileAA, 2)
+                S.r28Want = C.Want(st, R19MassOf(st, st.cats.landArmy - st.cats.mobileAA, 1), R19Tier(S))
+            end
+            if S.r28Have < S.r28Want then
+                for _, c in Choices(st, f, 'mobileAA') do
+                    if Fact(c).tech == 2 then
+                        IssueBuildFactory({ f }, c, 1)
+                        st.spent.army = (st.spent.army or 0) + Fact(c).mass
+                        S.r28Have, S.maHave = S.r28Have + Fact(c).mass, S.maHave + Fact(c).mass
+                        C.Made(st)
+                        return true
+                    end
+                end
+            end
+        end
+    end
     -- (every turn while under half of it stands, else every other)
     if S.maHave >= S.maWant or (S.maHave * 2 >= S.maWant and math.mod(orders, 2) ~= 0) then return false end
     -- (the tier-2 flak also from a tier-3 factory: one tier-3 Cougar, 600 mass, lost to 4 gunships it killed one of,
@@ -10056,7 +10128,7 @@ function R19Posts(st)
     for _, u in (st.brain:GetListOfUnits(st.cats.mobileAA, false) or {}) do
         if not Gone(u) and u:GetFractionComplete() == 1 and not u.R15Duel and Fact(u:GetUnitId()).tech >= tier then
             n = n + 1
-            if not u.R19Post then table.insert(free, u) end
+            if not u.R19Post and not u.R28Cover then table.insert(free, u) end
         end
     end
     local function Extractors(x, z, r)
@@ -10108,6 +10180,7 @@ function R19Posts(st)
     if S.tech >= 3 then each, most = 2 * each, math.floor(most / 2) end
     S.postTick = st.tick
     local spare = Count(free) - math.max(2, math.ceil(n / 3))
+    if st.L.r28Cover and import('/moho64ui/reforged/cover.lua').On(st) then spare = Count(free) - import('/moho64ui/reforged/cover.lua').Home(n) end
     if spare < 1 then return end
     local function Take(x, z, count)
         local got = {}
@@ -10327,7 +10400,11 @@ local function Army(st)
     if st.L.r19AntiAir or st.L.r19Fighters then R19Say(st) end
     if st.isle and st.isle.on then import('/moho64ui/reforged/isle.lua').Status(st, EcoApi) end
     if st.isle and st.isle.on and st.L.r22IsleNuke then import('/moho64ui/reforged/isle.lua').Nuke(st, EcoApi) end
-    if st.L.r19AntiAir then R19Posts(st) end
+    if st.L.r19AntiAir then
+        -- (round 28: the army's escort first, home and the outer extractors have the rest)
+        if st.L.r28Cover and import('/moho64ui/reforged/cover.lua').On(st) then import('/moho64ui/reforged/cover.lua').Step(st, EcoApi, R19Tier(R19See(st))) end
+        R19Posts(st)
+    end
     -- (round 11, N1 / M1: what is seen of their ships and missiles, the fighters on the yards, the lines; R11Step)
     if st.L.r11Navy or st.L.r11Tmd then R11Step(st) end
     Navy(st)

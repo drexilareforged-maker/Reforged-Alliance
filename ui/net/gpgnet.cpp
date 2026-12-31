@@ -163,6 +163,10 @@ bool GpgNetConnected() {
   return l.connected;
 }
 
+static bool onlineCheats = false;  // [cheats] (set once, as the arguments are read)
+void SetOnlineCheats(bool on) { onlineCheats = on; }
+bool OnlineCheats() { return onlineCheats; }
+
 bool GpgNetLaunched() {
   Link& l = L();
   std::lock_guard<std::mutex> hold(l.lock);

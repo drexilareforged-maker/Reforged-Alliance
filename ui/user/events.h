@@ -63,6 +63,13 @@ struct FramePartScope {                // a part for the length of a scope; the 
 // back after all: "moho64ui: the simulation's beat 1234 finished after 12.3 s". In a window the beats run on a thread
 // of their own, so the frames go on while a beat hangs and the frames' watch sees nothing; without a window both see
 // it, and one dump is written. MOHO64UI_BEAT_FREEZE_TEST=<beat>:<seconds> (a test's): that beat sleeps that long.
+// THE SLOW BEATS' SCRIPTS (2026-12-30, TODO 308: a player's game stood for 40 s in an AI's script, and the dump, which
+// holds no heap, could not say in which). A beat that has run for 0.7 s is looked at ten times a second (user/
+// freeze_dump.h LookAtScript: its thread is held for some microseconds, nothing of the simulation is changed), and
+// when it has ended, or is said to stand:
+//   moho64ui: slow beat: beat 1234 took 3.8 s (the stage that began last: threads); its script in 31 looks:
+//   moho64ui: slow beat:   28 x /mods/x/lua/a.lua:120 < /mods/x/lua/a.lua:88 < /lua/simInit.lua:40
+// At most 30 beats a run. MOHO64UI_SLOW_BEAT_SECONDS=<s> is the 0.7 (0 = off).
 struct BeatScope {
   explicit BeatScope(long long beat);
   ~BeatScope();

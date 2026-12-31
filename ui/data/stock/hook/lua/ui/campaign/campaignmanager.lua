@@ -9,6 +9,7 @@
 -- program's own code, a hook; listed as a deviation from FAF in ui/README.md.)
 local OrigOperationVictory = OperationVictory
 function OperationVictory(ovTable, skipDialog)
+    if not skipDialog then import('/moho64ui/reforged/campaign_result.lua').Note(ovTable) end  -- (the boards by time: one line in the log)
     local info = (SessionGetScenarioInfo and SessionGetScenarioInfo() or {}).campaignInfo or {}
     local campaignID = ovTable.campaignID or info.campaignID
     local opKey = ovTable.opKey or info.opKey

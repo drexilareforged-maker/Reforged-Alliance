@@ -3285,6 +3285,8 @@ function ThinkV2(st)
         if st.L.r14Army and C.r12 and C.r12.stand then st.rx, st.rz = C.r12.stand[1], C.r12.stand[2] end
         if st.L.r15Siege and st.r15 and st.r15.cover then st.rx, st.rz = st.r15.cover[1], st.r15.cover[2] end
     end
+    if st.L.r30Posts then import('/moho64ui/reforged/eco/posts.lua').Step(st, C, tick) end   -- (round 30: posts at the outer extractors)
+    if st.L.r32Hunt then import('/moho64ui/reforged/eco/hunt.lua').Step(st, C, tick) end   -- (round 32: small groups at their outer engineers)
     local army = Army(st, C)
     local body, waiting = Body(st, C, army)
     -- (round 12, r12Army: the raiders are not the body's while they raid)

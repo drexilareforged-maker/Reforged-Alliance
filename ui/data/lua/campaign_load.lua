@@ -45,6 +45,8 @@ local function Quiet(on)
 end
 
 local function Hold(tick)
+    -- (TODO 265: a campaign mission with several players tells itself what was answered: coop_sim.lua)
+    if Sync.ReforgedCoopAnswered then held.answered = Sync.ReforgedCoopAnswered end
     if Sync.PlayMFDMovie then
         table.insert(held.movies, {movie = Sync.PlayMFDMovie, text = Sync.VideoText, tick = tick})
         Sync.PlayMFDMovie = nil
@@ -76,7 +78,7 @@ local function Hold(tick)
 end
 
 local function Settle(info)
-    local calls = info and info.callbacks or {}
+    local calls = Sync.ReforgedCoopAnswered or held.answered or info and info.callbacks or {}
     local function Count(name) return calls[name] and calls[name].count or 0 end
     pending = {movies = {}}
     local done = Count('OnMovieFinished')

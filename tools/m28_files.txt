@@ -1,5 +1,5 @@
 # The files of mods/M28AI-Reforged and their SHA-256 (line ends as LF). Written by tools/m28_import.py --list, looked up by --verify.
-d0d6521a7fa9786493b0206930aaf3179d37c26c4216a7cc595215bb8cc1cafc  CHANGES.md
+d70658d763b49055d7eb9c9f913b9a961047a8c7a9e47eedd963a4b71581a057  CHANGES.md
 8654ed6586200c0e7d64261eb981bb2bbf324b16701fa1062fe92de45b9d1d3e  CREDITS.md
 e5df618c0aace116e8e37ed68c9ccf5020c68ac70395f40597072589a2ec3114  LICENSE
 2ccfcb10c3fd3b08863c3b49edde5bd357b5e7e5ccaeb9bb5ca029065223ad02  hook/lua/ScenarioFramework.lua
@@ -19,8 +19,8 @@ b675ab0415710bb388d564cef169bf5ba14c7c5b733ce7e6c81f75fb9ec64c19  hook/lua/simpi
 cbaefb5ee7a6ff551f0f0945163d289eaeb1884cef477909386c2a4fe1374eb2  hook/lua/system/class.lua
 2f31352a0ae0b9acd7b94e9634ba3748a9c53f91663045a2808a3129e1838a10  hook/lua/wreckage.lua
 8a100c56c76182310c8f1a43676ff8815d4509b87c7c50e34e230276ce2d4225  lua/AI/LOUD/M28NavDataStructures.lua
-672525f51d517f3c70341ca93f93e15f2a1b496923d4d1063d14160c6633d495  lua/AI/LOUD/M28NavGenerator.lua
-e99a20b4afdeee20813a1ea7eb2cfc58ce82ab8c80cd737258bb7546c0ae8674  lua/AI/LOUD/M28NavUtils.lua
+42dec809aa94cad3a56981a8f2f3fd0ee642fef26ebe0458c08707f7187c9bce  lua/AI/LOUD/M28NavGenerator.lua
+d4043aac265be243f1a25123834581590ad7d71beb402a14f407aefb9fa32007  lua/AI/LOUD/M28NavUtils.lua
 23f740746ab6e4ecb33cc075dda79e3d1e2080d44b87b00d9cb2ea7ce1faace0  lua/AI/LOUD/M28OtherLOUDCompatibility.lua
 f12f469942cff48b0461841fa9c176562ab2e8156a38ae24c298775642ac24b0  lua/AI/LOUD/M28ParentDetails.lua
 c9dcf0a94073543d59f41014d10565b02e86ba88ad0edff53bdaa5c95d5208bc  lua/AI/LOUD/M28SharedNavGenerator.lua

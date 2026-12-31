@@ -456,6 +456,9 @@ bool SessionFromGameConfig(lua_State* L, int config, const LaunchParams& params,
   Field(L, options, "ReforgedCoop");
   if (IsString(L, -1) && std::strcmp(lua_tostring(L, -1), "on") == 0)
     for (int i = 1; i <= 7; ++i) armyNames.push_back("Coop" + std::to_string(i));
+  // 'shared' (TODO 265, 2026-12-30): no army of their own: the partners stand among the observers of the configuration and
+  // command the player's army with him (below, where the observers' sources are made).
+  const bool shared = IsString(L, -1) && std::strcmp(lua_tostring(L, -1), "shared") == 0;
   lua_pop(L, 1);
 
   // the players: PlayerOptions[slot] is army `slot` of that list; in slot order
@@ -586,8 +589,15 @@ bool SessionFromGameConfig(lua_State* L, int config, const LaunchParams& params,
         int owner = lua_isstring(L, -1) ? std::atoi(lua_tostring(L, -1)) : 0;
         lua_pop(L, 1);
         Field(L, -1, "PlayerName");
-        sourceOf(owner, lua_isstring(L, -1) ? lua_tostring(L, -1) : "", params.network ? 0 : -1);
+        const int src = sourceOf(owner, lua_isstring(L, -1) ? lua_tostring(L, -1) : "", shared ? pauses : params.network ? 0 : -1);
         lua_pop(L, 1);
+        // [coop] shared: the partner's source commands the first army too, and the partner looks through it. (Several
+        // sources of one army are the format's own: a header holds a list for each army.)
+        if (shared && src != 255 && !h.armies.empty() && !h.armies[0].sources.empty()) {
+          std::vector<int>& of = h.armies[0].sources;
+          if (std::find(of.begin(), of.end(), src) == of.end()) of.push_back(src);
+          if (owner == localOwner) out->focusArmy = 0;
+        }
       }
       lua_pop(L, 1);
     }

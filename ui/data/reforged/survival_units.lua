@@ -310,6 +310,11 @@ function LandSquad(S, f, t, mass, w)
         mass = mass - coverMass
     end
     local shares = LandShares[t] or LandShares[3]
+    if S.rsRoles then   -- (rsurv_waves.lua: a siege wave has more of some roles)
+        local more = {}
+        for role, share in shares do more[role] = share * (S.rsRoles[role] or 1) end
+        shares = more
+    end
     -- the roles this squad has, with their lists
     local have = {}
     local floorT1 = w >= U.dropT1

@@ -59,7 +59,8 @@ end
 do
     local InitializeScenarioArmiesBeforeCoop = InitializeScenarioArmies
     function InitializeScenarioArmies()
-        if not (ScenarioInfo.Options and ScenarioInfo.Options.ReforgedCoop == 'on') then return InitializeScenarioArmiesBeforeCoop() end
+        local how = ScenarioInfo.Options and ScenarioInfo.Options.ReforgedCoop
+        if how ~= 'on' and how ~= 'shared' then return InitializeScenarioArmiesBeforeCoop() end
         local Coop = import('/moho64ui/reforged/coop_sim.lua')
         Coop.BeforeArmies(Scenario)
         local result = InitializeScenarioArmiesBeforeCoop()

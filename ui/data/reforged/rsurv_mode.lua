@@ -8,6 +8,9 @@
 --   ReforgedRSurvivalMode   'ranked' (default: the fixed curve, strategic missiles banned) | 'easy' | 'hard' (Practice: the waves follow how the
 --                           player is doing; missiles allowed)
 --   ReforgedRSurvivalSeed   'off' (default) | a number (a week's seed: the same waves every time it is played)
+--   ReforgedRSurvivalTable  '1' | '2': the wave table (2026-12-30). 2: the clock that never waits, rsurv_waves.lua: every new game. 1: the rules
+--                           below and the Balance table here, as they were to ui-109. A Ranked game that does not say is on table 1: it comes from a
+--                           launcher that knows no tables, and a week begun on table 1 is ended on it. Everything else that does not say is on 2.
 --
 -- The player is alone in the middle of the map under the peacetime dome with four extractors. Rounds, one after another:
 --   BUILD    the dome is up (nothing out of it, nothing in it). 4:00 in round 1, 1:15 after, 2:00 before a boss round. The wave card
@@ -148,6 +151,13 @@ end
 
 -- boss rounds: the first at Mode.boss (7 in Hard and Ranked, 8 in Easy), then every fifth; one more boss each time (up to 5)
 local State0
+-- the wave table a game is played on (the option's text at the top of this file)
+function TableOf(o, mode)
+    local t = tonumber(o.ReforgedRSurvivalTable)
+    if t == 1 or t == 2 then return t end
+    return mode == 'ranked' and 1 or 2
+end
+
 function ModeCfg(S) return Balance.Modes[S.rsMode] or Balance.Modes.ranked end
 
 local function Bosses(w)
@@ -596,6 +606,7 @@ local function Publish(S)
         auto = ScenarioInfo.Options.ReforgedRSurvivalAuto == 'on' and true or false,   -- [rsdark1] (the mode came on by itself: the map is made for it)
         sec = math.floor((GetGameTick() - (S.startTick or GetGameTick())) / 10),   -- (the run's seconds so far: the interface's line when a game ends some other way)
         tl = S.phase == 'wave' and S.waveTimer or nil,   -- [surv-timer] (seconds of the whole wave timer, in the wave phase)
+        tb = S.rsTable, st = S.rsSites and S.rsSites() or nil, ps = S.rsPause,   -- (table 2: the enemy's sites, the pause before the next wave)
     }
     S.rsEvents = {}
     if S.rsResult then Sync.ReforgedRS.result = S.rsResult end
@@ -657,10 +668,10 @@ local function IsUnarmed(u)
 end
 
 -- the wave's units of this round still alive: armed, unarmed
-local function CountWave(S, w)
+local function CountWave(S, w)   -- (w nil: of every wave)
     local armed, unarmed = 0, 0
     for _, u in S.units do
-        if not u.Dead and not u:BeenDestroyed() and u.ReforgedWave == w then
+        if not u.Dead and not u:BeenDestroyed() and u.ReforgedWave and u.ReforgedWave == (w or u.ReforgedWave) then
             if IsUnarmed(u) then unarmed = unarmed + 1 else armed = armed + 1 end
         end
     end
@@ -692,7 +703,7 @@ local function StandStill(S, w, armed, made)
     if armed > math.max(T.last, (made or 0) * T.share) then return end
     local now = GetGameTick()
     for _, u in S.units do
-        if not u.Dead and not u:BeenDestroyed() and u.ReforgedWave == w and not IsUnarmed(u) then
+        if not u.Dead and not u:BeenDestroyed() and u.ReforgedWave and u.ReforgedWave == (w or u.ReforgedWave) and not IsUnarmed(u) then
             local p = u:GetPosition()
             local moved = not u.rsSx or (p[1] - u.rsSx) * (p[1] - u.rsSx) + (p[3] - u.rsSz) * (p[3] - u.rsSz) > 64
             -- (one on a ledge with no way in walks up and down it: that is no moving either)
@@ -711,7 +722,7 @@ local function StandStill(S, w, armed, made)
                 S.refund = S.refund + Units.Cost(u:GetUnitId())
                 S.rsStood = (S.rsStood or 0) + 1
                 Note(string.format("round %d: a unit that %s for %d seconds was taken into the next wave (%s at (%d, %d), tick %d)",
-                    w, aims and "had a target but did no harm" or "stood still with nothing to shoot at", H.gone, tostring(u:GetUnitId()), p[1], p[3], now))
+                    u.ReforgedWave, aims and "had a target but did no harm" or "stood still with nothing to shoot at", H.gone, tostring(u:GetUnitId()), p[1], p[3], now))
                 u:Destroy()
             elseif not u.rsAsked and now - u.rsStill >= H.again * 10 then
                 u.rsAsked = aims and 'closer' or true
@@ -808,6 +819,7 @@ end
 -- ---- modifiers ---------------------------------------------------------------------------------------------------------------
 
 local function OnUnit(S, unit, id, wave, role)
+    if S.rsOnUnit then return S.rsOnUnit(unit, wave) end   -- (table 2)
     local m = S.rsModKey
     if m == 'armoured' then
         local hp = unit:GetBlueprint().Defense and unit:GetBlueprint().Defense.MaxHealth
@@ -839,6 +851,7 @@ function Main(S, Api)
     State0 = S
     S.rsMode = (ScenarioInfo.Options.ReforgedRSurvivalMode == 'easy' or ScenarioInfo.Options.ReforgedRSurvivalMode == 'hard') and ScenarioInfo.Options.ReforgedRSurvivalMode or 'ranked'
     S.adaptive = S.rsMode ~= 'ranked'
+    S.rsTable = TableOf(ScenarioInfo.Options, S.rsMode)
     -- (a test's: the times in seconds, 'first,build,boss,closing')
     local tt = ScenarioInfo.Options.ReforgedRSurvivalTimes
     if type(tt) == 'string' then
@@ -932,17 +945,25 @@ function Main(S, Api)
             end
         end
     end)
-    Note(string.format("on: mode %s%s, %d mass points in the map (%d inside the first dome), first dome radius %.1f at (%.1f, %.1f), %d extractors made, spawn places %d (%s), nearest %.0f away, the dome grows no wider than %s",
-        S.rsMode, S.rsSeed ~= '' and (", seed " .. S.rsSeed) or "", table.getn(S.points), CountInside(S, R0), R0, cx, cz, made, table.getn(S.gates), S.markerGates and "from the map" or "computed", nearest or 0, S.maxRadius and string.format("%.0f", S.maxRadius) or "(no limit)"))
+    Note(string.format("on: mode %s%s, table %d, %d mass points in the map (%d inside the first dome), first dome radius %.1f at (%.1f, %.1f), %d extractors made, spawn places %d (%s), nearest %.0f away, the dome grows no wider than %s",
+        S.rsMode, S.rsSeed ~= '' and (", seed " .. S.rsSeed) or "", S.rsTable, table.getn(S.points), CountInside(S, R0), R0, cx, cz, made, table.getn(S.gates), S.markerGates and "from the map" or "computed", nearest or 0, S.maxRadius and string.format("%.0f", S.maxRadius) or "(no limit)"))
     local Survival = import('/moho64ui/reforged/survival_sim.lua')
     Survival.Tuning.OnUnit = function(unit, id, wave, role) OnUnit(S, unit, id, wave, role) end
     Publish(S)
+    local startAt = tonumber(ScenarioInfo.Options.ReforgedRSurvivalStartRound)   -- (a test's: begin at this round)
+    if S.rsTable == 2 then
+        S.rsCfg, S.rsFirst = cfg, Tuning.FirstBuild
+        import('/moho64ui/reforged/rsurv_waves.lua').Play(S, Api, { Publish = Publish, Phase = Phase, Note = Note, NextRadius = NextRadius, CountInside = CountInside,
+            CardOf = CardOf, CountWave = CountWave, StandStill = StandStill, IsUnarmed = IsUnarmed }, startAt and startAt > 1 and math.floor(startAt) or nil)
+        if IsGameOver() and not S.ended then Quit(S) end
+        Publish(S)
+        return
+    end
 
     local w = 0
     while not S.ended and not IsGameOver() do
         w = w + 1
         S.rsRound = w
-        local startAt = tonumber(ScenarioInfo.Options.ReforgedRSurvivalStartRound)   -- (a test's: begin at this round)
         if w == 1 and startAt and startAt > 1 then w = math.floor(startAt); S.rsRound = w end
         S.nextRadius = NextRadius(S, Rs.Dome.radius)
         local add = S.nextRadius and (CountInside(S, S.nextRadius) - CountInside(S, Rs.Dome.radius)) or 0
@@ -1077,7 +1098,7 @@ end
 -- The game ended (survival_sim.lua's Finish): the result, as the interface keeps it.
 function Ended(S, seconds)
     S.rsResult = {
-        rounds = S.rsCleared, round = S.rsRound, seconds = seconds, score = math.floor(S.rsScore), mode = S.rsMode, seed = S.rsSeed,
+        rounds = S.rsCleared, round = S.rsRound, seconds = seconds, score = math.floor(S.rsScore), mode = S.rsMode, seed = S.rsSeed, tb = S.rsTable,
         radius = Rs.Dome.radius, recalled = S.recalled or 0, killed = S.killed, ended = 'dead',
     }
     S.phase = 'over'
@@ -1098,7 +1119,7 @@ function Quit(S)
     S.quit = true
     local seconds = math.floor((GetGameTick() - S.startTick) / 10)
     S.rsResult = {
-        rounds = S.rsCleared, round = S.rsRound, seconds = seconds, score = math.floor(S.rsScore), mode = S.rsMode, seed = S.rsSeed,
+        rounds = S.rsCleared, round = S.rsRound, seconds = seconds, score = math.floor(S.rsScore), mode = S.rsMode, seed = S.rsSeed, tb = S.rsTable,
         radius = Rs.Dome.radius, recalled = S.recalled or 0, killed = S.killed, ended = 'quit',
     }
     S.phase = 'over'

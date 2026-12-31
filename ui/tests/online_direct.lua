@@ -184,7 +184,7 @@ ForkThread(function()
         if ROLE == 'host' then
             check("the host's game finds the other version", WaitFor(function() return D.problem ~= false end, 120), true)
             LOG("TEST note: the problem: " .. tostring(D.problem))
-            check("it names the player and what differs", string.find(tostring(D.problem), "differs from the host's") ~= nil, true)
+            check("it names the player and what differs", string.find(tostring(D.problem), rawget(_G, 'ONLINE_PROBLEM') or "differs from the host's", 1, true) ~= nil, true)
         end
         -- (the launcher calls the start off and closes this game: the hang guard ends it otherwise)
         WaitFor(function() return false end, 30)

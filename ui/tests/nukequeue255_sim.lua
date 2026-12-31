@@ -86,15 +86,15 @@ local Steps = {
             for i = 1, 3 do IssueNuke({ site }, at[i]) end
         else Check('a launcher being built', false, 'none') end
     end,
-    -- (the original refuses a launch order to a launcher that is still being built, 0x6efabe, and so do we, in both modes)
+    -- (the original refuses a launch order to a launcher that is still being built, 0x6efabe: so in Vanilla. Reforged keeps them since ui-110, TODO 304 point 6)
     sitekept = function()
         WaitTicks(20)
-        Check('a launcher being built takes no orders and launches nothing', site:GetFractionComplete() < 1 and Q(site) == 0 and site.T.log == '', 'built ' .. site:GetFractionComplete() .. ' queue ' .. Q(site) .. ' launched ' .. site.T.log)
+        Check(ScenarioInfo.Options.ReforgedMode == 'vanilla' and 'a launcher being built takes no orders and launches nothing' or 'a launcher being built keeps its orders and launches nothing', site:GetFractionComplete() < 1 and Q(site) == (ScenarioInfo.Options.ReforgedMode == 'vanilla' and 0 or 3) and site.T.log == '', 'built ' .. site:GetFractionComplete() .. ' queue ' .. Q(site) .. ' launched ' .. site.T.log)
     end,
     sitedone = function()
         eng:SetBuildRate(5000) IssueRepair({ eng }, site)
         Wait(function() return site:GetFractionComplete() >= 1 end, 100) WaitTicks(50)
-        for i = 1, 3 do IssueNuke({ site }, at[i]) end WaitTicks(20)
+        if ScenarioInfo.Options.ReforgedMode == 'vanilla' then for i = 1, 3 do IssueNuke({ site }, at[i]) end end WaitTicks(20)
         Check('finished, without a missile, it keeps them', site:GetFractionComplete() >= 1 and Q(site) == 3 and site.T.log == '', 'built ' .. site:GetFractionComplete() .. ' queue ' .. Q(site) .. ' launched ' .. site.T.log)
         Give(site, 3) Wait(function() return Q(site) == 0 end, 150)
         Check('with missiles: one to each place', site.T.log == '123' and Q(site) == 0, 'launched ' .. site.T.log .. ' queue ' .. Q(site))

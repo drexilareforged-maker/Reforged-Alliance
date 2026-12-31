@@ -1,6 +1,7 @@
 -- (ours, 2026-12-29; TODO 250) A commander handed to another army; "Show Player Names: Allies Only" in the unit panel's owner line, in the
 -- game's own score list and on a handed commander; an enemy's bar and name while the mouse is over it.
 -- run.sh ... names_given250 "ReforgedMode=reforged;FogOfWar=none;Victory=sandbox" -ThreeArmies (its simulation half: names_given250_sim.lua).
+import('/lua/user/prefs.lua').SetOption('reforged_score_table', 'two')  -- (this test reads the two tables' lines; the one: scoretable298.lua)
 ForkThread(function()
     local PICS = 'D:/sc64-build/r107/h/out/name-pics/'
     local failed = 0

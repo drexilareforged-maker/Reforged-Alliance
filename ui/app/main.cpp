@@ -338,6 +338,12 @@ int main(int argc, char** argv) {
       o.gameArgs.push_back("/gpgnet");
       o.gameArgs.push_back(gpgnetAddress);
     }
+    // [cheats] (TODO 300) --online-cheats, from the launcher beside --gpgnet: the server's lobby has cheats on, seen by all
+    // its players (game_session.cpp RefuseOnlineCheats). The scripts see /onlinecheats (sc64_direct.lua compares it).
+    else if (a == "--online-cheats") {
+      net::SetOnlineCheats(true);
+      o.gameArgs.push_back("/onlinecheats");
+    }
     else if (a == "--no-world") noWorld = true;
     else if (a == "--shader-cache") shaderCache = next();
     else if (a == "--shipped-shaders") shippedShaders = next();

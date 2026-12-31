@@ -1,6 +1,7 @@
 // The interface's last events: see events.h.
 #include "user/events.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -8,9 +9,11 @@
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <map>
 #include <string>
 #include <thread>
 
+#include "core/crash.h"
 #include "core/log.h"
 #include "core/trace.h"
 #include "script/script_state.h"
@@ -96,6 +99,7 @@ std::atomic<unsigned long> g_frameThread{0};  // (the main loop's thread, for th
 std::atomic<long long> g_beatAt{0};
 std::atomic<long long> g_beatNumber{0};
 std::atomic<unsigned long> g_beatThread{0};
+std::atomic<const CrashPlace*> g_beatPlace{nullptr};  // (that thread's own: core/crash.h)
 constexpr int kStallsSaid = 20;
 constexpr int kFreezeDumps = 3;  // (a run's freeze dumps at most: each is written over the one before)
 
@@ -124,7 +128,7 @@ void DumpFreeze(double gap) {
   if (!written) {
     Logf(LogLevel::Warning, "moho64ui: freeze: no dump of the standing program (%s)", why.c_str());
   } else {
-    Logf(LogLevel::Info, "moho64ui: freeze: dump written to %s (%llu bytes, in %.1f s, after %.0f s without a frame; the frames below are places in the image, a crash's kind)",
+    Logf(LogLevel::Info, "moho64ui: freeze: dump written to %s.txt (%llu bytes, in %.1f s, after %.0f s without a frame; the frames below are places in the image, a crash's kind)",
          FreezeDumpFile().c_str(), bytes, took, gap);
     (void)gap;
     for (const std::string& line : lines) Logf(LogLevel::Info, "moho64ui: freeze: %s", line.c_str());
@@ -136,6 +140,67 @@ double FreezeSeconds() {
   const char* v = std::getenv("MOHO64UI_FREEZE_SECONDS");
   const double s = v ? std::atof(v) : 0;
   return s >= 0.5 ? s : 5.0;
+}
+
+// The slow beats' scripts (events.h; the keeper's thread only).
+constexpr int kSlowBeatsSaid = 30;
+struct SlowBeat {
+  long long at = 0;      // (the beat looked at: its beginning; 0: none)
+  long long number = 0;
+  int looks = 0, scripts = 0;
+  const char* stage = nullptr;
+  std::map<std::string, int> seen;
+};
+SlowBeat g_slow;
+int g_slowSaid = 0;
+
+void SaySlowBeat(double seconds, bool ended) {
+  if (g_slow.at == 0 || g_slow.looks == 0) return;
+  Logf(LogLevel::Info, "moho64ui: slow beat: beat %lld %s %.1f s (the stage that began last: %s); its script in %d of %d looks%s", g_slow.number,
+       ended ? "took" : "has run for", seconds, g_slow.stage && *g_slow.stage ? g_slow.stage : "none yet", g_slow.scripts, g_slow.looks,
+       g_slow.scripts > 0 ? ":" : "");
+  std::vector<std::pair<int, const std::string*>> order;
+  for (const auto& [text, n] : g_slow.seen) order.emplace_back(n, &text);
+  std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+  for (size_t i = 0; i < order.size() && i < 5; ++i)
+    Logf(LogLevel::Info, "moho64ui: slow beat:   %d x %s", order[i].first, order[i].second->c_str());
+  LogFlush();
+}
+
+void WatchSlowBeats() {
+  static const double limit = [] {
+    const char* v = std::getenv("MOHO64UI_SLOW_BEAT_SECONDS");
+    return v ? std::atof(v) : 0.7;
+  }();
+  const long long at = g_beatAt.load();
+  const double now = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_start).count();
+  if (g_slow.at != 0 && at != g_slow.at) {
+    SaySlowBeat(now - g_slow.at / 1e9, true);
+    g_slow = SlowBeat{};
+  }
+  if (limit <= 0 || at == 0 || now - at / 1e9 < limit) return;
+  if (g_slow.at == 0) {
+    if (g_slowSaid >= kSlowBeatsSaid) return;
+    ++g_slowSaid;
+    g_slow.at = at, g_slow.number = g_beatNumber.load();
+  }
+  if (++g_slow.looks > 3000) return;  // (five minutes)
+  ScriptLook look;
+  const bool script = LookAtScript(g_beatThread.load(), g_beatPlace.load(), &look);
+  g_slow.stage = g_beatStage.load(std::memory_order_relaxed);
+  if (!script) return;
+  ++g_slow.scripts;
+  std::string text;
+  for (const auto& frame : look.frame) {
+    if (!frame[0]) break;
+    if (!text.empty()) text += " < ";
+    // (a script's path from the game's own folders on: "lua.scd\\lua\\simcallbacks.lua:12", not the PC's folders)
+    const char* shown = frame;
+    for (const char* part : {"\\gamedata\\", "\\releases\\play\\"})
+      if (const char* at = std::strstr(shown, part)) shown = at + std::strlen(part);
+    text += shown;
+  }
+  if (g_slow.seen.size() < 200 || g_slow.seen.count(text)) ++g_slow.seen[text];
 }
 
 // One look of the beats' part of the watch (the keeper's thread only).
@@ -159,6 +224,7 @@ void WatchBeats() {
   const char* stage = g_beatStage.load(std::memory_order_relaxed);
   Logf(LogLevel::Warning, "moho64ui: freeze: the simulation's beat %lld has not finished for %.0f s (%s; the stage that began last: %s)", saidNumber,
        now - at / 1e9, framesGo ? "frames go on" : "no frames either", stage && *stage ? stage : "none yet");
+  SaySlowBeat(now - at / 1e9, false);
   LogFlush();
   DumpFreeze(now - at / 1e9);
 }
@@ -256,6 +322,7 @@ BeatScope::BeatScope(long long beat) {
   const long long at = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - g_start).count();
   g_beatNumber.store(beat, std::memory_order_relaxed);
   g_beatThread.store(ThisThreadNumber(), std::memory_order_relaxed);
+  g_beatPlace.store(&g_crashPlace, std::memory_order_relaxed);
   g_beatAt.store(at > 0 ? at : 1);
   // (MOHO64UI_BEAT_FREEZE_TEST=<beat>:<seconds>: that beat sleeps so long before it runs, for the watch's test)
   struct Test {
@@ -282,6 +349,7 @@ void StartLogKeeper() {
     int ticks = 0;
     while (g_keeping.load()) {
       std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      WatchSlowBeats();
       WatchBeats();  // (first: where both see the same standing, the line that names the beat comes before the dump)
       WatchFrames();
       if (++ticks >= 10) ticks = 0, LogFlush();

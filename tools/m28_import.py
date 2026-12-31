@@ -100,6 +100,9 @@ NOTES = [  # number, what the change does; in the order of CHANGES.md
     ('P7', 'mod_info.lua: our own uid, description and note on the licence, no picture, and not to be chosen by hand.'),
     ('P8', 'FAF\'s colour library is gone. The two places that used it, both only for drawing while testing, use reforged/colour.lua, our own work; '
            'FAF\'s own file is no longer looked for.'),
+    ('E1', 'The navigation mesh is made by the engine where it can (src/sim/m28_nav.cpp, after Willem \'Jip\' Wijnia\'s generator, MIT): the same '
+           'tables, number for number, in a small part of the time. So are three functions of their NavUtils that look up the label at a place. '
+           'The Lua stays and does it where the engine does not.'),
 ]
 
 COMPAT = "import('/mods/M28AI/reforged/compat.lua')"
@@ -352,6 +355,39 @@ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTH
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ''' % (VERSION, COMMIT)
+
+# E1: the navigation mesh by the engine
+F = 'lua/AI/LOUD/M28NavGenerator.lua'
+change('E1', F, "    GenerateCompressionGrids(CompressionTreeSize, compressionThreshold, mapHasWater)\n",
+       "    --Reforged: the engine makes the same grids and graphs (nothing comes back where it does not)\n"
+       "    local Native = rawget(_G, 'Remastered')\n"
+       "    local cells, trees, labels\n"
+       "    if Native and Native.M28NavGrids then\n"
+       "        cells, trees, labels = Native.M28NavGrids(NavGrids, NavTrees, NavLeaves, NavLabels, NavLayerData, CompressedLabelTree,\n"
+       "            CompressionTreeSize, compressionThreshold, mapHasWater, CellIdentifier, TreeIdentifier, LabelIdentifier, WARN)\n"
+       "    end\n"
+       "    if cells then\n"
+       "        CellIdentifier, TreeIdentifier, LabelIdentifier = cells, trees, labels\n"
+       "    else\n"
+       "        GenerateCompressionGrids(CompressionTreeSize, compressionThreshold, mapHasWater)\n"
+       "    end\n")
+change('E1', F, "    GenerateGraphs(mapHasWater)\n    local infoMessage", "    if not cells then GenerateGraphs(mapHasWater) end --Reforged\n    local infoMessage")
+change('E1', F, "    ComputeTreeInformation(mapHasWater)\n    local infoMessage",
+       "    --Reforged: and the same tree information\n"
+       "    local sections\n"
+       "    if Native and Native.M28NavSections then\n"
+       "        sections = Native.M28NavSections(NavGrids, NavLeaves, NavSections, SectionIdentifier, mapHasWater, table.unhash)\n"
+       "    end\n"
+       "    if sections then SectionIdentifier = sections else ComputeTreeInformation(mapHasWater) end\n"
+       "    local infoMessage")
+
+F = 'lua/AI/LOUD/M28NavUtils.lua'
+change('E1', F, "    return GetTerrainLabelXZ(layer, position[1], position[3])\nend\n",
+       "    return GetTerrainLabelXZ(layer, position[1], position[3])\nend\n"
+       "\n--Reforged: the engine's own way to the same answers, where it has one\n"
+       "if rawget(_G, 'Remastered') and Remastered.M28Labels then\n"
+       "    GetTerrainLabelXZ, GetTerrainLabel, GetLabel = Remastered.M28Labels(NavGenerator, GetTerrainLabelXZ, GetTerrainLabel, GetLabel)\n"
+       "end\n")
 
 
 class Stop(Exception):

@@ -97,7 +97,7 @@ end
 
 -- ---- Notify ----------------------------------------------------------------------------------------------------------
 
-local function Nickname(army)
+function Nickname(army)
     local a = GetArmiesTable().armiesTable[army]
     -- ([ui3] F-ui-091: with Show Player Names on "Allies Only", an enemy is "Player <n>")
     local ok, shown = pcall(function() return import('/moho64ui/reforged/chat.lua').ShownName(army, a and a.nickname) end)
@@ -440,7 +440,7 @@ function PanelsChanged()
             if c and not IsDestroyed(c) then if away then c:Hide() else c:Show() end end
         end
     end
-    if controls.board then controls.board:Refresh() end
+    RefreshBoard()
     if controls.eco then controls.eco:Refresh() end
 end
 
@@ -613,7 +613,7 @@ local function Rate(v)
     return string.format('+%.1f', v)
 end
 
-local function Shown(army)
+function Shown(army)
     local focus = GetFocusArmy()
     if focus == -1 or SessionIsReplay() then return true end
     return army == focus or IsAlly(focus, army)
@@ -658,7 +658,7 @@ function NextEcoMode()
         if k == now then nextMode = EcoModes[math.mod(i, table.getn(EcoModes)) + 1] end
     end
     Prefs.SetToCurrentProfile('reforged_board_eco', nextMode)
-    if controls.board then controls.board:Refresh() end
+    RefreshBoard()
     return nextMode
 end
 
@@ -669,6 +669,7 @@ function Board(all)
         if type(f) == 'table' then figures[army] = f end
     end
     State.figures = figures
+    Table().Dirty()
 end
 
 local function Signed(v)
@@ -694,11 +695,11 @@ local function EcoCells(index, res)
     return Rate(res.massin and res.massin.rate), Rate(res.energyin and res.energyin.rate)
 end
 
-local function SetHoverStorage(on)
+function SetHoverStorage(on)
     if hoverStorage == on then return end
     hoverStorage = on
     State.hoverStorage = on
-    if controls.board then controls.board:Refresh() end
+    RefreshBoard()
 end
 
 -- a line in the team chat (the game's own: its allies' clients)
@@ -739,7 +740,7 @@ function GiveResources(army, kind)
     local hide = false
     pcall(function() hide = import('/moho64ui/reforged/chat.lua').Option('hide_resources_given') and true or false end)
     if not hide then Notice(string.format("%d %s sent to %s", amount, kind, Nickname(army)), 'ff8fe388', 4) end
-    if controls.board then controls.board:Refresh() end
+    RefreshBoard()
     return amount
 end
 
@@ -886,6 +887,150 @@ local SpeedLine, SpeedWidth = 18, 170  -- (the game speed line's height, and the
 local BoardWidth = 16 + NameWidth + 8
 for _, c in Columns do BoardWidth = BoardWidth + c[2] end
 
+-- [scoretable] (2026-12-30, TODO 298: one score table in place of the game's list and this board, /moho64ui/reforged/scoretable.lua)
+-- The parts both have, and which of them shows. `word`: the table's own words (nil: as written here).
+
+-- the figures of an army's line, from its score `s`: mass, energy, units, value, kills
+function BoardValues(army, s)
+    local gen, res = s.general or {}, s.resources or {}
+    local built = gen.built and gen.built.mass or 0
+    local lost = gen.lost and gen.lost.mass or 0
+    local mass, energy = EcoCells(army, res)
+    return {
+        mass,
+        energy,
+        Short(gen.currentunits and gen.currentunits.count),
+        Short(math.max(0, built - lost)),
+        Short(gen.kills and gen.kills.mass),
+    }
+end
+
+-- a slow link's ping and its colour, or nil
+function PingText(nickname)
+    local ok, text, color = pcall(function() return Ping().Text(nickname) end)
+    if ok then return text, color end
+end
+
+-- the tips of the columns' titles, by title; `switch`: where the switch is
+function HeadTips(switch, word)
+    word = word or function(en) return en end
+    local eco = "Income a second, reclaim left out (Income), income less spending (Balance), or what is stored (Stored): a click on %s changes it. With the mouse over a figure every line shows what is stored."
+    local clicks = "\n\nOn an ally's line: Shift+click sends them what fills their storage, at most a quarter of yours; Ctrl+click asks them for it in the team chat. On your own line: Shift+click asks who needs it, Ctrl+click asks for it."
+    local function Eco(where) return string.format(word(eco), word(switch or where)) .. word(clicks) end
+    return {
+        Mass = { text = word("Mass"), body = Eco("the switch beside it") },
+        Energy = { text = word("Energy"), body = Eco("the switch beside the mass") },
+        Units = { text = word("Units"), body = word("Units the army has now.\n\nOn an ally's line: Shift+click gives them the units you have selected (your commander stays yours); Ctrl+click asks them for an engineer.") },
+        Value = { text = word("Value"), body = word("The mass of what the army built, less what it lost.") },
+        Kills = { text = word("Kills"), body = word("The mass of what the army destroyed.") },
+    }
+end
+
+-- the switch of the mass and energy columns: Income, Balance, Stored (the caller gives it its place across)
+function ModeSwitch(head, width)
+    local b = Bitmap(head)
+    b.Width:Set(width)
+    b.Height:Set(12)
+    LayoutHelpers.AtVerticalCenterIn(b, head)
+    b:SetSolidColor('cc1c2a33')
+    b.label = UIUtil.CreateText(b, EcoWord.income, 10, UIUtil.bodyFont)
+    b.label:SetColor('ffd8e6ee')
+    b.label:DisableHitTest()
+    LayoutHelpers.AtCenterIn(b.label, b)
+    b:EnableHitTest()
+    b.HandleEvent = function(self, event)
+        if event.Type == 'MouseEnter' then
+            self:SetSolidColor('ee2e4757')
+        elseif event.Type == 'MouseExit' then
+            self:SetSolidColor('cc1c2a33')
+        elseif event.Type == 'ButtonPress' then
+            PlaySound(Sound({ Cue = 'UI_Economy_Click', Bank = 'Interface' }))
+            NextEcoMode()
+            return true
+        end
+        return false
+    end
+    return b
+end
+
+-- ([ui3] the switch's word: Stored while the mouse is over a figure)
+function ModeWord(switch, word)
+    local mode = EcoMode()
+    State.ecoMode = mode
+    local en = EcoWord[hoverStorage and 'storage' or mode]
+    switch.label:SetText(word and word(en) or en)
+end
+
+-- ([ui3] once a game: the player's army can build no more)
+function CapNotice(scores, focus)
+    local own = focus ~= -1 and type(scores) == 'table' and scores[focus]
+    local g0 = own and own.general
+    if not capSaid and g0 and g0.currentcap and (g0.currentcap.count or 0) > 0 and g0.currentunits
+        and (g0.currentunits.count or 0) >= g0.currentcap.count and not SessionIsReplay() then
+        capSaid = true
+        State.capSaid = true
+        Notice("Unit cap reached", 'ffffa040', 8)
+    end
+end
+
+-- the map line: what happens to a defeated player's units, the map's size, its name (its tip says more)
+function MapLine(parent, word)
+    word = word or function(en) return en end
+    local Tooltip = import('/lua/ui/game/tooltip.lua')
+    local t = UIUtil.CreateText(parent, '', 11, UIUtil.bodyFont)
+    t:SetColor('ff9fb8c8')
+    t:SetClipToWidth(true)
+    local info = SessionGetScenarioInfo() or {}
+    local options = info.Options or {}
+    -- ([U3] 2026-12-11: the lobby's other choices, our fixes' aibrain.lua part 3)
+    local shares = {
+        allies = { "Units to a teammate", "A defeated player's units, all but the commander, go to a teammate still in the game (the lobby's Share Units)." },
+        untildeath = { "Units until death", "A defeated player's units are destroyed, what they lent to teammates too; what teammates lent them goes back (the lobby's Share Units)." },
+        partial = { "Bases to a teammate", "A defeated player's structures and engineers go to a teammate still in the game; the rest is destroyed (the lobby's Share Units)." },
+        traitors = { "Units to the killer", "A defeated player's units, all but the commander, go to the army that killed them (the lobby's Share Units)." },
+        defectors = { "Units to an enemy", "A defeated player's units, all but the commander, go to an enemy still in the game (the lobby's Share Units)." },
+        civilians = { "Units to civilians", "A defeated player's units, all but the commander, go to the map's civilians (the lobby's Share Units)." },
+    }
+    local s = shares[options.ReforgedShare] or { "Units destroyed", "A defeated player's units are destroyed, as in the original game (the lobby's Share Units)." }
+    local share, shareTip = word(s[1]), word(s[2])
+    local size = info.size or {}
+    local w, h = tonumber(size[1]) or 0, tonumber(size[2]) or 0
+    local km = (w > 0 and h > 0) and string.format(word("%dx%d km"), math.floor(w / 51.2 + 0.5), math.floor(h / 51.2 + 0.5)) or ''
+    local name = info.name and LOC(info.name) or ''
+    local parts = {}
+    for _, p in { share, km, name } do if p ~= '' then table.insert(parts, p) end end
+    t:SetText(table.concat(parts, '  ·  '))
+    State.mapLine = t:GetText()
+    local description = info.description and LOC(info.description) or ''
+    if description == '' then description = word("No description set by its maker.") end
+    local body = shareTip .. "\n\n" .. description
+    if info.map_version then body = body .. "\n\n" .. word("Map version") .. " " .. tostring(info.map_version) end
+    t:EnableHitTest()
+    Tooltip.AddControlTooltip(t, { text = name ~= '' and name or word("The map"), body = body })
+    return t
+end
+
+-- what the board covers with `n` lines
+function BoardArea(n)
+    if n == 0 then return SpeedWidth * (SpeedLine + 2) end
+    return BoardWidth * (SpeedLine + 2 + 14 * (n + 2))
+end
+
+function Table() return import('/moho64ui/reforged/scoretable.lua') end
+
+-- the one of the two that the player has, filled in anew (`tick`: the once a second, which the one table needs only when
+-- no figures came)
+function RefreshBoard(tick)
+    if not controls.board then return end
+    local t = Table()
+    if t.Set(t.Wanted()) then
+        if not controls.board:IsHidden() then controls.board:Hide() end
+        if tick then t.Tick() else t.Refresh() end
+    else
+        controls.board:Refresh()
+    end
+end
+
 local function CreateScoreBoard()
     local score = import('/lua/ui/game/score.lua').controls
     if not (score and score.bg and score.bgBottom) then return end
@@ -926,78 +1071,20 @@ local function CreateScoreBoard()
     -- ([ui3] the heading is no line to click: its own events off again, its titles with their tips)
     g.head.back:DisableHitTest()
     local Tooltip = import('/lua/ui/game/tooltip.lua')
-    local clicks = "\n\nOn an ally's line: Shift+click sends them what fills their storage, at most a quarter of yours; Ctrl+click asks them for it in the team chat. On your own line: Shift+click asks who needs it, Ctrl+click asks for it."
-    local tips = {
-        { text = "Mass", body = "Income a second, reclaim left out (Income), income less spending (Balance), or what is stored (Stored): a click on the switch beside it changes it. With the mouse over a figure every line shows what is stored." .. clicks },
-        { text = "Energy", body = "Income a second, reclaim left out (Income), income less spending (Balance), or what is stored (Stored): a click on the switch beside the mass changes it. With the mouse over a figure every line shows what is stored." .. clicks },
-        { text = "Units", body = "Units the army has now.\n\nOn an ally's line: Shift+click gives them the units you have selected (your commander stays yours); Ctrl+click asks them for an engineer." },
-        { text = "Value", body = "The mass of what the army built, less what it lost." },
-        { text = "Kills", body = "The mass of what the army destroyed." },
-    }
-    for i, t in tips do
+    local tips = HeadTips()
+    for i, c in Columns do
+        local t = tips[c[1]]
         g.head.cells[i]:EnableHitTest()
         Tooltip.AddControlTooltip(g.head.cells[i], t)
     end
     -- the switch of the mass and energy columns: Income, Balance, Stored
-    g.mode = Bitmap(g.head)
-    g.mode.Width:Set(46)
-    g.mode.Height:Set(12)
+    g.mode = ModeSwitch(g.head, 46)
     g.mode.Right:Set(function() return g.head.Left() + 16 + NameWidth + 2 end)
-    LayoutHelpers.AtVerticalCenterIn(g.mode, g.head)
-    g.mode:SetSolidColor('cc1c2a33')
-    g.mode.label = UIUtil.CreateText(g.mode, EcoWord.income, 10, UIUtil.bodyFont)
-    g.mode.label:SetColor('ffd8e6ee')
-    g.mode.label:DisableHitTest()
-    LayoutHelpers.AtCenterIn(g.mode.label, g.mode)
-    g.mode:EnableHitTest()
-    g.mode.HandleEvent = function(self, event)
-        if event.Type == 'MouseEnter' then
-            self:SetSolidColor('ee2e4757')
-        elseif event.Type == 'MouseExit' then
-            self:SetSolidColor('cc1c2a33')
-        elseif event.Type == 'ButtonPress' then
-            PlaySound(Sound({ Cue = 'UI_Economy_Click', Bank = 'Interface' }))
-            NextEcoMode()
-            return true
-        end
-        return false
-    end
     -- the map line: what happens to a defeated player's units, the map's size, its name (its tip says more)
-    g.mapLine = UIUtil.CreateText(g, '', 11, UIUtil.bodyFont)
-    g.mapLine:SetColor('ff9fb8c8')
+    g.mapLine = MapLine(g)
     g.mapLine.Right:Set(function() return g.Right() - 6 end)
-    g.mapLine:SetClipToWidth(true)
     g.mapLine.Left:Set(function() return g.Left() + 6 end)
     LayoutHelpers.AtTopIn(g.mapLine, g, SpeedLine + 1)  -- (a place from the start: [panelsaway]'s Refresh gives it none while the panels are away)
-    do
-        local info = SessionGetScenarioInfo() or {}
-        local options = info.Options or {}
-        -- ([U3] 2026-12-11: the lobby's other choices, our fixes' aibrain.lua part 3)
-        local shares = {
-            allies = { "Units to a teammate", "A defeated player's units, all but the commander, go to a teammate still in the game (the lobby's Share Units)." },
-            untildeath = { "Units until death", "A defeated player's units are destroyed, what they lent to teammates too; what teammates lent them goes back (the lobby's Share Units)." },
-            partial = { "Bases to a teammate", "A defeated player's structures and engineers go to a teammate still in the game; the rest is destroyed (the lobby's Share Units)." },
-            traitors = { "Units to the killer", "A defeated player's units, all but the commander, go to the army that killed them (the lobby's Share Units)." },
-            defectors = { "Units to an enemy", "A defeated player's units, all but the commander, go to an enemy still in the game (the lobby's Share Units)." },
-            civilians = { "Units to civilians", "A defeated player's units, all but the commander, go to the map's civilians (the lobby's Share Units)." },
-        }
-        local s = shares[options.ReforgedShare] or { "Units destroyed", "A defeated player's units are destroyed, as in the original game (the lobby's Share Units)." }
-        local share, shareTip = s[1], s[2]
-        local size = info.size or {}
-        local w, h = tonumber(size[1]) or 0, tonumber(size[2]) or 0
-        local km = (w > 0 and h > 0) and string.format("%dx%d km", math.floor(w / 51.2 + 0.5), math.floor(h / 51.2 + 0.5)) or ''
-        local name = info.name and LOC(info.name) or ''
-        local parts = {}
-        for _, p in { share, km, name } do if p ~= '' then table.insert(parts, p) end end
-        g.mapLine:SetText(table.concat(parts, '  ·  '))
-        State.mapLine = g.mapLine:GetText()
-        local description = info.description and LOC(info.description) or ''
-        if description == '' then description = "No description set by its maker." end
-        local body = shareTip .. "\n\n" .. description
-        if info.map_version then body = body .. "\n\nMap version " .. tostring(info.map_version) end
-        g.mapLine:EnableHitTest()
-        Tooltip.AddControlTooltip(g.mapLine, { text = name ~= '' and name or "The map", body = body })
-    end
     g.Refresh = function(self)
         if PanelsAway() then  -- [panelsaway]
             self:Hide()
@@ -1036,18 +1123,8 @@ local function CreateScoreBoard()
             return x.index < y.index
         end)
         -- ([ui3] the mode switch's word: Stored while the mouse is over a figure)
-        local mode = EcoMode()
-        State.ecoMode = mode
-        self.mode.label:SetText(EcoWord[hoverStorage and 'storage' or mode])
-        -- ([ui3] once a game: the player's army can build no more)
-        local own = focus ~= -1 and type(scores) == 'table' and scores[focus]
-        local g0 = own and own.general
-        if not capSaid and g0 and g0.currentcap and (g0.currentcap.count or 0) > 0 and g0.currentunits
-            and (g0.currentunits.count or 0) >= g0.currentcap.count and not SessionIsReplay() then
-            capSaid = true
-            State.capSaid = true
-            Notice("Unit cap reached", 'ffffa040', 8)
-        end
+        ModeWord(self.mode)
+        CapNotice(scores, focus)
         State.board = {}
         for i, e in list do
             local r = self.rows[i]
@@ -1057,25 +1134,15 @@ local function CreateScoreBoard()
             end
             LayoutHelpers.AtLeftTopIn(r, self, 0, SpeedLine + 14 * i)
             r:Show()
-            local s, gen, res = e.s, e.s.general or {}, e.s.resources or {}
-            local built = gen.built and gen.built.mass or 0
-            local lost = gen.lost and gen.lost.mass or 0
-            local mass, energy = EcoCells(e.index, res)
-            local values = {
-                mass,
-                energy,
-                Short(gen.currentunits and gen.currentunits.count),
-                Short(math.max(0, built - lost)),
-                Short(gen.kills and gen.kills.mass),
-            }
+            local values = BoardValues(e.index, e.s)
             local out = e.army.outOfGame
             r.color:SetSolidColor(out and 'ff000000' or (e.army.color or 'ffffffff'))
             local shownName = BoardName(e.index)
             r.name:SetText(shownName)
             local color = out and 'ff808080' or (e.index == focus and 'ffffc060' or 'ffe8eef2')
             r.name:SetColor(color)
-            local okPing, pingText, pingColor = pcall(function() return Ping().Text(e.army.nickname) end)
-            if not okPing or out then pingText = nil end
+            local pingText, pingColor = nil, nil
+            if not out then pingText, pingColor = PingText(e.army.nickname) end
             r.ping:SetText(pingText or '')
             if pingText then r.ping:SetColor(pingColor) end
             for k, t in r.cells do
@@ -1107,6 +1174,7 @@ local function CreateScoreBoard()
     end
     g:Hide()
     controls.board = g
+    Table().Create()
 end
 
 -- ---- the stall warning -----------------------------------------------------------------------------------------------
@@ -1206,7 +1274,7 @@ function Create()
                 end
                 if math.mod(t, 4) == 0 then
                     CheckStalls()
-                    if controls.board then controls.board:Refresh() end
+                    RefreshBoard(true)
                     if controls.eco then controls.eco:Refresh() end
                 end
             end)

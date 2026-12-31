@@ -8,16 +8,25 @@
 --   a commander of the faction they chose, beside the player's, when the player's comes;
 --   the same units allowed and forbidden, the same unit limit, the same start storage;
 --   where the operation counts or awaits units of the player (areas, numbers, what they see), the partners' count as well.
+-- (TODO 265, 2026-12-30) With ReforgedCoop = 'shared' there are no armies for the partners: all command the player's army
+-- (src/sim/session.cpp), and of all this only the questions below are left to do.
 -- The operation's questions to the interface (a camera move is over, a film is over, the faction chosen) are answered once, by
--- the player's own computer; by any other only when the player has left.
+-- one computer: the leader's, first the player's own. When the leader leaves, the next player leads (and keeps it, also when
+-- the first comes back: a computer that is catching up does not know what the operation waits for).
 -- Called from the hooks of /lua/sim/ScenarioUtilities.lua, /lua/scenarioframework.lua, /lua/scenariotriggers.lua,
 -- /lua/SimObjectives.lua and /lua/SimCallbacks.lua. Without the option nothing here runs.
 
 local armies = nil     -- the partners' army numbers
 local PLAYER = 1
 
+-- (an army for each partner)
 function On()
     return ScenarioInfo.Options ~= nil and ScenarioInfo.Options.ReforgedCoop == 'on'
+end
+
+-- (several players in the mission, either way)
+function Together()
+    return On() or ScenarioInfo.Options ~= nil and ScenarioInfo.Options.ReforgedCoop == 'shared'
 end
 
 -- The partners' armies (their numbers), in order
@@ -103,6 +112,10 @@ end
 
 -- After it: friends and enemies, the player's rules for the partners from now on, and their commanders when the player's comes
 function AfterArmies()
+    -- (an operation's own script may ask for the army of the screen, as X1CA_002's for a sight marker: that is another army on
+    --  every PC when each player has their own, and none in the replay. For the operation it is the player's, everywhere)
+    ScenarioInfo.Env.GetFocusArmy = function() return PLAYER end
+    ForkThread(LeaderThread)
     local mine = Partners()
     if table.getn(mine) == 0 then return end
     for j, name in ListArmies() do
@@ -176,13 +189,91 @@ function Once(call)
     end
 end
 
--- /lua/SimCallbacks.lua: whether an answer of the interface to the operation counts (see above)
-function AnswerCounts()
-    if table.getn(Partners()) == 0 then return true end
+-- Who leads: a command source, counted from 1 as GetCurrentCommandSource does. The simulation's state alone decides, so it is the
+-- same on every PC and in the replay.
+local leader = nil
+local answers = {}  -- [source][question] = {at = tick, call = the answer, count = how many}, of everybody
+local handed = {}   -- [question] = the tick of the last answer the operation got
+
+-- What has been answered, for the interface of a player who comes back or resumes a save (campaign_load.lua): the films by the
+-- leader's own count (each PC plays them all, in turn; the operation waits for the leader's), the rest by what the operation got.
+local function TellAnswered()
+    local films = leader and answers[leader] and answers[leader].OnMovieFinished
+    Sync.ReforgedCoopAnswered = {
+        OnMovieFinished = {count = films and films.count or 0},
+        OnCameraFinish = {last = handed.OnCameraFinish or -1},
+        FactionSelection = {count = handed.FactionSelection and 1 or 0},
+    }
+end
+
+-- The players still in the game: their sources from 1, the player's army first, each army's as the game began
+local function Present()
+    local list = {}
+    local armiesOfPlayers = {PLAYER}
+    for _, i in Partners() do table.insert(armiesOfPlayers, i) end
+    for _, i in armiesOfPlayers do
+        local now, own = ReforgedArmySources(i - 1)
+        local there = {}
+        for _, s in now or {} do there[s] = true end
+        for _, s in own or {} do if there[s] then table.insert(list, s + 1) end end
+    end
+    return list
+end
+
+local present = ''
+local function Lead()
+    local list = Present()
+    -- (who is in the game, for the line on the screen: coop_ui.lua)
+    local now = ''
+    for _, s in list do now = now .. ' ' .. s end
+    if now ~= present then
+        present = now
+        Sync.ReforgedCoopPresent = list
+    end
+    for _, s in list do if s == leader then return end end
+    local before = leader
+    leader = list[1]
+    if not leader then return end
+    Sync.ReforgedCoopLeader = leader
+    LOG('SupCom 64: the mission is led by player ' .. leader .. (before and (' (player ' .. before .. ' left)') or '') .. ' at tick ' .. GetGameTick())
+    -- what the new leader's PC had answered already, and the old one's had not when it left
+    if not before then return end
+    local old = answers[before] or {}
+    for _, question in {'OnMovieFinished', 'OnCameraFinish', 'MarkerOnScreen'} do
+        local new = (answers[leader] or {})[question]
+        if new and (not old[question] or old[question].at < new.at) then
+            handed[question] = GetGameTick()
+            new.call()
+        end
+    end
+    TellAnswered()
+end
+
+function LeaderThread()
+    while true do
+        Lead()
+        WaitTicks(5)
+    end
+end
+
+-- /lua/SimCallbacks.lua: an answer of the interface to the operation; `call` hands it on
+function Answer(question, call)
     local source = GetCurrentCommandSource()
-    if not source then return true end
-    local now = ReforgedArmySources(PLAYER - 1)
-    if not now or table.getn(now) == 0 then return true end  -- (the player has left)
-    for _, s in now do if s == source - 1 then return true end end
-    return false
+    if not source then return call() end
+    Lead()
+    if not answers[source] then answers[source] = {} end
+    local before = answers[source][question]
+    answers[source][question] = {at = GetGameTick(), call = call, count = (before and before.count or 0) + 1}
+    if leader and source ~= leader then return end
+    -- (the faction is chosen once: a second choice would bring a second commander)
+    if question == 'FactionSelection' and handed[question] then return end
+    handed[question] = GetGameTick()
+    TellAnswered()
+    return call()
+end
+
+-- Whether the player whose order this is may skip a cinematic for everybody: the leader (skipnis.lua)
+function MaySkip()
+    local source = GetCurrentCommandSource()
+    return not leader or not source or source == leader
 end

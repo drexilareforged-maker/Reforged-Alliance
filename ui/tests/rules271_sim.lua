@@ -55,6 +55,13 @@ local function Satellite()
     local eng = {}
     for i, o in { { -9, 6 }, { 9, 6 }, { -9, -6 }, { 9, -6 } } do table.insert(eng, Make('uel0309', 1, home[1] + o[1], home[3] + o[2])) end
     local n = 0
+    if ScenarioInfo.Options.ReforgedMode ~= 'vanilla' then   -- (ui-110: the first one is free and there at once; the engineers' help is seen at the second)
+        while not Alive(c.ReforgedSatellite) and n < 400 do WaitTicks(1) n = n + 1 end
+        Check('the first satellite is there without being built', Alive(c.ReforgedSatellite) and not Alive(c.UnitBeingBuilt), n .. ' ticks')
+        WaitTicks(200) if Alive(c.ReforgedSatellite) then c.ReforgedSatellite:Kill() end WaitTicks(30)
+        if not Alive(c.UnitBeingBuilt) then IssueBuildFactory({ c }, 'xea0002', 1) end
+        n = 0
+    end
     while not Alive(c.UnitBeingBuilt) and n < 400 do WaitTicks(1) n = n + 1 end
     sat = c.UnitBeingBuilt
     if not sat then Check('the centre starts its satellite', false, n) return end

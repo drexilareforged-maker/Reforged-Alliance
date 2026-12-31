@@ -366,6 +366,9 @@ void CrashSetReport(const char* logFile, const char* dumpFile, bool messageBox) 
 }
 
 void CrashSetLuaReader(CrashLuaReader reader) { g_luaReader = reader; }
+void CrashReadLuaFrames(void* L, int max, void (*line)(const char* text)) {
+  if (L && g_luaReader) g_luaReader(L, max, line);
+}
 
 void CrashSetBeforeReport(void (*fn)()) { g_beforeReport = fn; }
 

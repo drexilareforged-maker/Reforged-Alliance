@@ -1,7 +1,7 @@
 -- [reforged-rules] (2026-12-11, builder bal) The Reforged adjacency bonuses (clean-room balance.md rule 3.5), a Reforged
 -- hook (package "balance": joined to the end of /lua/sim/AdjacencyBuffs.lua only in a Reforged game). Which buildings
--- give and take a bonus stays the original's; only the bonus values change, per size class of the receiving building
--- (a negative value is a cost or reload cut, a positive one a production bonus).
+-- give and take a bonus stays the original's but for the rate of fire (below); only the bonus values change, per size class
+-- of the receiving building (a negative value is a cost or reload cut, a positive one a production bonus).
 do
     local function Set(name, affect, value)
         local b = Buffs[name]
@@ -26,6 +26,21 @@ do
     -- T3 power generator
     Sizes('T3PowerEnergyBuildBonusSize', 'EnergyActive', { [16] = -0.1562, [20] = -0.05 })
     Sizes('T3PowerRateOfFireBonusSize', 'RateOfFire', { [4] = -0.1, [8] = -0.1, [12] = -0.1, [16] = -0.1, [20] = -0.04 })
+    -- (TODO 304) The rate of fire: the original's lists name only the buff of size 4 (tier 2 artillery
+    -- and the Aeon rapid-fire artillery); those of the larger sizes were written and never given.
+    --   * Tier 3 artillery (size 16) has a tier 3 generator's: a reload 10 % shorter for each, as tier 2 artillery's, with
+    --     its four sides taken 40 %. Tier 3 artillery alone: the original's buff would take every armed building of the size.
+    --   * The Aeon rapid-fire artillery, which the balance made size 20, has the generators' bonus again, by its size's values.
+    local function Give(list, name, category)
+        if not Buffs[name] then return WARN('Reforged adjacency: no buff ', name) end
+        Buffs[name].EntityCategory = category
+        table.insert(list, name)
+    end
+    Give(T3PowerGeneratorAdjacencyBuffs, 'T3PowerRateOfFireBonusSize16', 'STRUCTURE SIZE16 ARTILLERY TECH3')
+    Give(T1PowerGeneratorAdjacencyBuffs, 'T1PowerRateOfFireBonusSize20', 'STRUCTURE SIZE20 ARTILLERY')
+    Give(T2PowerGeneratorAdjacencyBuffs, 'T2PowerRateOfFireBonusSize20', 'STRUCTURE SIZE20 ARTILLERY')
+    Give(HydrocarbonAdjacencyBuffs, 'T2PowerRateOfFireBonusSize20', 'STRUCTURE SIZE20 ARTILLERY')
+    Give(T3PowerGeneratorAdjacencyBuffs, 'T3PowerRateOfFireBonusSize20', 'STRUCTURE SIZE20 ARTILLERY')
     -- mass extractors
     Sizes('T1MEXMassBuildBonusSize', 'MassActive', { [12] = -0.0333, [16] = -0.075, [20] = -0.075 })
     Sizes('T2MEXMassBuildBonusSize', 'MassActive', { [16] = -0.1, [20] = -0.1 })

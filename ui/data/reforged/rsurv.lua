@@ -59,6 +59,33 @@ local Text = {
     purged = { "Enemies still alive when the dome closed, destroyed: %d.", "Уцелевших врагов уничтожено: %d." },
     noPause = { "No pausing in Ranked survival", "В рейтинговом режиме пауза недоступна" },
     noSlow = { "No slowing the game down in Ranked survival", "В рейтинговом режиме нельзя замедлять игру" },
+    -- wave table 2 (rsurv_waves.lua, 2026-12-30): the clock that never waits
+    next = { "The next wave comes in %s", "Следующая волна придёт через %s" },
+    nextAt = { "The next wave comes in %s (at %s)", "Следующая волна придёт через %s (в %s)" },
+    left = { "Enemies alive: %d", "Живых врагов: %d" },
+    dead = { "This wave is destroyed", "Эта волна уничтожена" },
+    clock = { "The waves come by the clock, whether the last one is dead or not.", "Волны идут по часам, даже если прошлая ещё жива." },
+    clockSites = { "From about round %d on the enemy builds artillery and missile launchers.", "Примерно с раунда %d враг строит артиллерию и ракетные установки." },
+    cardDark = { "Next wave: %d units. What it is shows when it lands.", "Следующая волна: юнитов — %d. Какая она, станет видно, когда придёт." },
+    mod_siege = { "Siege: much artillery behind shields", "Осада: много артиллерии под щитами" },
+    mod_titans = { "Titans: more experimentals than usual", "Титаны: экспериментальных юнитов больше обычного" },
+    edge = { "The next wave comes in 15 seconds. Your buildings outside the red edge will be destroyed.", "Следующая волна через 15 секунд. Ваши постройки за красным краем будут уничтожены." },
+    latesite = { "The enemy's site still stands: no dome this time.", "Вражеская установка ещё стоит: купола не будет." },
+    latenone = { "The wave held out too long: no dome this time.", "Волна держалась слишком долго: купола не будет." },
+    late = { "The next wave is here and %d older enemies still live: no dome this time.", "Пришла следующая волна, а старых врагов ещё %d: купола не будет." },
+    lateLost = { "Your buildings outside the new edge were destroyed: %d.", "Уничтожено ваших построек за новым краем: %d." },
+    siteArty = { "The enemy has built heavy artillery in the %s, %d away. It opens fire in %s. Destroy it, or keep shields over your base. While it stands the dome stays open.",
+        "Враг построил тяжёлую артиллерию (%s, расстояние %d). Она откроет огонь через %s. Уничтожьте её или держите базу под щитами. Пока она стоит, купол открыт." },
+    siteNuke = { "The enemy has built a strategic missile launcher in the %s, %d away. First launch in %s. Destroy it or build strategic missile defence. While it stands the dome stays open.",
+        "Враг построил стратегическую ракетную установку (%s, расстояние %d). Первый запуск через %s. Уничтожьте её или постройте ПРО. Пока она стоит, купол открыт." },
+    lineArty = { "Enemy artillery, %s: fires in %s", "Артиллерия врага, %s: огонь через %s" },
+    lineArtyOn = { "Enemy artillery, %s: it shells your buildings", "Артиллерия врага, %s: обстреливает ваши постройки" },
+    lineNuke = { "Enemy missile launcher, %s: launch in %s", "Ракетная установка врага, %s: запуск через %s" },
+    siteDown = { "Destroyed: the enemy's artillery.", "Артиллерия врага уничтожена." },
+    siteDownNuke = { "Destroyed: the enemy's missile launcher.", "Ракетная установка врага уничтожена." },
+    nukeWarn = { "WARNING: the enemy launches a strategic missile in %d seconds!", "ВНИМАНИЕ: враг запустит стратегическую ракету через %d сек.!" },
+    nukeFire = { "A strategic missile is on its way to your buildings in the %s!", "Стратегическая ракета летит к вашим постройкам (%s)!" },
+    bigNuke = { "MISSILE LAUNCH IN %s", "ЗАПУСК РАКЕТЫ ЧЕРЕЗ %s" },
     over = { "Reforged Survival is over", "Reforged Survival окончен" },
     result = { "Rounds survived: %d.  Time: %s.  Score: %.0f.", "Раундов пережито: %d.  Время: %s.  Счёт: %.0f." },
     best = { "A new best.", "Новый рекорд." },
@@ -203,13 +230,27 @@ end
 
 local PhaseColor = { build = 'ffe8eef2', wave = 'fff0b070', closing = 'fff06060' }
 
+-- (table 2) an enemy site's line: where, and when it fires
+function SiteLine(s)
+    if s.k == 'nuke' then return Say('lineNuke', Say(s.d), Clock(s.t)) end
+    return s.t and Say('lineArty', Say(s.d), Clock(s.t)) or Say('lineArtyOn', Say(s.d))
+end
+
 -- the panel's lines for a round state `t` (also the tests')
 function PanelText(t)
     local color = PhaseColor[t.ph or 'build'] or 'ffe8eef2'
     local one = Say(t.boss and 'roundBoss' or 'round', t.r or 0)
     if t.mode then one = one .. "   [" .. Say(t.mode == 'easy' and 'modeEasy' or (t.mode == 'hard' and 'modeHard' or 'modeRanked')) .. "]" end
     local lines = { one }
-    if t.ph == 'build' then
+    if t.tb == 2 and t.ph ~= 'closing' then
+        if t.ph == 'wave' then table.insert(lines, (t.alive or 0) > 0 and Say('left', t.alive) or Say('dead')) end
+        table.insert(lines, t.ph == 'build' and t.at and Say('nextAt', Clock(t.t), Clock(t.at)) or Say('next', Clock(t.t)))
+        local st = {}
+        for i, s in t.st or {} do st[i] = s end
+        table.sort(st, function(p, q) return (p.t or 9999) < (q.t or 9999) end)
+        for i = 1, math.min(2, table.getn(st)) do table.insert(lines, SiteLine(st[i])) end   -- (the two that are due first; the box has room for no more)
+        if t.ph == 'wave' and t.mod and t.mod ~= '' then table.insert(lines, Say('mod_' .. t.mod)) end
+    elseif t.ph == 'build' then
         if t.at then table.insert(lines, Say('buildAt', Clock(t.t), Clock(t.at))) else table.insert(lines, Say('build', Clock(t.t))) end
     elseif t.ph == 'wave' then
         table.insert(lines, Say(t.straggle and 'waveLit' or 'wave', t.alive or 0))
@@ -227,17 +268,27 @@ function PanelText(t)
         end
     end
     if t.ph == 'build' and t.card then
-        table.insert(lines, CardText(t.card))
+        table.insert(lines, t.card.dark and Say('cardDark', t.card.units or 0) or CardText(t.card))
         if (t.card.timer or 0) > 0 then table.insert(lines, Say('cardTimer', Clock(t.card.timer))) end   -- [surv-timer]
-        if (t.r or 1) == 1 then table.insert(lines, Say('noNukes')) end   -- [surv47] (TODO 48: said before the first wave)
+        if t.tb == 2 then
+            if t.card.site then
+                table.insert(lines, Say('clock'))
+                table.insert(lines, Say('clockSites', t.card.site))
+            end
+        elseif (t.r or 1) == 1 then table.insert(lines, Say('noNukes')) end   -- [surv47] (TODO 48: said before the first wave)
         if (t.card.boss or 0) > 0 then table.insert(lines, Say('bossLine', t.card.boss)) end
-        if t.card.mod and t.card.mod ~= '' then table.insert(lines, Say('mod_' .. t.card.mod)) end
+        if t.card.mod and t.card.mod ~= '' and not t.card.dark then table.insert(lines, Say('mod_' .. t.card.mod)) end
     end
     return lines, color
 end
 
 -- [rsdark1] the big countdown of the build phase ("Wave 1 in 3:50"), also the tests'; red for the last 15 seconds
 function BigText(t)
+    if t and t.tb == 2 then   -- (the clock never stops: a launch in the last 30 seconds, then the next wave)
+        for _, s in t.st or {} do if s.k == 'nuke' and s.t and s.t <= 30 then return Say('bigNuke', Clock(s.t)), 'fff06060' end end
+        if t.ph == 'wave' and (t.t or 99) <= 30 then return Say('bigBuild', (t.r or 0) + 1, Clock(t.t)), (t.t or 0) <= 15 and 'fff06060' or 'fff4e8b0' end
+        if t.ph == 'wave' then return '', 'ffffffff' end
+    end
     -- [surv-timer] (the wave's last 30 seconds: the timer under the panel, so it is not missed in the fight)
     if t and t.ph == 'wave' and (t.t or 99) <= 30 and t.tl then return Say('domeIn', Clock(t.t)), 'fff06060' end
     if not t or t.ph ~= 'build' then return '', 'ffffffff' end
@@ -277,6 +328,7 @@ function Update(t)
         controls.lines[i]:SetText(text)
         local c = 'ffd0dce4'
         if i == 1 then c = color elseif i <= 3 and t.ph == 'closing' then c = 'fff09080'
+        elseif t.tb == 2 and i > 2 and i <= 2 + table.getn(t.st or {}) + (t.ph == 'wave' and 1 or 0) and (i > 3 or t.ph ~= 'wave') then c = 'fff08060'
         elseif i == 3 and t.ph == 'wave' then c = (t.t or 99) <= 30 and 'fff06060' or 'fff4e8b0' end   -- [surv-timer] (the timer's line)
         controls.lines[i]:SetColor(c)
         if text ~= '' then shown = i end
@@ -371,6 +423,22 @@ local function Happened(e)
     local k = e.k
     if k == 'arrows' then
         Arrows(e)
+        if e.mod and e.mod ~= '' then Notice(Say('mod_' .. e.mod), 'fff0b070') end
+    elseif k == 'edge' then
+        Notice(Say('edge'), 'fff08080')
+    elseif k == 'late' then
+        Notice((e.n or 0) > 0 and Say('late', e.n) or Say(e.site and 'latesite' or 'latenone'), 'fff0b070')
+        if (e.killed or 0) > 0 then Notice(Say('lateLost', e.killed), 'fff08080') end
+    elseif k == 'pocket' then
+        Notice(Say(e.type == 'nuke' and 'siteNuke' or 'siteArty', Say(e.dir or 'n'), e.dist or 0, Clock(e.t)), 'fff08060')
+        pcall(function() PlaySound(Sound({ Cue = 'UI_Menu_Error_01', Bank = 'Interface' })) end)
+    elseif k == 'pocketDown' then
+        Notice(Say(e.type == 'nuke' and 'siteDownNuke' or 'siteDown'), 'ff90e090')
+    elseif k == 'nukeWarn' then
+        Notice(Say('nukeWarn', e.t or 0), 'fff06060')
+        pcall(function() PlaySound(Sound({ Cue = 'UI_Menu_Error_01', Bank = 'Interface' })) end)
+    elseif k == 'nukeFire' then
+        Notice(Say('nukeFire', Say(e.dir or 'n')), 'fff06060')
     elseif k == 'straggle' then
         Notice(Say('straggle', e.n or 0), 'fff0b070')
     elseif k == 'timeout' then
@@ -383,23 +451,28 @@ end
 
 -- ---- the result ---------------------------------------------------------------------------------------------------------------
 
--- ranking: rounds survived, then the shorter time, then the score
+-- ranking: rounds survived, then the shorter time, then the score. On wave table 2 every round comes at the same second for everyone, so more
+-- time is time survived in the last round: the longer one ranks. Runs of two tables are never compared: the newer table's stands.
 local function Better(a, b)
     if not b then return true end
+    if (a.table or 1) ~= (b.table or 1) then return (a.table or 1) > (b.table or 1) end
     if (a.rounds or 0) ~= (b.rounds or 0) then return (a.rounds or 0) > (b.rounds or 0) end
-    if (a.seconds or 0) ~= (b.seconds or 0) then return (a.seconds or 0) < (b.seconds or 0) end
+    if (a.seconds or 0) ~= (b.seconds or 0) then
+        if (a.table or 1) >= 2 then return (a.seconds or 0) > (b.seconds or 0) end
+        return (a.seconds or 0) < (b.seconds or 0)
+    end
     return (a.score or 0) > (b.score or 0)
 end
 
 function Result(r)
     if State.result then return end
     State.result = r
-    local line = string.format("rounds=%d round=%d seconds=%d score=%.0f mode=%s seed=%s ended=%s", r.rounds or 0, r.round or 0, r.seconds or 0, r.score or 0, tostring(r.mode), tostring(r.seed or ''), tostring(r.ended or 'dead'))
+    local line = string.format("rounds=%d round=%d seconds=%d score=%.0f mode=%s seed=%s ended=%s table=%d", r.rounds or 0, r.round or 0, r.seconds or 0, r.score or 0, tostring(r.mode), tostring(r.seed or ''), tostring(r.ended or 'dead'), r.tb or 1)
     LOG("Reforged Survival result: " .. line)
     -- kept in the profile, where the launcher reads it
     local ok, why = pcall(function()
         local Prefs = import('/lua/user/prefs.lua')
-        local mine = { rounds = r.rounds or 0, round = r.round or 0, seconds = r.seconds or 0, score = r.score or 0, mode = r.mode or 'ranked', seed = r.seed or '', ended = r.ended or 'dead' }
+        local mine = { rounds = r.rounds or 0, round = r.round or 0, seconds = r.seconds or 0, score = r.score or 0, mode = r.mode or 'ranked', seed = r.seed or '', ended = r.ended or 'dead', table = r.tb or 1 }
         Prefs.SetToCurrentProfile('ReforgedRSurvival_Last', mine)
         local best = Prefs.GetFromCurrentProfile('ReforgedRSurvival_Best')
         if type(best) ~= 'table' or Better(mine, best) then
@@ -455,7 +528,7 @@ local function Checkpoint(t)
     local n = t.survived or 0
     if n <= (State.checkpoint or 0) or State.result then return end
     State.checkpoint = n
-    LOG(string.format("Reforged Survival result: rounds=%d round=%d seconds=%d score=%.0f mode=%s seed=%s ended=quit", n, t.r or n, t.sec or 0, t.score or 0, tostring(t.mode or 'ranked'), tostring(t.seed or '')))
+    LOG(string.format("Reforged Survival result: rounds=%d round=%d seconds=%d score=%.0f mode=%s seed=%s ended=quit table=%d", n, t.r or n, t.sec or 0, t.score or 0, tostring(t.mode or 'ranked'), tostring(t.seed or ''), t.tb or 1))
 end
 
 -- ---- no pausing, no slowing down in a Ranked run (surv-timer, 2026-12-21) ------------------------------------------------------------

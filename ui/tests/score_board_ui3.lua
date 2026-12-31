@@ -23,6 +23,7 @@ local function own(category)
     return list
 end
 
+import('/lua/user/prefs.lua').SetOption('reforged_score_table', 'two')  -- (this test reads the two tables' lines; the one: scoretable298.lua)
 ForkThread(function()
     WaitSeconds(5)
     local hud = import('/moho64ui/reforged/hud.lua')

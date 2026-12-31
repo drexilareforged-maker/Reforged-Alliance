@@ -41,6 +41,12 @@ and in which part; now it also says WHERE.
   beside the log (`<log>.freeze.dmp`), and every thread's frames as places in the image. The keeper writes those
   frames into the log: `moho64ui: freeze: thread 1234 (the main loop) frame 3 +0x72df4e` (what
   `llvm-symbolizer --obj=moho64ui.exe --relative-address` takes, as a crash's frames).
+- **Since ui-110 (2026-12-30) only the frames' text is written (`<log>.freeze.dmp.txt`), and the standing program is
+  held for well under a millisecond a thread.** A game in our lab stood for good: the PC was busy, the small mode took
+  over 30 s and was ended while it held the main loop's thread for its walk; woken by hand, the game went on. Now each
+  thread's stack is copied and walked as a copy, a small mode that had to be ended or failed has its holds taken back
+  (`LetGo`), and the memory dump, for which Windows holds the whole program, is made only with
+  `MOHO64UI_FREEZE_DUMP=2`. The text below is of the way before.
 - From outside, because a program that stands may stand with a lock held that a dump written by itself would wait for.
   No second program runs while the game runs: it is started at the freeze and ends when the dump is written (0.5 to
   0.6 s measured, 60 to 65 KB for a main menu). Once a time without frames, at most three a run. The small mode dumps

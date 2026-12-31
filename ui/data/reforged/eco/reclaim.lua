@@ -828,7 +828,7 @@ end
 local function ItemOk(it, mode)
     if mode == 'energy' then return it.e >= kMinEnergyItem end
     if mode == 'rush' then return it.m >= kLarge end
-    if mode == 'big' then return it.m >= kHuge end
+    if mode == 'big' or mode == 'big26' then return it.m >= kHuge end
     if mode == 'r12' or mode == 'ring' then return it.m >= kR12MinItem end
     return it.m >= kMinItem
 end
@@ -1038,7 +1038,7 @@ end
 -- the engineer set to work the cell idx: its nearest usable item there first, then the next ones round it
 local function WorkFrom(st, A, R, eng, idx, mode, jobKey)
     local cx, cz = math.mod(idx, R.ncx), math.floor(idx / R.ncx)
-    local big = (mode == 'r12')
+    local big = (mode == 'r12' or mode == 'big26')
     local w = 1
     if big then w = kR12Window end
     local items = Window(R, cx - w, cz - w, cx + w, cz + w)
@@ -1123,6 +1123,111 @@ local function ContinueWreck(st, A, R, eng, E)
     return true
 end
 
+-- [r26] r26Big (2026-12-30): a crew for the map's fields of wrecks (items of kHuge and more), sent early. By value the nearest
+-- things always won: on SCMP_009 the reclaimers picked up trees and stones of 2 to 8 mass at home (360 by 6:00) while the
+-- 13,000 mass of wrecks in the middle, two minutes' walk away, went to the enemy. Here a field is worth the mass an engineer can
+-- take there over the way and the work.
+local kBig = { at = 1200, from = 6, share = 0.34, max = 5, per = 700, way = 330, take = 900, rate = 2, side = 1.2, inMax = 30, secs = 90 }
+function N26Big(st, k)
+    local v = st.L['r26_big' .. k]
+    if v == nil then v = kBig[k] end
+    return v
+end
+
+-- the cells with such items (every 10 s): { idx, x, z, m = the mass in them there and in the cells round it }, and all their mass
+local function BigCells(st, R)
+    local B = R.big26
+    if B and st.tick - B.tick < 100 then return B end
+    B = { tick = st.tick, list = {}, mass = 0 }
+    R.big26 = B
+    local zones = st.eco.zones or {}
+    local side, way = N26Big(st, 'side'), N26Big(st, 'way')
+    for i = 1, table.getn(zones) do
+        local zn = zones[i]
+        local zs = zn and zn.id and R.zs[zn.id]
+        if zs and (zs.huge or 0) > 0 and zn.ownership ~= 'theirs' and (zn.pathable ~= false or (st.eco.r12wet and zn.wetPath)) then
+            for j = 1, table.getn(zs.cells) do
+                local idx = zs.cells[j]
+                local rec = R.cells[idx]
+                if rec and rec.huge > 0 and not ((R.cellBad[idx] or 0) > st.tick) then
+                    local home = VDist2(rec.x, rec.z, st.x or rec.x, st.z or rec.z)
+                    local ok = home <= way
+                    for _, e in (st.enemies or {}) do
+                        if VDist2(rec.x, rec.z, e.x, e.z) * side < home then ok = false end
+                    end
+                    if ok then
+                        local m = 0
+                        for dz = -kR12Window, kR12Window do
+                            for dx = -kR12Window, kR12Window do
+                                local r = R.cells[idx + dz * R.ncx + dx]
+                                if r then m = m + r.huge end
+                            end
+                        end
+                        B.mass = B.mass + rec.huge
+                        table.insert(B.list, { idx = idx, x = rec.x, z = rec.z, m = m })
+                    end
+                end
+            end
+        end
+    end
+    return B
+end
+
+-- how many engineers the wrecks are worth now (n: all we have)
+function R26BigWant(st, n)
+    local R = st.eco and st.eco.reclaim
+    if not (st.L.r26Big and On(st) and R12(st)) or not R or not R.built or st.tick < N26Big(st, 'at') or n < N26Big(st, 'from') then return 0 end
+    local B = BigCells(st, R)
+    return math.min(N26Big(st, 'max'), math.floor(n * N26Big(st, 'share')), math.floor(B.mass / N26Big(st, 'per') + 0.5))
+end
+
+-- the mass a second they will bring (the energy to spend it has to stand when it comes: with 5 engineers 2,100 mass by 5:00 on
+-- SCMP_009, 1,250 of it lost to a full store beside an empty energy store)
+function R26BigIn(st)
+    local R = st.eco and st.eco.reclaim
+    local b = st.eco and st.eco.board
+    local on = b and b.r12 and math.max(b.r12.bigOn or 0, b.r12.bigWant or 0) or 0
+    if not st.L.r26Big or on < 1 or not R or not R.big26 then return 0 end
+    return math.min(N26Big(st, 'inMax'), R.big26.mass / N26Big(st, 'secs'))
+end
+
+-- the engineer sent to the field that brings it the most mass a second (true: it has orders)
+function R26Big(st, A, eng, key)
+    local R = st.eco and st.eco.reclaim
+    if not R or not R.cells or A.Gone(eng) then return false end
+    local B = BigCells(st, R)
+    local ex, ez = A.PosOf(eng)
+    local take, least = N26Big(st, 'take'), N26Big(st, 'rate')
+    local tried = {}
+    for try = 1, 3 do
+        local best, bestV
+        for i = 1, table.getn(B.list) do
+            local c = B.list[i]
+            if not tried[c.idx] and not ((R.cellBad[c.idx] or 0) > st.tick) and R.cells[c.idx] and R.cells[c.idx].huge > 0 then
+                local k = 0
+                for dz = -kR12Window, kR12Window do
+                    for dx = -kR12Window, kR12Window do k = k + (R.cellEng[c.idx + dz * R.ncx + dx] or 0) end
+                end
+                local t = math.min(take, c.m / (1 + k))
+                local v = t / (VDist2(ex, ez, c.x, c.z) / kEngSpeed + t / kWreckRate + 1)
+                if v >= least and (not bestV or v > bestV or (v == bestV and c.idx < best.idx)) then best, bestV = c, v end
+            end
+        end
+        if not best then return false end
+        tried[best.idx] = true
+        if CellSafe(st, A, R, best.idx) then
+            if WorkFrom(st, A, R, eng, best.idx, 'big26', key) then
+                eng.EcoReclaim.chain = 0
+                R.big26N = (R.big26N or 0) + 1
+                return true
+            end
+        else
+            R.cellBad[best.idx] = st.tick + kFailHold
+        end
+    end
+    return false
+end
+
 -- (reclaim15) an idle reclaimer with nothing more in reach: the best cell within kHopR of it (the zones round it), its
 -- items in the value mode under the same job (true: it has orders again)
 local function Hop(st, A, R, eng, E, ex, ez)
@@ -1162,7 +1267,7 @@ local function DoContinue(st, A, eng)
     if not R or not R.cells or not E or Stopped(st, R) then return false end
     if E.mode == 'wreck' then return ContinueWreck(st, A, R, eng, E) end
     -- (round 12, P2: the value mode's longer chain, reach and queue; reclaim15: the ring's wrecks go on the same way)
-    local big = (E.mode == 'r12' or E.mode == 'ring')
+    local big = (E.mode == 'r12' or E.mode == 'ring' or E.mode == 'big26')
     local chainMax, reach, queueN = kChainMax, kContinueR, kQueue
     if big then chainMax, reach, queueN = kR12ChainMax, kR12ContinueR, kR12Queue end
     if (E.chain or 0) >= chainMax or not ChainAllowed(st, E.mode) then return false end
@@ -1183,6 +1288,8 @@ local function DoContinue(st, A, eng)
     end
     if not first or not CellSafe(st, A, R, first.idx) then
         -- (reclaim15: nothing more in reach: the best cell within kHopR, rather than back to the board and a walk home)
+        -- [r26] (r26Big: the next field of wrecks worth the way, else what any reclaimer finds)
+        if E.mode == 'big26' and R26Big(st, A, eng, E.job) then return true end
         if R.r15 and big then return Hop(st, A, R, eng, E, ex, ez) end
         return false
     end

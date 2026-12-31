@@ -2,8 +2,11 @@
 -- end of this unit's script in a Reforged game only. The Novax centre is a factory whose one product is its satellite
 -- (the blueprint half: rules/54-novax.lua). Our own class, made from the game's air factory class; the game's own
 -- class (a structure that made one free satellite) is not used.
---   * No free satellite: it is built as any unit is, on the launch cradle (the arms open into it once the centre is
---     finished, the game's own animation and sound). An AI army's centre orders its first one by itself.
+--   * The first satellite is free (TODO 304; before, it was built and paid too): once a new centre's
+--     arms are open it is there, finished, on the launch cradle, and is launched as a built one is; until then the centre
+--     takes no order for one. One only for each centre built or made: one that changed its army (given, captured, handed
+--     over) brings along what it has, its satellite or, given before its arms were open, the free one still due.
+--   * Every other satellite is built as any unit is, on the launch cradle.
 --   * One at a time: from the moment one is finished until it is gone the centre may not build another (its own
 --     build restriction); an order for one then is dropped when its turn comes, and one queued behind it too.
 --   * Finished, the satellite is launched (the game's launch animation and sound, the arms close back after it),
@@ -20,11 +23,25 @@ do
 
     local function Alive(u) return u and not u.Dead and not u:BeenDestroyed() end
 
+    -- (the unit that is changing its army just now: ChangeUnitArmy makes the new one, finished, within its call)
+    local changing = nil
+    local Change = ChangeUnitArmy
+    rawset(_G, 'ChangeUnitArmy', function(unit, army)
+        local before = changing
+        changing = unit
+        local ok, new = pcall(Change, unit, army)
+        changing = before
+        if not ok then error(new, 2) end
+        return new
+    end)
+
     XEB2402 = Class(AirFactoryUnit) {
         DeathThreadDestructionWaitTime = 8,
 
         OnStopBeingBuilt = function(self, builder, layer)
             AirFactoryUnit.OnStopBeingBuilt(self, builder, layer)
+            if changing then self.ReforgedFreeDue = changing.ReforgedFreeDue else self.ReforgedFreeDue = true end
+            if self.ReforgedFreeDue then self:AddBuildRestriction(categories.SATELLITE) end
             self:ForkThread(self.ReforgedCradleThread)
         end,
 
@@ -51,13 +68,29 @@ do
             self.AnimManip:PlayAnim(OpenAnim)
             self:PlayUnitSound('MoveArms')
             WaitFor(self.AnimManip)
-            -- every army's centre orders its first satellite by itself (2026-12-19, units2, PR-94: the game's own centre made
-            -- one the moment it was finished, so a player's did not need a second build; the order is the player's to
-            -- cancel, and the satellite still costs what it costs)
+            if self.ReforgedFreeDue then return self:ReforgedFreeSatellite() end
+            -- a centre that came over without a satellite orders one by itself (2026-12-19, units2, PR-94; the order is the
+            -- player's to cancel, and it costs what it costs)
             if not ArmyIsCivilian(army) and not self.ReforgedSatellite and not self.Dead and not self:BeenDestroyed()
                 and self:GetNumBuildOrders(categories.SATELLITE) == 0 and self:CanBuild('xea0002') then
                 IssueBuildFactory({ self }, 'xea0002', 1)
             end
+        end,
+
+        -- the first satellite: made finished on the cradle, as the game's own centre made it, then launched as a built one
+        ReforgedFreeSatellite = function(self)
+            local p = self:GetPosition(Cradle)
+            local ok, sat = pcall(CreateUnitHPR, 'xea0002', self:GetArmy(), p[1], p[2], p[3], 0, 0, 0)
+            self.ReforgedFreeDue = nil
+            if not ok or not sat then  -- (none could be made: the centre builds one, as any later one)
+                self:RemoveBuildRestriction(categories.SATELLITE)
+                self:RequestRefreshUI()
+                IssueBuildFactory({ self }, 'xea0002', 1)
+                return
+            end
+            sat:AttachTo(self, Cradle)
+            self:ReforgedLink(sat)
+            self:FinishBuildThread(sat, 'FactoryBuild')
         end,
 
         -- (the satellite is built straight on the cradle bone: no turning rotator)
@@ -115,21 +148,37 @@ do
                 self.Trash:Add(anim)
                 self.AnimManip = anim
             end
-            anim:PlayAnim(LaunchAnim)
+            anim:PlayAnim(LaunchAnim):SetRate(1)  -- (the launch before left it running backwards: every later one was over at once)
             self:PlayUnitSound('LaunchSat')
             WaitFor(anim)
-            if self.ReforgedHandingOver or self.ReforgedSatellite ~= sat or not Alive(sat) then return end
-            local army = self:GetArmy()
-            self.Trash:Add(CreateAttachedEmitter(self, 'XEB2402', army, '/effects/emitters/uef_orbital_death_laser_launch_01_emit.bp'):OffsetEmitter(0, 0, 1))
-            self.Trash:Add(CreateAttachedEmitter(self, 'XEB2402', army, '/effects/emitters/uef_orbital_death_laser_launch_02_emit.bp'):OffsetEmitter(0, 2, 1))
-            self:ReforgedRelease(sat, true)
+            if self.ReforgedHandingOver or self.ReforgedGone then return end
+            if self.ReforgedSatellite == sat and Alive(sat) then  -- (killed on the cradle: the arms close all the same, the centre is free again)
+                local army = self:GetArmy()
+                self.Trash:Add(CreateAttachedEmitter(self, 'XEB2402', army, '/effects/emitters/uef_orbital_death_laser_launch_01_emit.bp'):OffsetEmitter(0, 0, 1))
+                self.Trash:Add(CreateAttachedEmitter(self, 'XEB2402', army, '/effects/emitters/uef_orbital_death_laser_launch_02_emit.bp'):OffsetEmitter(0, 2, 1))
+                self:ReforgedRelease(sat, true)
+            end
             -- the arms close back into the cradle
             anim:SetRate(-1)
             WaitFor(anim)
             if self.ReforgedHandingOver then return end
             self:SetBusy(false)
             self:SetBlockCommandQueue(false)
+            if self.ReforgedLostEarly then self:ForkThread(self.ReforgedAnotherThread) end
             ChangeState(self, self.IdleState)
+        end,
+
+        -- (TODO 304) the satellite was lost before its arms had closed: its own order still stood in the queue then, so the
+        -- next one is ordered here, once that has gone
+        ReforgedAnotherThread = function(self)
+            self.ReforgedLostEarly = nil
+            for i = 1, 30 do  -- (it goes some ticks after the queue is let on)
+                WaitTicks(1)
+                if self:GetNumBuildOrders(categories.SATELLITE) == 0 then break end
+            end
+            if not Alive(self.ReforgedSatellite) and self:GetNumBuildOrders(categories.SATELLITE) == 0 and self:CanBuild('xea0002') then
+                IssueBuildFactory({ self }, 'xea0002', 1)
+            end
         end,
 
         -- the satellite let go from the cradle and opened (send: to the rally point)
@@ -156,6 +205,8 @@ do
             self:RequestRefreshUI()
             if self:GetNumBuildOrders(categories.SATELLITE) == 0 then
                 IssueBuildFactory({ self }, sat:GetUnitId(), 1)
+            else
+                self.ReforgedLostEarly = self:IsUnitState('Busy')
             end
         end,
 

@@ -1617,6 +1617,14 @@ do
     table.insert(items, Header("Reforged"))
     table.insert(items, Toggle("Score Board", 'reforged_score_board',
         "Under the score panel: your own and your allies' mass and energy income, units, army value and kills (every army's for an observer and in a replay). Enemies show only their score, above."))
+    -- ([scoretable] 2026-12-30, TODO 298: /moho64ui/reforged/scoretable.lua; not offered in a Vanilla game)
+    if not import('/moho64ui/reforged/mode.lua').Vanilla() then
+        local one = Toggle("Score Table", 'reforged_score_table',
+            "One: a single table at the top right with everything: clock, speed, units, and a line for each player with the score and, for you and your allies, units, army value, kills, mass and energy. With many players it is short and opens while the mouse is over it. Two: the original game's list of players with the Score Board under it. With the Score Board off there is only the original game's list.")
+        one.default = 'one'
+        one.custom.states = { { text = "One", key = 'one' }, { text = "Two", key = 'two' } }
+        table.insert(items, one)
+    end
     table.insert(items, Toggle("Economy Panel", 'reforged_economy_panel',
         "Under the economy bar: your mass extractors by tier, how many are upgrading, and buttons that upgrade idle tech 1 or tech 2 extractors: one a click, five with Shift and a click, the nearest to your commander first, and only while your spare mass and energy can carry the upgrade."))
     -- (PR-67, 2026-12-19: the economy panel's Upgrade T1 / Upgrade T2 buttons on their own: on by default, as they have been)

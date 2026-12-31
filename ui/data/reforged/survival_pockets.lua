@@ -57,6 +57,7 @@ local function Candidates(S, minPlayer, minGate, minPocket, small, clear)
         end
         if out[1] then return out end
     end
+    if S.rsMinSite then minPlayer = S.rsMinSite end
     local x0, z0, x1, z1 = S.rect[1], S.rect[2], S.rect[3], S.rect[4]
     local step = math.max(24, math.floor(small / 18))
     local x = x0 + 40
@@ -104,7 +105,7 @@ end
 local function ChooseSite(S, kind, range, near)
     local width, height = S.rect[3] - S.rect[1], S.rect[4] - S.rect[2]
     local small = math.min(width, height)
-    local desired = math.max(160, math.min(420, small * 0.35))
+    local desired = math.max(160, math.min(420, small * 0.35), S.rsMinSite and S.rsMinSite + 40 or 0)
     for pass = 1, 4 do
         local f = ({ 1, 0.7, 0.45, 0.25 })[pass]
         local list = Candidates(S, math.max(70, small * 0.18 * f), math.max(60, small * 0.16 * f), 90, small, (near or S.atEdge) and 60)
@@ -399,6 +400,15 @@ function AtEdge(S, kind, w)
     return p
 end
 
+-- Reforged Survival (rsurv_waves.lua): a small site at least `away` from the player's start; nil when there is no place
+function ForDome(S, kind, w, away)
+    S.rsMinSite = away
+    local p = Build(S, kind, w, true)
+    S.rsMinSite = nil
+    if p then Stand(S, p, kind, w) end
+    return p
+end
+
 -- Called as each wave is made: starts the pockets that are due
 function OnWave(S, w)
     for _, p in S.pockets do
@@ -448,7 +458,7 @@ local function TargetCandidates(S, avoidCommanders)
     -- the player structures a shot may aim at (no Random here: it is also asked for the warning)
     local real = {}
     for _, t in S.targets do
-        if t.u and Alive(t.u) and not t.walks then table.insert(real, t) end
+        if t.u and Alive(t.u) and not t.walks and (not S.rs or EntityCategoryContains(categories.STRUCTURE, t.u)) then table.insert(real, t) end   -- (S.rs: its targets hold units too)
     end
     if not real[1] then return nil end
     if avoidCommanders then
@@ -516,7 +526,7 @@ function Tick(S)
             elseif not p.missile then
                 -- the guns are aimed at the players' buildings and re-aimed now and then
                 if now >= p.nextShot then
-                    local pos = PickTargetPos(S)
+                    local pos = PickTargetPos(S, S.rs)   -- (Reforged Survival: the guns too keep off the commander)
                     p.nextShot = now + 150 + Random(0, 100)
                     if pos then
                         local live = {}
@@ -552,7 +562,7 @@ function Tick(S)
                             end
                         end
                         p.warned = nil
-                        p.nextLaunch = now + (LaunchEvery[S.difficulty] or 300) * 10
+                        p.nextLaunch = now + (S.rsLaunchEvery or LaunchEvery[S.difficulty] or 300) * 10
                         if p.kind == 'doom' then p.nextLaunch = now + math.floor((LaunchEvery[S.difficulty] or 300) * 10 * 1.2) end
                         if fired > 0 then
                             p.launches = (p.launches or 0) + 1

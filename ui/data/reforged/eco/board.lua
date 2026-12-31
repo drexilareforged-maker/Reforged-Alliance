@@ -116,6 +116,7 @@ local kProviderNames = { 'expand', 'power', 'reclaim', 'upgrades', 'factories', 
 
 local Providers                   -- { { name, Jobs }, ... }
 local SafetyMayGo, ZonesZoneAt
+local RecBig, RecBigWant          -- [r26] (r26Big: the crew for the fields of wrecks)
 local RecR12Spare, RecDone        -- (round 12, P2: reclaim.lua's reclaim by value, and its jobs' Done test)
 
 local function LoadModules()
@@ -135,6 +136,7 @@ local function LoadModules()
         if name == 'reclaim' and ok and type(m) == 'table' then
             if type(rawget(m, 'R12Spare')) == 'function' then RecR12Spare = rawget(m, 'R12Spare') end
             if type(rawget(m, 'R12Done')) == 'function' then RecDone = rawget(m, 'R12Done') end
+            RecBig, RecBigWant = rawget(m, 'R26Big'), rawget(m, 'R26BigWant')
         end
     end
     local ok, m = pcall(import, '/moho64ui/reforged/eco/safety.lua')
@@ -561,7 +563,7 @@ end
 -- (R12) the standing engineers, those on reclaim and on factory jobs now, the bounds, and the energy (each cycle,
 -- after the finished jobs were let go)
 local function R12Count(st, A, b)
-    local n, rec, fac, mex = 0, 0, 0, 0
+    local n, rec, fac, mex, big = 0, 0, 0, 0, 0
     local list = st.engineers or {}
     for i = 1, table.getn(list) do
         local e = list[i]
@@ -570,7 +572,9 @@ local function R12Count(st, A, b)
             local j = e.EcoJob
             local key = j and j.key
             if type(key) == 'string' then
-                if j.small then
+                if j.big26 and e.EcoReclaim and e.EcoReclaim.mode == 'big26' then
+                    big = big + 1   -- [r26] (the wrecks' crew: no part of the reclaim's share)
+                elseif j.small then
                     -- [r25] (on the small things at home: no part of the reclaim's share)
                 elseif j.spare == 'reclaim' or string.sub(key, 1, 8) == 'reclaim:' then
                     rec = rec + 1
@@ -583,13 +587,22 @@ local function R12Count(st, A, b)
         end
     end
     local R = b.r12
-    R.n, R.recOn, R.facOn, R.mexOn = n, rec, fac, mex
+    R.n, R.recOn, R.facOn, R.mexOn, R.bigOn = n, rec, fac, mex, big
     local K = st.L.r18Grow and st.eco.grow and st.eco.grow.K
     R.mexCap = math.max(kR12MexMin, math.ceil(n * ((K and K.mexShare) or kR12MexShare)))
+    if st.L.r27Post then R.mexCap = R.mexCap + import('/moho64ui/reforged/eco/post.lua').Room(st) end   -- (round 27)
+    if st.L.r27_mexShare then R.mexCap = math.max(R.mexCap, math.ceil(n * st.L.r27_mexShare)) end
     R.recFloor = math.max(kR12ReclaimMin, math.ceil(n * ((K and K.recShare) or kR12ReclaimShare)))
     -- (2026-12-05, P1: no reclaim floor while we have fewer than kR12FloorFrom engineers: at seed 3 the one engineer
     -- left after the early hand-over was held on reclaim for ten minutes)
     if n < ((K and K.recFrom) or kR12FloorFrom) then R.recFloor = 0 end
+    -- (round 26, r26Rec, 2026-12-30: a small map. Under eight engineers nobody was sent for the rocks, and the small-map rules allow
+    -- eight: 0 to 670 mass gathered by 5:00 to M28AI's 230 to 1,460. A floor only by what lies in the home zone in items of 10 and
+    -- more was no better than none: 3 later, 3 earlier of 19)
+    if st.L.r26Rec and st.r15m and st.r15m.small and st.tick >= (st.L.r26_recAt or 900) and n >= (st.L.r26_recFrom or 4) then
+        R.recFloor = math.max(R.recFloor, math.ceil(n * (st.L.r26_recShare or 0.35)))
+    end
+    if st.L.r29Hands then R.recFloor = math.max(R.recFloor, import('/moho64ui/reforged/eco/hands.lua').Floor(st, n)) end   -- (round 29)
     R.facCap = math.max(kR12FactoryMin, math.floor(n * kR12FactoryShare))
     -- (power first: more on power than E1c's third)
     if R.short and b.e1cPowerCap then b.e1cPowerCap = math.max(b.e1cPowerCap, math.floor(n * kR12PowerShare)) end
@@ -609,6 +622,9 @@ local function R12Count(st, A, b)
             R.hands = { mex = math.ceil(n * N(st, 'handsMex')),
                 power = (st.energyRatio or 1) < kR12EnergyLow or (st.energyIn or 0) < N(st, 'handsE') * (G and G.prod or 0) }
         end
+    end
+    if st.L.r31Early and import('/moho64ui/reforged/eco/hands.lua').EnergyEarly(st) > (st.energyIn or 0) then   -- (round 31)
+        if b.e1cPowerCap then b.e1cPowerCap = math.max(b.e1cPowerCap, math.ceil(n * (st.L.r31_cap or 0.34))) end
     end
 end
 
@@ -687,7 +703,7 @@ local function R12PowerCands(st, A, tick)
         if type(key) == 'string' and not rec.acu and not rec.spare and not rec.orphan and (rec.since or 0) < tick and e ~= st.acu
             and e:GetFractionComplete() >= 1 and not (e.EcoRunUntil and e.EcoRunUntil > tick) then
             local k = KindOf(key)
-            if k ~= 'power' and k ~= 'mex' and k ~= 'nb' and k ~= 'plan' and not (k == 'front' and st.front and st.front.cover) then
+            if k ~= 'power' and k ~= 'mex' and k ~= 'nb' and k ~= 'plan' and k ~= 'post' and not (k == 'front' and st.front and st.front.cover) then
                 local paused = e:IsPaused()
                 local stallPaused = (paused and e.EcoPaused and not e.ReforgedShed) and true or false
                 if (not paused and not Busy(e)) or stallPaused then
@@ -843,7 +859,7 @@ end
 
 -- a spare action still worth going on with
 local function SpareValid(st, A, b, e, rec, tick)
-    if tick - (rec.since or 0) > kSpareMaxTicks then return false end
+    if tick - (rec.since or 0) > (rec.big26 and 3000 or kSpareMaxTicks) then return false end
     -- (round 12, P2: a reclaimer by value goes on with the next items in its reach when it stands idle, on any store)
     if rec.r12 and b.r12 and rec.spare == 'reclaim' then
         -- (reclaim.lua's own test, as for its jobs: idle with nothing more in reach, or stuck 30 s: free at once)
@@ -967,6 +983,8 @@ local function Survey(st, A, b, byKey, tick)
                 elseif rec then
                     if not SpareValid(st, A, b, e, rec, tick) then
                         e.EcoJob = nil
+                    elseif rec.big26 and e.EcoReclaim and e.EcoReclaim.mode == 'big26' then
+                        available = false   -- [r26] (on its way to the wrecks or at them)
                     elseif rec.spare == 'mex' and Busy(e) then
                         -- (its own extractor under way: finished first; any other spare engineer takes a job if one comes)
                         available = false
@@ -1709,8 +1727,34 @@ end
 -- to kR12ReclaimExtraPrio (they leave the reclaimers alone while the floor is not passed); every free engineer left to
 -- reclaim; then the rest (helping upgrades, late factories, storage, wrecks: never a reclaimer's). The value jobs want
 -- more engineers (recWant, for eco/factories.lua) unless every engineer tried this cycle found no reclaim.
+local function R26Crew(st, A, b, free, tick)
+    local R = b.r12
+    local want = (R.bigOn < 99 and RecBigWant(st, R.n) or 0) - (R.bigOn or 0)
+    R.bigWant = want + (R.bigOn or 0)
+    if want < 1 or R.full or (R.bigNext or 0) > tick then return end
+    for i = 1, table.getn(free) do
+        local f = free[i]
+        local e = f.e
+        if not f.used and not f.ran and f.tier < 3 and not A.Gone(e) and not (e.EcoJob and e.EcoJob.spare == 'mex') then
+            local key = 'spare:reclaim:big:' .. f.id
+            local ok, res = pcall(RecBig, st, A, e, key)
+            if not ok then Fault(st, b, 'reclaim.R26Big', res) end
+            if not ok or not res then
+                R.bigNext = tick + 50   -- (nothing worth the way: asked again in five seconds)
+                return
+            end
+            e.EcoJob = { key = key, zone = f.zone and f.zone.id, since = tick, spare = 'reclaim', r12 = true, big26 = true }
+            f.used = true
+            R.bigOn = R.bigOn + 1
+            want = want - 1
+            if want < 1 then return end
+        end
+    end
+end
+
 local function R12Assign(st, A, b, jobs, free, tick)
     local R = b.r12
+    if st.L.r26Big and RecBig then R26Crew(st, A, b, free, tick) end
     R.passTried, R.passFound = 0, 0
     local j1, j2, j3 = {}, {}, {}
     local j0 = st.L.r18Grow and {}
@@ -1783,7 +1827,16 @@ local function R12Assign(st, A, b, jobs, free, tick)
         end
         Assign(st, A, b, j0, free, tick)
         R12Pass(st, A, b, free, tick, R.recFloor)
-        for i = 1, table.getn(j1) do j1[i].r12noRec = R.recOn <= R.recFloor end
+        -- (round 35, r35Mex; off) extractors before the gatherers' floor. Measured 2026-12-30 against M28AI, SCMP_009 at 4:31: 37 free
+        -- points in our own half, a job listed for each, 6 of 19 engineers gathering and none of them allowed to an extractor, the
+        -- mass store half full. While mass lies unused (r35_store of the store) the gatherers may go to the extractor jobs, up to
+        -- those jobs' own share of the engineers
+        local keep1 = R.recOn <= R.recFloor
+        local first = keep1 and st.L.r35Mex and tick <= (st.L.r35_to or 6000) and (st.massRatio or 0) >= (st.L.r35_store or 0.3)
+        -- (round 36, r36Free; off) with the store over r36_store the floor binds for no job of this band: factories waited behind it too,
+        -- 6 to 7 of them at 6:00 to 7:00 on SCMP_007 beside a store 60 % full, M28AI's 8 to 11 with the same income
+        local all = first and st.L.r36Free and (st.massRatio or 0) >= (st.L.r36_store or 0.45)
+        for i = 1, table.getn(j1) do j1[i].r12noRec = keep1 and not (all or (first and j1[i].r12mex)) end
     end
     Assign(st, A, b, j1, free, tick)
     R12Pass(st, A, b, free, tick, R.recFloor)
@@ -2007,6 +2060,11 @@ local function R12Status(st, A, b, tick)
         walk, math.floor(kR12WalkLong / 10), long)
     if R.smallN then text = text .. string.format('; small things begun %d', R.smallN) end   -- [r25]
     R.smallN = nil
+    if st.L.r27Post or st.L.r27Spread then text = text .. import('/moho64ui/reforged/eco/post.lua').Status(st) end
+    if st.L.r29Hands then text = text .. import('/moho64ui/reforged/eco/hands.lua').Status(st) end
+    if st.L.r30Posts then text = text .. import('/moho64ui/reforged/eco/posts.lua').Status(st) end
+    if st.L.r32Hunt then text = text .. import('/moho64ui/reforged/eco/hunt.lua').Status(st) end
+    if st.L.r26Big then text = text .. string.format('; at the wrecks %d of %d wanted (sent %d times, %.0f mass lies there)', R.bigOn or 0, R.bigWant or 0, (rc and rc.big26N) or 0, (rc and rc.big26 and rc.big26.mass) or 0) end   -- [r26]
     LOG(string.format('Reforged eco board army %d: %s', st.index or 0, text))
     R.lastExcess = excess
     R.samples, R.fullTicks, R.shortTicks = {}, 0, 0

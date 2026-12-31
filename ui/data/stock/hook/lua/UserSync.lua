@@ -245,6 +245,18 @@ do
     end
 end
 
+-- [skipnis] (ours, 2026-12-30) A campaign mission's cinematic can be skipped (/moho64ui/reforged/skipnis.lua).
+do
+    local OnSyncBeforeSkip = OnSync
+    function OnSync()
+        local ok, why = pcall(function() import('/moho64ui/reforged/skipnis.lua').Before() end)
+        if not ok then WARN("Reforged skipping a cinematic: " .. tostring(why)) end
+        OnSyncBeforeSkip()
+        ok, why = pcall(function() import('/moho64ui/reforged/skipnis.lua').After() end)
+        if not ok then WARN("Reforged skipping a cinematic: " .. tostring(why)) end
+    end
+end
+
 -- [coop] (ours, 2026-12-27) A campaign mission with partners: first on this beat's Sync, a partner is not asked for the
 -- faction, they are told who is choosing (/moho64ui/reforged/coop_ui.lua). Nothing without the option.
 do

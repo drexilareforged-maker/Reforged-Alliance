@@ -89,6 +89,12 @@ kR12StuckDist = 8
 kR12StuckTicks = 300
 kR12StuckBadTicks = 3000
 kR12StuckLogs = 6           -- stuck walks logged a minute, at most
+-- (round 33, r33Walk) a base on a hill has its way out where it is (SCMP_001: 40 s of walking away from most points): an
+-- engineer that walks is not stuck, though it comes no nearer. Stuck is one that also stayed within kR33Still for
+-- kR33StillTicks, or that came no nearer in kR33Ticks however it walked.
+kR33Still = 12
+kR33StillTicks = 200        -- (100 stopped 49 more in ten games of SCMP_001: at a ramp's hairpin it walks 10 s and is hardly further)
+kR33Ticks = 1500
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- small helpers
@@ -575,19 +581,21 @@ local function R12Stuck(st, A, s, eng, x, z, pk)
     local w = eng.EcoR12Walk
     local wk = pk or 'tour'
     if not w or w.pk ~= wk then
-        eng.EcoR12Walk = { pk = wk, t0 = st.tick, tick = st.tick, d = d }
+        eng.EcoR12Walk = { pk = wk, t0 = st.tick, tick = st.tick, d = d, ax = ex, az = ez, atick = st.tick }
         return false
     end
     -- (paused by the stall manager, or running: no walk to judge)
     if eng:IsPaused() or Running(st, eng) then
-        w.tick = st.tick
+        w.tick, w.atick = st.tick, st.tick
         return false
     end
+    if VDist2(ex, ez, w.ax, w.az) >= kR33Still then w.ax, w.az, w.atick = ex, ez, st.tick end
     if d <= w.d - kR12StuckDist then
         w.d, w.tick = d, st.tick
         return false
     end
     if st.tick - w.tick < kR12StuckTicks then return false end
+    if st.L.r33Walk and st.tick - w.atick < kR33StillTicks and st.tick - w.tick < kR33Ticks then return false end
     s.r12stuck = (s.r12stuck or 0) + 1
     s.r12stuckAll = (s.r12stuckAll or 0) + 1
     local marked = {}

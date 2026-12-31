@@ -1214,16 +1214,28 @@ do
 end
 
 -- [coop] (2026-12-27) a mission with partners: the operation's questions to the interface (a film or a camera move is over, the
--- faction chosen, a marker on the screen) are answered by the player's own computer alone (/moho64ui/reforged/coop_sim.lua)
+-- faction chosen, a marker on the screen) are answered by one computer alone, the leader's (/moho64ui/reforged/coop_sim.lua)
 do
     for _, name in {'OnMovieFinished', 'OnCameraFinish', 'FactionSelection', 'MarkerOnScreen'} do
         local answer = Callbacks[name]
         if answer then
+            local question = name
             Callbacks[name] = function(data, units)
-                if ScenarioInfo.Options and ScenarioInfo.Options.ReforgedCoop == 'on'
-                    and not import('/moho64ui/reforged/coop_sim.lua').AnswerCounts() then return end
+                local how = ScenarioInfo.Options and ScenarioInfo.Options.ReforgedCoop
+                if how == 'on' or how == 'shared' then
+                    return import('/moho64ui/reforged/coop_sim.lua').Answer(question, function() return answer(data, units) end)
+                end
                 return answer(data, units)
             end
         end
     end
+end
+
+-- [skipnis] (TODO 265, 2026-12-30) a cinematic of a campaign mission is skipped: told to every PC at the same beat; the simulation
+-- itself changes nothing (/moho64ui/reforged/skipnis.lua)
+Callbacks.ReforgedSkipCinematic = function()
+    if not ScenarioInfo.OpEnded then return end  -- (EnterNISMode sets it, ExitNISMode takes it back)
+    local how = ScenarioInfo.Options and ScenarioInfo.Options.ReforgedCoop
+    if (how == 'on' or how == 'shared') and not import('/moho64ui/reforged/coop_sim.lua').MaySkip() then return end
+    Sync.ReforgedSkipCinematic = true
 end

@@ -1004,10 +1004,11 @@ local function MakePending(S)
             unit.SvSpawnX, unit.SvSpawnZ = x, z
             unit.SvLast = GetGameTick()
             if S.surprise then Surprises.LessWreck(unit, sq.wave) end
+            if sq.hp and (job.role == 'ex' or job.role == 'exair') then unit.SvHp = sq.hp end   -- (table 2: what this experimental is worth of its round)
             if job.boss and (job.role == 'ex' or job.role == 'exair') then
                 -- (the experimental of a boss squad: stronger, and a hook for special abilities later)
                 local hp = unit:GetBlueprint().Defense and unit:GetBlueprint().Defense.MaxHealth
-                if hp and hp > 0 then
+                if hp and hp > 0 and not sq.hp then
                     local mul = math.max(0.7, math.min(3.5, S.diff.boss * (0.8 + 0.05 * sq.wave)))
                     unit:SetMaxHealth(hp * mul)
                     unit:SetHealth(unit, hp * mul)
@@ -1060,6 +1061,10 @@ local function SpawnWave(S, w, planned)
         local list = use
         if kind == 'air' then list = S.allGates elseif kind == 'navy' then list = S.waterGates end
         if not list[1] then list = S.allGates end
+        if S.rsPick and S.rsPick(kind, rr[kind] + 1) then   -- (Reforged Survival's table 2 draws the sides a wave comes from)
+            rr[kind] = rr[kind] + 1
+            return S.rsPick(kind, rr[kind])
+        end
         if S.side == 'random' and (kind == 'air' or kind == 'navy') then list = { list[Random(1, table.getn(list))] } end
         rr[kind] = rr[kind] + 1
         return list[math.mod(rr[kind] - 1 + w, table.getn(list)) + 1]

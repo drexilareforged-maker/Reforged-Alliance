@@ -1029,6 +1029,7 @@ end
 function Jobs(st, A, zone, out)
     if not On(st) or not A or type(zone) ~= 'table' or type(out) ~= 'table' then return end
     if not zone.home then return end
+    if st.L.r27Post then Mod('post').Jobs(st, A, zone, out) end   -- (round 27: factories on rich empty ground)
     local S = State(st)
     local C = Census(st, A, S)
     local P = Pending(st, A, S)
@@ -2195,7 +2196,11 @@ function R18Want(st, A, S, factory, ftech, E, boardWant, hand)
         end
     end
     if n >= G.EngineersWant(st) then return nil end
-    if n >= G.EngineersFirst(st) and G.UnitTurn(st) and not (st.L.r23Turn and G.HandsTurn(st, factory, n)) then return nil end
+    if n >= G.EngineersFirst(st) and G.UnitTurn(st) and not (st.L.r23Turn and G.HandsTurn(st, factory, n)) then
+        -- (round 29, r29Hands with r29_turn: a part of the factories makes engineers while hands are missing)
+        local C = st.L.r29_turn and Census(st, A, S)
+        if not (C and Mod('hands').Turn(st, n, E.making[1] + S.handNow[1], C.landTier[1] + C.landTier[2] + C.landTier[3])) then return nil end
+    end
     local t = 1
     for k = ftech, 2, -1 do
         if (want[k] or 0) > 0 then
@@ -2243,6 +2248,17 @@ local function WantCore(st, A, factory)
         if t then
             local got = Hand(st, A, S, factory, Tier(math.min(t, ftech)))
             if got then return got end
+        end
+    end
+    -- (round 27, r27Post: a factory out there makes the engineers for the points round it first)
+    if isLand and st.L.r27Post then
+        local yes, p = Mod('post').Wants(st, A, factory)
+        if yes then
+            local got = Hand(st, A, S, factory, 1)
+            if got then
+                Mod('post').Made(st, p)
+                return got
+            end
         end
     end
     -- (round 18: engineers by the income, eco/grow.lua, in place of the reference line's)

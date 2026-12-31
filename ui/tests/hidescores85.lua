@@ -1,4 +1,5 @@
 -- (ours, 2026-12-26; TODO 85) the lobby's Scores of Enemies: run with -Options 'ReforgedScores=team' (hidden) and without (shown); SimTest score_sync_sim.lua
+import('/lua/user/prefs.lua').SetOption('reforged_score_table', 'two')  -- (this test reads the two tables' lines; the one: scoretable298.lua)
 ForkThread(function()
     local bad = 0
     local function check(what, ok, more) if not ok then bad = bad + 1 end LOG('TEST ' .. (ok and 'ok   ' or 'FAIL ') .. what .. (more and (': ' .. more) or '')) end

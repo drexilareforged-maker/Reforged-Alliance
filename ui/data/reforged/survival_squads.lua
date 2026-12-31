@@ -713,7 +713,7 @@ function NewSquad(S, spec, wave)
     S.squadId = S.squadId + 1
     local sq = {
         id = S.squadId, class = spec.kind, wave = wave, units = {}, left = 0, seen = {}, canHit = {},
-        faction = spec.faction, tier = spec.tier,
+        faction = spec.faction, tier = spec.tier, hp = spec.hp,
     }
     -- what its attackers can hit
     local ids = {}

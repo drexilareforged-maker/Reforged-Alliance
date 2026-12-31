@@ -1395,7 +1395,7 @@ do
             local c = Cargo()
             if not c then return end
             pcall(function()
-                if type(control.tooltipID) == 'string' then control.tooltipID = control.tooltipID .. c.Hint end
+                if type(control.tooltipID) == 'string' then control.tooltipID = control.tooltipID .. c.HintText() end
                 c.Restore(control)
             end)
         end

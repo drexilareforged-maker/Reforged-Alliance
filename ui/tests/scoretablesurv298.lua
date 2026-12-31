@@ -1,0 +1,16 @@
+-- (ours, 2026-12-30; TODO 298) the one score table in Survival: a picture, and that it lies clear of Survival's own panel
+ForkThread(function()
+    WaitSeconds(12)
+    local one = import('/moho64ui/reforged/scoretable.lua')
+    local T = one.Panel()
+    local pics = SessionGetScenarioInfo().Options.Pics
+    LOG('TEST note: on ' .. tostring(one.State.on) .. ', short ' .. tostring(one.State.short) .. ', ' .. table.getn(one.State.rows) .. ' lines, left ' .. T.Left() .. ' bottom ' .. T.Bottom() .. ' of ' .. GetFrame(0).Width())
+    moho64ui_CaptureForTests(pics .. 'one.png') WaitSeconds(0.5)
+    import('/lua/user/prefs.lua').SetOption('reforged_score_table', 'two') WaitSeconds(1.5)
+    moho64ui_CaptureForTests(pics .. 'two.png') WaitSeconds(0.5)
+    import('/lua/user/prefs.lua').SetOption('reforged_score_table', 'one') WaitSeconds(1.5)
+    import('/lua/ui/game/borders.lua').SplitMapGroup(true)
+    WaitSeconds(2)
+    moho64ui_CaptureForTests(pics .. 'split.png') WaitSeconds(0.5)
+    LOG('TEST done')
+end)

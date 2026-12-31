@@ -50,6 +50,7 @@ end
 --   shows the focus army's alone, so a watcher saw none); an army looked through: that army's, as in the original.
 
 -- The order key of each army: { team = the first army of its team, army = its number }. 0 is the Observer line.
+-- Second: the armies' teams (army -> the first army of its team).
 function ReforgedArmyOrder()
     local armies = GetArmiesTable().armiesTable or {}
     local n = table.getn(armies)
@@ -66,7 +67,7 @@ function ReforgedArmyOrder()
         local ta, tb = team[a] or a, team[b] or b
         if ta ~= tb then return ta < tb end
         return a < b
-    end
+    end, team
 end
 
 -- Whether this player hosts the game (the engine's moho64ui_IsGameHost, game build ui-45 on; before it: a local game's
@@ -95,7 +96,7 @@ end
 -- Which of the Observer line's parts may show. Each refuses a Show otherwise: the panel's own Show shows every child
 -- again (the engine's SetHidden runs OnHide first and stops when it returns true), and before 2026-12-08 that put the
 -- hidden Observer line and slider over a player's own line.
-local ReforgedWanted = { line = true, slider = true }
+local ReforgedWanted = { line = true, slider = true, lines = true }
 local function ReforgedGuard(c, key)
     if not c or c.ReforgedGuarded then return end
     c.ReforgedGuarded = true
@@ -209,8 +210,93 @@ local function ReforgedLineNames()
     end
 end
 
+-- [scoretable] (2026-12-30, TODO 298) One score table in place of this list and our board under it
+-- (/moho64ui/reforged/scoretable.lua, which says what it shows). While it is on (`on`; `board` is its group):
+-- - the panel's frame is as large as the table and its picture clear; the clock and the unit count lie on the table's head;
+-- - the armies' lines are hidden, and the game's work on them at every beat is left out: its own _OnBeat runs with one
+--   stand-in for the line of the army looked through, so the clock, No Rush, the unit count and "Unit Cap Reached" stay its own;
+-- - the Observer line is the game's, laid out by the table.
+ReforgedOne = { on = false, board = nil }
+
+function ReforgedLineOf(army)
+    for _, line in controls.armyLines or {} do
+        if line.armyID == army then return line end
+    end
+end
+
+-- the Observer line while it is in the list
+function ReforgedObserverLine()
+    return observerLine and ReforgedLineOf(0) or nil
+end
+
+local function ReforgedOneLayout()
+    local t = ReforgedOne.board
+    controls.bgTop.Width:Set(t.Width)
+    controls.bgBottom.Top:Set(function() return t.Bottom() - controls.bgBottom.Height() end)
+    for _, c in { controls.bgTop, controls.bgStretch } do c.Depth:Set(function() return t.Depth() + 20 end) end
+    for _, c in { controls.bgTop, controls.bgStretch, controls.bgBottom } do c:SetAlpha(0) end
+    import('/moho64ui/reforged/scoretable.lua').Relay()
+end
+
+function ReforgedSetOne(on, board)
+    if ReforgedOne.on == on then return end
+    ReforgedOne.on, ReforgedOne.board = on, board
+    ReforgedWanted.lines = not on
+    local away = controls.bg:IsHidden()
+    for _, line in controls.armyLines or {} do
+        if line.armyID ~= 0 then
+            ReforgedGuard(line, 'lines')
+            if on then line:Hide() elseif not away then line:Show() end
+        end
+    end
+    if on then return ReforgedOneLayout() end
+    controls.bgTop.Width:Set(function() return controls.bgTop.BitmapWidth() end)
+    for _, c in { controls.bgTop, controls.bgStretch } do c.Depth:Set(function() return controls.bg.Depth() + 1 end) end
+    for _, c in { controls.bgTop, controls.bgStretch, controls.bgBottom } do c:SetAlpha(1) end
+    if observerLine then
+        observerLine.Width:Set(210)
+        observerLine.speedSlider.Left:Set(function() return observerLine.Left() + 5 end)
+    end
+    local right = controls.bg.Right()   -- (the layout puts the panel in its place: not when it is folded away)
+    SetLayout()
+    if away then controls.bg.Right:Set(right) end
+end
+
+local ReforgedGameSetLayout = SetLayout
+function SetLayout()
+    ReforgedGameSetLayout()
+    if ReforgedOne.on and controls.bg then ReforgedOneLayout() end
+end
+
+local ReforgedStandIns = {}
+local function ReforgedStandIn(army)
+    local s = ReforgedStandIns[army]
+    if not s then
+        local function nothing() end
+        local part = { SetText = nothing, SetColor = nothing, SetFont = nothing, SetTexture = nothing, SetSolidColor = nothing, GetText = function() return '0' end }
+        local side = { Set = nothing }
+        s = { armyID = army, OOG = false, score = part, name = part, faction = part, color = part,
+              Left = side, Top = side, Right = side, Bottom = side, Height = function() return 14 end }
+        ReforgedStandIns[army] = s
+    end
+    return s
+end
+
 local ReforgedGameOnBeat = _OnBeat
+local function ReforgedOneBeat()
+    local lines, focus = controls.armyLines, GetFocusArmy()
+    controls.armyLines = focus > 0 and { ReforgedStandIn(focus) } or {}
+    local ok, why = pcall(ReforgedGameOnBeat)
+    controls.armyLines = lines
+    if not ok then error(why, 0) end
+    ReforgedClock()
+    ReforgedObserverLineShown(ReforgedWatching())
+    ReforgedUnitCount()
+    import('/moho64ui/reforged/scoretable.lua').Beat()
+end
+
 function _OnBeat()
+    if ReforgedOne.on then return ReforgedOneBeat() end
     ReforgedGameOnBeat()
     ReforgedHiddenScores()
     ReforgedClock()

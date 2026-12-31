@@ -1257,6 +1257,9 @@ uint32_t ReplayBeats(const std::string& data, size_t at) {
 // honest player's game does this on its own, so a host's setup cannot give anyone cheats, and a player whose own game
 // took them anyway would only part from the others (a desync). A game whose setup has no cheats is not changed at
 // all, byte for byte. A replay is never changed (it plays as it was recorded). True when cheats were refused.
+// (TODO 300, 2026-12-30: the one exception. A host may switch cheats on in an unrated lobby of the server, where every
+// player sees it; each launcher then starts its own game with --online-cheats, from the server's word, never from the
+// host's setup. PrepareSession leaves the setup's own value alone with that switch, and asks here without it.)
 bool RefuseOnlineCheats(SessionDescription* session) {
   ReplayHeader& h = session->header;
   std::string was, scenario;
@@ -1290,6 +1293,14 @@ bool RefuseOnlineCheats(SessionDescription* session) {
   Logf(LogLevel::Info, "moho64ui: cheats refused: an online game (started with the launcher's link, --gpgnet) never has "
        "cheats; its setup's CheatsEnabled \"%s\"%s is played as \"false\"", rewrite ? was.c_str() : "false",
        byte ? " and cheats byte 1" : "");
+  return true;
+}
+// [cheats] (TODO 300) A battle come back to, or a saved one resumed, that was played with cheats, in an online game whose
+// launcher did not say so: it cannot start. Its orders so far were made with cheats; played again without them it would
+// be another battle than the others', without a word. (A new game's setup is only played without them: RefuseOnlineCheats.)
+bool CheatsUntold(const ReplayHeader& h, std::string* why) {
+  if (!h.cheats || !net::GpgNetLaunched() || net::OnlineCheats()) return false;
+  *why = "that battle was played with cheats on, and this game's lobby does not say so";
   return true;
 }
 void StampOrdersAfterDefeat(lua_State* L) {
@@ -2328,6 +2339,7 @@ bool GameSession::LaunchNetworkResume(lua_State* L, int config, net::LobbyCore* 
   std::vector<std::string> uids;
   std::string data;
   if (!PrepareContinue(L, file, why, &session, &uids, &data, true)) return false;
+  if (CheatsUntold(session.header, why)) return false;  // [cheats]
   const ReplayHeader& h = session.header;
   // The clients are the save's own, one per command source in its order (the human armies in army order, then its
   // observers: client i speaks for source i, as LaunchWith made them). Each takes the uid of whoever sits in its seat
@@ -2364,6 +2376,21 @@ bool GameSession::LaunchNetworkResume(lua_State* L, int config, net::LobbyCore* 
     if (c.local) focus = static_cast<int>(a);
     Logf(LogLevel::Info, "moho64ui: the resumed game's seat of %s (army %zu, source %zu): uid %d%s", name.c_str(), a + 1, s, c.uid,
          c.local ? ", this player" : "");
+  }
+  // [coop] (TODO 265) the partners in a shared army: their ids stand in the record beside the armies' (WithIdsMark)
+  if (h.ids.size() == h.sources.size()) {
+    for (size_t a = 0; a < h.armies.size(); ++a) {
+      for (size_t k = 1; k < h.armies[a].sources.size(); ++k) {
+        const size_t s = static_cast<size_t>(h.armies[a].sources[k]);
+        if (s >= net->clients.size() || net->clients[s].uid >= 0) continue;
+        auto it = seat.find(h.ids[s]);
+        if (it == seat.end()) continue;
+        NetClient& c = net->clients[s];
+        c.uid = it->second;
+        c.local = c.uid == lobby->Uid();
+        if (c.local) focus = static_cast<int>(a);
+      }
+    }
   }
   bool inIt = false;
   for (const NetClient& c : net->clients)
@@ -2526,6 +2553,7 @@ bool GameSession::LaunchRejoin(lua_State* L, int config, std::string* why) {
   std::vector<std::string> uids;
   std::string data;
   if (!PrepareContinue(L, file, why, &session, &uids, &data, true)) return false;
+  if (CheatsUntold(session.header, why)) return false;  // [cheats]
   const ReplayHeader& h = session.header;
   // The clients are the game's own, one per command source in its order (client i speaks for source i, as LaunchWith
   // made them); each army's player is its OwnerID, the players' ids on our server.
@@ -2555,6 +2583,18 @@ bool GameSession::LaunchRejoin(lua_State* L, int config, std::string* why) {
       net->clients[s].local = true;
       net->local = static_cast<uint8_t>(s);
       focus = static_cast<int>(a);
+    }
+  }
+  // [coop] (TODO 265) a partner in a shared army: named by the record's ids, not by the army's options
+  if (focus < 0) {
+    for (size_t a = 0; a < h.armies.size() && focus < 0; ++a) {
+      for (int s : h.armies[a].sources) {
+        if (s < 0 || static_cast<size_t>(s) >= net->clients.size() || net->clients[s].uid != myUid) continue;
+        net->clients[s].local = true;
+        net->local = static_cast<uint8_t>(s);
+        focus = static_cast<int>(a);
+        break;
+      }
     }
   }
   if (focus < 0) {
@@ -3635,8 +3675,9 @@ void GameSession::StartReplayFile(const SessionDescription& session, const Sim& 
   // [backin] (a watcher has no army that names their id: a player coming back needs it to link to them)
   std::vector<int> ids;
   if (net_ && std::any_of(net_->clients.begin(), net_->clients.end(), [&](const NetClient& c) {
+        // (an army's options name its first player only: a partner in a shared army ([coop]) needs it as well)
         return std::none_of(h.armies.begin(), h.armies.end(), [&](const ReplayHeader::Army& a) {
-          return std::find(a.sources.begin(), a.sources.end(), static_cast<int>(c.client)) != a.sources.end();
+          return !a.sources.empty() && a.sources.front() == static_cast<int>(c.client);
         });
       }))
     for (const NetClient& c : net_->clients) ids.push_back(c.uid);
@@ -3856,7 +3897,14 @@ void GameSession::MountModRemasters(const std::vector<std::string>& uids) {
 void GameSession::PrepareSession(SessionDescription& session, const std::vector<std::string>& uids) {
   resumeBeats_ = 0, resumeCallbacks_.clear();  // [campsave] (ContinueSaved sets them after this)
   // [cheats] an online game's cheats refused first, in the caller's own description too (its last_ for a restart)
-  if (!session.replay && net::GpgNetLaunched()) RefuseOnlineCheats(&session);
+  // (TODO 300: not when the launcher said that the server's lobby has them on: then the setup's own value holds)
+  if (!session.replay && net::GpgNetLaunched()) {
+    if (net::OnlineCheats())
+      Logf(LogLevel::Info, "moho64ui: the server's lobby has cheats on (--online-cheats): this online game's setup plays with cheats %s",
+           session.header.cheats ? "on" : "off");
+    else
+      RefuseOnlineCheats(&session);
+  }
   // (the main menu's flight ends first: one simulation at a time, and the file system's mounts change below; its world
   // stays shown, hidden under the loading screen, until the game's map is swapped in)
   if (menuFlight) {

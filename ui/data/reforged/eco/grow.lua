@@ -858,6 +858,7 @@ function MayStart0(st, A, cls, upId, br, fromId, u, hqStep)
     local M = G.minute
     local Pa = Parity(st)
     if cls == 'up' and Pa and Pa.Hold(st) then return false, 'army' end
+    if cls == 'up' and st.L.r27Spread and import('/moho64ui/reforged/eco/post.lua').HoldUp(st) then return false, 'spread' end   -- (round 27)
     if cls == 'up' and st.isle and st.isle.air and import('/moho64ui/reforged/isle.lua').EnergyBound(st) then return false, 'energy' end   -- (round 22)
     local no = cls == 'up' and HandsFirst(st, G)
     if no then return false, no end
@@ -996,6 +997,10 @@ end
 function MayStart(st, A, cls, upId, br, fromId, u, hqStep)
     local G = State(st)
     local M = G.minute
+    if st.L.r29Hands and import('/moho64ui/reforged/eco/hands.lua').Hold(st, cls, Threat(st)) then   -- (round 29)
+        if cls == 'tech' then G.techWhy = upId .. ' waits: engineers first' end
+        return false, 'engineers first'
+    end
     if cls == 'up' and G.loan and G.b and G.b.prod < N25(st, 'loOne') then   -- [r25]
         M.busy = M.busy + 1
         return false, 'loan'
@@ -1440,6 +1445,13 @@ function EnergyFloor(st, G, want, coming)
     return gap, math.max(0, gap - coming)
 end
 
+local K26 = { cUpto = 400, cOver = 1.25 }
+local function N26(st, k)
+    local v = st.L['r26_' .. k]
+    if v == nil then v = K26[k] end
+    return v
+end
+
 -- energy ahead: what is asked now but for the upgrades, and what the upgrades will ask once the income is spent as it should
 -- be; a net kept over it. The generators under way come off.
 function EnergyWant(st)
@@ -1449,6 +1461,23 @@ function EnergyWant(st)
     local coming = 0
     for _, j in ipairs(b.jobs) do
         if (j.ye or 0) > 0 then coming = coming + j.ye end
+    end
+    -- (round 26, r26Calm, 2026-12-30: the need follows what is asked at this moment, and one short peak begins a generator that stays. On
+    -- small maps against M28AI, 32 games: from 4:00 to 10:00 half as much again made as asked, the store at 94 to 98%, one engineer of
+    -- seven always on tier-1 generators, the mass store at 20%. Quiet for half a minute and the store full: none more)
+    G.calmE = (G.calmE or b.askE) + (b.askE - (G.calmE or b.askE)) * 0.04
+    if st.L.r26Calm and st.r15m and st.r15m.small and st.tick > 1800 and b.pe < N26(st, 'cUpto') and b.n.up + b.n.tech == 0
+        and (st.energyRatio or 0) >= 0.9 and (st.massRatio or 1) < 0.6 and G.calmE * N26(st, 'cOver') <= b.pe then
+        G.eNeed = G.calmE * N26(st, 'cOver')
+        return 0, 0
+    end
+    -- (round 36, r36Calm; off) while the steps up are held for the hands (hands.lua) the need below still counts the energy of the steps
+    -- that income would buy: SCMP_009 at 5:33, 14 of 29 engineers on generators, the store 100 % full from 6:00 to 8:00. The store full
+    -- and a quarter more made than asked for half a minute: none more
+    if st.L.r36Calm and st.tick > 2700 and st.tick < 4800 and b.n.up + b.n.tech == 0 and (st.energyRatio or 0) >= 0.9
+        and G.calmE * N26(st, 'cOver') <= b.pe and import('/moho64ui/reforged/eco/hands.lua').On(st) then
+        G.eNeed = G.calmE * N26(st, 'cOver')
+        return 0, 0
     end
     local spend = GrowthShare(st) * (b.prod + G.trust * Sum(G.exp, 600, true) / 60)
     local others = b.ask.power + b.ask.mex + b.ask.store + b.ask.eng + b.ask.other
@@ -1469,6 +1498,7 @@ function EnergyWant(st)
     local grow = math.max(K.growMin, math.min(K.growMax, b.prod / math.max(1, H[1][2])))
     G.growth = grow
     local need = (b.askE - upsE) * (1 + (grow - 1) * 0.6) + ups * K.energyPerMass * grow
+    if st.L.r26Big then need = need + import('/moho64ui/reforged/eco/reclaim.lua').R26BigIn(st) * K.energyPerMass end   -- [r26]
     if st.isle and st.isle.on then   -- (round 22)
         local I = import('/moho64ui/reforged/isle.lua')
         local least, soon = I.LeastEnergy(st)
@@ -1490,6 +1520,8 @@ function EngineersWant(st)
     local want = 5 + K.engPer * inc
     if Out(st, 'Cap') and CapFill(st) >= K.oCap then want = math.min(want, K.oCapEng) end
     local least = math.min(24, K.engLeast + K.engMin * t)
+    if st.L.r27Spread then least = math.max(least, import('/moho64ui/reforged/eco/post.lua').Hands(st)) end   -- (round 27)
+    if st.L.r29Hands then least = math.max(least, import('/moho64ui/reforged/eco/hands.lua').Want(st)) end   -- (round 29)
     local Cap = CapPart(st)
     local most = Cap and Cap.Engineers(st)
     if most then want, least = math.min(want, most), math.min(least, most) end
@@ -1815,6 +1847,15 @@ function Step(st, A)
     Pause25(st, G)
     if st.L.r19First then import('/moho64ui/reforged/eco/first.lua').Step(st, G) end
     G.want, G.wantNet = EnergyWant(st)
+    if st.L.r31Early and G.b then   -- (round 31, eco/hands.lua)
+        local gap = import('/moho64ui/reforged/eco/hands.lua').EnergyEarly(st) - G.b.pe
+        if gap > 0 then
+            local coming = 0
+            for _, j in ipairs(G.b.jobs) do coming = coming + math.max(0, j.ye or 0) end
+            G.want, G.wantNet = math.max(G.want, gap), math.max(G.wantNet or 0, gap - coming)
+            G.early31 = (G.early31 or 0) + 1
+        end
+    end
     if Out(st, 'Cap') then CapMakeRoom(st, G) end
     Status(st, A, G)
     if st.L.r18Look and math.mod(math.floor(st.tick / 10), 15) == 0 and st.tick < 9000 then

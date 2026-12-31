@@ -30,12 +30,13 @@ local function pressedCount(C)
     for _, b in buttons(C) do if b.mAltToggledFlag then n = n + 1 end end
     return n
 end
-local function unloadAt(CM, view, x, y, z)
+local function mode(CM) local m = CM.GetCommandMode() return m[1] and (tostring(m[1]) .. ' ' .. tostring(m[2] and m[2].name)) or 'none' end
+local function unloadAt(CM, view, x, y, z, begun)
     GetCamera('WorldCamera'):SnapTo({ x, y, z }, { 0, 1.2, 0 }, 90)
     WaitSeconds(1)
     local c = view:Project({ x, y, z })
     local sx, sy = view.Left() + c.x, view.Top() + c.y
-    CM.StartCommandMode('order', { name = 'RULEUCC_Transport' })
+    if not begun then CM.StartCommandMode('order', { name = 'RULEUCC_Transport' }) end
     WaitSeconds(0.3)
     moho64ui_MouseMove(sx, sy)
     WaitSeconds(0.3)
@@ -83,28 +84,48 @@ ForkThread(function()
     if vanilla then
         check("Vanilla: the click presses the button (the game's own)", tank.mAltToggledFlag and true or false, true)
         check("Vanilla: our choice list stays empty", G.ChosenCount(), 0)
+        check("Vanilla: no order begins (TODO 296)", mode(CM), 'none')
     else
         check("a click chooses the tank", G.ChosenCount(), 1)
         check("... and the button shows pressed", tank.mAltToggledFlag and true or false, true)
         check("... with a green bar under it", tank.ReforgedChosen ~= nil and not tank.ReforgedChosen:IsHidden(), true)
+        check("... and the Unload order has begun by itself (TODO 296)", mode(CM), 'order RULEUCC_Transport')
         press(tank, { Left = true })
         check("a second click takes it back", G.ChosenCount(), 0)
+        check("... and the order with it", mode(CM), 'none')
         check("... the button is released", tank.mAltToggledFlag and true or false, false)
         check("... and its bar is gone", tank.ReforgedChosen == nil or tank.ReforgedChosen:IsHidden(), true)
         press(medium, { Left = true, Ctrl = true })
         check("Ctrl-click on a medium tank chooses both", G.ChosenCount(), 2)
         check("... two buttons pressed", pressedCount(C), 2)
+        check("... the order is on", mode(CM), 'order RULEUCC_Transport')
         press(medium, { Right = true })
         check("a right click takes every choice back", G.ChosenCount(), 0)
+        check("... the order too", mode(CM), 'none')
+        CM.StartCommandMode('order', { name = 'RULEUCC_Transport' })
+        press(tank, { Left = true })
+        press(tank, { Left = true })
+        check("an order begun at the Unload button stays when the last choice goes", mode(CM), 'order RULEUCC_Transport')
+        CM.EndCommandMode(true)
         check("... no button pressed", pressedCount(C), 0)
+        -- the old way: choose, then the Unload button (it begins the order anew: it stays on)
+        press(tank, { Left = true })
+        local unload = import('/lua/ui/game/orders.lua').ReforgedUnloadButtonForTests()
+        press(unload, { Left = true })
+        check("the Unload button after a choice: the order stays on", mode(CM), 'order RULEUCC_Transport')
+        check("... and the choice", G.ChosenCount(), 1)
+        press(tank, { Left = true })
+        check("the choice taken back", G.ChosenCount(), 0)
         -- the choice for the drop: one tank, both medium tanks
         press(tank, { Left = true })
         press(find('uel0202', 1), { Left = true, Ctrl = true })
         check("three units chosen: one tank and both medium tanks", G.ChosenCount(), 3)
+        check("the order is on all the while", mode(CM), 'order RULEUCC_Transport')
     end
     -- the drop at a spot on open ground
     local sx, sz = home[1] + 30, home[3] + 60
-    unloadAt(CM, view, sx, home[2], sz)
+    unloadAt(CM, view, sx, home[2], sz, not vanilla)   -- (Reforged: the order the choice began, nothing pressed for it)
+    if not vanilla then check("the click on the map ends the order", mode(CM), 'none') end
     local want = vanilla and 0 or 2
     local ok = false
     for i = 1, 90 do

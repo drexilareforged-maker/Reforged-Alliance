@@ -209,7 +209,7 @@ struct UnitStore : UserState::Extra {
   // the simulation leaves the selection without a word (RefreshUserUnits), and CheckForNecessaryUIRefresh, after the
   // beat's OnSync, finds the selection smaller than this.
   size_t selectionSetSize = 0;
-  uint32_t clickedSite = 0xffffffffu;  // (ours, TODO 114/274: the unfinished building the last click selected; ClickedSite)
+  std::vector<uint32_t> clickedSites;  // (ours, TODO 114/274, 304: the unfinished buildings the last click or box selected; ClickedSite)
   std::unique_ptr<CommandWriter> writer;  // the player's orders since the last beat
   uint32_t queueFactory = 0xffffffffu;    // the factory whose queue the construction panel shows
   std::string queueKey;                   // that queue as it was last handed to the script
@@ -436,8 +436,9 @@ void SetSelection(lua_State* L, std::vector<UserUnit*> now, bool always = false)
   std::vector<UserUnit*> before = store.selection;
   store.selection = std::move(now);
   store.selectionSetSize = store.selection.size();  // (0x89637b .. 0x896387)
-  if (std::none_of(store.selection.begin(), store.selection.end(), [&](const UserUnit* u) { return u->view.id == store.clickedSite; }))
-    store.clickedSite = 0xffffffffu;
+  store.clickedSites.erase(std::remove_if(store.clickedSites.begin(), store.clickedSites.end(), [&](uint32_t id) {
+    return std::none_of(store.selection.begin(), store.selection.end(), [&](const UserUnit* u) { return u->view.id == id; });
+  }), store.clickedSites.end());
   ReportSelection(L, before, store.selection);
 }
 
@@ -483,17 +484,27 @@ bool IsSelectable(lua_State* L, const UserUnit* u) {
 // order, switch or callback goes out with it (OwnIds) but the self-destruct. Only this one unit passes, so that boxes, double clicks, the
 // selection keys and the control groups keep the original's rule. The simulation refuses every order to such a unit anyway (commands.cpp
 // RefusesOrderWhileBuilt), but not the switches and callbacks.
+// (TODO 304, Reforged games, whatever the option says) Standing artillery and missile launchers under construction (AimSite) are taken by a
+// plain click too, and by a box that holds nothing else that may be selected; they may be given targets and a Stop, and nothing else.
 bool Unfinished(lua_State* L, const UserUnit* u) {
   return u->view.beingBuilt && !InCategory(L, u, "FACTORY") && !InCategory(L, u, "CQUEMOV");
 }
 bool ClickedSite(lua_State* L, const UserUnit* u) {
-  return u->view.id == Store(L).clickedSite && !u->gone && Unfinished(L, u);
+  const std::vector<uint32_t>& sites = Store(L).clickedSites;
+  return !sites.empty() && std::find(sites.begin(), sites.end(), u->view.id) != sites.end() && !u->gone && Unfinished(L, u);
+}
+// The order caps such a site may use: RULEUCC_Stop, _Attack, _Nuke, _Tactical (the simulation's rule: commands.cpp SiteTakesTarget).
+constexpr uint32_t kSiteCaps = 0x2u | 0x4u | 0x400u | 0x800u;
+bool AimSite(lua_State* L, const UserUnit* u) {
+  const Sim* sim = UserState::From(L)->config().liveSim;  // (its mode never changes: no wait for a running beat)
+  if (!sim || !sim->ReforgedRules() || !Unfinished(L, u) || !InCategory(L, u, "STRUCTURE")) return false;
+  return (u->view.commandCaps & 0xc00u) || ((u->view.commandCaps & 0x4u) && InCategory(L, u, "ARTILLERY"));
 }
 bool BeingUpgraded(lua_State* L, Sim* sim, const UserUnit* u);  // (below)
 int FocusArmyNow(lua_State* L);
 bool SiteMayBeClicked(lua_State* L, const UserUnit* u) {
   const int focus = FocusArmyNow(L);
-  return Looks().selectSites && focus >= 0 && u->view.army == focus + 1 && !u->gone && !u->view.dead && u->view.selectable &&
+  return (Looks().selectSites || AimSite(L, u)) && focus >= 0 && u->view.army == focus + 1 && !u->gone && !u->view.dead && u->view.selectable &&
          u->view.parent == 0xffffffffu && !u->view.attached && InCategory(L, u, "SELECTABLE") && Unfinished(L, u) && !BeingUpgraded(L, nullptr, u);
 }
 // What the mouse may select (CWldSession::CanSelectUnit 0x865830, read 2026-10-16; notes in the ui
@@ -1059,6 +1070,7 @@ int l_GetUnitCommandData(lua_State* L) {
   bool first = true;
   for (UserUnit* u : list) {
     if (ClickedSite(L, u)) {  // (it can do nothing yet, so it offers nothing and builds nothing)
+      if (AimSite(L, u)) masks[2] |= u->view.commandCaps & kSiteCaps;  // (its first targets, TODO 304)
       std::fill(total.begin(), total.end(), 0);
       first = false;
       continue;
@@ -1625,7 +1637,7 @@ void NoteIssued(lua_State* L, const std::vector<uint32_t>& ids, const StreamIssu
   const uint64_t firstSync = user->syncCount + static_cast<uint64_t>(owed) + 1 + static_cast<uint64_t>(std::max(echoLead, 0));
   for (uint32_t unit : ids) {
     auto it = store.units.find(unit);
-    if (it == store.units.end() || it->second->gone || ClickedSite(L, it->second.get())) continue;
+    if (it == store.units.end() || it->second->gone || (ClickedSite(L, it->second.get()) && !AimSite(L, it->second.get()))) continue;
     UnitStateView s;
     if (!StateOf(L, it->second.get(), &s)) continue;
     if (factory && !s.hasFactoryQueue) continue;  // (no rally queue: the unit's slot 0x20 gives none)
@@ -2795,8 +2807,9 @@ std::string RightClickOrder(lua_State* L, uint32_t under) {
   own.clear();
   for (UserUnit* u : store.selection) {
     if (u->gone || u->view.dead || u->view.army != army) continue;
-    if (ClickedSite(L, u)) continue;  // (takes no order)
-    caps |= u->view.commandCaps;
+    const bool site = ClickedSite(L, u);
+    if (site && !AimSite(L, u)) continue;  // (takes no order)
+    caps |= site ? u->view.commandCaps & kSiteCaps : u->view.commandCaps;
     own.push_back(u);
   }
   if (own.empty()) return std::string();
@@ -3028,11 +3041,13 @@ bool CommandByName(std::string name, CommandType* type, const char** plain) {
 }
 
 // The entity ids of the player's own living units in a list.
-// (`sites`: with the unfinished building a click selected, which only the self-destruct is for)
-void OwnIds(lua_State* L, const std::vector<UserUnit*>& list, std::vector<uint32_t>* ids, std::vector<UserUnit*>* units, bool sites = false) {
+// (`sites`: with the unfinished buildings a click selected: Every for the self-destruct, Aim for targets and a Stop)
+enum class Sites { None, Aim, Every };
+void OwnIds(lua_State* L, const std::vector<UserUnit*>& list, std::vector<uint32_t>* ids, std::vector<UserUnit*>* units, Sites sites = Sites::None) {
   int army = FocusArmyNow(L) + 1;
   for (UserUnit* u : list)
-    if (!u->gone && !u->view.dead && u->view.army == army && (sites || !ClickedSite(L, u))) ids->push_back(u->view.id), units->push_back(u);
+    if (!u->gone && !u->view.dead && u->view.army == army && (sites == Sites::Every || !ClickedSite(L, u) || (sites == Sites::Aim && AimSite(L, u))))
+      ids->push_back(u->view.id), units->push_back(u);
 }
 
 // One order without a place for a list of units: `params` (a stack index or 0) is the order's Lua
@@ -3047,7 +3062,7 @@ bool IssuePlain(lua_State* L, const std::vector<UserUnit*>& list, const std::str
   }
   std::vector<uint32_t> ids;
   std::vector<UserUnit*> units;
-  OwnIds(L, list, &ids, &units);
+  OwnIds(L, list, &ids, &units, type == CommandType::Stop ? Sites::Aim : Sites::None);
   // Ours (an improvement on the original and FAF, the second test 2026-11-04: two T2 HQ upgrades queued in one
   // factory): an upgrade behind the queue goes only to the units whose queue holds no upgrade to that blueprint yet.
   // FAF's IssueUpgradeOrders (construction.lua) issues the whole chain from the unit's own blueprint (T3 HQ: the T2
@@ -3157,8 +3172,9 @@ int l_SimCallback(lua_State* L) {
   std::vector<uint32_t> ids;
   std::vector<UserUnit*> units;
   if (lua_toboolean(L, 2)) {
-    OwnIds(L, Store(L).selection, &ids, &units, name == "ReforgedSelfDestruct");
-    if (ids.empty() && Store(L).clickedSite != 0xffffffffu) return 0;  // (for the unfinished building alone: not sent)
+    OwnIds(L, Store(L).selection, &ids, &units,
+           name == "ReforgedSelfDestruct" ? Sites::Every : name == "ReforgedLaunch" || name == "ReforgedAreaAttack" ? Sites::Aim : Sites::None);
+    if (ids.empty() && !Store(L).clickedSites.empty()) return 0;  // (for the unfinished building alone: not sent)
   }
   if (!name.empty()) Writer(L).LuaSimCallback(name, args, ids);
   return 0;
@@ -3678,12 +3694,46 @@ void RetypeSentOrders(lua_State* L, UnitStateView* out) {
     }
 }
 
+// [dragecho] (TODO 305) An order a drag of its waypoint has given a new target stands there at once in every unit's queue,
+// as the original's own copy of the order takes the target with the release (0x8b4a40; OrderGraph::retargets), until the
+// simulation's queues show it, or ten syncs past the beats an order takes to get there (a network game's input delay:
+// INFERRED, the simulation turned it down). Before, only the graph's node and the drag's own test knew the new place: the
+// planned building's ghost and its outlines went back to the old one until the simulation's queue came (a beat, online the
+// input delay on top: a player, 2026-12-30, "Moving the placement of ordered structures while holding down the Shift key
+// occurs with a delay").
+void RetargetSentOrders(lua_State* L, UnitStateView* out) {
+  std::map<uint32_t, OrderGraph::Retarget>& retargets = Store(L).graph.retargets;
+  if (retargets.empty()) return;
+  UserState* user = UserState::From(L);
+  const uint64_t sync = user->syncCount;
+  const int lead = user->config().orderEchoLead ? std::max(user->config().orderEchoLead(), 0) : 0;
+  for (auto r = retargets.begin(); r != retargets.end();)
+    r = sync > r->second.sync + 10 + static_cast<uint64_t>(lead) ? retargets.erase(r) : std::next(r);
+  for (std::vector<CommandView>* q : {&out->queue, &out->factoryQueue})
+    for (CommandView& c : *q) {
+      auto r = retargets.find(c.id);
+      if (r == retargets.end()) continue;
+      const OrderGraph::Retarget& t = r->second;
+      const bool shown = t.entity != 0xffffffffu
+                             ? c.entity == t.entity
+                             : c.hasPosition && std::fabs(c.position[0] - t.at[0]) < 0.05f && std::fabs(c.position[2] - t.at[2]) < 0.05f;
+      if (shown) {
+        // (The simulation's queues show it: every unit's copy of this sync does. Not before the order can be there: dragged on and
+        // back within the delay, the old place is still the one before the first drag.)
+        if (sync > t.sync + static_cast<uint64_t>(lead)) retargets.erase(r);
+        continue;
+      }
+      c.entity = t.entity, c.hasPosition = true;
+      for (int i = 0; i < 3; ++i) c.position[i] = t.at[i];
+    }
+}
+
 // A unit's state changes only in a beat: it is kept until the next beat's sync comes (the panels
 // ask the same units every frame; each answer runs in the simulation's Lua), and while a beat runs
 // on its own thread the state from before it is the answer (no wait for the beat). Orders issued
 // since are in its queues at once (ApplyQueueChanges), orders taken out by their waypoints are left
-// out of them (DropRemovedOrders), and orders the patrol conversion has changed show their new type
-// (RetypeSentOrders).
+// out of them (DropRemovedOrders), orders the patrol conversion has changed show their new type
+// (RetypeSentOrders), and orders a drag has moved their new place (RetargetSentOrders).
 bool StateOf(lua_State* L, const UserUnit* u, UnitStateView* out) {
   if (!u || u->gone) return false;
   UserState* user = UserState::From(L);
@@ -3694,6 +3744,7 @@ bool StateOf(lua_State* L, const UserUnit* u, UnitStateView* out) {
     ApplyQueueChanges(L, u, out);
     DropRemovedOrders(L, u, out);
     RetypeSentOrders(L, out);
+    RetargetSentOrders(L, out);
     return true;
   }
   Sim* sim = TheSim(L);
@@ -3702,6 +3753,7 @@ bool StateOf(lua_State* L, const UserUnit* u, UnitStateView* out) {
   ApplyQueueChanges(L, u, out);
   DropRemovedOrders(L, u, out);
   RetypeSentOrders(L, out);
+  RetargetSentOrders(L, out);
   return true;
 }
 
@@ -4440,7 +4492,7 @@ void ClickSelect(lua_State* L, uint32_t unit, bool shift, bool ctrl, bool alt) {
     return;
   }
   if (u && !shift && !ctrl && !alt && !CanSelectUnit(L, u) && SiteMayBeClicked(L, u)) {
-    store.clickedSite = u->view.id;
+    store.clickedSites = {u->view.id};
     SetSelection(L, {u});
     return;
   }
@@ -4488,6 +4540,16 @@ void BoxSelect(lua_State* L, const std::vector<uint32_t>& ids, bool shift) {
   for (uint32_t id : ids) {
     UserUnit* u = LiveUnit(L, id);
     if (u && CanSelectUnit(L, u) && std::find(in.begin(), in.end(), u) == in.end()) in.push_back(u);
+  }
+  if (in.empty() && !shift) {  // (TODO 304: nothing else in the box: the guns and launchers under construction in it)
+    std::vector<uint32_t> sites;
+    for (uint32_t id : ids) {
+      UserUnit* u = LiveUnit(L, id);
+      if (u && AimSite(L, u) && SiteMayBeClicked(L, u) && std::find(in.begin(), in.end(), u) == in.end()) in.push_back(u), sites.push_back(id);
+    }
+    Store(L).clickedSites = sites;
+    SetSelection(L, in);
+    return;
   }
   std::vector<UserUnit*> now = Store(L).selection;
   if (shift) {
@@ -5140,26 +5202,12 @@ void BuildOrderGraph(lua_State* L, UnitStore& store, OrderGraph& g, bool builder
   std::map<uint32_t, int> startOf;
   nodeOf.clear();
   std::map<std::pair<int, int>, int> legOf;
-  const uint64_t sync = UserState::From(L)->syncCount;
   // A node being dragged stands where the mouse put it (its byte +0x1c: it does not follow its order, 0x828fb0; the
-  // original keeps its command nodes from one working out to the next, 0x826000, so the drag outlives it); an
-  // order a drag has just given a new target, where it was sent (the original's own copy of the order, 0x8b4a40),
-  // until the simulation's queue shows it (or ten syncs have passed: INFERRED, the simulation turned it down).
+  // original keeps its command nodes from one working out to the next, 0x826000, so the drag outlives it). (An order a
+  // drag has just given a new target stands there in the queues themselves: RetargetSentOrders.)
   auto placeOf = [&](const CommandView& c, float at[3]) {
-    if (g.drag.command == c.id && g.drag.moved) {
+    if (g.drag.command == c.id && g.drag.moved)
       for (int i = 0; i < 3; ++i) at[i] = g.drag.at[i];
-      return;
-    }
-    auto r = g.retargets.find(c.id);
-    if (r == g.retargets.end()) return;
-    const OrderGraph::Retarget& t = r->second;
-    const bool shown = t.entity != 0xffffffffu ? c.entity == t.entity
-                                               : c.hasPosition && std::fabs(c.position[0] - t.at[0]) < 0.05f && std::fabs(c.position[2] - t.at[2]) < 0.05f;
-    if (shown || sync > t.sync + 10) {
-      g.retargets.erase(r);
-      return;
-    }
-    for (int i = 0; i < 3; ++i) at[i] = t.at[i];
   };
   auto addLeg = [&](int from, int to, int queue) {
     auto [it, fresh] = legOf.try_emplace({from, to}, static_cast<int>(g.legs.size()));
@@ -6083,11 +6131,10 @@ bool FindCommandView(lua_State* L, uint32_t id, CommandView* out, std::vector<ui
 // at that site would lie over another building the player's units have orders for (the ground of the two meets, edges may
 // touch: SiteMeetsOrdered's test, which a new order gets already). The original's drag tests the ground and what stands
 // there only (0x8c1880), so planned buildings could be dragged into one another; a Vanilla game keeps that. `command`:
-// the order being dragged. An order a drag has just moved counts where it was sent (OrderGraph::retargets).
+// the order being dragged. An order a drag has just moved counts where it was sent (RetargetSentOrders).
 bool DraggedSiteMeetsPlanned(lua_State* L, uint32_t command, const std::string& blueprint, const float site[3]) {
   UnitStore& store = Store(L);
   const int focus = FocusArmyNow(L) + 1;
-  const uint64_t sync = UserState::From(L)->syncCount;
   float w = 1, h = 1;
   BuildSpacingOf(L, blueprint, &w, &h);
   std::map<std::string, std::pair<float, float>> sizes;
@@ -6100,9 +6147,7 @@ bool DraggedSiteMeetsPlanned(lua_State* L, uint32_t command, const std::string& 
     for (const CommandView& c : s.queue) {
       if (c.id == command || c.type != static_cast<int>(CommandType::BuildMobile) || c.blueprint.empty() || !c.hasPosition) continue;
       if (!seen.insert(c.id).second) continue;
-      float x = c.position[0], z = c.position[2];
-      auto r = store.graph.retargets.find(c.id);
-      if (r != store.graph.retargets.end() && sync <= r->second.sync + 10) x = r->second.at[0], z = r->second.at[2];
+      const float x = c.position[0], z = c.position[2];
       auto [size, fresh] = sizes.try_emplace(c.blueprint, 1.0f, 1.0f);
       if (fresh) BuildSpacingOf(L, c.blueprint, &size->second.first, &size->second.second);
       if (std::fabs(x - site[0]) < (w + size->second.first) * 0.5f - 0.01f && std::fabs(z - site[2]) < (h + size->second.second) * 0.5f - 0.01f) return true;
@@ -6542,6 +6587,7 @@ uint32_t ReleaseWaypointDrag(lua_State* L, const float at[3], const float playab
   r.entity = onto;
   r.sync = UserState::From(L)->syncCount;
   g.retargets[command] = r;
+  store.orderedTick = 0xffffffffu;  // [dragecho] (the planned building's ghost with it, in this frame: SelectionForWorld)
   Logf(LogLevel::Debug, "moho64ui: waypoint of order %u dragged: SetCommandTarget %s %.1f %.1f", command, onto != 0xffffffffu ? "onto a unit at" : "to",
        sent[0], sent[2]);
   return command;
@@ -7161,7 +7207,9 @@ void CheckForNecessaryUIRefresh(lua_State* L) {
   bool refresh = false;
   std::vector<UserUnit*> kept;
   for (UserUnit* u : store.selection) {
-    if (u->view.id == store.clickedSite && !u->view.beingBuilt) refresh = true, store.clickedSite = 0xffffffffu;  // (finished: its panels)
+    if (const auto site = std::find(store.clickedSites.begin(), store.clickedSites.end(), u->view.id);
+        site != store.clickedSites.end() && !u->view.beingBuilt)
+      refresh = true, store.clickedSites.erase(site);  // (finished: its panels)
     if (u->view.refreshUI) refresh = true;
     if (!u->view.dead) kept.push_back(u);
   }

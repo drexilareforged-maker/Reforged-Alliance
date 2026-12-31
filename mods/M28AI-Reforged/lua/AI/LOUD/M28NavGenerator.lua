@@ -1874,11 +1874,22 @@ function Generate()
     NavGrids['Hover'] = NavGrid('Hover', CompressionTreeSize)
     NavGrids['Amphibious'] = NavGrid('Amphibious', CompressionTreeSize)
 
-    GenerateCompressionGrids(CompressionTreeSize, compressionThreshold, mapHasWater)
+    --Reforged: the engine makes the same grids and graphs (nothing comes back where it does not)
+    local Native = rawget(_G, 'Remastered')
+    local cells, trees, labels
+    if Native and Native.M28NavGrids then
+        cells, trees, labels = Native.M28NavGrids(NavGrids, NavTrees, NavLeaves, NavLabels, NavLayerData, CompressedLabelTree,
+            CompressionTreeSize, compressionThreshold, mapHasWater, CellIdentifier, TreeIdentifier, LabelIdentifier, WARN)
+    end
+    if cells then
+        CellIdentifier, TreeIdentifier, LabelIdentifier = cells, trees, labels
+    else
+        GenerateCompressionGrids(CompressionTreeSize, compressionThreshold, mapHasWater)
+    end
     local infoMessage = string.format("generated compression trees: %f", GetSystemTimeSecondsOnlyForProfileUse() - start)
     SPEW(infoMessage)
 
-    GenerateGraphs(mapHasWater)
+    if not cells then GenerateGraphs(mapHasWater) end --Reforged
     local infoMessage = string.format("generated neighbors and labels: %f", GetSystemTimeSecondsOnlyForProfileUse() - start)
     SPEW(infoMessage)
 
@@ -1890,7 +1901,12 @@ function Generate()
     local infoMessage = string.format("cleaning up generated data: %f", GetSystemTimeSecondsOnlyForProfileUse() - start)
     SPEW(infoMessage)
 
-    ComputeTreeInformation(mapHasWater)
+    --Reforged: and the same tree information
+    local sections
+    if Native and Native.M28NavSections then
+        sections = Native.M28NavSections(NavGrids, NavLeaves, NavSections, SectionIdentifier, mapHasWater, table.unhash)
+    end
+    if sections then SectionIdentifier = sections else ComputeTreeInformation(mapHasWater) end
     local infoMessage = string.format("generated tree information: %f", GetSystemTimeSecondsOnlyForProfileUse() - start)
     SPEW(infoMessage)
 

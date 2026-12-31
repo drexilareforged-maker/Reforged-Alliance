@@ -81,11 +81,12 @@ Q3Tests['novax 1 centre'] = function(T)
         T.clear({ c })
         return
     end
-    T.check('no free satellite (none finished: its own is begun, no resources)', Sats(T.army)[1] == nil or Sats(T.army)[1]:IsBeingBuilt(), true)
-    -- (2026-12-19, units2, PR-94) a player's centre orders its first satellite by itself, as the game's own made one at once
-    T.check('a player\'s centre orders its first satellite by itself', T.waitFor(function()
-        return c:GetNumBuildOrders(categories.SATELLITE) >= 1 or Alive(c.UnitBeingBuilt)
-    end, 20), true)
+    -- (2026-12-30, TODO 304) the first one is there without cost, built, and flies out by itself; the later ones are built and paid
+    T.check('its first satellite is there, built', T.waitFor(function() return Alive(c.ReforgedSatellite) and not c.ReforgedSatellite:IsBeingBuilt() end, 15), true)
+    T.check('and is let go', T.waitFor(function() return Alive(c.ReforgedSatellite) and c.ReforgedSatellite:GetParent() == c.ReforgedSatellite end, 40), true)
+    T.check('nothing is ordered for it', c:GetNumBuildOrders(categories.SATELLITE), 0)
+    c.ReforgedSatellite:Destroy()
+    WaitTicks(5)
     T.check('the centre is a factory', EntityCategoryContains(categories.FACTORY, c), true)
     T.check('it may build its satellite', c:CanBuild('xea0002'), true)
     Rich(T, true)
@@ -221,14 +222,14 @@ Q3Tests['novax 1 centre'] = function(T)
     end
 end
 
--- an AI army's centre orders its first satellite by itself
+-- an AI army's centre has its first satellite free (TODO 304)
 Q3Tests['novax 2 ai centre'] = function(T)
     if not T.reforged then return end
     local c = T.spawn('xeb2402', -40, 40, T.ally)
-    T.check('an AI army\'s centre orders its first satellite', T.waitFor(function()
-        return Alive(c) and (c:GetNumBuildOrders(categories.SATELLITE) >= 1 or Alive(c.UnitBeingBuilt))
-    end, 20), true)
-    local u = c.UnitBeingBuilt
+    T.check('an AI army\'s centre has its first satellite', T.waitFor(function() return Alive(c) and Alive(c.ReforgedSatellite) end, 20), true)
+    WaitSeconds(3)
+    T.check('and orders no second', c:GetNumBuildOrders(categories.SATELLITE), 0)
+    local u = c.ReforgedSatellite
     T.clear({ u, c })
 end
 

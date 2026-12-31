@@ -25,6 +25,7 @@ This list and the folder are both made by `tools/m28_import.py`, where every cha
 - **P6** What referred to files left out: the row of M28Brain in a table of memory figures, LOUD's option list, and the thanks for the empty model in the five unit files. (7 files)
 - **P7** mod_info.lua: our own uid, description and note on the licence, no picture, and not to be chosen by hand. (`mod_info.lua`)
 - **P8** FAF's colour library is gone. The two places that used it, both only for drawing while testing, use reforged/colour.lua, our own work; FAF's own file is no longer looked for. (`lua/AI/LOUD/M28NavUtils.lua`, `lua/AI/M28Utilities.lua`)
+- **E1** The navigation mesh is made by the engine where it can (src/sim/m28_nav.cpp, after Willem 'Jip' Wijnia's generator, MIT): the same tables, number for number, in a small part of the time. So are three functions of their NavUtils that look up the label at a place. The Lua stays and does it where the engine does not. (`lua/AI/LOUD/M28NavGenerator.lua`, `lua/AI/LOUD/M28NavUtils.lua`)
 
 ## Left out
 

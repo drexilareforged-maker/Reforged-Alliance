@@ -81,6 +81,9 @@ class CrashEntityScope {
 // a frame ("source:line"), innermost first, at most `max` frames; reads only memory CrashReadable passes.
 using CrashLuaReader = void (*)(void* L, int max, void (*line)(const char* text));
 void CrashSetLuaReader(CrashLuaReader reader);
+// The same reader for a thread that stands still for the moment (ui/user/freeze_dump.h ReadScriptOf: a slow beat's
+// script); nothing when no reader is set.
+void CrashReadLuaFrames(void* L, int max, void (*line)(const char* text));
 // True when [p, p + n) can be read now (for the crash's readers: a crash may come from a broken object).
 bool CrashReadable(const void* p, size_t n);
 

@@ -70,6 +70,7 @@
 namespace moho {
 void RegisterReforgedFast(lua_State* L);  // sim/reforged_ai.cpp
 void RegisterMarkerGen(lua_State* L);   // sim/marker_gen.cpp (loudmarkers: Remastered.GenerateMarkers)
+void RegisterM28Nav(lua_State* L);     // sim/m28_nav.cpp (M28AI's navigation mesh: Remastered.M28NavGrids, M28NavSections, M28Labels)
 void RegisterScriptNatives(lua_State* L);  // sim/script_natives.cpp (the LOUD AI's hot helpers, in Remastered)
 void RegisterCallbackNatives(lua_State* L);  // sim/natives_gunit.cpp (calls of the original's callbacks that would do nothing)
 namespace {
@@ -1835,6 +1836,7 @@ bool Sim::Start(const ReplayHeader& replay) {
     RegisterRemasteredLib(L);
     RegisterMarkerGen(L);  // (loudmarkers: Remastered.GenerateMarkers, the AI path-marker generator)
     RegisterScriptNatives(L);
+    RegisterM28Nav(L);  // (M28AI's navigation mesh in C++)
     RegisterCallbackNatives(L);
     lua_pushstring(L, "Remastered");
     lua_rawget(L, LUA_GLOBALSINDEX);
@@ -1987,7 +1989,9 @@ bool Sim::Start(const SessionDescription& session) {
   focusArmy = session.focusArmy;
   isReplay = session.replay;
   // [campsave] (sim.h scriptsAsRecorded) the replay of a single-player session: its scripts see the game's focus, 0
-  scriptsAsRecorded = isReplay && SinglePlayerHeader(session.header);
+  // [coop] (TODO 265) and that of a mission whose players command one army together: army 0 is the focus on every PC
+  scriptsAsRecorded = isReplay && (SinglePlayerHeader(session.header) ||
+                                   ScenarioOptionString(session.header.scenario, "ReforgedCoop") == "shared");
   scriptFocus = scriptFocusAsked = scriptsAsRecorded ? 0 : focusArmy;
   fixes = FixesFor(session);
   // [reforged-rules] (2026-12-11, builder bal) Reforged or Vanilla, from the session's own scenario (the lobby's

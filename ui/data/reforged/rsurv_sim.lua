@@ -209,6 +209,16 @@ function Close()
     return killed, kept
 end
 
+-- (wave table 2, rsurv_waves.lua: a wave comes while enemies live) No dome, but its edge has moved: the players' buildings outside it are destroyed,
+-- the units are not. Returns how many.
+function CloseBuildings()
+    local n = 0
+    for _, u in PlayerUnits() do
+        if EntityCategoryContains(categories.STRUCTURE, u) and IsOutside(u, 0) then u:Kill(); n = n + 1 end
+    end
+    return n
+end
+
 -- The strays: a unit outside the dome (past the slack) while it is up is set back to just inside the edge. (Aircraft that overshoot
 -- a target, a unit pushed by another, a transport's drop: the engine cuts orders to the edge, this catches the rest.)
 -- Returns how many were set back.
