@@ -1884,6 +1884,11 @@ bool Sim::Start(const ReplayHeader& replay) {
     lua_rawset(L, -3);
   }
   lua_rawset(L, -3);
+  lua_pushstring(L, "type");  // [edge315]
+  lua_rawget(L, -2);
+  edgeFlight_ = reforgedRules_ && lua_isstring(L, -1) && std::strcmp(lua_tostring(L, -1), "skirmish") == 0;
+  entityGrid().SetEdge(edgeFlight_);
+  lua_pop(L, 1);
   lua_setglobal(L, "ScenarioInfo");
 
   using clk = std::chrono::steady_clock;
@@ -3977,6 +3982,14 @@ void Sim::PausedBeat() {
   frozen = endGame;  // Sync copies sim+0x8dc to sim+0x8dd
   if (collectPropsSeen) PropsSeenBeat();  // (view-side, reads only: the wrecks' seen sets, sim/sim_view.h PropsSeen)
   if (keepSnapshots) snapshots_->Update(*this);  // (sim/sim_snapshot.h: the sync point's copies, reads only)
+}
+
+void Sim::StillSync() {
+  if (requestedFocus_.load() == focusArmy) return;
+  SimFpScope fp;
+  ApplyFocusArmy();
+  SyncStep(collectSync);
+  if (keepSnapshots) snapshots_->Update(*this);
 }
 
 // MOHO64_CRASH_TEST_AT=<beat>: the crash report's own test (core/crash.h): from that beat the first Lua function

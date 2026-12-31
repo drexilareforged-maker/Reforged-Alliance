@@ -334,11 +334,22 @@ bool FlagOn(const Entity* e, int type) {
 // 0x30400043 of army 4's destroyed water structure: the original's answers "not seen" (the blip stays MaybeDead, army 6's
 // DestroyIfUnused at 6726 keeps it and army 5's torpedoes go on homing on it); ours, asked with every kind, had omni
 // there, returned before the counters and let go of the blip, which army 6's pass then destroyed.
+//
+// [edge315] (sim.h edgeFlight) an aircraft outside the playable rect, or the blip of one: looked at as at the rect's edge
+bool SeenAtEdge(const Sim& sim, const Entity* e) {
+  if (!sim.edgeFlight()) return false;
+  const Unit* u = LayerUnit(e);
+  return u && u->layer == "Air";
+}
+
 uint8_t CanDetect(Sim& sim, int a, const Entity* e, Vec3 p, uint8_t mask) {
   const auto& armies = sim.armies();
   const Army* us = armies[static_cast<size_t>(a)].get();
   // 0x5c18fd: nothing outside the playable rect (margin 0; the whole map if our army may use it, vt+0xb8)
-  if (sim.map() && !sim.IsWithin(p.x, p.z, 0.0f, Sim::UseWholeMap(us))) return 0;
+  if (sim.map() && !sim.IsWithin(p.x, p.z, 0.0f, Sim::UseWholeMap(us))) {
+    if (!SeenAtEdge(sim, e)) return 0;
+    p = sim.AtEdge(p);
+  }
   if (e->army && combat::Relation(e->army, us) == 2) return mask;
   bool under = Underwater(e);
   const bool sonar = SonarCounts(e, under);

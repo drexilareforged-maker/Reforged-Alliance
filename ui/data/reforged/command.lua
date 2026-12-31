@@ -1905,11 +1905,111 @@ local function Copy(t)
     return o
 end
 
+-- (round 45, r45Join; off) the body as one group. Above, a unit joins the moment the middle of the body is within 80 of the gathering
+-- point, and then goes to the fight alone; the middle is the mean of all, those on the road too, and the forecast counts them as there.
+-- Measured 2026-12-31 on SCMP_012, 013 and 016 against M28AI, 97 fights to 9:00: 1,313 mass of ours foretold lost, 18,986 lost;
+-- 59 % of the fighting units lost on SCMP_012 from 5:00 to 8:00 died alone or in pairs among more. Here: the core is where most of the
+-- body's mass stands together; who is far behind it goes back to the gathering point; those gathered go out together once they are a
+-- share of the body, or join when the body is home
+J45 = { most = 90, near = 28, far = 55, home = 45, least = 110, share = 0.3, road = 400 }
+local function Num45(st, k) return st.L['r45_' .. k] or J45[k] end
+
+function Join45(st, C, army)
+    local tick = GetGameTick()
+    local pos, body, waiting = {}, {}, {}
+    for i, u in army do
+        local x, _, z = u:GetPositionXYZ()
+        pos[i] = { x = x, z = z, m = Worth(u), u = u, on = C.inBody[Id(u)] and true or false }
+    end
+    -- the core: the member with the most mass of the body round it, then the middle of those
+    local near, best, bm = Num45(st, 'near'), nil, 0
+    for _, p in pos do
+        if p.on then
+            local m = 0
+            for _, q in pos do if q.on and Dist(p.x, p.z, q.x, q.z) <= near then m = m + q.m end end
+            if m > bm then best, bm = p, m end
+        end
+    end
+    local cx, cz, cm, all = nil, nil, 0, 0
+    if best then
+        local x, z = 0, 0
+        for _, q in pos do
+            if q.on then
+                all = all + q.m
+                if Dist(best.x, best.z, q.x, q.z) <= near then x, z, cm = x + q.x * q.m, z + q.z * q.m, cm + q.m end
+            end
+        end
+        cx, cz = x / cm, z / cm
+    end
+    local hx, hz = st.rx, st.rz
+    local home = (not cx) or Dist(cx, cz, hx, hz) < Num45(st, 'home')
+    local far, coreHome = Num45(st, 'far'), cx and Dist(cx, cz, hx, hz) or 0
+    local gathered, wm = {}, 0
+    for _, p in pos do
+        local id = Id(p.u)
+        if p.on then
+            local late = (not home) and Dist(p.x, p.z, cx, cz) > far and Dist(p.x, p.z, hx, hz) < coreHome
+                and tick - (p.u.Join45 or -9999) > Num45(st, 'road')
+            if late then
+                C.inBody[id] = nil
+                table.insert(waiting, p.u)
+                IssueClearCommands({ p.u })
+                IssueMove({ p.u }, Ground(hx, hz))
+                C.late45 = (C.late45 or 0) + 1
+            else
+                table.insert(body, p.u)
+            end
+        elseif home and (not cx or Dist(p.x, p.z, cx, cz) <= far or Dist(p.x, p.z, hx, hz) <= far) then
+            C.inBody[id] = true
+            p.u.ReforgedJoin = true
+            table.insert(body, p.u)
+        else
+            table.insert(waiting, p.u)
+            if Dist(p.x, p.z, hx, hz) <= 30 then
+                table.insert(gathered, p.u)
+                wm = wm + p.m
+            end
+        end
+    end
+    if not home and gathered[1] and wm >= math.max(Num45(st, 'least'), Num45(st, 'share') * all) then
+        local go = {}
+        for _, u in gathered do
+            go[Id(u)] = true
+            C.inBody[Id(u)] = true
+            u.ReforgedJoin = true
+            u.Join45 = tick
+            table.insert(body, u)
+        end
+        local left = {}
+        for _, u in waiting do if not go[Id(u)] then table.insert(left, u) end end
+        waiting = left
+        C.groups45 = (C.groups45 or 0) + 1
+        LOG(string.format('Reforged join army %d: %d:%02d %d units go out together (%.0f mass) to the body of %.0f, %.0f away; sent back so far %d',
+            st.index, math.floor(tick / 600), math.floor(math.mod(tick, 600) / 10), table.getn(gathered), wm, all, Dist(cx, cz, hx, hz), C.late45 or 0))
+    end
+    SortById(body)
+    -- (those at the core: what the forecast counts)
+    local there = {}
+    if cx then
+        for _, u in body do
+            local x, _, z = u:GetPositionXYZ()
+            if Dist(x, z, cx, cz) <= far then table.insert(there, u) end
+        end
+    end
+    C.core45 = there[1] and { x = cx, z = cz, units = there } or nil
+    local alive = {}
+    for _, u in army do alive[Id(u)] = true end
+    for id in C.inBody do if not alive[id] then C.inBody[id] = nil end end
+    return body, waiting
+end
+
 -- the body: the units that move as one; the others wait at the rally point
 local function Body(st, C, army)
     if C.push and C.push.on then return Campaign.Split(st, C, army) end   -- (round 19, r19Push)
     if st.front and st.front.own then return import('/moho64ui/reforged/fortress.lua').Split(st, C, army) end   -- (round 20, r20Hold)
     C.inBody = C.inBody or {}
+    if st.L.r45Join and table.getn(army) <= J45.most then return Join45(st, C, army) end
+    C.core45 = nil
     local body, waiting, waitMass = {}, {}, 0
     for _, u in army do
         if C.inBody[Id(u)] then table.insert(body, u) else
@@ -1940,6 +2040,55 @@ local function Body(st, C, army)
     for _, u in army do alive[Id(u)] = true end
     for id in C.inBody do if not alive[id] then C.inBody[id] = nil end end
     return body, waiting
+end
+
+-- (round 41, r41Shell; off) is the body shelled by what it cannot hit? The rule above asks whether anything of theirs is within the longest
+-- reach in the body: with one missile launcher or tier-3 gun along there always is, and from about 14:00 on it never spoke again
+-- (SCMP_009, five games: 0 a minute from 14:00 to 30:00, 20,000 mass standing at one place, 3,500 to 13,000 lost a minute to artillery,
+-- launchers and ships). Here each unit that was hurt is asked for itself: is something of theirs within its own reach? Twelve of them
+-- at most, spread over the list. Second: the reach half of the body has, for the gun to go for
+R41S = { part = 0.015, sample = 12 }
+function Shelled41(st, C, body, was, now, before)
+    local hurt, ranges = {}, {}
+    for _, u in body do
+        local id = Id(u)
+        local loss = (was[id] or 0) - (now[id] or 0)
+        if loss > 0 then table.insert(hurt, { u = u, loss = loss }) end
+        table.insert(ranges, W(u).range)
+    end
+    table.sort(ranges)
+    local reach = ranges[math.max(1, math.ceil(table.getn(ranges) / 2))] or 20
+    -- (those that died in between: hurt by the same)
+    local alive = {}
+    for _, u in body do alive[Id(u)] = true end
+    local dead = 0
+    for id, hp in was do if not alive[id] then dead = dead + hp end end
+    local n = table.getn(hurt)
+    local step = math.max(1, math.floor(n / R41S.sample))
+    local all, free = 0, 0
+    for i = 1, n, step do
+        local h = hurt[i]
+        all = all + h.loss
+        local x, _, z = h.u:GetPositionXYZ()
+        local seen = false
+        for _, f in (st.brain:GetUnitsAroundPoint(C.foes, Ground(x, z), W(h.u).range + 3, 'Enemy') or {}) do
+            if not f.Dead and W(f).ground and W(f).dps > 0 then seen = true break end
+        end
+        if not seen then free = free + h.loss end
+    end
+    local sum = dead
+    for _, h in hurt do sum = sum + h.loss end
+    local part = all > 0 and free / all or 0
+    if part >= 0.6 and sum / before > (st.L.r41_part or R41S.part) then
+        C.counts.shell41 = (C.counts.shell41 or 0) + 1
+        if not C.said41 then
+            C.said41 = true
+            LOG(string.format('Reforged r41 army %d: %d:%02d first shelled: %.0f%% of its health in five seconds, %.0f%% of it from out of reach', st.index,
+                math.floor(st.tick / 600), math.floor(math.mod(st.tick, 600) / 10), 100 * sum / before, 100 * part))
+        end
+        return true, reach
+    end
+    return false, reach
 end
 
 local function Predict(ours, theirs, advancing, gap, kite)
@@ -3285,6 +3434,8 @@ function ThinkV2(st)
         if st.L.r14Army and C.r12 and C.r12.stand then st.rx, st.rz = C.r12.stand[1], C.r12.stand[2] end
         if st.L.r15Siege and st.r15 and st.r15.cover then st.rx, st.rz = st.r15.cover[1], st.r15.cover[2] end
     end
+    if st.L.r55Kill then import('/moho64ui/reforged/eco/kill.lua').Step(st, C, tick) end   -- (round 55: all at once at their commander when he is out alone)
+    if st.L.r49Escort then import('/moho64ui/reforged/eco/escort.lua').Step(st, C, tick) end   -- (round 49: a light unit with each engineer outside)
     if st.L.r30Posts then import('/moho64ui/reforged/eco/posts.lua').Step(st, C, tick) end   -- (round 30: posts at the outer extractors)
     if st.L.r32Hunt then import('/moho64ui/reforged/eco/hunt.lua').Step(st, C, tick) end   -- (round 32: small groups at their outer engineers)
     local army = Army(st, C)
@@ -3315,6 +3466,7 @@ function ThinkV2(st)
     end
     local bx, bz = Centre(body)
     local ours = Force(body)
+    if C.core45 then bx, bz, ours = C.core45.x, C.core45.z, Force(C.core45.units) end   -- (round 45: those who are there)
     local ourMass = 0
     for _, u in body do ourMass = ourMass + Worth(u) end
     local groups = EnemyGroups(st, C)
@@ -3483,6 +3635,8 @@ function ThinkV2(st)
                 if not f.Dead and W(f).ground and W(f).dps > 0 then inReach = true break end
             end
             shelled = before > 0 and lost / before > 0.03 and not inReach
+            -- (round 41, r41Shell)
+            if st.L.r41Shell and before > 0 then shelled, reach = Shelled41(st, C, body, old.hp, hpNow, before) end
         end
         if shelled then
             C.counts.shelled = (C.counts.shelled or 0) + 1

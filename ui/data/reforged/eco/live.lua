@@ -908,6 +908,12 @@ local function R17NavyJobs(st, A, zone, out)
     if not (st.L.r17Navy and zone.home) then return end
     local want = R17YardWanted(st)
     if st.r17YardNone and (st.tick or 0) - st.r17YardNone < 3000 then want = 0 end
+    -- (round 41, r41Yard: eco/yard.lua has the yard, its place, its hands and how each try ended)
+    if st.L.r41Yard then
+        local ok, err = pcall(import('/moho64ui/reforged/eco/yard.lua').Jobs, st, A, zone, out, (st.eco.live and st.eco.live.inc) or st.massIn or 0)
+        if not ok then WARN('Reforged yard army ' .. tostring(st.index) .. ': ' .. tostring(err)) end
+        want = 0
+    end
     if want > 0 and (st.navalFactories or 0) < want then
         local j = YardJob(st, zone)
         local start = j.Start

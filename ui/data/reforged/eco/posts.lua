@@ -21,7 +21,7 @@ local K = {
     odds = 1.0,                 -- our mass (by health) against theirs
     scout = 0.3,                -- a land scout counts this part of its cost
     fresh = 100,                -- ticks: seen this lately
-    threat = 0.6,
+    threat = 0.6, near = false,
     stand = 7,                  -- this far in front of the zone's middle
     move = 1.4,                 -- a post goes on to a place that matters this many times more
     make = false, makeFrom = 1500, turn = 3,   -- the land factories make the cheapest light unit for posts without men: from 2:30, one order in three
@@ -57,11 +57,21 @@ local function State(st)
     return P
 end
 
+-- (round 48) on small maps with r30_small, on others without r30_onlySmall
+local function Here(st)
+    if st.r15m and st.r15m.small then return st.L.r30_small and true or false end
+    return not st.L.r30_onlySmall
+end
+
 local function On(st, tick)
     if not st.L.r30Posts or not st.eco or not st.eco.zones or tick < N(st, 'from') or tick > N(st, 'to') then return false end
     if st.isle and st.isle.on then return false end
-    if st.r15m and st.r15m.small and not st.L.r30_small then return false end
-    return (import('/moho64ui/reforged/eco/grow.lua').Threat(st) or 0) < N(st, 'threat')
+    if not Here(st) then return false end
+    local Gr = import('/moho64ui/reforged/eco/grow.lua')
+    -- (round 48, r30_near: on a small map 250 of home holds their base too, so that danger is always at its most and no post ever
+    -- stood on SCMP_013, 4 games, and in half of those on SCMP_016. Here what is really near home counts, eco/live.lua's seen25)
+    if N(st, 'near') and st.r15m and st.r15m.small then return (Gr.Threat25(st) or 0) < N(st, 'threat') end
+    return (Gr.Threat(st) or 0) < N(st, 'threat')
 end
 
 local function Free(p)
@@ -298,7 +308,7 @@ function Make(st, f, orders)
     local tick = GetGameTick()
     if tick < N(st, 'makeFrom') or tick > N(st, 'to') - 600 or math.mod(orders or 0, N(st, 'turn')) ~= N(st, 'turn') - 1 then return nil end
     if tick >= N(st, 'from') and not On(st, tick) then return nil end
-    if st.isle and st.isle.on or (st.r15m and st.r15m.small and not st.L.r30_small) then return nil end
+    if st.isle and st.isle.on or not Here(st) then return nil end
     local P = State(st)
     local due = {}
     for _, t in ipairs(P.due or {}) do if tick - t < 400 then table.insert(due, t) end end

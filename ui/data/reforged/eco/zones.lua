@@ -690,7 +690,7 @@ local function Refresh(st, A, M, zone, resv)
     local combat = false
     local fight = st.cats and st.cats.enemyFighting
     if fight then
-        combat = (brain:GetNumUnitsAroundPoint(fight, zone.pos, zone.radius + kCombatPad, 'Enemy') or 0) > 0
+        combat = import('/moho64ui/reforged/eco/foes.lua').Near(st, zone.pos, zone.radius + kCombatPad) > 0
     end
     local hold, held = ourMex + ourHydro, enemyMex + enemyHydro
     local own

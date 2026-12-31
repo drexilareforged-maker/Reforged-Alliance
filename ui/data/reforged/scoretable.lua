@@ -1,7 +1,7 @@
 -- [scoretable] (ours, 2026-12-30; TODO 298, a player: "The two tables are inconvenient. I suggest combining them into
 -- one") One score table at the top right in place of two: the game's list of players and our score board under it
 -- (/moho64ui/reforged/hud.lua). Reforged games and their replays; the option "Score Table" (reforged_score_table: 'one',
--- the default, or 'two') and with Score Board off, the two as before.
+-- the default, 'full': never short, or 'two') and with Score Board off, the two as before.
 --
 -- - The place is the game's own score panel's: its frame, its arrow, its sliding in and out, its hiding for the photo
 --   mode, its clock and unit count all stay the game's (our hook of /lua/ui/game/score.lua, ReforgedOne). Only its
@@ -257,6 +257,34 @@ end
 
 -- ---- making it ------------------------------------------------------------------------------------------------------------
 
+-- The dark ground, its corners cut as the brackets of the game's frame are, a line a step: a plain rectangle's corners stood
+-- out beyond them (TODO 317, a player: "It's also noticeable that it's rectangular and doesn't quite fit correctly into
+-- the game's interface").
+local Cut = 7
+local Dark = 'c0081014'
+local function Ground()
+    T.back = Bitmap(T)
+    T.back:SetSolidColor(Dark)
+    T.back.Left:Set(T.Left)
+    T.back.Right:Set(T.Right)
+    T.back.Top:Set(function() return T.Top() + Cut end)
+    T.back.Bottom:Set(function() return T.Bottom() - Cut end)
+    T.back:DisableHitTest()
+    for i = 0, Cut - 1 do
+        for side = 1, 2 do
+            local inset, step, top = Cut - i, i, side == 1
+            local line = Bitmap(T.back)
+            line:SetSolidColor(Dark)
+            line.Depth:Set(T.back.Depth)
+            line.Height:Set(1)
+            line.Left:Set(function() return T.Left() + inset end)
+            line.Right:Set(function() return T.Right() - inset end)
+            line.Top:Set(function() return top and T.Top() + step or T.Bottom() - step - 1 end)
+            line:DisableHitTest()
+        end
+    end
+end
+
 function Create()
     local score = Score().controls
     if T or not (score and score.bg and score.bgBottom) then return end
@@ -269,10 +297,7 @@ function Create()
     T:DisableHitTest()
     ShownWhile(T, function() return State.on end)
     T.OnFrame = OnFrame
-    T.back = Bitmap(T)
-    T.back:SetSolidColor('c0081014')
-    LayoutHelpers.FillParent(T.back, T)
-    T.back:DisableHitTest()
+    Ground()
 
     -- the head: the game's clock and unit count lie on it; between them the speed (score.lua's hook measures the real one)
     T.speed = UIUtil.CreateText(T, '', 12, UIUtil.bodyFont)
@@ -379,6 +404,13 @@ local function MeetsCentre()
     return width - 21 - FullWidth < width / 2 + half
 end
 
+-- whether a replay has played to its end (its clock stands and nothing said why: TODO 317)
+function ReplayOver()
+    if not SessionIsReplay() then return false end
+    local t = rawget(_G, 'moho64ui_ReplayTimeline') and moho64ui_ReplayTimeline()
+    return t and t.ticks > 0 and t.tick >= t.ticks and not t.live and not t.seeking or false
+end
+
 -- the names, made again only when what they are made of has changed
 local names = {}
 local lastScore = {}   -- (army -> the score its line showed last: a defeated army's stays, as in the game's list)
@@ -430,7 +462,8 @@ function Refresh()
     if teams then for i = 2, n do if list[i].team ~= list[i - 1].team then gaps = gaps + 1 end end end
     local observer = score.ReforgedObserverLine()
     local body = HeadHeight + TitleHeight + RowHeight * n + TeamGap * gaps + (observer and observer.Height() + 2 or 0) + 2
-    State.short = n > ManyArmies or FullWidth * (body + MapHeight) > TwoArea(controls, n, watching and n or own) or MeetsCentre()
+    -- (TODO 328, a player's wish: 'full' never the short form, but where the whole table would lie on the buttons at the top middle)
+    State.short = Prefs.GetOption('reforged_score_table') ~= 'full' and (n > ManyArmies or FullWidth * (body + MapHeight) > TwoArea(controls, n, watching and n or own)) or MeetsCentre()
     if not State.short then State.open = false end
     local full = not State.short or State.open
     if T.full ~= full then
@@ -454,8 +487,9 @@ function Refresh()
     local asked = GetGameSpeed() or 0
     -- (the clock says the speed asked for where it can be changed: "00:12:34 (+2)"; else only one that is not +0 is said)
     local said = asked == 0 or (GameInfo().Options or {}).GameSpeed == 'adjustable'
-    SetText(T.speed, paused and Word('Game paused') or said and '' or string.format(Word('Game speed %+d'), asked))
-    SetText(T.real, not paused and real and string.format(Word('Real %+d'), real) or '')
+    local over = ReplayOver()
+    SetText(T.speed, over and Word('Replay over') or paused and Word('Game paused') or said and '' or string.format(Word('Game speed %+d'), asked))
+    SetText(T.real, not paused and not over and real and string.format(Word('Real %+d'), real) or '')
     if real then SetColor(T.real, real >= asked and 'ff7fe07f' or real >= asked - 3 and 'ffffd75e' or 'ffff9d3c') end
     hud.ModeWord(T.mode, Word)
     hud.CapNotice(scores, focus)

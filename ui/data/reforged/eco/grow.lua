@@ -812,6 +812,12 @@ local function Most(st, G, ticks)
     return GrowthShare(st) * (b.prod + r * rec) + math.max(0, b.m - G.buf) / (ticks / 10)
 end
 
+-- (round 40, eco/upgrades.lua) the same, for a job of so many ticks
+function MostNow(st, ticks)
+    local G = State(st)
+    return G.b and Most(st, G, math.max(10, ticks or 600)) or 0
+end
+
 -- (round 22, r22Cap: eco/cap.lua, the unit limit's word)
 function CapPart(st)
     if st.L and st.L.r22Cap then return import('/moho64ui/reforged/eco/cap.lua') end
@@ -1382,8 +1388,15 @@ function UnitTurn(st)
     return b.ask.units < (G.floorU or 0) and G.unitBal > 0
 end
 
--- the engineers that come before the units
-function EngineersFirst(st)
+-- (round 50, r50Hands) the engineers a small map gets whatever the armies say: r50_base at 2:00 and r50_per more a minute, to r50_max.
+-- 0 elsewhere. Measured 2026-12-31 on SCMP_012, 013 and 016 (12 games): M28AI finishes three engineers a minute from 2:00 to 6:00 and we
+-- one: 18 against 7 at 6:00, 12 extractors against 7, with 5 to 9 free points in our own cover at 3:00 and the mass store 71% full
+function HandsLeast(st)
+    if not st.L.r50Hands or not (st.r15m and st.r15m.small) or st.tick < 900 then return 0 end
+    return math.min(st.L.r50_max or 18, math.floor((st.L.r50_base or 6) + (st.L.r50_per or 2.5) * math.max(0, st.tick - 1200) / 600))
+end
+
+local function FirstBy(st)
     -- (r19Open: with the enemy close by as well, one more every 20 s from 2:00)
     local clock = 0
     if st.L.r19Open then clock = math.min(K.engFirst, K.engOpen + math.max(0, st.tick - K.engFrom) / K.engEvery) end
@@ -1391,6 +1404,11 @@ function EngineersFirst(st)
     local Pa = Parity(st)
     if Pa and Pa.Behind(st) >= 0.3 then return math.max(K.engClose + 2, clock * 0.8) end
     return math.max(clock, K.engFirst - Close(st) * (K.engFirst - K.engClose))
+end
+
+-- the engineers that come before the units
+function EngineersFirst(st)
+    return math.max(FirstBy(st), HandsLeast(st))
 end
 
 -- (round 19, r19Outlet) the units' account stands high: the T2 and T3 factories do not spend their share
@@ -1533,7 +1551,7 @@ function EngineersWant(st)
         local top = math.max(N25(st, 'haLeast'), all - G.jobless + N25(st, 'haMost'))
         want, least = math.min(want, top), math.min(least, top)
     end
-    return math.min(K.engCap, math.max(least, want))
+    return math.min(K.engCap, math.max(least, want, HandsLeast(st)))
 end
 
 -- (round 19, r19Outlet) the land factories' steps once the first T2 one stands. Before: the T3 step first, by the only T2
@@ -1602,6 +1620,11 @@ function TechWant(st, C)
     if st.isle and st.isle.air then
         return import('/moho64ui/reforged/isle.lua').TechWant(st, C, inc, { K = K, UnitNeed = UnitNeed })
     end
+    -- (round 57, r57Sky: an air factory to tier 3 against their tier-3 aircraft, before more of the land's)
+    if st.L.r57Sky and import('/moho64ui/reforged/eco/sky.lua').On(st) then
+        local w = import('/moho64ui/reforged/eco/sky.lua').TechWant(st, C, inc, table.getn(C.upgrading) - landUp)
+        if w then return w end
+    end
     local t2 = C.landTier[2] + C.landTier[3]
     if t2 > 0 and st.tick >= K.oFrom and Out(st, 'Steps') then return OutTech(st, C, inc) end
     if t2 == 0 then
@@ -1635,12 +1658,14 @@ function FactoryWant(st, land, tick)
             if (st.massRatio or 0) > K.idle1 then n = n + 1 end
             if (st.massRatio or 0) > K.idle2 then n = n + 1 end
         end
+        if st.L.r42Spend then return import('/moho64ui/reforged/eco/spend.lua').Factories(st, math.min(n, K.facOpenMax)) end   -- (round 42)
         return math.min(n, K.facOpenMax)
     end
     if (st.landT2 or 0) < 1 then
         n = 1 + math.floor(inc / K.facPer + 0.3)
         if (st.massRatio or 0) > 0.6 and tick > 1200 then n = n + 1 end
         n = math.min(n, K.facMax)
+        if st.L.r42Spend then n = import('/moho64ui/reforged/eco/spend.lua').Factories(st, n) end   -- (round 42)
     else
         n = math.min(24, 6 + math.floor(inc / K.facPer2))
         if (st.massRatio or 0) > 0.8 then n = n + 1 end
@@ -1659,6 +1684,8 @@ function MayExp(st)
             if not Gone(u) and u:GetFractionComplete() < 1 then return false end
         end
     end
+    -- (round 56, r56Exp: with a large income one has its own share of it, whatever the store)
+    if st.L.r56Exp and import('/moho64ui/reforged/eco/exper.lua').May(st, G, Threat(st)) then return true end
     if G.b.prod >= K.oExpInc and ((st.massRatio or 0) >= K.oExpStore or G.b.m >= K.oExpMass) and (st.energyRatio or 0) >= 0.3 then return true end
     G.oExpNo = (G.oExpNo or 0) + 1
     return false
@@ -1674,6 +1701,10 @@ end
 
 -- (round 19, r19Outlet) the T3 engineers wanted while the store is half full
 function TopWant(st)
+    if st.L.r56Exp then   -- (round 56: hands for the experimental under way, whatever the store)
+        local n = import('/moho64ui/reforged/eco/exper.lua').Top(st)
+        if n > 0 then return n end
+    end
     local G = State(st)
     if not G.b or G.b.prod < K.oExpInc or not Rich(st) then return 0 end
     return math.min(K.oTopMax, math.floor(G.b.prod / K.oTopPer))
@@ -1751,7 +1782,7 @@ local function Status(st, A, G)
         M.loans, M.first, M.hands, M.army, M.loan, M.busy, M.unsafe, M.paused, table.getn(G.wait25), G.jobless or 0))
     if Out(st) then
         A.Log(st, 'grow', string.format('%s: outlet: %s; unit cap %.0f%%, let go %d (T2 %d, mass %.0f); units held %d s, others held %d s, account %.0f of %.0f; experimentals held for the store %d', Clock(st.tick), G.oSay or '-', 100 * CapFill(st), G.oGone or 0, G.oGone2 or 0, G.oGoneM or 0,
-            G.minute.heldU or 0, G.minute.heldO or 0, G.unitBal or 0, G.unitCap or 0, G.oExpNo or 0))
+            G.minute.heldU or 0, G.minute.heldO or 0, G.unitBal or 0, G.unitCap or 0, G.oExpNo or 0) .. (st.L.r56Exp and import('/moho64ui/reforged/eco/exper.lua').Say(st) or ''))
     end
     G.techWhy = nil
     G.minute = NewMinute()

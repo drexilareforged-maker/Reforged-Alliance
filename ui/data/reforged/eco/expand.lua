@@ -152,7 +152,7 @@ local function R16On(st)
 end
 
 local function R16Safe(st, A, x, z)
-    return (st.brain:GetNumUnitsAroundPoint(st.cats.enemyFighting, A.Ground(x, z), kR16SafeR, 'Enemy') or 0) == 0
+    return import('/moho64ui/reforged/eco/foes.lua').Near(st, A.Ground(x, z), kR16SafeR) == 0
 end
 
 local function R16Key(key)
@@ -396,6 +396,35 @@ local function MexStands(st, A, x, z)
     return false
 end
 
+-- (test only, r51Say) what really stands at the point an engineer has claimed, seen or not
+function At51(st, A, eng)
+    local out = {}
+    for _, c in pairs(State(st).claims) do
+        if c.eng == eng and c.x then
+            local x, z = A.PosOf(eng)
+            table.insert(out, string.format('claim at %.0f to go:', VDist2(x, z, c.x, c.z)))
+            for _, u in (GetUnitsInRect(c.x - 3, c.z - 3, c.x + 3, c.z + 3) or {}) do
+                table.insert(out, string.format('%s of army %d %.0f%%%s', u:GetUnitId(), u:GetArmy(), u:GetFractionComplete() * 100, MexStands(st, A, c.x, c.z) and ' (known)' or ''))
+            end
+        end
+    end
+    return table.concat(out, ' ')
+end
+
+-- (round 52, r52Near; off) how far an engineer still has to go to the point it has claimed; nil: none claimed, or it is at work
+function ToGo(st, A, eng)
+    if Working(eng) then return nil end
+    local x, z = A.PosOf(eng)
+    local best
+    for _, c in pairs(State(st).claims) do
+        if c.eng == eng and c.x then
+            local d = VDist2(x, z, c.x, c.z)
+            if not best or d < best then best = d end
+        end
+    end
+    return best
+end
+
 -- a finished extractor of ours on the point (then a part-built one there is its upgrade, not ours to finish)
 local function WholeOursAt(st, A, x, z)
     for _, u in ipairs(st.brain:GetUnitsAroundPoint(st.cats.mex, A.Ground(x, z), kPointR, 'Ally') or {}) do
@@ -636,12 +665,18 @@ local function DonePoint(st, A, eng, zid, i, key)
     local unsafe = (not zone.home) and Unsafe(st, zone)
     if R16Key(key) then unsafe = not R16Safe(st, A, x, z) end
     if unsafe and not Working(eng) then
+        if st.L.r51Say then
+            local w = {}
+            for _, u in (st.brain:GetUnitsAroundPoint(st.cats.enemyFighting, A.Ground(x, z), kR16SafeR, 'Enemy') or {}) do table.insert(w, u:GetUnitId()) end
+            eng.Why51 = 'enemy at the point: ' .. table.concat(w, ' ') .. string.format(', the point %.0f from home, %.0f to go', VDist2(x, z, st.x, st.z), VDist2(x, z, A.PosOf(eng)))
+        end
         StopWalk(st, s, eng)
         return true
     end
     -- (round 12, P2: the walk test)
-    if R12(st) and R12Stuck(st, A, s, eng, x, z, PKey(x, z)) then return true end
+    if R12(st) and R12Stuck(st, A, s, eng, x, z, PKey(x, z)) then eng.Why51 = 'stuck' return true end
     if st.tick - (eng.EcoExpandSince or 0) >= kIdleGrace and eng:IsIdleState() then
+        eng.Why51 = 'idle at the point'
         MarkBadFor(st, s, A, eng)
         return true
     end

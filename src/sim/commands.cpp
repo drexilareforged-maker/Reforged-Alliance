@@ -1952,6 +1952,14 @@ bool RefusesWhileEnhancing(const Unit* u, bool clear, int type) {
 // stream, the scripts' Issue* functions, the platoons, the factories, the auto-attack).
 // [norush] Right after it, on the same place (0x6efd0x; the Steam build's 0x6f6789..0x6f6803): while the unit's
 // army's no-rush timer runs, a place outside the army's circle is refused too (ai_brain.h NoRushRefuses).
+// [edge315] (sim.h edgeFlight) an aircraft over the edge is seen, so a player's order on it is taken as on one at the edge
+bool FliesOutside(const Sim& sim, const Entity* e) {
+  const Unit* t = e->kind == Entity::Kind::Unit   ? static_cast<const Unit*>(e)
+                  : e->kind == Entity::Kind::Blip ? static_cast<const ReconBlip*>(e)->source
+                                                  : nullptr;
+  return t && t->layer == "Air" && !sim.IsWithin(e->position.x, e->position.z, 0.0f, false);
+}
+
 bool RefusesTargetOutside(Sim& sim, const Unit* u, const Vec3* target) {
   if (!target) return false;
   if (sim.map() && !sim.IsWithin(target->x, target->z, 0.0f, Sim::UseWholeMap(u->army))) return true;
@@ -2066,6 +2074,11 @@ std::shared_ptr<UnitCommand> Issue(lua_State* L, const std::vector<Unit*>& units
       }
   auto c = std::make_shared<UnitCommand>();
   Sim* sim = S(L);
+  Vec3 atEdge;  // [edge315] (sim.h edgeFlight) a script's order on an aircraft over the edge: taken as the player's
+  if (target && targetEntity && sim->edgeFlight() && FliesOutside(*sim, targetEntity)) {
+    atEdge = sim->AtEdge(*target);
+    target = &atEdge;
+  }
   c->type = type;
   for (Unit* u : units) {
     // FilterByCommandCap 0x6eecf0 drops immobile factories (their orders go to the rally queue only
@@ -2420,6 +2433,7 @@ std::shared_ptr<UnitCommand> IssueFromStream(Sim& sim, const std::vector<Unit*>&
     const Entity* e = sim.FindEntityById(d.target.entity);
     targetEntity = e;
     targetAt = e ? e->position : d.target.pos;
+    if (e && sim.edgeFlight() && FliesOutside(sim, e)) targetAt = sim.AtEdge(targetAt);
     target = &targetAt;
   } else if (d.target.type == 2) {
     targetAt = d.target.pos;
@@ -2733,7 +2747,8 @@ std::shared_ptr<UnitCommand> IssueAutoAttack(Sim& sim, Unit* u, Entity* target, 
   if (!IsAlive(u) || !target) return nullptr;
   {
     const Entity* f = viaBlip && fakeId ? sim.FindEntity(fakeId) : nullptr;
-    const Vec3 at = f ? f->position : target->position;
+    Vec3 at = f ? f->position : target->position;
+    if (sim.edgeFlight() && FliesOutside(sim, target)) at = sim.AtEdge(at);  // [edge315]
     if (RefusesTargetOutside(sim, u, &at)) return nullptr;
   }
   auto c = std::make_shared<UnitCommand>();

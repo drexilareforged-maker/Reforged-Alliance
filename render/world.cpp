@@ -2798,6 +2798,8 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       const Vec3 ahead = placing.cinematic ? placing.Eye() + Vec3{-std::sin(placing.heading), 0, -std::cos(placing.heading)} * 40.0f : placing.target;
       bounce.Place(ahead, placing.cinematic ? 30.0f : placing.distance, [this](float x, float z) { return GroundHeight(x, z); }, &c);
       bounceNow_ = true;
+      c.beyond[0] = static_cast<float>(map.width);  // (TODO 327: BounceAt asks for the map's edge also where the map ends at it)
+      c.beyond[1] = static_cast<float>(map.height);
     }
   }
   if (haveMap_ && !sidePicture && !extraView && !photo) TellLooks();  // [cardlog] (the looks the card decides, once they are chosen)

@@ -123,6 +123,8 @@ void EntityGrid::GatherBox(float x0, float z0, float x1, float z1, int mask, std
   int cx0, cz0, w, h;
   span(x0, x1, &cx0, &w);
   span(z0, z1, &cz0, &h);
+  ToEdge(x0 < 0, w_, &cx0, &w);  // [edge315]
+  ToEdge(z0 < 0, h_, &cz0, &h);
   int cols = std::min(w, w_ - cx0), rows = std::min(h, h_ - cz0);
   for (int r = 0; r < rows; ++r)
     for (int c = 0; c < cols; ++c) {
@@ -162,6 +164,8 @@ void EntityGrid::GatherBoxNoMarks(float x0, float z0, float x1, float z1, int ma
   int cx0, cz0, w, h;
   span(x0, x1, &cx0, &w);
   span(z0, z1, &cz0, &h);
+  ToEdge(x0 < 0, w_, &cx0, &w);  // [edge315]
+  ToEdge(z0 < 0, h_, &cz0, &h);
   int cols = std::min(w, w_ - cx0), rows = std::min(h, h_ - cz0);
   // the asked lists' entries under the rect (each entity once, where it is first met): a short list is checked by a
   // look through what was found; a long one through this thread's own table (open addressing on the entity's address,
@@ -231,6 +235,8 @@ void EntityGrid::KeepInGatherOrder(float x0, float z0, float x1, float z1, std::
   int cx0, cz0, w, h;
   span(x0, x1, &cx0, &w);
   span(z0, z1, &cz0, &h);
+  ToEdge(x0 < 0, w_, &cx0, &w);  // [edge315]
+  ToEdge(z0 < 0, h_, &cz0, &h);
   const int cols = std::min(w, w_ - cx0), rows = std::min(h, h_ - cz0);
   // Where GatherBox first meets a unit: the first cell, in its walk, of the cells the unit is listed in (Place: every cell
   // of its span through Cell(), which may be another one than the span says), and there the place from the list's head.
@@ -270,6 +276,8 @@ void EntityGrid::GatherUnitsBox(float x0, float z0, float x1, float z1, std::vec
   int cx0, cz0, w, h;
   span(x0, x1, &cx0, &w);
   span(z0, z1, &cz0, &h);
+  ToEdge(x0 < 0, w_, &cx0, &w);  // [edge315]
+  ToEdge(z0 < 0, h_, &cz0, &h);
   int cols = std::min(w, w_ - cx0), rows = std::min(h, h_ - cz0);
   for (int r = 0; r < rows; ++r)
     for (int c = 0; c < cols; ++c) {
@@ -315,7 +323,7 @@ void EntityGrid::GatherLine(float fromX, float fromZ, float toX, float toZ, std:
     if (static_cast<float>(ix) > ex || static_cast<float>(iz) > ez) break;
     const int cx = ix ^ mx, cz = iz ^ mz;
     {  // (0x4fd2a2..0x4fd2be: ((cz << shift) + cx) & mask, no bounds)
-      const size_t idx = Cell(cx, cz);
+      const size_t idx = edge_ ? Cell(std::clamp(cx, 0, w_ - 1), std::clamp(cz, 0, h_ - 1)) : Cell(cx, cz);  // [edge315]
       for (int k : {2, 0}) {  // (0x4fd2c1: the third list first, then the units)
         const auto& l = lists_[k][idx];
         for (auto it = l.rbegin(); it != l.rend(); ++it)
@@ -339,7 +347,7 @@ namespace {
 struct GridSpan {
   int x0 = 0, z0 = 0, w = 0, h = 0;
 };
-GridSpan SpanOf(Entity* e, bool widened) {
+GridSpan SpanOf(const EntityGrid& g, Entity* e, bool widened) {
   e->gridSeen = true;
   e->gridPos = e->position;
   e->gridOri = e->orientation;
@@ -362,6 +370,8 @@ GridSpan SpanOf(Entity* e, bool widened) {
   GridSpan s;
   span(mn.x, mx.x, &s.x0, &s.w);
   span(mn.z, mx.z, &s.z0, &s.h);
+  g.ToEdge(mn.x < 0, g.cols(), &s.x0, &s.w);  // [edge315]
+  g.ToEdge(mn.z < 0, g.rows(), &s.z0, &s.h);
   return s;
 }
 }  // namespace
@@ -373,7 +383,7 @@ void GridUpdate(Sim& sim, Entity* e, bool widened) {
   if (e->kind == Entity::Kind::Prop) sim.MarkPropsMoved(), sim.NotePropTouched(e);
   EntityGrid& g = sim.entityGrid();
   if (!g.ready()) return;
-  const GridSpan s = SpanOf(e, widened);
+  const GridSpan s = SpanOf(g, e, widened);
   g.Place(e, s.x0, s.z0, s.w, s.h);
 }
 
@@ -384,7 +394,10 @@ bool GridFindsInBox(Sim& sim, const Entity* e, float x0, float z0, float x1, flo
   if (!e->gridW || !e->gridH) return false;
   auto lo = [](float v) { return std::clamp(static_cast<int>(std::floor(v)) >> 2, 0, 0xffff); };
   auto hi = [](float v) { return (static_cast<int>(std::ceil(v)) + 3) >> 2; };
-  return e->gridX0 < hi(x1) && lo(x0) < e->gridX0 + e->gridW && e->gridZ0 < hi(z1) && lo(z0) < e->gridZ0 + e->gridH;
+  int cx = lo(x0), cz = lo(z0), w = hi(x1) - cx, h = hi(z1) - cz;
+  sim.entityGrid().ToEdge(x0 < 0, sim.entityGrid().cols(), &cx, &w);  // [edge315]
+  sim.entityGrid().ToEdge(z0 < 0, sim.entityGrid().rows(), &cz, &h);
+  return e->gridX0 < cx + w && cx < e->gridX0 + e->gridW && e->gridZ0 < cz + h && cz < e->gridZ0 + e->gridH;
 }
 
 namespace {
@@ -489,7 +502,7 @@ void GridAdvanceCoordsParallel(Sim& sim) {
           std::memcmp(&x->gridOri, &x->orientation, sizeof(Quat)) == 0)
         continue;
       moved[k] = 1;
-      spans[k] = SpanOf(x, all[k].second);
+      spans[k] = SpanOf(sim.entityGrid(), x, all[k].second);
     }
   };
   if (all.size() >= kParCoordsMin || sim.workers().Check().mode != ParCheck::kOff)

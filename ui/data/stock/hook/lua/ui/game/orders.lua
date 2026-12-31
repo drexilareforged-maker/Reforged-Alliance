@@ -660,10 +660,19 @@ do
         if vanilla or not modifiers or not modifiers.Left or modifiers.Shift then
             return DiveBehaviorBefore(self, modifiers)
         end
-        local ids = {}
+        -- [312] (2026-12-31, a player's wish) a mixed group: the first click takes those on the surface below, those below stay;
+        -- the next one brings all of them up. (One each on the way keeps going: the simulation leaves it alone.)
+        local ids, up, down = {}, {}, false
         for _, u in (currentSelection or {}) do
-            if not u:IsDead() then table.insert(ids, u:GetEntityId()) end
+            if not u:IsDead() then
+                local id = u:GetEntityId()
+                table.insert(ids, id)
+                if u:IsInCategory('SUBMERSIBLE') then
+                    if GetIsSubmerged({ u }) == -1 then down = true else table.insert(up, id) end
+                end
+            end
         end
+        if down and up[1] then ids = up end
         if ids[1] then SimCallback({ Func = 'ReforgedDiveNow', Args = { Ids = ids } }) end
         self:ToggleCheck()
     end

@@ -209,7 +209,7 @@ end
 
 -- a point to build on: no enemy that fights there now, and no danger remembered
 local function Safe(st, A, x, z)
-    if (st.brain:GetNumUnitsAroundPoint(st.cats.enemyFighting, A.Ground(x, z), kSafeR, 'Enemy') or 0) > 0 then return false end
+    if import('/moho64ui/reforged/eco/foes.lua').Near(st, A.Ground(x, z), kSafeR) > 0 then return false end
     return (A.Danger(st, x, z, kSafeR) or 0) <= kDanger
 end
 
@@ -433,6 +433,11 @@ local function PowerPlace(st, A, o, id)
             if x then return x, z, false end
         end
         if o.f1 then near = Gr.N(st, 'opHost') end
+    elseif st.L.r53Acu and OutThere39(st, A, o, st.acu) then
+        -- (round 53: beside himself by the hydro, not 45 units back home for a generator)
+        local ax, az = A.PosOf(st.acu)
+        local x, z = A.FindPlace(st, id, ax, az, 1, 5)
+        if x then return x, z, false end
     end
     for _, f in ipairs(st.factories or {}) do
         if not A.Gone(f) and not EntityCategoryContains(categories.NAVAL, f) then
@@ -508,6 +513,7 @@ end
 
 -- a first-tier generator: a part-built one near finished first, else a new one touching a factory
 local function TryPower(st, A, o, acu)
+    if st.L.r54Full and (st.tick or 0) > 1800 and (st.energyRatio or 0) >= 0.9 and (st.massRatio or 0) < 0.5 then return false end   -- (round 54, power.lua)
     if Skipped(o, 'power', st.tick) then return false end
     if FinishNear(st, A, o, acu, o.catGen, kFinishBelow, kFinishReach, 'finishes a generator') then return true end
     local id = Cheapest(st, A, acu, 'power')
@@ -669,6 +675,17 @@ local function HelpHydro(st, A, o, acu)
     if state == 'part' then
         return HelpUnit(st, A, o, acu, u, 'help', 'help', 'helps finish the hydro')
     elseif state == 'coming' then
+        -- (round 39, r39Go; off) straight there, not behind the engineer: following him he was 9 units short of M28AI's commander at 1:31 on
+        -- SCMP_007, the plant stood at 2:06 and not at 1:52, and the energy store ran dry in between
+        local h, ax, az = o.hydro, A.PosOf(acu)
+        if st.L.r39Go and A.Dist(ax, az, h.x, h.z) > 12 then
+            local d = A.Dist(ax, az, h.x, h.z)
+            IssueClearCommands({ acu })
+            IssueMove({ acu }, A.Ground(h.x + (ax - h.x) * 7 / d, h.z + (az - h.z) * 7 / d))
+            o.job = { kind = 'gohydro', tick = st.tick, limit = kLimit.guard, hydro = true }
+            Decision(st, A, o, 'help', "goes to the hydro's place ahead of its engineer")
+            return true
+        end
         HelpUnit(st, A, o, acu, u, 'guard', 'help', "goes with the hydro's engineer")
         o.job.hydro = true
         return true
@@ -948,6 +965,11 @@ local function Busy(st, A, o, acu)
         return true
     end
     local over = (idle and age > 2) or age > limit
+    -- (round 39: on his way to the hydro: the moment the engineer has begun it, he helps)
+    if job.kind == 'gohydro' and not over then
+        local state = HydroAt(st, A, o)
+        over = state ~= 'coming'
+    end
     local t = job.target
     if not over and t then
         if A.Gone(t) then
@@ -1025,7 +1047,37 @@ local function Fac34(st, A, o, acu, F, land, air)
     local k = land + air + 1
     if land < 1 or k > (st.L.r34_most or R34.most) then return false end
     if (st.energyIn or 0) < R34.e[k] or (st.massRatio or 0) < R34.m[k] or (st.brain:GetEconomyStored('MASS') or 0) < R34.stored then return false end
-    return F.TryFactory(st, A, o, acu, 'landFactory', 'mass unused', OutAtHydro(st, A))
+    -- (round 40, r40Dry; off) not with the energy store near empty: a factory asks 2,400. SCMP_028: begun at 2:09 before the first small
+    -- generator, the store at 2 % at 2:45, and no extractor for two minutes
+    if st.L.r40Dry and (st.energyRatio or 0) < (st.L.r40_dryE or 0.3) then
+        if not o.dry40 then
+            o.dry40 = true
+            Decision(st, A, o, 'help', 'the second factory waits for the energy store')
+        end
+        return false
+    end
+    return F.TryFactory(st, A, o, acu, 'landFactory', 'mass unused', OutThere39(st, A, o, acu))
+end
+
+-- (round 39, r39Near; off) his own factory where he stands by the finished hydro, not at home: OutAtHydro's three numbers belong to r23Open
+-- and are not there without it, so it always said no, and he walked 45 units home for each (SCMP_007: begun at 2:37, M28AI's at 1:54)
+function OutThere39(st, A, o, acu)
+    if not st.L.r39Near then return OutAtHydro(st, A) end
+    local ax, az = A.PosOf(acu)
+    local Gr = GrowMod()
+    return A.Dist(ax, az, st.x, st.z) > 25 and HydroAt(st, A, o) == 'done' and Gr.Close(st) < 0.75 and Gr.Threat(st) <= 0
+end
+
+-- (round 53, r53Acu; off) he does not stand and wait. Seen 2026-12-31 on SCMP_012 and 013: his second factory done at 2:11 to 2:14, then idle to
+-- 2:45 to 2:55, until the mass store was 60 % full, while mass and energy both lay unused. Now the next factory as soon as it can be paid,
+-- else a generator, up to r53_e gross energy a second for each factory
+local function NoWait53(st, A, o, acu, F, land, air, E)
+    if not st.L.r53Acu or st.landPath == false then return false end
+    local have = land + air
+    if have + 1 <= (st.L.r53_fac or 4) and (st.brain:GetEconomyStored('MASS') or 0) >= (st.L.r53_mass or 200)
+        and (st.energyIn or 0) >= (st.L.r53_eFac or 45) * (have + 1) and (st.energyRatio or 0) >= 0.2
+        and F.TryFactory(st, A, o, acu, 'landFactory', 'no waiting', OutThere39(st, A, o, acu)) then return true end
+    return E < (st.L.r53_e or 80) * have and F.TryPower(st, A, o, acu)
 end
 
 function R18Opening(st, A, o, acu, F)
@@ -1052,6 +1104,7 @@ function R18Opening(st, A, o, acu, F)
     if (st.tick or 0) < R18Second and (st.massRatio or 0) < 0.6 then
         if F.TryMex(st, A, o, acu, 'home') then return true end
         if E < 60 + R18OpenE * mexes and F.TryPower(st, A, o, acu) then return true end
+        if NoWait53(st, A, o, acu, F, land, air, E) then return true end
         return false
     end
     return nil
@@ -1226,6 +1279,8 @@ local function Want(st, A, factory)
     -- the enemy near, from 2:30: tanks level with the engineers (kTankMin at least), one for one
     if (seen > 0 or ed < kCloseStart) and st.tick >= kTankFrom then
         local tanks = st.brain:GetCurrentUnits(st.cats.tank) or 0
+        -- (round 50, r50Hands: the clock's engineers first, a tank after each second one)
+        if st.L.r50Hands and seen < kStrongEnemy and n < import('/moho64ui/reforged/eco/grow.lua').HandsLeast(st) and tanks >= math.floor((n - 4) / 2) then return 1 end
         if tanks < kTankMin or tanks < n then
             o.tankDue = st.tick
             return nil, 'tank'
@@ -1234,7 +1289,8 @@ local function Want(st, A, factory)
     end
     -- engineers first: 4 (2 to 3 with enemies seen near the start); big maps up to 12 (6 on 10 km maps)
     local want = kFirstEngineers
-    if seen > 0 then
+    if st.L.r50Hands and seen < kStrongEnemy then want = math.max(want, import('/moho64ui/reforged/eco/grow.lua').HandsLeast(st)) end
+    if seen > 0 and not (st.L.r50Hands and seen < kStrongEnemy) then
         want = (seen >= kStrongEnemy) and kFirstStrongEnemy or kFirstNearEnemy
     elseif ed >= kBigDist then
         local cap = (math.max(st.mapW or 0, st.mapH or 0) <= kSmallMap) and kSmallMapEngineers or kBigEngineers

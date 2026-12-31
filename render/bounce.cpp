@@ -112,7 +112,9 @@ static const uint kInside = 6, kTile = 8;
 #else
   float3 now = weight > 0 ? sum / weight : 0;
   if (!all(isfinite(now))) now = 0;
-  atlas[at] = float4(fresh ? now : lerp(now, atlas[at].rgb, keep), outside);  // [views] (as above)
+  // (TODO 327: whether it is inside something is blended as its light is. With about a quarter of its rays meeting backs, as in
+  // the wall of the map's frame, it was inside in one frame and outside in the next, and the light round it flickered)
+  atlas[at] = fresh ? float4(now, outside) : lerp(float4(now, outside), atlas[at], keep);  // [views] (as above)
 #endif
 }
 )hlsl";

@@ -101,7 +101,7 @@ struct ViewConstants {
   // The tracks in lying snow (tracks.h): x, y what a place's x and z are multiplied by to read the
   // picture of what is trodden; z: 1 = there is one.
   float tracksArea[4];
-  // The world beyond the map's edge (terrain.h): x, y the map's width and height; z: 1 / how far
+  // The world beyond the map's edge (terrain.h): x, y the map's width and height (with z 0 only where bounce light is on); z: 1 / how far
   // out the land and sea go on before they are lost in the distance (0: the map ends at its
   // edge); w: how much of its light the ground keeps just outside (the playable ground ends there).
   float beyond[4];
@@ -365,10 +365,14 @@ float2 BounceSightOf(int2 column, int layer, float3 d) {
 }
 // The light coming in at P (facing N) from round about, as the eight probes round it have it (each by how near it
 // is, how much it faces the place, and whether it sees it); `inside`: 1 well within the grid, fading to 0 over its
-// outer columns.
+// outer columns and, with the frame of machinery, just past the map's edge.
 float3 BounceAt(float3 P, float3 N, out float inside) {
   float2 g = P.xz / bounce.y - bounce.zw;
   inside = saturate(min(min(g.x, g.y), min(31 - g.x, 31 - g.y)) * 0.5);
+  // (TODO 327) Where the map ends at its edge, what lies past it is the frame of machinery: a row of probes stands in the
+  // plane of its inner wall and the next ones in or under it, and what such a probe sees close by drew it as a star on the
+  // frame's strip. The frame has the sky's light, as it has beyond the grid.
+  if (beyond.z <= 0) inside *= 1 - saturate(length(max(max(-P.xz, P.xz - beyond.xy), 0)) * 2);
   if (inside <= 0) return 0;
   int2 i0 = int2(clamp(floor(g), 0, 30));
   float2 f = saturate(g - i0);

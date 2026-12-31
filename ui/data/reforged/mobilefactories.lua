@@ -123,7 +123,7 @@ function Start()
 
     -- build orders to the factories (each factory once, when the selection holds a factory and its unit both)
     local IssueBlueprintCommandBefore = IssueBlueprintCommand
-    _G.IssueBlueprintCommand = function(command, id, count, clear)
+    _G.IssueBlueprintCommand = function(command, id, count, clear, moved)
         if command == 'UNITCOMMAND_BuildFactory' then
             local sel = GetSelectedUnits() or {}
             local any = false
@@ -146,7 +146,7 @@ function Start()
                 return
             end
         end
-        return IssueBlueprintCommandBefore(command, id, count, clear)
+        return IssueBlueprintCommandBefore(command, id, count, clear, moved)
     end
 
     -- the queue shown and changed

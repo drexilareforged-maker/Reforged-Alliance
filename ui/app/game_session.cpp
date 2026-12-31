@@ -3790,6 +3790,10 @@ bool GameSession::Relaunch(std::string* why) {
     *why = "a network game cannot be started over";
     return false;
   }
+  if (lastWasReplay_ && !seekBack_) {  // (started over by its viewer, not by a jump back: it plays from the first beat, also when he held it or jumped ahead)
+    ReplayHeld() = false;
+    seekTo_ = 0;
+  }
   relaunching_ = lastWasReplay_;  // (a replay starting over keeps its timeline: its moments, a jump back under way)
   // replayseek2: a jump back begins from the nearest save point at or before its beat when there is one
   restoreFrom_ = -1;
@@ -6366,6 +6370,21 @@ void GameSession::LiveReplayMore() {
   livePending_.erase(0, whole);
 }
 
+// [stilllook] (TODO 317, 2026-12-31, a player's report on ui-110: "I can't switch to the players' point-of-view in
+// replays") The simulation takes a new focus army at a beat's Sync, and a replay that is held or has played to its end
+// runs no beat: a click on a player's name in the score list did nothing until it went on, at its end for good. The
+// look is taken over here without a beat (Sim::StillSync), and the picture and the interface's scripts hear of it as
+// after one. No beat runs and none is owed when this is called (RunDueBeats).
+void GameSession::StillLook() {
+  if (seekTo_ || sim_->RequestedFocusArmy() == sim_->focusArmy) return;
+  {
+    simheap::Scope heap(simHeap_);
+    sim_->StillSync();
+  }
+  NoteBeat();
+  DeliverBeatSync();
+}
+
 // The beats due now (due_), one after another; true when one was begun on its thread (the caller then stops).
 bool GameSession::RunDueBeats(bool catchingUp) {
   LiveReplayMore();
@@ -6380,6 +6399,7 @@ bool GameSession::RunDueBeats(bool catchingUp) {
       if (takeOrders) ViewerControls(takeOrders());
       if (ReplayHeld() && !catchingUp) {  // (the viewer holds the replay: no beat runs, and the time held does not pile
                                            // up; a jump of the timeline runs on through it)
+        StillLook();
         due_ = 0;
         break;
       }
@@ -6406,6 +6426,7 @@ bool GameSession::RunDueBeats(bool catchingUp) {
           MaxSimRate();
         }
       } else {
+        if (!catchingUp) StillLook();
         continue;  // the replay is over: the game stands where it ended
       }
       NoteBeat();

@@ -822,9 +822,18 @@ function R18Decide(st, A, U, list, pick, start)
     U.budget, U.maxFrom, U.ourT2, U.ourT3 = 0, maxFrom, ourT2, ourT3
     U.running = running   -- [r25] (eco/grow.lua's loan asks for it in the loop)
     local starts = 0
+    -- (round 40, r40Pay: the step that earns the most for its cost, by how long an extractor lives there; eco/payback.lua)
+    local Pay = st.L.r40Pay and import('/moho64ui/reforged/eco/payback.lua')
+    local Ok = Pay and function(c) return Eligible(st, A, U, c, maxFrom) and Safe(st, A, U, c) end
+    local only = nil
+    if Pay and U.no40 and tick < U.no40 then only = 1 end
     while starts < G.K.starts do
-        local c, chain = nil, nil
-        for from = 1, maxFrom do
+        local c, chain, value = nil, nil, 0
+        if Pay then
+            c, value = Pay.Pick(st, list, maxFrom, Ok, only)
+            if c and Pay.StoreFirst(st, value) then break end
+        end
+        for from = 1, Pay and 0 or maxFrom do
             if not c then
                 for _, ch in ipairs(U.chains) do
                     if not c and not ch.used and ch.untilTick >= tick then
@@ -852,13 +861,27 @@ function R18Decide(st, A, U, list, pick, start)
         end
         local bp = GetUnitBlueprintByName(c.uid)
         local br = (bp and bp.Economy and bp.Economy.BuildRate) or 10
-        local ok, pred, job, how, need = G.MayStart(st, A, 'up', c.up, br, c.uid, c.u)
-        if not ok then break end
+        local ok, pred, job, how, need = G.MayStart(st, A, 'up', c.up, br, c.uid, Pay and c.m or c.u)
+        if Pay then
+            st.eco.pay.upRefused = not ok
+            -- (a step from tier 2 that asks more than all the steps may have, or energy that is not there: one from tier 1 meanwhile)
+            if not ok and c.tech >= 2 and not only and (pred == 'energy' or (pred == 'share' and job and job.m > 0.8 * G.MostNow(st, job.ticks))) then
+                U.no40 = tick + 300
+                only = 1
+            elseif not ok then
+                break
+            end
+        elseif not ok then
+            break
+        end
+        if ok then
+        if Pay then Pay.Began(st, c) end
         start(st, A, U, c, chain and 'chain' or 'budget')
         G.Started(st, 'up', c.m, job, pred, how, need, c.uid .. '>' .. c.up)
         if chain then chain.used = true end
         running, spent = running + 1, spent + UnitsOf(c.tech)
         starts = starts + 1
+        end
     end
     local keep = {}
     for _, ch in ipairs(U.chains) do
@@ -1222,6 +1245,8 @@ end
 
 -- one storage job a zone at a time: around T2/T3 extractors once the zone has no T1 left, or a T3, or 4+ T2
 local function StorageJob(st, A, U, zone, s, out)
+    -- (round 40, r40Store: the places chosen over all zones at once, eco/payback.lua)
+    if st.L.r40Store and R18(st) then return end
     -- (round 13, B: a zone's storage from its first finished T2)
     local r13 = st.L and st.L.r13Spend and not (st.eco.plan and st.eco.plan.active)
     -- (round 15 E: the live calculator's the same, and in a mass stall too: its budgets keep the store at 0)
@@ -1310,6 +1335,12 @@ end
 -- ---------------------------------------------------------------------------------------------------------------
 -- the module's two calls
 
+-- (round 40) eco/payback.lua's step, with what it needs of this file
+H40 = { Fits = Fits, StorageAt = StorageAt, StorageId = StorageId, MassOut = MassOut }
+function Pay40(st, A, U, list)
+    import('/moho64ui/reforged/eco/payback.lua').Step(st, A, U, list, H40, function(c) return Safe(st, A, U, c) end)
+end
+
 function Step(st, A)
     if not st or not A or not st.brain or not On(st) then return end
     local U = State(st)
@@ -1323,6 +1354,7 @@ function Step(st, A)
     ScanEnemy(st, A, U, list)
     Schedule(st, A, U, list)
     Summaries(U, list)
+    if (st.L.r40Pay or st.L.r40Store) and R18(st) then Pay40(st, A, U, list) end
     Decide(st, A, U, list, byKey)
     Status(st, A, U)
 end
@@ -1337,6 +1369,7 @@ function Jobs(st, A, zone, out)
     end
     local U = st.eco and st.eco.upgrades
     if not U or not U.zoneSum or zone.id == nil then return end
+    if st.L.r40Store and R18(st) then import('/moho64ui/reforged/eco/payback.lua').Jobs(st, A, zone, out, H40) end
     local s = U.zoneSum[zone.id]
     if not s then return end
     local n = HelperCount(st, U)

@@ -1497,7 +1497,7 @@ end
 
 -- (reclaim15) our own dead first: the ring's wrecks in this zone not taken, an engineer per kRingPerEng of them up to
 -- kRingMaxEng, the job 'reclaim:<zone>:ring' at kPrioRing
-local function RingJob(st, R, zone, out)
+local function RingJob(st, A, R, zone, out)
     -- (2026-12-05: not while we have fewer than kRingMinEng engineers: a lone engineer builds)
     if table.getn(st.engineers or {}) < kRingMinEng then return end
     local mass, sx, sz = 0, 0, 0
@@ -1516,9 +1516,123 @@ local function RingJob(st, R, zone, out)
         end
     end
     local key = 'reclaim:' .. tostring(zone.id) .. ':ring'
+    -- (round 44, r44Ring; off) the job stays listed while an engineer is on it. A wreck given to an engineer is claimed and no longer
+    -- counted above, so the job left the list the moment it was taken, and the board let its engineer go two seconds later on the way
+    -- there. Measured 2026-12-31 on SCMP_012, 013 and 016 to 8:00 against M28AI: 395 of 650 job changes after 6 s or less, 128 mass
+    -- of 719 taken from the wrecks round home
+    if st.L.r44Ring then
+        local on, ox, oz = 0, 0, 0
+        for _, e in (st.engineers or {}) do
+            if not A.Gone(e) and e.EcoJob and e.EcoJob.key == key then
+                local x, z = A.PosOf(e)
+                on, ox, oz = on + 1, ox + x, oz + z
+            end
+        end
+        local more = 0
+        if mass >= kRingMin and not Held(st, R, key) then more = math.max(1, math.ceil(mass / kRingPerEng)) end
+        if on + more > 0 then
+            local x, z = ox / math.max(1, on), oz / math.max(1, on)
+            if more > 0 then x, z = sx / mass, sz / mass end
+            table.insert(out, MakeJob(zone, key, kPrioRing, math.max(on, math.min(kRingMaxEng, on + more)), x, z, 'ring'))
+        end
+        return
+    end
     if mass >= kRingMin and not Held(st, R, key) then
         local count = math.min(kRingMaxEng, math.max(1, math.ceil(mass / kRingPerEng)))
         table.insert(out, MakeJob(zone, key, kPrioRing, count, sx / mass, sz / mass, 'ring'))
+    end
+end
+
+-- (round 44, r44Rocks; off) the best field of rocks on our own side: a standing job for the first engineers. The board's floor for
+-- reclaim is 0 under a handful of engineers and the extractor chain took them all, 110 to 165 from home, past a field of 70 rocks of 10
+-- mass that begins 67 from the start (SCMP_012; 54 of 40 mass on SCMP_013); one engineer there took 40 mass in two seconds, the whole
+-- base makes 13 a second. Blocks of 4 x 4 cells by their mass over the way there and the work; the job is 'reclaim:field44:<block>'
+R44F = { from = 700, fromBig = 700, firstBig = 3, least = 100, far = 170, every = 50, prio = 11, rate = 12, cap = 500, keep = 30 }
+local function Num44(st, k) return st.L['r44_' .. k] or R44F[k] end
+
+local function Fields44(st, A, R)
+    local F = R.f44
+    if not F then F = { at = -9999, list = {}, said = {} } R.f44 = F end
+    if st.tick - F.at < Num44(st, 'every') then return F end
+    F.at = st.tick
+    local sum = {}
+    local order = {}
+    for idx, rec in R.cells do
+        if (rec.mid or 0) > 0 and R.side[idx] and not ((R.cellBad[idx] or 0) > st.tick) then
+            local cx, cz = math.mod(idx, R.ncx), math.floor(idx / R.ncx)
+            local k = math.floor(cz / 4) * 1000 + math.floor(cx / 4)
+            local q = sum[k]
+            if not q then
+                q = { k = k, m = 0, x = 0, z = 0, cells = {} }
+                sum[k] = q
+                table.insert(order, k)
+            end
+            q.m, q.x, q.z = q.m + rec.mid, q.x + rec.x * rec.mid, q.z + rec.z * rec.mid
+            table.insert(q.cells, idx)
+        end
+    end
+    table.sort(order)
+    F.list = {}
+    for _, k in order do
+        local q = sum[k]
+        q.x, q.z = q.x / q.m, q.z / q.m
+        local d = VDist2(q.x, q.z, st.x, st.z)
+        local on = 0
+        local key = 'reclaim:field44:' .. k
+        for _, e in (st.engineers or {}) do if not A.Gone(e) and e.EcoJob and e.EcoJob.key == key then on = on + 1 end end
+        q.key, q.on = key, on
+        if on > 0 and q.m >= Num44(st, 'keep') or (q.m >= Num44(st, 'least') and d <= Num44(st, 'far')) then
+            table.sort(q.cells)
+            local m = math.min(Num44(st, 'cap'), q.m)
+            q.s = m / (d / kEngSpeed + m / Num44(st, 'rate')) + (on > 0 and 100 or 0)
+            local zr = ZoneOfPoint(st, q.x, q.z)
+            q.zone = zr and zr.id
+            if q.zone then table.insert(F.list, q) end
+        end
+    end
+    table.sort(F.list, function(a, c) if a.s ~= c.s then return a.s > c.s end return a.k < c.k end)
+    return F
+end
+
+local function StartField44(st, A, R, eng, job)
+    local ex, ez = A.PosOf(eng)
+    local cand = PickCells(st, R, ex, ez, { job.cells }, 'r12', nil)
+    for i = 1, table.getn(cand) do
+        if CellSafe(st, A, R, cand[i]) then
+            if WorkFrom(st, A, R, eng, cand[i], 'r12', job.key) then return true end
+        else
+            R.cellBad[cand[i]] = st.tick + kFailHold
+        end
+    end
+    R.failUntil[job.key] = st.tick + kFailHold
+    return false
+end
+
+local function FieldJobs44(st, A, R, zone, out)
+    -- (round 47: on maps that are not small the first engineers belong to the extractors. T58, SCMP_001 007 009 015, 12 games: +540 mass
+    -- of rocks by 4:00, but 8 extractors for 10 and income 36 for 44 at 6:00. There the rocks wait for fromBig and firstBig engineers)
+    local big = not (st.r15m and st.r15m.small)
+    if st.tick < (big and Num44(st, 'fromBig') or Num44(st, 'from')) then return end
+    local n = table.getn(st.engineers or {})
+    local hands = (n >= (big and Num44(st, 'firstBig') or 3) and 1 or 0) + (n >= 8 and 1 or 0) + (n >= 14 and 1 or 0) + (n >= 22 and 1 or 0)
+    if big and n < Num44(st, 'firstBig') then hands = 0 end
+    if hands < 1 then return end
+    local F = Fields44(st, A, R)
+    for i = 1, table.getn(F.list) do
+        local q = F.list[i]
+        if hands <= 0 then break end
+        local most = math.min(hands, 1 + math.floor(q.m / 400))
+        hands = hands - most
+        if q.zone == zone.id and not Held(st, R, q.key) then
+            local job = MakeJob(zone, q.key, Num44(st, 'prio'), most, q.x, q.z, 'r12')
+            job.cells, job.first44 = q.cells, true
+            job.Start = function(st, A, eng) return StartField44(st, A, R, eng, job) end
+            table.insert(out, job)
+            if not F.said[q.k] then
+                F.said[q.k] = true
+                Say(st, A, string.format('a field of rocks: %.0f mass in %d cells, %.0f from home, %d to work it', q.m, table.getn(q.cells), VDist2(q.x, q.z, st.x, st.z), most))
+            end
+        end
     end
 end
 
@@ -1609,7 +1723,8 @@ function Jobs(st, A, zone, out)
     local R = st.eco and st.eco.reclaim
     if not R or not R.cells or Stopped(st, R) then return end
     -- (reclaim15: our own dead first)
-    if R.r15 and R.ringIds[1] then RingJob(st, R, zone, out) end
+    if R.r15 and R.ringIds[1] then RingJob(st, A, R, zone, out) end
+    if st.L.r44Rocks and R.built then FieldJobs44(st, A, R, zone, out) end
     local zs = R.zs[zone.id]
     if not zs then return end
     local zid = tostring(zone.id)

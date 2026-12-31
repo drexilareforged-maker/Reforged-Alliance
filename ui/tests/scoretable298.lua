@@ -125,6 +125,15 @@ ForkThread(function()
         away()
     end
 
+    -- (TODO 328) always full: never short, whatever the number of players; and the way it was again
+    mode('full') WaitSeconds(1.2)
+    check("always full: whole without the mouse", not one.State.short and T.full and T.Width() == one.FullWidth and not T.mapLine:IsHidden(), true)
+    pic('full')
+    over(r1, 200) WaitSeconds(0.6) away()
+    check("always full: still whole when the mouse has left", T.full and T.Width() == one.FullWidth, true)
+    mode('one') WaitSeconds(1.2)
+    check("back to one: as before", box(T), shut)
+
     -- the switch, a figure under the mouse, Shift and Ctrl
     Prefs.SetToCurrentProfile('reforged_board_eco', nil) hud.RefreshBoard()
     click(T.mode, 20, 5)

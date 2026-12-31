@@ -149,6 +149,24 @@ function Look(st)
     -- would go at an empty place while the land army is kept small)
     if import('/moho64ui/reforged/campaign.lua').NoBase() then return end
     local foes = Foes(st)
+    -- (round 43, ways.lua, r43Way: a no from the map itself in the first seconds, believed until a real unit says otherwise)
+    if st.L.r43Way then
+        I.guess = I.guess or {}
+        for _, e in foes do
+            if I.guess[e.index] == nil and not I.way[e.index] then
+                local ok, j = pcall(import('/moho64ui/reforged/ways.lua').Joined, st.x, st.z, e.x, e.z)
+                if not ok then WARN('Reforged isle army ' .. tostring(st.index) .. ': ' .. tostring(j)) j = true end
+                if j ~= nil then
+                    I.guess[e.index] = j
+                    LOG(string.format('Reforged isle army %d: %s the map says: %s by land to army %d', st.index, Clock(st.tick), j and 'a way' or 'no way', e.index))
+                    if not j then
+                        I.asked = I.asked or {}
+                        I.asked[e.index], I.no[e.index] = K.sure, st.tick
+                    end
+                end
+            end
+        end
+    end
     local ask = false
     for _, e in foes do
         if not I.way[e.index] and st.tick - (I.no[e.index] or -9999) >= (((I.asked or {})[e.index] or 0) >= K.sure and K.again or 0) then ask = true end
@@ -258,6 +276,12 @@ end
 function Factories(st, land, air, n)
     local least = LandFactories(st)
     -- (land factories from before the answer came stand idle, LandTurn: they spend nothing and do not count. X1MP_009: six by 5:11)
+    -- (round 43, r43Few: no more than the income keeps at work. SCMP_001 to 12:00: 14 factories of ours on 81 of income, M28AI's three on
+    -- 112, the rest of its mass in extractors)
+    if st.L.r43Few then
+        local inc = (st.eco and st.eco.grow and st.eco.grow.b and st.eco.grow.b.prod) or st.massIn or 0
+        n = math.min(n, least + math.max(1, math.floor(inc / (st.L.r43_per or 30))) + ((st.massRatio or 0) > 0.7 and st.tick > 3000 and 1 or 0))
+    end
     n = n + math.max(0, land - least)
     st.isle.facs = string.format('factories %d land %d air of %d', land, air, n)
     if land < 1 or (land < least and air >= 2) then return math.max(n, land + air + 1), 'landFactory' end

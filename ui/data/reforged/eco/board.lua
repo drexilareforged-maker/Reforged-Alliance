@@ -689,6 +689,16 @@ local function R12Took(b, job, old, spare)
     if job.r12fac then R.facOn = R.facOn + 1 elseif job.r12rec then R.recOn = R.recOn + 1 elseif job.r12mex then R.mexOn = R.mexOn + 1 end
 end
 
+-- (round 52, r52Near; off) an engineer with at most so far to go to its extractor's place builds it first, whatever else is asked for
+-- (39 of 144 lost walks on small maps: called to a generator, some twice just before they arrived)
+local function Near52(st, A, e, key)
+    if not st.L.r52Near or not key then return false end
+    local k = KindOf(key)
+    if k ~= 'r16' and k ~= 'mex' then return false end
+    local d = import('/moho64ui/reforged/eco/expand.lua').ToGo(st, A, e)
+    return d ~= nil and d <= st.L.r52Near
+end
+
 -- (R12, power first) the engineers a power job may pull: on a job but power and extractors, not building (or paused
 -- by the stall manager), id order
 local function R12PowerCands(st, A, tick)
@@ -706,7 +716,7 @@ local function R12PowerCands(st, A, tick)
             if k ~= 'power' and k ~= 'mex' and k ~= 'nb' and k ~= 'plan' and k ~= 'post' and not (k == 'front' and st.front and st.front.cover) then
                 local paused = e:IsPaused()
                 local stallPaused = (paused and e.EcoPaused and not e.ReforgedShed) and true or false
-                if (not paused and not Busy(e)) or stallPaused then
+                if ((not paused and not Busy(e)) or stallPaused) and not Near52(st, A, e, key) then
                     local x, z = A.PosOf(e)
                     table.insert(out, { e = e, x = x, z = z, tier = TierOf(A, e), rate = A.BuildRate(e), id = IdOf(e),
                         prio = rec.prio or 999, key = key, paused = stallPaused })
@@ -750,6 +760,7 @@ local function R12PowerPull(st, A, b, jobs, byKey, tick)
                     best.e:SetPaused(false)
                 end
                 local old = byKey[best.key]
+                if st.L.r51Say then Say51(st, best.e, 'pulled for', key) end
                 if CallStart(st, A, b, job, best.e) then
                     if old then
                         old.cover = old.cover - best.rate
@@ -858,8 +869,27 @@ end
 -- 2. the engineers: whose job is over, what each job has already, who is free
 
 -- a spare action still worth going on with
+-- (round 42, eco/spend.lua, r42Spend; off) the first minutes' mass goes into units: loaded once
+local Spend42M = nil
+local function Spend42(st)
+    if not (st.L and st.L.r42Spend) then return nil end
+    if Spend42M == nil then Spend42M = import('/moho64ui/reforged/eco/spend.lua') end
+    return Spend42M
+end
+
 local function SpareValid(st, A, b, e, rec, tick)
     if tick - (rec.since or 0) > (rec.big26 and 3000 or kSpareMaxTicks) then return false end
+    local P42 = Spend42(st)
+    if P42 and P42.Hands(st) then
+        if rec.spare == 'assist' and not rec.exp then return rec.target ~= nil and not A.Gone(rec.target) and rec.target:IsUnitState('Building') or tick - (rec.since or 0) < 50 end
+        if rec.spare == 'reclaim' and tick - (rec.since or 0) >= 50 then
+            local x, z = A.PosOf(e)
+            if P42.Call(st, x, z) then
+                IssueClearCommands({ e })
+                return false
+            end
+        end
+    end
     -- (round 12, P2: a reclaimer by value goes on with the next items in its reach when it stands idle, on any store)
     if rec.r12 and b.r12 and rec.spare == 'reclaim' then
         -- (reclaim.lua's own test, as for its jobs: idle with nothing more in reach, or stuck 30 s: free at once)
@@ -885,7 +915,7 @@ local function SpareValid(st, A, b, e, rec, tick)
     if kind == 'assist' then
         -- (E1b: a hand on a factory while the mass store stays over kE1bAssistKeep)
         -- (round 19, r19Outlet: a hand on an experimental stays until it stands or the store is low)
-        if rec.exp then return t ~= nil and not A.Gone(t) and t:GetFractionComplete() < 1 and ((st.massRatio or 0) >= kExpKeep or st.brain:GetEconomyStored('MASS') >= 2500) end
+        if rec.exp then return t ~= nil and not A.Gone(t) and t:GetFractionComplete() < 1 and (st.L.r56Exp or (st.massRatio or 0) >= kExpKeep or st.brain:GetEconomyStored('MASS') >= 2500) end
         if Outlet(st, 'Exp') and Outlet(st, 'Exp').Rich(st) then return t ~= nil and not A.Gone(t) end
         return t ~= nil and not A.Gone(t) and (st.massRatio or 0) >= kE1bAssistKeep
     elseif kind == 'upgrade' then
@@ -908,6 +938,25 @@ local function SpareValid(st, A, b, e, rec, tick)
     return true
 end
 
+-- (round 51, test only, r51Say) why an engineer lost its extractor job: job, seconds since it took it, how far from home it is
+function Say51(st, e, why, more)
+    local r = e.EcoJob
+    if not st.L.r51Say or not r or not r.key or not (string.find(r.key, '^r16') or string.find(r.key, '^mex')) then return end
+    local p = e:GetPosition()
+    LOG(string.format('LOST51 %d:%02d e%s %s after %d s, %.0f from home, building %s: %s %s', math.floor(st.tick / 600), math.floor(math.mod(st.tick, 600) / 10), tostring(e:GetEntityId()), r.key,
+        (st.tick - (r.since or 0)) / 10, VDist2(p[1], p[3], st.x, st.z), tostring(e:IsUnitState('Building')), why, tostring(more or '')))
+end
+
+-- (round 44, r44Stay; off) an engineer gathering, or on the way to it, is not free for every job that comes: on SCMP_012 one reached
+-- the rocks at 3:55, took 40 mass in two seconds and was sent to a generator. It stays while it takes something, and r44_walk ticks
+-- on the way there; at most r44_most. While energy is short any job may have it, as before
+local function Stays44(st, b, e, rec, tick)
+    if not st.L.r44Stay or rec.small or (b.r12 and b.r12.short) then return false end
+    local t = tick - (rec.since or 0)
+    if t > (st.L.r44_most or 900) or e:IsIdleState() then return false end
+    return e:IsUnitState('Reclaiming') or t < (st.L.r44_walk or 250)
+end
+
 local function Survey(st, A, b, byKey, tick)
     local free = {}
     local list = st.engineers or {}
@@ -919,6 +968,7 @@ local function Survey(st, A, b, byKey, tick)
                 -- (round 11, E1d: the script's builder, not the board's)
             elseif e.EcoRunUntil and e.EcoRunUntil > tick then
                 -- (running: safety.lua has it; its job is no longer counted)
+                if st.L.r51Say then Say51(st, e, 'runs', e.EcoRunWhy) end
                 e.EcoJob = nil
             elseif e.EcoJob and e.EcoJob.acu and e.EcoJob.untilTick > tick then
                 -- (r22Mend: with the commander, commander.lua Crew; its old job counts it no more)
@@ -972,6 +1022,7 @@ local function Survey(st, A, b, byKey, tick)
                         end
                     end
                     if release then
+                        if st.L.r51Say then Say51(st, e, rec.idleSince and 'idle' or job and 'done' or 'gone from the list', (e.Why51 or '') .. ' ' .. import('/moho64ui/reforged/eco/expand.lua').At51(st, A, e)) e.Why51 = nil end
                         e.EcoJob = nil
                     else
                         available = false
@@ -985,6 +1036,8 @@ local function Survey(st, A, b, byKey, tick)
                         e.EcoJob = nil
                     elseif rec.big26 and e.EcoReclaim and e.EcoReclaim.mode == 'big26' then
                         available = false   -- [r26] (on its way to the wrecks or at them)
+                    elseif rec.spare == 'reclaim' and Stays44(st, b, e, rec, tick) then
+                        available = false
                     elseif rec.spare == 'mex' and Busy(e) then
                         -- (its own extractor under way: finished first; any other spare engineer takes a job if one comes)
                         available = false
@@ -1096,7 +1149,7 @@ local function PullCandidates(st, A, tick)
         local rec = (not A.Gone(e)) and e.EcoJob
         if rec and not rec.acu and not rec.spare and not rec.orphan and (rec.since or 0) < tick and e ~= st.acu
             and e:GetFractionComplete() >= 1 and not e:IsPaused() and not Busy(e)
-            and not (e.EcoRunUntil and e.EcoRunUntil > tick) then
+            and not (e.EcoRunUntil and e.EcoRunUntil > tick) and not Near52(st, A, e, rec.key) then
             local x, z = A.PosOf(e)
             table.insert(out, { e = e, x = x, z = z, tier = TierOf(A, e), rate = A.BuildRate(e), id = IdOf(e),
                 prio = rec.prio or 999, key = rec.key,
@@ -1150,6 +1203,7 @@ local function Pull(st, A, b, jobs, byKey, tick)
             if not best then break end
             best.used = true
             if MayGoOk(st, A, b, best.e, job.x, job.z) then
+                if st.L.r51Say then Say51(st, best.e, 'pulled by', job.key) end
                 local started = CallStart(st, A, b, job, best.e)
                 local old = byKey[best.key]
                 if old then
@@ -1395,7 +1449,7 @@ local function SpareReclaim(st, A, b, f, ctx, tick)
         return a.id < c.id
     end)
     local top = cand[1]
-    if (st.brain:GetNumUnitsAroundPoint(st.cats.enemyFighting, A.Ground(top.x, top.z), kReclaimEnemyRange, 'Enemy') or 0) > 0 then
+    if import('/moho64ui/reforged/eco/foes.lua').Near(st, A.Ground(top.x, top.z), kReclaimEnemyRange) > 0 then
         b.noReclaim[cell] = tick + kNoReclaimTicks
         return false
     end
@@ -1565,7 +1619,9 @@ end
 
 -- (round 19, r19Outlet) a spare hand on our unfinished experimental with the most built (ties by id)
 local function ExpAssist(st, A, b, f, ctx, tick)
-    if not ctx.outlet.Rich(st) then return false end
+    -- (round 56, r56Exp: also without a rich store, as many as its share of the income pays for)
+    local X = st.L.r56Exp and import('/moho64ui/reforged/eco/exper.lua') or nil
+    if not X and not ctx.outlet.Rich(st) then return false end
     local list = ctx.exps
     if not list then
         list = {}
@@ -1584,7 +1640,7 @@ local function ExpAssist(st, A, b, f, ctx, tick)
     local helpers = Helpers(st, A, ctx)
     for i = 1, table.getn(list) do
         local r = list[i]
-        if (helpers[r.id] or 0) < kExpHands and VDist2(f.x, f.z, r.x, r.z) <= kExpRange then
+        if (helpers[r.id] or 0) < kExpHands and VDist2(f.x, f.z, r.x, r.z) <= kExpRange and (not X or ctx.outlet.Rich(st) or X.Short(st, r.u) > 0) then
             IssueClearCommands({ f.e })
             IssueRepair({ f.e }, r.u)
             helpers[r.id] = (helpers[r.id] or 0) + 1
@@ -1677,6 +1733,11 @@ local function R12SpareOne(st, A, b, f, ctx, byId, zones, tick)
         if not b.r12.short and ExpAssist(st, A, b, f, ctx, tick) then return true end
         float = ctx.outlet.Rich(st) and not b.r12.short
     end
+    local P42 = Spend42(st)
+    if P42 and P42.Hands(st) and R12Assist(st, A, b, f, ctx, tick) then
+        P42.Sent(st)
+        return true
+    end
     return (float and R12Assist(st, A, b, f, ctx, tick))
         or SpareMex(st, A, b, f, ctx, byId, tick)
         or R12Reclaim(st, A, b, f, ctx, tick)
@@ -1696,6 +1757,10 @@ local function R12Pass(st, A, b, free, tick, cap)
     -- and Od1, 52 and 11 idle beside a full store and an experimental with three helpers)
     local G = Outlet(st, 'Exp')
     local ctx = G and G.Rich(st) and not R.short and { props = {}, outlet = G }
+    -- (round 56, r56Exp: a tier-2 or tier-3 one looks for the experimental first, whatever the store)
+    local ctx56 = st.L.r56Exp and G and not R.short and (ctx or { props = {}, outlet = G })
+    local P42 = Spend42(st)
+    local ctx42 = P42 and P42.Hands(st) and { props = {} }
     for i = 1, table.getn(free) do
         if cap and R.recOn >= cap then break end
         if tries >= kR12PassMax then break end
@@ -1705,7 +1770,12 @@ local function R12Pass(st, A, b, free, tick, cap)
             tries = tries + 1
             f.zone = ZoneOfPos(st, f.x, f.z)
             local ok, done, hand = true, false, false
-            if ctx then hand = ExpAssist(st, A, b, f, ctx, tick) or R12Assist(st, A, b, f, ctx, tick) end
+            if ctx56 and f.tier >= 2 then hand = ExpAssist(st, A, b, f, ctx56, tick) end
+            if ctx and not hand then hand = ExpAssist(st, A, b, f, ctx, tick) or R12Assist(st, A, b, f, ctx, tick) end
+            if ctx42 and not hand then
+                hand = R12Assist(st, A, b, f, ctx42, tick)
+                if hand then P42.Sent(st) end
+            end
             if hand then f.used = true else ok, done = pcall(R12Reclaim, st, A, b, f, nil, tick) end
             if not ok then
                 Fault(st, b, 'r12 reclaim pass', done)
@@ -1756,6 +1826,12 @@ local function R12Assign(st, A, b, jobs, free, tick)
     local R = b.r12
     if st.L.r26Big and RecBig then R26Crew(st, A, b, free, tick) end
     R.passTried, R.passFound = 0, 0
+    -- (round 44, r44Rocks; off) the field of rocks before the extractor chain
+    if st.L.r44Rocks then
+        local first = {}
+        for i = 1, table.getn(jobs) do if jobs[i].first44 then table.insert(first, jobs[i]) end end
+        if first[1] then Assign(st, A, b, first, free, tick) end
+    end
     local j1, j2, j3 = {}, {}, {}
     local j0 = st.L.r18Grow and {}
     for i = 1, table.getn(jobs) do
@@ -2062,6 +2138,7 @@ local function R12Status(st, A, b, tick)
     R.smallN = nil
     if st.L.r27Post or st.L.r27Spread then text = text .. import('/moho64ui/reforged/eco/post.lua').Status(st) end
     if st.L.r29Hands then text = text .. import('/moho64ui/reforged/eco/hands.lua').Status(st) end
+    if st.L.r55Kill then text = text .. import('/moho64ui/reforged/eco/kill.lua').Status(st) end
     if st.L.r30Posts then text = text .. import('/moho64ui/reforged/eco/posts.lua').Status(st) end
     if st.L.r32Hunt then text = text .. import('/moho64ui/reforged/eco/hunt.lua').Status(st) end
     if st.L.r26Big then text = text .. string.format('; at the wrecks %d of %d wanted (sent %d times, %.0f mass lies there)', R.bigOn or 0, R.bigWant or 0, (rc and rc.big26N) or 0, (rc and rc.big26 and rc.big26.mass) or 0) end   -- [r26]

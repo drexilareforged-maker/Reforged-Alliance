@@ -3052,8 +3052,9 @@ void OwnIds(lua_State* L, const std::vector<UserUnit*>& list, std::vector<uint32
 
 // One order without a place for a list of units: `params` (a stack index or 0) is the order's Lua
 // value, as a Script order carries one.
+void BuildQueue(lua_State* L, const UserUnit* factory, std::vector<CommandView>* out);  // (below)
 bool IssuePlain(lua_State* L, const std::vector<UserUnit*>& list, const std::string& command, int params, bool clear,
-                const std::string& blueprint, int count) {
+                const std::string& blueprint, int count, bool moved = false) {
   CommandType type;
   const char* plain;
   if (!CommandByName(command, &type, &plain)) {
@@ -3069,12 +3070,22 @@ bool IssuePlain(lua_State* L, const std::vector<UserUnit*>& list, const std::str
   // step too), and the simulation refuses a repeat only when the queue's last order is that upgrade (0x6f0126, ours
   // RefusesUpgradeAgain), so a T3 click behind a T2 upgrade and some units queued the T2 step twice; the second never
   // runs (an upgrade to the blueprint the unit already is), but it shows in the queue.
+  // (`moved`: the shown factory's own one has just been taken out to be given again at another place, queuedrag.lua; the
+  // view still has it until the next beat, so it doesn't count)
   if (type == CommandType::Upgrade && !clear && !blueprint.empty()) {
+    std::vector<CommandView> shown;
+    if (moved) {
+      auto it = Store(L).units.find(Store(L).queueFactory);
+      if (it != Store(L).units.end()) BuildQueue(L, it->second.get(), &shown);
+    }
+    const auto leaves = [&](uint32_t order) {
+      return std::any_of(shown.begin(), shown.end(), [&](const CommandView& c) { return c.id == order; });
+    };
     for (size_t i = ids.size(); i-- > 0;) {
       UnitStateView s;
       if (!StateOf(L, units[i], &s)) continue;
       for (const CommandView& c : s.queue)
-        if (static_cast<CommandType>(c.type) == CommandType::Upgrade && c.blueprint == blueprint) {
+        if (static_cast<CommandType>(c.type) == CommandType::Upgrade && c.blueprint == blueprint && !leaves(c.id)) {
           ids.erase(ids.begin() + static_cast<std::ptrdiff_t>(i));
           units.erase(units.begin() + static_cast<std::ptrdiff_t>(i));
           break;
@@ -3127,11 +3138,11 @@ int l_IssueMoveForTests(lua_State* L) {
   PushCommandId(L, id);
   return 1;
 }
-// IssueBlueprintCommand(command, blueprintId, count [, clear]): for the selected units (a factory's
-// build order). It goes behind what is queued unless `clear` says otherwise.
+// IssueBlueprintCommand(command, blueprintId, count [, clear [, moved]]): for the selected units (a factory's
+// build order). It goes behind what is queued unless `clear` says otherwise. (`moved`, ours: IssuePlain.)
 int l_IssueBlueprintCommand(lua_State* L) {
   IssuePlain(L, Store(L).selection, luaL_checkstring(L, 1), 0, lua_toboolean(L, 4) != 0, luaL_checkstring(L, 2),
-             static_cast<int>(luaL_optnumber(L, 3, 1)));
+             static_cast<int>(luaL_optnumber(L, 3, 1)), lua_toboolean(L, 5) != 0);
   return 0;
 }
 // IssueBlueprintCommandToUnit(unit, command, blueprintId, count [, clear])

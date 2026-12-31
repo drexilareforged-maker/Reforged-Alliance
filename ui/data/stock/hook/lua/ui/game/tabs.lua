@@ -22,6 +22,18 @@ do
         import("/moho64ui/lua/report.lua").Ask()
     end
 
+    -- (TODO 318, 2026-12-31, a player: "Restart replay in the in-game menu doesn't work") The game's own action launches the
+    -- replay's file again from inside the replay, by a name only its own Replay dialog keeps: a replay the launcher opened
+    -- has none, and the program starts no session while one runs. The same question; then the running replay starts over.
+    actions.RestartReplay = function()
+        UIUtil.QuickDialog(GetFrame(0), "<LOC EXITDLG_0002>Are you sure you'd like to restart?",
+            "<LOC _Yes>", function() RestartSession() end,
+            "<LOC _No>", nil,
+            nil, nil,
+            true,
+            {escapeButton = 2, enterButton = 1, worldCover = true})
+    end
+
     -- [supcom-fork] Save Game in an online game too (SupCom 64 step 6 task F, requested: saves in
     -- multiplayer games): the game so far, as any save (special_files.cpp InternalSaveGame); the launcher keeps who sat
     -- where beside it, and resumes it in a lobby of its own. Every player may save: each one's copy is the same game.

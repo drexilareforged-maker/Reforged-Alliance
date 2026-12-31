@@ -1126,6 +1126,9 @@ local function MainJobs(st, A, p, zone, tick, recent, ax, az, out)
                 big = BigPart(A, p.byZone[zone.id])
                 if big then table.insert(out, HelpJob(zone, Gn(st, er < Gn(st, 'eHelpDry') and 'eHelpLow' or 'eHelp'), ax, az)) end
             end
+            -- (round 54, r54Full; off) none of the small ones while the store is full and the mass is what is short: on small maps the store
+            -- stood at 95 to 100 % from 5:00 on (2026-12-31) and four more were built for 300 mass, five tanks' worth
+            if st.L.r54Full and tier == 1 and er >= 0.9 and mr < 0.5 and net >= 0 then gens = 0 end
             if gens > 0 then
                 p.r18Say = string.format('gap %.0f may %.0f tier %d', gap, may, tier)
                 gens = math.min(gens, kR18Gens[tier] or 1, math.max(1, math.floor(may / (kR18Draw[tier] or 30))))

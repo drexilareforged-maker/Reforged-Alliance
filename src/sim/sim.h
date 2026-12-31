@@ -233,6 +233,10 @@ class Sim {
   void Tick();
   // A paused beat (AdvanceBeat steps 15-19 + Sync): destroy queue and id pools only; the game tick stays.
   void PausedBeat();
+  // No beat at all: a pending focus army takes effect while none runs (a replay its viewer holds, or one at its end), with
+  // the scripts' Sync of it for TakeSync. Nothing else moves: not the tick, the destroy queue or the id pools, so a
+  // replay plays on as if nobody had looked. Nothing when no other focus is asked for.
+  void StillSync();
   // The scripts' Sync table of each beat, as bytes (SerializeLua), oldest first, for a host that shows the
   // game: set collectSync before the beats and take the list after every Tick / PausedBeat (each entry is one
   // beat; the host makes it the user state's Sync and calls OnSync()). With or without a host the table is
@@ -347,6 +351,18 @@ class Sim {
   // x + m > x1, z + m > z1, compared as floats), or with wholeMap inside the map itself (x - m and z - m not below 0,
   // x + m < width, z + m < height: strictly).
   bool IsWithin(float x, float z, float m, bool wholeMap) const;
+  // [edge315] (ours, 2026-12-31, TODO 315; Reforged battles only: a mission's units come from outside unseen, as in the original) An aircraft
+  // that flies outside the playable rect is looked at as if it were at the rect's nearest edge. In the original nothing out there is seen by
+  // anybody (ReconCanDetect 0x5c18fd), so planes sent along the map's edge pass every anti-air gun unseen and unhurt.
+  bool edgeFlight() const { return edgeFlight_; }
+  Vec3 AtEdge(Vec3 p) const {
+    const float x0 = static_cast<float>(playableRect[0]), z0 = static_cast<float>(playableRect[1]);
+    const float x1 = static_cast<float>(playableRect[2]), z1 = static_cast<float>(playableRect[3]);
+    // (half a unit in from the far edges: a place on the map's very end lies in no cell of the recon grids)
+    p.x = p.x < x0 ? x0 : p.x > x1 - 0.5f ? x1 - 0.5f : p.x;
+    p.z = p.z < z0 ? z0 : p.z > z1 - 0.5f ? z1 - 0.5f : p.z;
+    return p;
+  }
   // CArmyImpl::UseWholeMap (army vt+0xb8, 0x6fded0): the army's SetIgnorePlayableRect flag; false without an army.
   static bool UseWholeMap(const Army* a) { return a && a->ignorePlayableRect; }
   // The sim stream (Sim+0x904, CMersenneTwister; engine-ref sim_random.md): MT19937 seeded once with the
@@ -1085,6 +1101,7 @@ class Sim {
   std::vector<std::string> modUids_;
   std::unique_ptr<ScriptState> rules_;
   bool reforgedRules_ = false;  // [reforged-rules] (ReforgedRules: set by Start(SessionDescription))
+  bool edgeFlight_ = false;     // [edge315] (edgeFlight: set by Start once the scenario is known)
   std::unique_ptr<ScriptState> state_;
   std::unique_ptr<ThreadScheduler> threads_;
   std::unique_ptr<TerrainMap> map_;

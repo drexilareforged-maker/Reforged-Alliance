@@ -46,6 +46,19 @@ class EntityGrid {
   // nothing of the grid or of a unit.
   void KeepInGatherOrder(float x0, float z0, float x1, float z1, std::vector<Unit*>* units) const;
   bool ready() const { return w_ > 0; }
+  // [edge315] (ours, TODO 315; sim.h edgeFlight) On: what is past the map's end is kept in, and looked for in, the map's nearest cell.
+  // In the original an aircraft wholly past the west or north end is in no cell and one past the east or south end in a cell of another
+  // row, so no blast finds it, and a shell only by luck.
+  void SetEdge(bool on) { edge_ = on; }
+  // a span of cells c0, n along an axis of `limit` cells brought onto the map (below: it begins before the first cell)
+  void ToEdge(bool below, int limit, int* c0, int* n) const {
+    if (!edge_ || limit <= 0) return;
+    if (*c0 >= limit) *c0 = limit - 1, *n = 1;
+    else if (below && *n < 1) *n = 1;
+    else if (*c0 + *n > limit) *n = limit - *c0;
+  }
+  int cols() const { return w_; }
+  int rows() const { return h_; }
   // Parallel order (docs/parallel-mode.md 3.4): a cell's lists kept in creation order (by Entity::handle) instead of
   // the original's "the last registered at the head", so that what every query finds, and in what order, does not
   // depend on the order the entities were placed in. Set by the Sim at the grid's creation and in Start; turning it on
@@ -72,6 +85,7 @@ class EntityGrid {
   std::vector<std::vector<Entity*>> lists_[3];
   uint64_t version_[3] = {0, 0, 0};
   bool canonical_ = false;
+  bool edge_ = false;  // [edge315]
 };
 
 // Entity::UpdateCollision / UpdateRect: the entity's cell span from its collision primitive (none: no

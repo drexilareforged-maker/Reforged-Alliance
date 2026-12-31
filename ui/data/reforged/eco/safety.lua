@@ -168,7 +168,30 @@ local function IsHomeAt(st, zone, x, z)
     return Dist(x, z, st.x, st.z) <= kHomeRadius
 end
 
+-- (round 46, r46Dare; off) small maps: an engineer costs 52 mass, an extractor's 36 are back in 18 s. The caution made for big maps
+-- refused 130 to 380 jobs a minute on SCMP_016 (2026-12-31), 18 engineers beside 4 free points with an army level with theirs. With
+-- the enemy's start close by (eco/grow.lua Close, half and more) the margins shrink: outer 35 to r46_margin (16), the closed place
+-- 60 to 30 and 30 s to 8 s, the danger a way or a place may hold 80 to r46_danger (200)
+function Dare46(st)
+    if not (st.L and st.L.r46Dare) then return false end
+    local s = st.eco and st.eco.dare46
+    if s == nil and st.eco then
+        local ok, c = pcall(function() return import('/moho64ui/reforged/eco/grow.lua').Close(st) end)
+        s = (ok and (c or 0) >= 0.5) and true or false
+        st.eco.dare46 = s
+    end
+    return s or false
+end
+local function OuterMargin(st) return Dare46(st) and (st.L.r46_margin or 16) or kOuterMargin end
+local function ZoneRest(st) return Dare46(st) and 80 or kZoneRest end
+local function SpotRadius(st) return Dare46(st) and 30 or kSpotRadius end
+
 local function DangerLimit(st)
+    if Dare46(st) then return st.L.r46_danger or 200 end
+    if st.L.r49Escort then
+        local v = import('/moho64ui/reforged/eco/escort.lua').Limit(st)
+        if v and v > kDangerLimit then return v end
+    end
     return (st.L and st.L.ecoSafeDanger) or kDangerLimit
 end
 
@@ -406,7 +429,7 @@ local function RichMargin(st, A, s, zone)
 end
 
 local function Margin(st, A, s, e)
-    local m = e.home and kHomeMargin or kOuterMargin
+    local m = e.home and kHomeMargin or OuterMargin(st)
     if not e.home then
         local r = RichMargin(st, A, s, e.zone)
         if r and r < m then m = r end
@@ -487,11 +510,13 @@ local function Run(st, s, e, foe, strength, tick)
     if not tx then s.lastBase = s.lastBase + 1 return false end
     IssueClearCommands({ eng })
     IssueMove({ eng }, Ground(tx, tz))
+    if st.L.r51Say then import('/moho64ui/reforged/eco/board.lua').Say51(st, eng, 'runs from', (foe.u and not GoneU(foe.u) and foe.u:GetUnitId() or '?') .. string.format(' at %.0f, strength %.0f', Dist(e.x, e.z, foe.x, foe.z), strength or 0)) end
     eng.EcoJob = nil
     eng.ReforgedJob = nil     -- (so ai.lua's Pending and claims no longer count the build it left)
     eng.EcoSafetyGang = nil
     local f = math.min(1, (strength or 0) / kRunStrengthFull)
-    eng.EcoRunUntil = tick + math.floor(kRunTicksMin + (kRunTicksMax - kRunTicksMin) * f)
+    local least = st.L.r53Duck and not e.home and (st.L.r53_run or 80) or kRunTicksMin
+    eng.EcoRunUntil = tick + math.floor(least + (kRunTicksMax - least) * f)
     eng.EcoRunTick = tick
     eng.EcoRunX, eng.EcoRunZ = e.x, e.z
     eng.EcoRunZone = e.zone and e.zone.id or nil
@@ -503,10 +528,37 @@ local function Run(st, s, e, foe, strength, tick)
     return true
 end
 
+-- (round 53, r53Duck; off) does it come for him? Every unit within its reach plus 35 (a tank at 55) made an engineer drop its job and
+-- run for 20 s or more, whichever way the tank went. Measured 2026-12-31 on SCMP_012, 013 and 016, minutes 4 to 6: a quarter of our
+-- engineers' time is running, and 10 of 15 reclaim trips a game end so, 8 of them with nothing gathered. Now he runs from what is within
+-- its reach plus r53_near (8), or will be within r53_ahead (12) seconds as both move now; and for r53_run (8 s) at least, not 20
+local function Comes53(st, e, fl, margin)
+    local near, ahead = st.L.r53_near or 8, (st.L.r53_ahead or 12) * 10
+    local ex, _, ez = e.eng:GetVelocity()
+    for _, f in fl do
+        if not f.weak and f.reach > 0 then
+            local gx, gz = f.x - e.x, f.z - e.z
+            local gap = math.sqrt(gx * gx + gz * gz) - f.reach
+            if gap <= near then return true end
+            if gap <= margin and f.u and not GoneU(f.u) then
+                local fx, _, fz = f.u:GetVelocity()
+                local vx, vz = (fx or 0) - (ex or 0), (fz or 0) - (ez or 0)
+                local vv = vx * vx + vz * vz
+                if vv > 0.0001 then
+                    local t = math.max(0, math.min(ahead, -(gx * vx + gz * vz) / vv))
+                    local cx, cz = gx + vx * t, gz + vz * t
+                    if math.sqrt(cx * cx + cz * cz) - f.reach <= near then return true end
+                end
+            end
+        end
+    end
+    return false
+end
+
 -- one engineer against the enemy units seen round its square (fl): run, or note the weak ones in its reach
 local function Check(st, A, s, e, fl, weakMap, weakList, tick)
     local eng = e.eng
-    local base = e.home and kHomeMargin or kOuterMargin
+    local base = e.home and kHomeMargin or OuterMargin(st)
     local minGap
     for _, f in fl do
         if not f.weak and f.reach > 0 then
@@ -516,6 +568,11 @@ local function Check(st, A, s, e, fl, weakMap, weakList, tick)
     end
     if minGap and minGap <= base then
         local margin = Margin(st, A, s, e)
+        if minGap <= margin and st.L.r53Duck and not e.home and not Comes53(st, e, fl, margin) then
+            s.passed53 = (s.passed53 or 0) + 1
+            eng.EcoSafetyGap = minGap
+            return
+        end
         if minGap <= margin then
             -- a runner still on its way, or on a job that takes it no nearer, is left to it
             if eng.EcoRunUntil and eng.EcoRunUntil > tick and not eng:IsIdleState() then
@@ -536,6 +593,8 @@ local function Check(st, A, s, e, fl, weakMap, weakList, tick)
                     end
                 end
             end
+            -- (round 49, r49Escort: not from what his escort beats)
+            if worst and eng.R49Guard and st.L.r49Escort and import('/moho64ui/reforged/eco/escort.lua').Holds(st, eng, strength) then return end
             if worst then Run(st, s, e, worst, strength, tick) end
             return   -- (a threatened engineer reclaims nothing)
         end
@@ -791,7 +850,7 @@ local function SafeBody(st, A, s, x, z, isHome)
     local key = math.floor(x / 8) * 100000 + math.floor(z / 8) * 2 + (isHome and 1 or 0)
     local c = s.safeCache[key]
     if c ~= nil then return c end
-    local margin = isHome and kHomeMargin or kOuterMargin
+    local margin = isHome and kHomeMargin or OuterMargin(st)
     local ok = true
     -- (round 20, r20Point: a point the army covers: nearer, and against half the army's mass, not kDangerLimit)
     local fort = st.front and not isHome and import('/moho64ui/reforged/eco/front.lua').Cover(st, x, z)
@@ -904,9 +963,9 @@ local function MayGoBody(st, A, s, eng, x, z)
     end
     -- a zone someone ran from lately (the home zone is never closed)
     if not tHome then
-        if tz and tz.lastRunTick and tick - tz.lastRunTick < kZoneRest then return false end
+        if tz and tz.lastRunTick and tick - tz.lastRunTick < ZoneRest(st) then return false end
         for _, sp in s.spots do
-            if not sp.home and tick - sp.tick < kZoneRest and Dist(x, z, sp.x, sp.z) < kSpotRadius then return false end
+            if not sp.home and tick - sp.tick < ZoneRest(st) and Dist(x, z, sp.x, sp.z) < SpotRadius(st) then return false end
         end
     end
     -- the way there and the place

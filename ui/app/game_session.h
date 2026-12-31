@@ -656,6 +656,7 @@ class GameSession {
   void NotePictureBeat();  // the picture's copy of the beat (on the beats' thread, or here)
   void NoteBeatHere();     // the beat's sounds and camera shakes (always here, after the beat)
   bool RunDueBeats(bool catchingUp);
+  void StillLook();  // a replay stands still (held, or over): the army its viewer asked to look through, without a beat
   void TimedTick();
   class BeatWorker;
   std::unique_ptr<BeatWorker> worker_;

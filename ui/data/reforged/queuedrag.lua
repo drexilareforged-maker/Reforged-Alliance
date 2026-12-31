@@ -9,8 +9,9 @@
 -- The simulation has no order that moves a queue entry, and none is needed: the moved entries and the ones behind them are
 -- taken out (the game's own DecreaseBuildCountInQueue, last entry first) and given again in the new order
 -- (IssueBlueprintCommand BuildFactory, ordinary orders every player's game and the replay see alike). The first entry, the
--- unit under way, is never touched, so its progress stays; an entry that is a factory upgrade stays where it is (nothing
--- can be moved across it). The selected factories get the orders alike (the game's orders go to the selection); the queue
+-- unit under way, is never touched, so its progress stays. A factory upgrade is moved like a unit (321, a player's report: it
+-- could not be moved, nor anything across it), but not before an upgrade it follows, and a unit the factory can build only
+-- after an upgrade does not go before that. The selected factories get the orders alike (the game's orders go to the selection); the queue
 -- shown is the first selected factory's.
 local Prefs = import('/lua/user/prefs.lua')
 local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
@@ -40,8 +41,46 @@ function IndexOf(entries, data)
     return nil
 end
 
-local function IsUpgrade(id)
-    return id and EntityCategoryContains(categories.FACTORY, id) and true or false
+-- (a building's next stage: not the eggs of the original's Megalith, which are factories too and are built by one that walks)
+local function IsUpgrade(id, by)
+    if not id or not EntityCategoryContains(categories.FACTORY - categories.MOBILE, id) then return false end
+    return not (by and EntityCategoryContains(categories.MOBILE, by))
+end
+
+-- whether a unit of blueprint `by` may build `id`
+local function Builds(by, id)
+    local bp = __blueprints and __blueprints[by]
+    for _, c in (bp and bp.Economy and bp.Economy.BuildableCategory) or {} do
+        if EntityCategoryContains(ParseEntityCategory(c), id) then return true end
+    end
+    return false
+end
+
+-- what the factory is when it comes to each entry (its blueprint after the upgrades before it), and the upgrades in order
+local function Chain(factory, list)
+    local by, ups, now = {}, {}, factory:GetBlueprint().BlueprintId
+    for i = 1, table.getn(list) do
+        by[list[i]] = now
+        if IsUpgrade(list[i].id, now) then
+            now = list[i].id
+            table.insert(ups, now)
+        end
+    end
+    return by, ups
+end
+
+-- why the entries may not stand in this order (old, new: the same entries), or nil
+local function Wrong(factory, old, new)
+    local was, ups = Chain(factory, old)
+    local is, upsNew = Chain(factory, new)
+    for i = 1, table.getn(ups) do
+        if ups[i] ~= upsNew[i] then return 'an upgrade before the one it follows' end
+    end
+    for i = 1, table.getn(new) do
+        local e = new[i]
+        if not IsUpgrade(e.id, was[e]) and is[e] ~= was[e] and not Builds(is[e], e.id) and Builds(was[e], e.id) then return 'needs the upgrade' end
+    end
+    return nil
 end
 
 -- Entry `from` of the factory's queue goes to place `to` (the shown entries, 1 the unit under way). Returns true, or false
@@ -54,19 +93,18 @@ function Move(factory, from, to)
     if from > n or to < 1 or to > n then return false, 'no such place' end
     if to < 2 then to = 2 end
     if from == to then return false, 'same place' end
-    for i = math.min(from, to), n do
-        if IsUpgrade(entries[i].id) then return false, 'an upgrade is in the way' end
-    end
     local order = {}
     for i = 1, n do order[i] = entries[i] end
     local moved = table.remove(order, from)
     table.insert(order, to, moved)
-    local first = math.min(from, to)
+    local wrong = Wrong(factory, entries, order)
+    if wrong then return false, wrong end
+    local first, own = math.min(from, to), factory:GetBlueprint().BlueprintId
     for i = n, first, -1 do
         DecreaseBuildCountInQueue(entries[i].position, entries[i].count)
     end
     for i = first, n do
-        IssueBlueprintCommand("UNITCOMMAND_BuildFactory", order[i].id, order[i].count, false)
+        IssueBlueprintCommand(IsUpgrade(order[i].id, own) and "UNITCOMMAND_Upgrade" or "UNITCOMMAND_BuildFactory", order[i].id, order[i].count, false, true)
     end
     State.moves = State.moves + 1
     State.last = { from = from, to = to }
@@ -77,12 +115,12 @@ end
 function ClearButFirst(factory)
     if not factory or IsDestroyed(factory) then return false end
     local entries = import('/moho64ui/reforged/queueorders.lua').Entries(factory)
-    local n = table.getn(entries)
+    local n, own = table.getn(entries), factory:GetBlueprint().BlueprintId
     if n < 1 then return false end
     for i = n, 2, -1 do
-        if not IsUpgrade(entries[i].id) then DecreaseBuildCountInQueue(entries[i].position, entries[i].count) end
+        if not IsUpgrade(entries[i].id, own) then DecreaseBuildCountInQueue(entries[i].position, entries[i].count) end
     end
-    if entries[1].count > 1 and not IsUpgrade(entries[1].id) then
+    if entries[1].count > 1 and not IsUpgrade(entries[1].id, own) then
         DecreaseBuildCountInQueue(entries[1].position, entries[1].count - 1)
     end
     return true

@@ -171,6 +171,11 @@ function Jobs(st, A, zone, out)
             })
         end
     end
+    -- (round 41, r41Tmd: missile defences by the clusters of our buildings, with a budget of their own)
+    if st.L.r41Tmd then
+        local ok, err = pcall(import('/moho64ui/reforged/eco/tmdnet.lua').Jobs, st, A, zone, out, Done)
+        if not ok then WARN('Reforged def army ' .. tostring(st.index) .. ': missile defences: ' .. tostring(err)) end
+    end
     if (st.tick or 0) < R.from then return end
     local S = State(st)
     Follow(st, A, S)
@@ -263,7 +268,8 @@ function Jobs(st, A, zone, out)
             }
         end
         if may then table.insert(out, ExpJob('def:exp', 1, 3, 42)) end
-        if help > 0 then table.insert(out, ExpJob('def:exphelp', math.min(help, 6), 1, 44)) end
+        -- (round 56, r56Exp: its hands come before a tier-3 engineer's other work, as its builder does; at 44 none came)
+        if help > 0 then table.insert(out, ExpJob('def:exphelp', math.min(help, 6), st.L.r56Exp and 2 or 1, st.L.r56Exp and 15 or 44)) end
     end
     -- (round 22, r22IsleNuke: with no land way to any enemy a launcher for a strategic missile, isle.lua)
     if st.L.r22IsleNuke and st.isle and st.isle.on then import('/moho64ui/reforged/isle.lua').Jobs(st, A, zone, out) end
