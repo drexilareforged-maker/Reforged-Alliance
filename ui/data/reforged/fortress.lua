@@ -1082,8 +1082,19 @@ local function Think(st, C, H, body, tick)
     return H.opt
 end
 
+-- (round 64, r64Early) out sooner and with less. Against M28AI (12 games, 2026-12-31) the army of 600 to 2,000 mass stood 50 to 70 from
+-- home from 8:00 to 14:00, in most looks with nothing of theirs near, for want of K.minMass; its armies stood 210 to 300 from its home on
+-- the ground the extractors need. The forecast before each step out is the same. K64: what K holds instead, for the army that has the flag
+K64 = { from = 3000, minMass = 600, keepMass = 350, waveLeast = 300, kill = 0.9, left = 0.4 }
+local Base64 = { from = K.from, minMass = K.minMass, keepMass = K.keepMass, waveLeast = K.waveLeast, kill = K.kill, left = K.left }
+local function Limits(st)
+    local on = st.L.r64Early
+    for k, v in Base64 do K[k] = on and (st.L['r64_' .. k] or K64[k]) or v end
+end
+
 function Step(st, C, body, bx, bz, D, gx, gz, tick)
     Kits()
+    Limits(st)
     local H = State(st)
     if not Way(st, H) or tick < K.from then return nil end
     local F = st.front

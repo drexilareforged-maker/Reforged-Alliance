@@ -627,6 +627,10 @@ class Sim {
       if ((*purging_)[i]->handle == handle) return (*purging_)[i];
     return nullptr;
   }
+  // ... and the entity of the drain whose ~Unit work runs now (its command queue being cleared: its tasks still know it)
+  Entity* PurgingNow(uint32_t handle) const {
+    return purging_ && handle && purgeAt_ < purging_->size() && (*purging_)[purgeAt_]->handle == handle ? (*purging_)[purgeAt_] : nullptr;
+  }
   void RequestRefreshUI(Entity* e);  // Entity:RequestRefreshUI / Entity::Kill (entity.h refreshUI; ui REQUESTS 47)
   // For what dies with a command object (a ferry beacon): the original deletes an emptied command only after
   // the beat's destroy queue has run, so the entity is queued then and goes at the end of the beat after.

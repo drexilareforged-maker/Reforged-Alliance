@@ -5733,9 +5733,16 @@ int l_GetNumBuildOrders(lua_State* L) {
 }  // namespace
 
 namespace {
+// The task's unit until it is freed, a dead one too, and one removed without a kill while its command queue is cleared (~Unit).
+// EnhanceTask's OnDestroy (EnhanceTask.lua 20 to 30) needs it: with none it stopped with a script error, and the unit's
+// OnWorkFail never came (TODO 337; test enh337).
 int l_task_GetUnit(lua_State* L) {
   BuildTask* t = CheckObject<BuildTask>(L, 1);
-  PushObject(L, FindUnit(*S(L), t->unitId));
+  Sim& sim = *S(L);
+  Unit* u = FindUnitAny(sim, t->unitId);
+  if (!u)
+    if (Entity* e = sim.PurgingNow(t->unitId); e && e->kind == Entity::Kind::Unit) u = static_cast<Unit*>(e);
+  PushObject(L, u);
   return 1;
 }
 int l_task_SetAIResult(lua_State* L) {

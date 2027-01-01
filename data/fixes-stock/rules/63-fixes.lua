@@ -8,6 +8,10 @@
 --     stealth, is COUNTERINTELLIGENCE.
 --   * F-sim-721 (seventh shift): the Cybran engineering station xrb0104 reaches xrb0204, and xrb0204 reaches xrb0304,
 --     only by upgrading (General.ReforgedUpgradeOnly; the fixes package's Unit.OnStartBuild removes one begun otherwise).
+--   * (2026-12-31, TODO 177, two players' reports) the Cybran tier 3 carrier (urs0303): the balance table gives its anti-air
+--     guns 80 a shell, and each of the four guns fires four shells at once, twice a second: 2,560 a second, where the
+--     Aeon and Seraphim carriers have 600 and 480. 17.5 a shell makes it 560. Measured with ui/tests/aa_carriers.lua on
+--     one gunship, a second: Aeon 541, Seraphim 433, Cybran 1,517 before.
 ReforgedBlueprintStep('fixes: the quantum gateway uses its three exits', function(bps)
     local bp = bps.Unit and bps.Unit['xsb0304']
     if not bp then return end
@@ -66,5 +70,14 @@ ReforgedBlueprintStep('fixes: transport seats and the personal bubble', function
     local bp = bps.Unit and bps.Unit['ual0303']
     if bp and bp.Defense and bp.Defense.Shield then
         bp.Defense.Shield.ReforgedPersonalBubble = true
+    end
+end)
+
+ReforgedBlueprintStep('fixes: the Cybran carrier\'s anti-air guns', function(bps)
+    local bp = bps.Unit and bps.Unit['urs0303']
+    for _, w in ipairs(bp and bp.Weapon or {}) do
+        if type(w) == 'table' and w.WeaponCategory == 'Anti Air' and w.ProjectilesPerOnFire == 4 and w.Damage == 80 then
+            w.Damage = 17.5
+        end
     end
 end)

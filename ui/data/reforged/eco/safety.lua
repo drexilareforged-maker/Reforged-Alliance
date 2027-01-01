@@ -259,6 +259,12 @@ local function FoeFact(u)
     return f
 end
 
+-- (round 66, r66Born) a unit still being built moves and shoots at nobody: no reason to run or to keep off a place. Seen 2026-12-31 on
+-- SCMP_009 at 7:38: an engineer 92 from home gave an extractor up for a tank at 44, a hundredth of it built
+function Unborn66(st, u)
+    return st.L and st.L.r66Born and u:GetFractionComplete() < 1 and true or false
+end
+
 local function EngReach(eng)
     local id = eng:GetUnitId()
     local r = EngReachCache[id]
@@ -831,7 +837,7 @@ local function StepBody(st, A, s, tick)
         s.calls = s.calls + 1
         local fl = {}
         for _, u in found do
-            if not GoneU(u) then
+            if not GoneU(u) and not Unborn66(st, u) then
                 local f = FoeFact(u)
                 if (f.weak or f.reach > 0) and not (f.air and AirLimit(st)) then
                     local ux, uz = PosOf(u)
@@ -867,7 +873,7 @@ local function SafeBody(st, A, s, x, z, isHome)
     local found = st.brain:GetUnitsAroundPoint(s.fightCat, Ground(x, z), kLook, 'Enemy') or {}
     s.calls = s.calls + 1
     for _, u in found do
-        if not GoneU(u) then
+        if not GoneU(u) and not Unborn66(st, u) then
             local f = FoeFact(u)
             if f.reach > 0 and not f.weak then
                 local ux, uz = PosOf(u)

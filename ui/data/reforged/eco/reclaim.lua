@@ -1016,6 +1016,7 @@ local function Issue(st, A, R, eng, queue, mode, jobKey, idx, chain)
     if old then Release(R, eng, old) end
     local myId = EngId(eng)
     IssueClearCommands({ eng })
+    if st.L.r66Way and queue[1] then Way66(st, eng, queue[1].x, queue[1].z) end   -- (round 66)
     local list = {}
     for i = 1, table.getn(queue) do
         local it = queue[i]
@@ -1985,5 +1986,62 @@ function CommanderReclaim(st, A, want)
         if (mv.t == 35 or mv.t == 36) and aggressive then aggressive({ acu }, pos) else IssueMove({ acu }, pos) end
     end
     R.acuTick = st.tick
+    return true
+end
+
+-- (round 66, r66Way) what lies beside the way. Measured 2026-12-31 against M28AI: four fifths of our engineers' time is walking; a rock is
+-- gone in about a second for some ten mass, and they walked past it. So an engineer with a way of `least` and more to go picks up, in the
+-- order of its way, what lies within `side` of the straight line to there and holds `mass` at least, `most` of them (the richest), before
+-- the order it goes for. Not before `from`, not with the store over `full`; nothing of another engineer's. The orders are put in front: the
+-- caller has cleared the old ones and gives its own after this. True when something was ordered
+local K66 = { from = 900, least = 18, far = 170, side = 7, mass = 2.5, most = 14, full = 0.95, step = 28 }
+function Way66(st, eng, x, z, fx, fz)   -- (fx, fz: the way begins there, the place of the order before it; nil: where the engineer stands)
+    local R = st.eco and st.eco.reclaim and State(st)
+    if not R then return false end
+    local function N(k) local v = st.L['r66_' .. k] if v == nil then return K66[k] end return v end
+    if st.tick < N('from') or (st.massRatio or 0) >= N('full') then return false end
+    local ex, _, ez = eng:GetPositionXYZ()
+    if fx then ex, ez = fx, fz end
+    local dx, dz = x - ex, z - ez
+    local d = math.sqrt(dx * dx + dz * dz)
+    if d < N('least') then return false end
+    dx, dz = dx / d, dz / d
+    local side, least, myId = N('side'), N('mass'), EngId(eng)
+    local to = math.min(d - 3, N('far'))
+    local seen, found = {}, {}
+    local a = 2
+    while a < to do
+        local b = math.min(to, a + K66.step)
+        local x0, z0, x1, z1 = ex + dx * a, ez + dz * a, ex + dx * b, ez + dz * b
+        local list = GetReclaimablesInRect(math.min(x0, x1) - side, math.min(z0, z1) - side, math.max(x0, x1) + side, math.max(z0, z1) + side)
+        for i = 1, table.getn(list or {}) do
+            local p = list[i]
+            local m, _, px, pz = ReadProp(p)
+            if m and m >= least then
+                local along, off = (px - ex) * dx + (pz - ez) * dz, math.abs((px - ex) * dz - (pz - ez) * dx)
+                if along > 2 and along < to and off <= side then
+                    local id = PropId(p)
+                    local c, bad = R.claim[id], R.bad[id]
+                    if not seen[id] and not (bad and bad > st.tick) and not (c and c.untilTick > st.tick and c.eng ~= myId) and Known(R, p, px, pz) then
+                        seen[id] = true
+                        table.insert(found, { p = p, m = m, t = along, id = id, sid = tostring(id) })
+                    end
+                end
+            end
+        end
+        a = b
+    end
+    if not found[1] then return false end
+    local most = N('most')
+    if table.getn(found) > most then
+        table.sort(found, function(q, w) if q.m ~= w.m then return q.m > w.m end return q.sid < w.sid end)
+        while table.getn(found) > most do table.remove(found) end
+    end
+    table.sort(found, function(q, w) if q.t ~= w.t then return q.t < w.t end return q.sid < w.sid end)
+    for i = 1, table.getn(found) do
+        local it = found[i]
+        IssueReclaim({ eng }, it.p)
+        R.claim[it.id] = { eng = myId, untilTick = st.tick + kClaimTicks }
+    end
     return true
 end

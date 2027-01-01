@@ -870,6 +870,23 @@ if R18Engine and not (rawget(_G, 'ReforgedR18Off') or rawget(_G, 'ReforgedR40Off
     end
 end
 
+-- [r64] (round 64, 2026-12-31: the army stood 50 to 70 from home from 8:00 to 14:00, M28AI's 210 to 300. With it, 24 starts against M28AI:
+-- army mass at 22:00 from 7,143 to 8,627 and, on new seeds, from 6,315 to 8,500; against LOUD's AI 4 of 12 won by 22:00, 2 without it;
+-- against the same AI without it 0.52 of both armies at 22:00. Not there at all under the test global ReforgedR64Off)
+--   r64Early   the army goes forward with 600 mass and not with 2,500, and takes an even fight (fortress.lua, K64)
+if R18Engine and not (rawget(_G, 'ReforgedR18Off') or rawget(_G, 'ReforgedR40Off') or rawget(_G, 'ReforgedR64Off')) then
+    for _, name in { 'advanced', 'extreme' } do Levels[name].r64Early = true end
+end
+
+-- [r66] (round 66, 2026-12-31, pairs of games of the same start against M28AI to 15:00. r66Way in 310 pairs: 15 to 25 % more mass reclaimed
+-- by 6:00, our share of both armies at 15:00 up by 0.02 (t 4.0). r66Born: a fault, no effect on the strength). Not there at all under the
+-- test global ReforgedR66Off
+--   r66Way     an engineer picks up what lies beside its way (eco/reclaim.lua Way66)
+--   r66Born    a unit still being built is no threat to an engineer or a place (eco/safety.lua)
+if R18Engine and not (rawget(_G, 'ReforgedR18Off') or rawget(_G, 'ReforgedR40Off') or rawget(_G, 'ReforgedR66Off')) then
+    for _, name in { 'advanced', 'extreme' } do Levels[name].r66Way, Levels[name].r66Born = true, true end
+end
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- the map's resource points
 
@@ -1573,6 +1590,7 @@ local function Build(st, eng, kind, id, x, z, holdTicks)
     -- (round 15 M, r15Small: on a small map, extractors only within the commander's cover)
     if st.L.r15Small and kind == 'mex' and not R15MMexOk(st, x, z) then return false end
     IssueClearCommands({ eng })
+    if st.L.r66Way then import('/moho64ui/reforged/eco/reclaim.lua').Way66(st, eng, x, z) end   -- (round 66: what lies beside the way)
     IssueBuildMobile({ eng }, Ground(x, z), id, {})
     if Trace and (st.tick < 2400 or (st.tick < 4200 and Fact(eng:GetUnitId()).command)) then
         LOG(string.format("Reforged AI trace %d: %s %s builds %s %s at %.0f,%.0f; mass %.0f%% +%.1f ask %.1f, energy %.0f%% +%.0f ask %.0f", st.tick,
@@ -2684,8 +2702,10 @@ local function TryMex(st, eng, nearBase, within, cx, cz, cr)
             if a.d ~= b.d then return a.d < b.d end
             return a.key < b.key
         end)
+        local w6 = best   -- (round 66: what lies beside the way from point to point)
         for i = 1, math.min(3, table.getn(more)) do
             local s = more[i].s
+            if st.L.r66Way then import('/moho64ui/reforged/eco/reclaim.lua').Way66(st, eng, s.x, s.z, w6.x, w6.z) w6 = s end
             IssueBuildMobile({ eng }, Ground(s.x, s.z), id, {})
             ClaimFor(st, more[i].key, eng)
             st.spent.mex = (st.spent.mex or 0) + Fact(id).mass
@@ -5327,6 +5347,7 @@ function R6Out(st, eng)
     ClaimFor(st, pts[1].key, eng)
     st.mexOrders = (st.mexOrders or 0) + 1
     for i = 2, table.getn(pts) do
+        if st.L.r66Way then import('/moho64ui/reforged/eco/reclaim.lua').Way66(st, eng, pts[i].x, pts[i].z, pts[i - 1].x, pts[i - 1].z) end
         IssueBuildMobile({ eng }, Ground(pts[i].x, pts[i].z), id, {})
         ClaimFor(st, pts[i].key, eng)
         st.spent.mex = (st.spent.mex or 0) + Fact(id).mass

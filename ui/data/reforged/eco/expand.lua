@@ -770,6 +770,7 @@ local function StartTravel(st, A, eng, kind, tid, key)
             end
             for j = 2, table.getn(go) do
                 local q = go[j]
+                if st.L.r66Way then import('/moho64ui/reforged/eco/reclaim.lua').Way66(st, eng, q.x, q.z, go[j - 1].x, go[j - 1].z) end   -- (round 66)
                 if q.part then
                     IssueRepair({ eng }, q.part)
                     s.starts.finish = s.starts.finish + 1
