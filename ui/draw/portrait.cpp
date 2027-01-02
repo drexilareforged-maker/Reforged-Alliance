@@ -11,7 +11,8 @@
 namespace moho::ui {
 namespace {
 
-bool gOn = false, gEffects = true;
+bool gOn = false;
+int gEffects = 2;
 std::string gSet;
 struct Colour { float r, g, b; };
 constexpr const char* kFolder = "/icons/units/";
@@ -86,7 +87,7 @@ std::vector<float> Blurred(const std::vector<float>& from, int w, int h, float s
   return out;
 }
 
-bool Make(const Image& file, const std::string& name, PortraitKind kind, int border, int w, int h, Image* out) {
+bool Make(const Image& file, const std::string& name, PortraitKind kind, int border, int w, int h, bool lit, Image* out) {
   const int fw = file.width - 2 * border, fh = file.height - 2 * border;
   if (fw <= 0 || fh <= 0) return false;
   const size_t count = static_cast<size_t>(w) * static_cast<size_t>(h);
@@ -138,7 +139,11 @@ bool Make(const Image& file, const std::string& name, PortraitKind kind, int bor
       const float v01 = py / static_cast<float>(h), u01 = px / static_cast<float>(w);
       const float spot = std::clamp(1 - std::sqrt((v01 - 0.55f) * (v01 - 0.55f) + (u01 - 0.5f) * (u01 - 0.5f)) * 1.6f, 0.0f, 1.0f);
       const float scan = y % lines >= (lines + 1) / 2 ? 0.86f : 1.0f;
-      if (kind != PortraitKind::Unit) {  // the glass under the unit's picture: dark, lighter under the mouse, lightest pressed
+      if (lit) {  // (the light band's: the edge most, the picture by its own light and dark, the glass a little)
+        const float a = std::clamp(alpha[i], 0.0f, 1.0f), bright = alpha[i] > 0.004f ? std::clamp(light[i] / alpha[i], 0.0f, 1.0f) : 0.0f;
+        const float v = std::clamp((bright - darkest) / (brightest - darkest), 0.0f, 1.0f);
+        lay(c[0] * 0.3f + 0.7f, c[1] * 0.3f + 0.7f, c[2] * 0.3f + 0.7f, std::max({edge, a * inner * (0.28f + 0.6f * v), inner * 0.20f}));
+      } else if (kind != PortraitKind::Unit) {  // the glass under the unit's picture: dark, lighter under the mouse, lightest pressed
         const float more = kind == PortraitKind::GroundOver ? 1.0f : kind == PortraitKind::GroundDown ? 1.5f : 0.0f;
         if (more > 0) lay(0.75f, 0.88f, 1.0f, near * 0.8f);
         lay(deep[0] + 0.14f * more, deep[1] + 0.22f * more, deep[2] + 0.34f * more, body);
@@ -166,10 +171,10 @@ bool Make(const Image& file, const std::string& name, PortraitKind kind, int bor
 
 }  // namespace
 
-void SetPortraitLook(bool on, bool effects, const std::string& iconSet) { gOn = on, gEffects = effects, gSet = iconSet; }
+void SetPortraitLook(bool on, int effects, const std::string& iconSet) { gOn = on, gEffects = effects, gSet = iconSet; }
 bool SymbolSetOn() { return !gSet.empty(); }
 bool PortraitLook() { return gOn; }
-bool PortraitEffects() { return gOn && gEffects; }
+int PortraitEffects() { return gOn ? gEffects : 0; }
 
 PortraitKind PortraitKindOf(const std::string& vpath) {
   const size_t at = vpath.rfind('/');
@@ -200,7 +205,7 @@ const Image* SymbolPicture(const Vfs* vfs, const std::string& vpath, const std::
   static std::string folder;
   struct Made { Image picture; Rect drawn; };
   static std::map<std::string, Made> made;
-  if (!icons || folder != gSet) icons = std::make_unique<render::StrategicIcons>(nullptr, vfs), icons->UseSet(folder = gSet, false), made.clear();
+  if (!icons || folder != gSet) icons = std::make_unique<render::StrategicIcons>(nullptr, vfs), icons->UseSet(folder = gSet, 0), made.clear();
   const std::string key = name + "|" + unit + "|" + std::to_string(cell);
   auto found = made.find(key);
   if (found == made.end()) {
@@ -222,17 +227,17 @@ const Image* SymbolPicture(const Vfs* vfs, const std::string& vpath, const std::
   return found->second.picture.valid() ? &found->second.picture : nullptr;
 }
 
-const Image* PortraitPicture(const Vfs* vfs, const std::string& vpath, int border, int width, int height) {
+const Image* PortraitPicture(const Vfs* vfs, const std::string& vpath, int border, int width, int height, bool lit) {
   if (width < 12 || height < 12 || width > 512 || height > 512) return nullptr;
   static std::map<std::string, Image> made;  // (by file and size: a handful of sizes in a game)
   const PortraitKind kind = PortraitKindOf(vpath);
-  if (kind == PortraitKind::None) return nullptr;
-  const std::string key = vpath + "|" + std::to_string(border) + "|" + std::to_string(width) + "|" + std::to_string(height);
+  if (kind == PortraitKind::None || (lit && kind != PortraitKind::Unit)) return nullptr;
+  const std::string key = (lit ? "lit|" : "") + vpath + "|" + std::to_string(border) + "|" + std::to_string(width) + "|" + std::to_string(height);
   auto found = made.find(key);
   if (found == made.end()) {
     Image picture;
     const Image& file = LoadTexture(vfs, vpath);
-    if (file.valid()) Make(file, FileOf(vpath), kind, border, width, height, &picture);
+    if (file.valid()) Make(file, FileOf(vpath), kind, border, width, height, lit, &picture);
     found = made.emplace(key, std::move(picture)).first;
   }
   return found->second.valid() ? &found->second : nullptr;

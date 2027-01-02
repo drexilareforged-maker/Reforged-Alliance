@@ -108,6 +108,7 @@ void WorldLooks(render::World& w, const LookSettings& looks, bool photoLook) {
   w.droneMode = std::max(0, std::min(2, looks.droneMode));                   // [ui8] (Drone Display)
   w.reloadBars = looks.reloadBars;                                           // [reloadbars] (Reload Bars)
   w.depositMarks = std::max(0, std::min(1, looks.depositMarks));             // [depositmarks] (Mass Marker Look)
+  w.paintedGround = looks.paintedGround;                                     // [painted] (Painted Maps)
   w.plannedLook = std::max(0, std::min(1, looks.plannedLook));               // [plannedlook] (Planned Building Look)
   w.sight.dome.x = looks.domeX, w.sight.dome.z = looks.domeZ, w.sight.dome.radius = looks.domeRadius;  // [rsurv1] (Reforged Survival's dark)
   w.sight.dome.outsideLight = looks.domeLight, w.sight.dome.ring = looks.domeRing, w.sight.dome.next = looks.domeNext, w.sight.dome.height = looks.domeHeight;
@@ -4742,6 +4743,7 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
       WorldLooksAtOpening(w, looks);
       SkyOnWorld(w, sky.edge, sky.startHour, sky.weather);
       w.energy.merge = !sky.vanilla;  // [shieldmerge] (overlapping shields as one: Reforged games only)
+      w.paintedHere = !sky.vanilla;   // [painted] (a Vanilla game keeps the original's ground)
     };
   } else if (wp.shows == Kind::Game) {
     // (behind a game's world that is over, ServeWindowMap: the menus' lighting bundles held for the map, so that it
@@ -5709,6 +5711,7 @@ void GameSession::RedressGameWorld(Picture& pic) {
   // the renderer has run again, but a picture of its own and the menu flight's world taken over have them from here)
   SkyOnWorld(*w, skyNow_.edge, skyNow_.startHour, skyNow_.weather);
   w->energy.merge = !skyNow_.vanilla;  // [shieldmerge] (overlapping shields as one: Reforged games only)
+  w->paintedHere = !skyNow_.vanilla;   // [painted] (a Vanilla game keeps the original's ground)
   // (the player's looks as the picture last had them, the Photographic Look's grade with them: SetScene gives the
   // grade only when it changes, and it has not. The rest it gives again with every scene, as the deposits' icons, but
   // a frame drawn while a beat runs has no scene: all of it here, so that the first frame shown is right.)
@@ -6009,6 +6012,7 @@ void GameSession::DressGamePicture(Picture& pic) {
   if (render::World* w = pic.picture.world()) {
     SkyOnWorld(*w, skyNow_.edge, skyNow_.startHour, skyNow_.weather);
     w->energy.merge = !skyNow_.vanilla;  // [shieldmerge] (overlapping shields as one: Reforged games only, the lobby's ReforgedMode)
+    w->paintedHere = !skyNow_.vanilla;   // [painted]
   }
   Logf(LogLevel::Info, "moho64ui: session: the map's edge: %s",
        skyNow_.edge == "frame" ? "the original's frame of machinery"

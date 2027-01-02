@@ -717,7 +717,12 @@ float3 LeafLight(float3 albedo, float through, float3 world, float shadow, float
 static const float kStillSun = 0.35;
 // The modern light on a surface. `albedo` is linear; `occlusion` dims the sky's light (1: open).
 // Returns linear colour, unbounded.
+// [painted] With the painted ground the scene round the units gives back less of the light than they do, so that they stand
+// out on it: its share (below 0: the view's for what stands on the ground, paintedScene.x; units: 1).
+static float sceneShare = -1;
+static float sceneShade = 1;  // (1: the land and what stands on it, whose shadows are deeper and keep the ground's colour, paintedScene.w; 0: units)
 float3 ModernLight(float3 albedo, float metallic, float roughness, float occlusion, float3 emission, float3 N, float3 world, float shadow) {
+  albedo *= sceneShare < 0 ? paintedScene.x : sceneShare;
   float sunMapShadow = shadow, cloudHere = CloudShadow(world);  // [snowshade] (each kept: the weak sun through the clouds, below)
   shadow *= cloudHere;  // (a computed sky's clouds)
   float snowLyingHere = 0;  // [snowlamps] how much snow lies here (for the small lights on it, below)
@@ -1025,6 +1030,11 @@ float3 ModernLight(float3 albedo, float metallic, float roughness, float occlusi
   if (inspect.x > 9.5 && inspect.x < 10.5) return (skyDiffuse + fill) * modern.y;  // (the view of it: on a white surface)
   // (the mirrored sky is held back: the game's sky pictures have no values beyond white and no
   // occlusion of their own, and at full strength every metal turns into a pale mirror of the clouds)
+  [branch] if (paintedSky.w > 0) {  // [painted] (a blue sky over red ground, or over violet snow, is pink: as bright, in the map's own tone)
+    float3 both = skyDiffuse + fill;
+    skyDiffuse = lerp(both, paintedSky.rgb * dot(both, float3(0.3, 0.6, 0.1)), paintedSky.w * (sceneShade > 0 ? 1 : 0.7)) - fill;
+  }
+  [branch] if (paintedScene.w < 1 && sceneShade > 0) skyDiffuse = (skyDiffuse + fill) * lerp(paintedScene.w * float3(1.10, 1, 0.84), 1, shadow) - fill;  // [painted]
   color += (diffuseColor * (skyDiffuse + fill) + skySpecular * EnvironmentBrdf(f0, roughness, nDotV) * modern.w) * (modern.y * occlusion);
   // rain on what faces up: each small square of ground has a drop falling on it again and again,
   // and its ring runs outward and fades (near the camera only: from far they would only flicker)

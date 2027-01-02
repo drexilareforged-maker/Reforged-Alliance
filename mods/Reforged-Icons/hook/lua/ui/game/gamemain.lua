@@ -4,8 +4,6 @@ do
     function OnFirstUpdate()
         OnFirstUpdateBeforeReforgedIcons()
         local ok, why = pcall(function()
-            local value = (import('/lua/user/prefs.lua').GetFromCurrentProfile('options') or {}).reforged_icon_effects
-            ConExecute("ui_IconEffects " .. (value == 0 and "0" or "1"))
             ConExecute("ui_IconSet /mods/Reforged-Icons/icons")
         end)
         if not ok then WARN("Reforged Icons: " .. tostring(why)) end

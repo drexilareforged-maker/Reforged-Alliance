@@ -329,6 +329,7 @@ const std::vector<const char*>& ConsoleNames() {
         "remaster_ocean_glitter", "remaster_shore_soak", "remaster_shield_bend", "remaster_unit_glow", "remaster_sharpen",
         "remaster_shield_opacity",  // ([shieldlook])
         "remaster_pause_icon_size", "remaster_unfinished_dim", "remaster_drone_display", "remaster_reload_bars", "remaster_select_sites", "remaster_shot_marks",  // ([ui8])
+        "remaster_painted_ground",  // ([painted])
         "remaster_deposit_marks", "remaster_planned_look",  // ([depositmarks], [plannedlook] fix-ui2)
         "remaster_extractor_snap",  // ([farsnap])
         "remaster_dome",  // ([rsurv1] Reforged Survival's dark world)
@@ -1438,7 +1439,7 @@ ConVarNow ConVarOf(lua_State* L, const std::string& key) {
   else if (key == "UI_STRATEGICICONSCALE") set("ui_StrategicIconScale", 'f', looks.iconScale);
   else if (key == "UI_DEPOSITICONSCALE") set("ui_DepositIconScale", 'f', looks.depositScale);  // (ours)
   else if (key == "UI_ICONSET") set("ui_IconSet", 's', 0), v.text = looks.iconSet;  // [glassicons] (ours)
-  else if (key == "UI_ICONEFFECTS") set("ui_IconEffects", 'b', looks.iconEffects);
+  else if (key == "UI_ICONEFFECTS") set("ui_IconEffects", 'i', looks.iconEffects);
   else if (key == "UI_UNITHOLOGRAMS") set("ui_UnitHolograms", 'b', looks.unitHolograms);  // [holo] (ours)
   else if (key == "UI_INTERFACELOOK") set("ui_InterfaceLook", 's', 0), v.text = looks.interfaceLook;  // [iface] (ours)
   else if (key == "UI_INTERFACESKIN") set("ui_InterfaceSkin", 's', 0), v.text = looks.interfaceSkin;
@@ -1798,7 +1799,7 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
       return;
     }
     if (key == "UI_ICONSET") return void((looks.iconSet = value == "0" ? std::string() : value, SetPortraitLook(looks.unitHolograms, looks.iconEffects, looks.iconSet)));  // [glassicons] (ours: a folder of the game's files)
-    if (key == "UI_ICONEFFECTS") return void((looks.iconEffects = value.empty() ? !looks.iconEffects : on, SetPortraitLook(looks.unitHolograms, looks.iconEffects, looks.iconSet)));
+    if (key == "UI_ICONEFFECTS") return void((looks.iconEffects = value.empty() ? (looks.iconEffects ? 0 : 2) : std::clamp(std::atoi(value.c_str()), 0, 2), SetInterfaceEffects(looks.iconEffects), SetPortraitLook(looks.unitHolograms, looks.iconEffects, looks.iconSet)));
     if (key == "UI_UNITHOLOGRAMS") return void((looks.unitHolograms = value.empty() ? !looks.unitHolograms : on, SetPortraitLook(looks.unitHolograms, looks.iconEffects, looks.iconSet)));  // [holo]
     if (key == "UI_INTERFACELOOK" || key == "UI_INTERFACESKIN") {  // [iface] (ours: the mod Reforged Interface, a folder of the game's files; the faction whose colour it takes)
       (key == "UI_INTERFACELOOK" ? looks.interfaceLook : looks.interfaceSkin) = value == "0" ? std::string() : value;
@@ -1954,6 +1955,10 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     }
     if (key == "REMASTER_DEPOSIT_MARKS" || key == "REMASTER_PLANNED_LOOK") {  // ([depositmarks], [plannedlook] fix-ui2, see user_state.h)
       if (!value.empty()) (key == "REMASTER_PLANNED_LOOK" ? looks.plannedLook : looks.depositMarks) = std::max(0, std::min(1, static_cast<int>(std::atof(value.c_str()) + 0.5)));
+      return;
+    }
+    if (key == "REMASTER_PAINTED_GROUND") {  // ([painted] see user_state.h)
+      looks.paintedGround = value.empty() ? !looks.paintedGround : std::atof(value.c_str()) > 0.5;
       return;
     }
     if (key == "REMASTER_DOME") {  // ([rsurv1] "x z radius light ring next"; see user_state.h)

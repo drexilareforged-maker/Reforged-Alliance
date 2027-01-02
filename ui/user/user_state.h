@@ -893,6 +893,8 @@ struct LookSettings {
   // remaster_planned_look, 0 as the original, which a Vanilla game keeps; 1 clear: a building ordered and not begun drawn brighter, with its outline
   // at any time and its symbol from far up). The renderer's World::plannedLook; the outline is worldview.cpp's.
   int plannedLook = 0;
+  // [painted] remaster_painted_ground 0|1: the ground painted over the whole map from its heights (the renderer's World::paintedGround)
+  bool paintedGround = false;
   // OURS (2026-12-20, rsurv1, ENGINE CHANGE): Reforged Survival's dark world and dome ring, from the mode's interface script alone
   // (never an option; not kept between games: the script and the session start set it). Console remaster_dome "x z radius light ring next height":
   // the dome's centre and radius (radius 0 or the bare name: off, the original's fog), the light kept by ground seen outside it, the ring
@@ -982,7 +984,7 @@ struct LookSettings {
   // strategic icons ("" or 0: the game's own), and ui_IconEffects, its light band and flicker (StrategicIcons::UseSet). Every
   // game's start takes the set away (gamemain.lua hook); the mod's own hook puts it on after that.
   std::string iconSet;
-  bool iconEffects = true;
+  int iconEffects = 2;  // (0 nothing moves, 1 selected symbols and the button under the mouse, 2 all of them)
   // [holo] OURS (TODO 364, the mod "Reforged Portraits"): console ui_UnitHolograms, the unit portraits drawn as holograms (ui/draw/portrait.h); taken away and
   // put on as the set is.
   bool unitHolograms = false;

@@ -86,12 +86,16 @@ float4 PS(VOut i) : SV_Target {
     const float2 from = i.uv - float2(gold ? 4 : 0, 0);
     const bool lit = from.x >= 5.5;
     const float2 at = from - float2(lit ? 6 : 4, 0);
-    const bool moves = lit && i.uv.y < 1.5;  // (v moved 2 down: the effects are off)
-    const float2 place = float2(at.x, moves ? at.y : at.y - (lit ? 2 : 0));
-    const float band = moves ? frac(time / 2.6) * 1.3 - 0.15 : -1;
+    const bool moves = i.uv.y < 1.5;  // (v moved 2 down: it stands still)
+    const float2 place = float2(at.x, moves ? at.y : at.y - 2);
+    // (the symbols of units that are not selected: each kind at its own time, so that a whole army never blinks at once)
+    const float2 which = floor(place * 16);
+    const float own = lit ? 0 : frac(which.x * 0.381 + which.y * 0.237);
+    const float band = moves ? frac(time / 2.6 + own) * 1.3 - 0.15 : -1;
     c = Glass(glass.SampleLevel(samplerLinearClamp, place, 0), frac(place.y * 16), army, lit, band, gold);
+    if (moves) c.rgb += (0.5 - 0.5 * cos(frac(time / 2.6 + own) * 6.2831853)) * 0.16 * c.rgb;  // (its glow)
     if (moves) {  // (the launcher's fac-flicker)
-      const float p = frac(time / 5);
+      const float p = frac(time / 5 + own);
       c.a *= p < 0.93 ? 1 : p < 0.94 ? 0.7 : p < 0.96 ? 1 : p < 0.97 ? 0.82 : 1;
     }
     c.a *= i.color.a;
@@ -422,7 +426,7 @@ std::string StrategicIcons::NameOf(int icon) const {
   return std::string();
 }
 
-void StrategicIcons::UseSet(const std::string& folder, bool effects) {
+void StrategicIcons::UseSet(const std::string& folder, int effects) {
   setEffects_ = effects;
   if (folder == setFolder_) return;
   setFolder_ = folder;
@@ -999,7 +1003,7 @@ void StrategicIcons::Draw() {
         const float left = std::floor(l.x - whole * 0.5f + 0.5f), top = std::floor(l.y - whole * 0.5f + 0.5f);
         const float x0 = left + static_cast<float>(b.x) * grow, y0 = top + static_cast<float>(b.y) * grow;
         const float x1 = x0 + static_cast<float>(b.width) * grow, y1 = y0 + static_cast<float>(b.height) * grow;
-        const float part = 1.0f / static_cast<float>(glassScreen_.cell * kGlassRow), du = (l.lit ? 6.0f : 4.0f) + (glass_[g].gold ? 4.0f : 0.0f), dv = l.lit && !setEffects_ ? 2.0f : 0.0f;
+        const float part = 1.0f / static_cast<float>(glassScreen_.cell * kGlassRow), du = (l.lit ? 6.0f : 4.0f) + (glass_[g].gold ? 4.0f : 0.0f), dv = setEffects_ >= (l.lit ? 1 : 2) ? 0.0f : 2.0f;
         const float u0 = static_cast<float>(l.glass % kGlassRow * glassScreen_.cell + b.x) * part + du, v0 = static_cast<float>(l.glass / kGlassRow * glassScreen_.cell + b.y) * part + dv;
         const float u1 = u0 + static_cast<float>(b.width) * part, v1 = v0 + static_cast<float>(b.height) * part;
         const Vertex va{x0, y0, u0, v0, color}, vb{x1, y0, u1, v0, color}, vc{x1, y1, u1, v1, color}, vd{x0, y1, u0, v1, color};

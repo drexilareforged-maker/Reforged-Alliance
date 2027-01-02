@@ -249,7 +249,7 @@ ForkThread(function()
     local show = Item('remaster_show_tab').control
     check("the Video tab has the Show button", show ~= nil and show._button ~= nil, true)
     local _, videoLines = Row('remaster_show_tab'):GetParent():GetScrollValues('Vert')
-    check("Video's rows: the game's 12 (its 17 less the five we leave out), our header and the button", videoLines, 14)
+    check("Video's rows: the game's 12 (its 17 less the five we leave out), Painted Maps (ui-116), our header and the button", videoLines, 15)
     show._button:OnClick()
     WaitSeconds(0.2)
     check("Show chooses the Remastered tab", Button(buttons, 'remaster'):IsHidden() and not Button(buttons, 'video'):IsHidden(), true)

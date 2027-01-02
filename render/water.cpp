@@ -1024,6 +1024,16 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   // unit wading ashore keeps its outline)
   foam = saturate(foam + SurfFoam(surf, lace) * (1 - smoothstep(0.6, 1.2, bed.y - surf.ground)));
 #endif
+  // (a plain that lies just under the water's level is no shore: the foam stood on it in white patches as wide as the
+  // plain, SCMP_034. It stays only where real water is near: the lowest ground five and ten units round the place)
+  [branch] if (foam > 0.004 && deep < 0.3 && groundInfo.x > 0) {
+    float low = 1e6;
+    [unroll] for (int k = 0; k < 8; ++k) {
+      float2 to = float2(cos(k * 0.7854), sin(k * 0.7854)) * (k % 2 ? 4.0 : 8.0);
+      low = min(low, GroundUnder(bed.xz + to));
+    }
+    foam *= smoothstep(0.12, 0.45, surfaceColor.w - low);
+  }
 #if WINTER
   // (winter water: the foam greyer, none on the ice and slush, which lie over the water)
   foam *= 1 - ice.cover;
@@ -1436,7 +1446,8 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     glintSlope -= glintBack;
     glintSpread = ocean.spread / (glintTilt * glintTilt) + glintWide;
   }
-  color += sunLight * (OceanGlint(-toPixel, sunDirection, glintSlope, glintSpread) * oceanLook3.y * shadow * (1 - foam));
+  // ([painted] with the painted ground the sun stands beyond the water the player looks at: its path of light calmer)
+  color += sunLight * (OceanGlint(-toPixel, sunDirection, glintSlope, glintSpread) * oceanLook3.y * shadow * (1 - foam) * (paintedScene.w < 1 ? float3(0.075, 0.10, 0.125) : 1));
 #else
   [branch] if (shore.x > 0.5 && grain > kGlintFrom) {  // (closer in exactly as before)
     // (the swell's long trains, which a pixel far off still shows, counted among the slopes it takes in there: their even
@@ -1445,12 +1456,16 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     float3 swellTilt = float3(-swell.y, 0, -swell.z) * lerp(1.0, 2.5, saturate(-toPixel.y * 2.5));
     float3 calm = reflect(toPixel, normalize(N - swellTilt * far));
     calm.y = max(calm.y, 0.02);
-    color += sunLight * (SoftGlint(dot(normalize(calm), sunDirection), 500, grain, kGlintFrom, kGlintTo, kGlintSlopes) * 0.9 * shadow * (1 - foam));
+    color += sunLight * (SoftGlint(dot(normalize(calm), sunDirection), 500, grain, kGlintFrom, kGlintTo, kGlintSlopes) * 0.9 * shadow * (1 - foam) * (paintedScene.w < 1 ? 0.2 : 1));
   } else {
-    color += sunLight * (pow(saturate(dot(R, sunDirection)), 500) * 0.9 * shadow * (1 - foam));
+    color += sunLight * (pow(saturate(dot(R, sunDirection)), 500) * 0.9 * shadow * (1 - foam) * (paintedScene.w < 1 ? 0.2 : 1));
   }
 #endif
   // at its very edge the water thins out to nothing over what is behind it
+  [branch] if (paintedScene.w < 1) {  // [painted] (a darker sea, its colour calmer: the land stands out of it)
+    float sea = smoothstep(0.1, 4.0, deep);
+    color = lerp(color, lerp(dot(color, float3(0.3, 0.59, 0.11)) * float3(0.86, 1.02, 1.22), color, 0.5) * 0.86, sea);
+  }
   color = lerp(behind.SampleLevel(samplerLinearClamp, uv, 0).rgb, ThroughAirTo(color, i.world), saturate(deep / 0.035));
   return float4(BeyondMap(color, i.world), 1);  // ([edgesea] with EDGE_SEA over the water's own band: BEYOND_BAND)
 }

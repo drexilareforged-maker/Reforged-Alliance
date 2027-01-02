@@ -37,7 +37,7 @@ ForkThread(function()
     w = World()
     if on then
         ConExecute("ui_IconEffects 0") WaitSeconds(0.3) shot("still")
-        ConExecute("ui_IconEffects 1")
+        ConExecute("ui_IconEffects 2")
         ConExecute("ui_IconSet 0") WaitSeconds(0.3) w = World()
         check("off by the console: none from the set", w.setIconsDrawn == 0, w.setIconsDrawn) shot("original")
         ConExecute("ui_IconSet /mods/Reforged-Icons/icons") WaitSeconds(0.3) w = World()

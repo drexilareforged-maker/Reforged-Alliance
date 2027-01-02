@@ -8,6 +8,9 @@
 --   Folder: where its files are: each of the unit's own mesh and texture files whose name is there is read from there
 --           instead. Its finest mesh's skeleton must list the game's skeleton's bones first, by the same names, in the
 --           same order, with the same parents (it may have more after them): else the unit is drawn as its own.
+--   Material: 'LabPBR': its _specteam texture holds the material itself: red metal, green roughness, blue glow, alpha the army's
+--           colour (none: as the game reads its own)
+--   Glow:   how many times as bright its glow is as painted (1 to 8; none: 1)
 -- None is read while its option is off: with every option off nothing of this folder is loaded.
 DisplayModels {
     {

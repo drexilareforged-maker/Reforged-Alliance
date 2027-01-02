@@ -55,7 +55,8 @@ class Border : public Control {
       if (InterfaceLook() && x1 > x0 && y1 > y0) {  // [iface] (ours, TODO 366: ui/draw/interface_look.h)
         const float s = target.Scale();
         if (const Image* look = InterfacePicture(vfs, textures[i], 1, std::max(1, static_cast<int>(std::lround((x1 - x0) * s))), std::max(1, static_cast<int>(std::lround((y1 - y0) * s))), s))
-          return target.DrawImage(*look, Rect{0, 0, static_cast<float>(look->width), static_cast<float>(look->height)}, Rect{x0, y0, x1, y1}, tint);
+          return target.DrawImage(*look, Rect{0, 0, static_cast<float>(look->width), static_cast<float>(look->height)}, Rect{x0, y0, x1, y1}, tint),
+                 DrawInterfaceLight(target, vfs, textures[i], 1, look->width, look->height, Rect{x0, y0, x1, y1}, tint);
       }
       target.DrawImage(*img[i], Rect{1, 1, 1 + w[i], 1 + h[i]}, Rect{x0, y0, x1, y1}, tint);
     };

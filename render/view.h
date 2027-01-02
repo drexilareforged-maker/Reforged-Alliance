@@ -225,6 +225,8 @@ struct ViewConstants {
   // distance's tone (World::surroundFarForm; lighting.h's BeyondFar; 0: none, as before); z [darkground] how much brighter the
   // ground's own colours are drawn, less one (GroundLift, map_light.h's GroundLiftFor; 0: as they are); w unused.
   float beyondMore[4];
+  float paintedScene[4] = {1, 1, 1, 1};  // [painted] (below)
+  float paintedSky[4] = {1, 1, 1, 0};    // [painted] (below)
 };
 
 // The same block, as HLSL source: shaders start with it.
@@ -294,6 +296,9 @@ cbuffer View : register(b0) {
                           // w [surmatt] 1 = the land outside the map matt at grazing light too
   float4 beyondMore;      // [edgesea] x over how many world units past the map's edge the water dims (0: as the land, beyondLand.y);
                           // y [farform] how much of its form the sculpted land far out keeps in the far distance's tone
+  float4 paintedScene;    // [painted] (the painted ground, ground_paint.h) how much of the light what stands in the scene gives
+                          // back against a unit of the same colour: x rocks, trees, decals, y the land round the map (1: as they are), z how much of the clouds' shadows lies on all, w the sky's light left in the sun's shadow on the land
+  float4 paintedSky;      // [painted] the colour the sky's light takes on a map whose own light is red or violet (rgb; w how much of it: 0 none)
 };
 // (every texture read with Sample takes the temporal upscaler's bias: textures with levels - the art's - are
 // read as finely as the screen's size wants; pictures drawn by the renderer have one level and do not change)
@@ -495,7 +500,7 @@ float CloudShadowAt(float2 q) {
 }
 float CloudShadow(float3 world) {
   float under = cloudShadow.x > 0 ? cloudShadow.x : 150;
-  return CloudShadowAt(world.xz + sunDirection.xz * ((under - world.y) / max(sunDirection.y, 0.2)));
+  return lerp(1, CloudShadowAt(world.xz + sunDirection.xz * ((under - world.y) / max(sunDirection.y, 0.2))), paintedScene.z);  // ([painted] 1: whole)
 }
 // [rainover] How open the sky is straight above a place (1: open, as CloudShadow's): the clouds' layer read where it
 // stands over the place, not where the sun's or the moon's light comes through it. What falls from a cloud falls

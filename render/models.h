@@ -83,6 +83,8 @@ struct ModelLod {
   // texture (red: reflection, green: highlight, blue: glow, alpha: team colour mask), which the
   // modern lighting has to translate.
   bool labPbr = false;
+  bool fine = false;   // (a display model of ours, its details built: a wreck of it does not glow along every edge)
+  float glowMore = 0;  // (labPbr: its glow so many times more than painted: a display model's Glow in display_models.bp)
   // its texture's treads scroll (the mesh blueprint's Scrolling; on a remastered mesh, whose texture is laid out its own
   // way, only where its folder says so: <file>_treads.bp, Treads { Scrolling = true })
   bool scrolling = false;
@@ -419,6 +421,8 @@ class ModelCache {
     float cutoff = 1e9f;
     bool scrolling = false;  // Scrolling
     std::string shader = "Unit";
+    float glowMore = 0;
+    bool fine = false;  // (a display model of ours: many small edges, see ModelLod::fine)
     std::string mesh, albedo, normals, specular, secondary;  // virtual paths; empty: none
     bool albedoNamed = false, normalsNamed = false, specularNamed = false, secondaryNamed = false;
   };
@@ -441,6 +445,8 @@ class ModelCache {
   bool DisplaySources(const std::string& unitId, std::vector<LodSource>* sources, std::string* simMesh) const;
   struct DisplayUnit {
     std::string folder;              // "/reforged-art/units/uel0401"
+    float glowMore = 0;              // (its Glow = n: lit parts n times as bright, less 1)
+    bool painted = false;            // (the table's Material = 'LabPBR': its specular texture holds metal, roughness, glow and the army's share)
     std::string simMesh;             // the game's own finest mesh, as its blueprint file names it
     std::vector<ModelBone> simBones;  // its skeleton (read once, at SetDisplayModels)
   };

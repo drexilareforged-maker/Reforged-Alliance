@@ -2596,6 +2596,28 @@ float World::GroundHeight(float x, float z) const {
 // drop instead of all at once (as it falls gradually now, weather.cpp's WeatherAt); the same as before from an eighth on.
 static float SetIn(float falling) { return std::clamp(falling * 8, 0.0f, 1.0f); }
 
+// [painted] A painted map's sunlight: the map's own, but never bluer than white nor purple (a snow map's violet sun makes
+// its snow look dyed); the shadows keep the sky's blue. A red map keeps its red sun.
+static Vec3 PlainSun(Vec3 sun) {
+  const float red = std::clamp((sun.x / std::max(sun.y, 0.01f) - 1.45f) / 0.25f, 0.0f, 1.0f);
+  sun.y = std::max(sun.y, (0.48f + 0.02f * red) * (sun.x + std::min(sun.y, sun.z)));  // (a red sun: orange)
+  sun.z = std::min(sun.z, sun.y * (1 - 0.62f * red));  // (without the blue that makes red earth pink)
+  const float violet = std::clamp((sun.z / std::max(sun.y, 0.01f) - 1) / 0.12f, 0.0f, 1.0f) * 0.95f;  // (more blue in it than green)
+  const float light = 0.3f * sun.x + 0.55f * sun.y + 0.15f * sun.z;
+  return sun * (1 - violet) + Vec3{0.96f, 1.0f, 1.01f} * (light * violet);
+}
+// [painted] The sky's light on a painted map whose own light is red or violet (ViewConstants::paintedSky): under a red sun the
+// sun's own warmth, half of it; under a violet one a cool white. w how much, 0 for every other map. (In linear light.)
+static void PlainSky(Vec3 sun, float* to) {
+  const float y = std::max(sun.y, 0.01f);
+  auto step = [](float a, float b, float x) { const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f); return t * t * (3 - 2 * t); };
+  const float red = step(1.45f, 1.7f, sun.x / y), violet = (1 - red) * step(1.03f, 1.12f, std::min(sun.x, sun.z) / y);
+  const Vec3 plain = PlainSun(sun);
+  const float light = std::max(0.3f * plain.x + 0.6f * plain.y + 0.1f * plain.z, 0.01f);
+  Vec3 tone = red > 0 ? Vec3{1, 1, 1} * 0.3f + plain * (0.7f / light) : Vec3{0.78f, 1.0f, 1.3f};
+  tone = tone * (1 / std::max(0.3f * tone.x + 0.6f * tone.y + 0.1f * tone.z, 0.01f));
+  to[0] = tone.x, to[1] = tone.y, to[2] = tone.z, to[3] = std::max(red, violet);
+}
 // The game's weather moved on to this frame (with a time of day, the modern look): what it is by itself, and what it has
 // done to surfaces by now. The time since the last frame's.
 float World::AdvanceWeather(float time, double clock) {
@@ -2829,7 +2851,17 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   air.unjittered = moving && temporalNow_ ? &motion.Now() : nullptr;  // [airjitter] (the air's history without the jitter)
   // the light: the map's sun, in the chosen look
   ViewConstants& c = view.constants;
-  const Vec3 sunDirection = haveMap_ ? Normalize(map.lighting.sunDirection) : Normalize(Vec3{0.4f, 0.8f, 0.45f});
+  Vec3 sunDirection = haveMap_ ? Normalize(map.lighting.sunDirection) : Normalize(Vec3{0.4f, 0.8f, 0.45f});
+  // [painted] The sun from the far side of the map (north), on the map's own left or right, and neither low nor high: the
+  // shadows of units and buildings fall toward the player, a little longer than what casts them, where they can be seen.
+  float sunGain = 1;
+  if (haveMap_ && terrain.Painted() && paintedGround && paintedHere && look == Look::Modern) {
+    const float own = std::clamp(sunDirection.y, 0.1f, 1.0f), flat = std::max(std::sqrt(sunDirection.x * sunDirection.x + sunDirection.z * sunDirection.z), 1e-4f);
+    const float away = std::clamp(std::fabs(sunDirection.z) / flat, 0.55f, 0.85f), high = std::clamp(std::asin(own), 0.45f, 0.64f);  // (26 to 37 degrees)
+    const float aside = (sunDirection.x < 0 ? -1.0f : 1.0f) * std::sqrt(1 - away * away);
+    sunDirection = Vec3{aside * std::cos(high), std::sin(high), -away * std::cos(high)};
+    sunGain = std::pow(std::clamp(own / std::sin(high), 0.6f, 1.5f), 1 / 2.2f);  // (level ground as bright as under the map's own sun)
+  }
   auto set = [](float* to, Vec3 v) {
     to[0] = v.x;
     to[1] = v.y;
@@ -2902,6 +2934,8 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     c.softShadows[1] = sunSize;
     c.softShadows[2] = 0.8f;
     c.softShadows[3] = 1.6f;
+    // [painted] (sharp to their ends, as the shadows of a small hard sun)
+    if (terrain.Painted() && paintedGround && paintedHere && look == Look::Modern) c.softShadows[1] = sunSize * 0.2f, c.softShadows[3] = 0.3f;
   }
   // the world beyond the map's edge: six tenths of the map's shorter side out, then lost in the distance
   if (surroundAhead_.valid()) {  // [surahead] (read ahead as the map opened: taken before anything of the frame looks at it)
@@ -2961,6 +2995,13 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   }
   set(c.sunDirection, sunDirection);
   set(c.sunColor, haveMap_ ? map.lighting.sunColor : Vec3{1, 1, 1});
+  std::fill(std::begin(c.paintedScene), std::end(c.paintedScene), 1.0f);
+  c.paintedSky[3] = 0;
+  if (terrain.Painted() && paintedGround && paintedHere && look == Look::Modern) {  // [painted]
+    set(c.sunColor, (haveMap_ && terrain.Painted() && paintedGround && paintedHere && look == Look::Modern ? PlainSun(map.lighting.sunColor) : map.lighting.sunColor) * sunGain);
+    c.paintedScene[3] = 0.6f;  // (what of the sky's light lies in the sun's shadow on the land: a shadow there 0.44 as bright on the screen as the sunlit ground)
+    c.paintedScene[2] = 0.15f;  // (the clouds' shadows lie lightly on it: the sun on the painting is the look)
+  }
   set(c.sunAmbience, haveMap_ ? map.lighting.sunAmbience : Vec3{0.2f, 0.2f, 0.2f});
   set(c.shadowFill, haveMap_ ? map.lighting.shadowFill : Vec3{0.3f, 0.3f, 0.4f});
   c.lightMultiplier = haveMap_ ? map.lighting.multiplier : 1;
@@ -3034,6 +3075,22 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     decals.snowing = snow;
     const float cover = std::max({cloudCover, SetIn(rain) * (0.8f + 0.2f * rain), SetIn(snow) * (0.75f + 0.2f * snow), fog * 0.6f});  // ([onset])
     skyLight = SkyAt(timeOfDay, cover, skyTables && look == Look::Modern);
+    // [painted] The hour's sun as the map's own above: from the far side (it goes its way through the north), not higher than
+    // 37 degrees; by clear day with the map's own sunlight, which the painting is made for. Dusk, night, rain keep their light.
+    if (haveMap_ && terrain.Painted() && paintedGround && paintedHere && !skyLight.moon) {
+      const Vec3 d = skyLight.direction;
+      const float flat = std::max(std::sqrt(d.x * d.x + d.z * d.z), 1e-4f), aside = std::clamp(d.x / flat, -0.83f, 0.83f), high = std::min(std::asin(std::clamp(d.y, -1.0f, 1.0f)), 0.64f);
+      skyLight.direction = Vec3{aside * std::cos(high), std::sin(high), -std::sqrt(1 - aside * aside) * std::cos(high)};
+      auto step = [](float a, float b, float x) { const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f); return t * t * (3 - 2 * t); };
+      const float day = step(0.15f, 0.42f, d.y) * (1 - step(0.5f, 0.85f, cover));
+      const Vec3 own = PlainSun(map.lighting.sunColor);
+      PlainSky(map.lighting.sunColor, c.paintedSky);
+      c.paintedSky[3] *= day;
+      const float more = std::clamp(std::max(Normalize(map.lighting.sunDirection).y, 0.1f) / std::max(skyLight.direction.y, 0.1f), 0.6f, 1.5f);
+      const Vec3 whole = Vec3{std::pow(std::max(own.x, 0.0f), 2.2f), std::pow(std::max(own.y, 0.0f), 2.2f), std::pow(std::max(own.z, 0.0f), 2.2f)} * more;
+      skyLight.color = skyLight.color * (1 - day) + whole * day;
+      skyLight.exposure += (1 - skyLight.exposure) * day;
+    }
     // [stormcells] (2026-11-06: "lets do separate tall towers") a storm's sky dark of itself, slate grey, the sun's
     // glow round it dimmed: with the 3D clouds' cells standing apart, what shows between them is a storm's sky, not a fair one
     if (stormCells && volumetricClouds) {
@@ -3426,6 +3483,8 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   terrain.rainGround = rainGround;  // [rain ground] (likewise)
   terrain.snowGround = snowGround;  // [snow ground] (likewise, while snow lies; its drifts by the wind the dust drifts with)
   terrain.mattGrazing = groundMatt;  // [leftover] (likewise)
+  terrain.paintedGround = paintedGround && paintedHere && look == Look::Modern;  // [painted]
+  if (haveMap_) terrain.PreparePaint();
   terrain.snowWind[0] = dust.wind[0];
   terrain.snowWind[1] = dust.wind[1];
   meshes.Begin();

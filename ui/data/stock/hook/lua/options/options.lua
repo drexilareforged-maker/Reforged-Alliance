@@ -1823,25 +1823,6 @@ do
     })
 end
 
--- [glassicons] (ours, 2027-01-01, TODO 363, 364) Icon and Portrait Effects: the light band and the flicker of the mods "Reforged Icons" and
--- "Reforged Portraits" (mods/; the engine's ui_IconEffects). It says nothing about the game's own symbols.
-do
-    table.insert(options.ui.items, {
-        title = "Icon and Portrait Effects",
-        key = 'reforged_icon_effects',
-        tip = "For the mods Reforged Icons and Reforged Portraits. Icons: a light band and a faint flicker on the map symbols of selected units, and a short flicker as symbols come into view. Portraits: a short flicker on the build button under the mouse. Off: nothing moves.",
-        type = 'toggle',
-        default = 1,
-        set = function(key, value, startup) ConExecute("ui_IconEffects " .. (value == 0 and "0" or "1")) end,
-        custom = {
-            states = {
-                { text = "<LOC _Off>", key = 0 },
-                { text = "<LOC _On>", key = 1 },
-            },
-        },
-    })
-end
-
 -- [supcom-fork] Ctrl-Assist Copies Orders (ours, 2026-12-11; /moho64ui/reforged/distribute.lua, our commandmode.lua
 -- hook): engineers told to assist one of your engineers while Ctrl is held copy its orders instead. Off at first.
 do
@@ -1893,6 +1874,24 @@ do
             if item.type == 'header' and item.title == "FA Remastered" then at = i break end
         end
         table.insert(items, at, row)
+        -- [painted] (ours, 2027-01-02, game ui-116) The maps' new look: the whole ground painted from its own hills, cliffs and
+        -- shores (render/ground_paint.h). On unless the player turns it off; only the picture, and at once, in a game too.
+        table.insert(items, at, {
+            title = "Painted Maps",
+            key = 'reforged_painted_maps',
+            tip = "The new look of the maps: the whole ground painted from the map's own hills, cliffs and shores, with its own colors. Off: the original's repeated ground textures. Only your own picture changes, at once, during a game too. Vanilla games keep the original's ground.",
+            type = 'toggle',
+            default = 'on',
+            set = function(key, value, startup)
+                ConExecute("remaster_painted_ground " .. (value == 'off' and "0" or "1"))
+            end,
+            custom = {
+                states = {
+                    { text = "<LOC _Off>", key = 'off' },
+                    { text = "<LOC _On>", key = 'on' },
+                },
+            },
+        })
     end
 end
 

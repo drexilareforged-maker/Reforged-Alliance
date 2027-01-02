@@ -18,6 +18,14 @@ bool InterfaceLook();
 // `border` pixels left out. Null: as the game has it. The picture given may be smaller than asked for (a straight piece of a frame): it is stretched.
 const Image* InterfacePicture(const Vfs* vfs, const std::string& vpath, int border, int width, int height, float scale);
 
+// What moves in it (the console's ui_IconEffects, one switch for all of Reforged's looks): 0 nothing, 1 the button under the mouse or chosen, 2 all of it: a
+// light that runs down the whole interface along the edges of its panels, and over each button and sign by itself.
+void SetInterfaceEffects(int effects);
+// The light over the picture just drawn at `at` (InterfacePicture's arguments, the picture shown whole), and how much of the picture itself shows (a chosen
+// button's short flicker; 1: all of it).
+void DrawInterfaceLight(DrawTarget& target, const Vfs* vfs, const std::string& vpath, int border, int width, int height, const Rect& at, uint32_t tint);
+float InterfaceFlicker(const std::string& vpath, const Rect& at);
+
 // A plain coloured rectangle of a script's (our own windows are made of them): drawn as the list has that colour (a window's glass, a button), or a dark grey
 // one in the faction's night colour. False: as the script has it.
 bool DrawInterfaceFill(DrawTarget& target, Rect at, uint32_t colour, float alpha);

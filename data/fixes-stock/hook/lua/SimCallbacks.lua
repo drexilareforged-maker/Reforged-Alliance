@@ -651,14 +651,19 @@ end
 -- seen by allies and kept in the replay). The interface's half is /moho64ui/reforged/paint.lua: a stroke drawn with
 -- Ctrl, Alt and the right mouse button sends
 --   ReforgedPaint { Points = { x1, y1, z1, x2, y2, z2, ... }, Color = 1..8 }   and a click without a stroke sends
---   ReforgedPaint { Clear = true }   (the sender's own strokes go).
+--   ReforgedPaint { Clear = true }   (the sender's own strokes go). Both with Army, the painter's own army.
 -- The simulation only passes it on, with the sender's army (the army the order's command source may command), in
 -- Sync.ReforgedPaint; since it goes through the game's orders, every player's game gets it at the same beat and the
 -- replay keeps it. Nothing of the simulation's state changes. An observer's (no army) is dropped.
 do
     local MaxPoints = 400
 
-    local function SenderArmy()
+    -- (TODO 378) the army the painter names, when the order's sender may command it. Asked first: with cheats allowed
+    -- every army may be commanded by everybody, and the first one of them was not the painter's.
+    local function SenderArmy(named)
+        if type(named) == 'number' and ArmyBrains[named] and not ArmyIsCivilian(named) and OkayToMessWithArmy(named) then
+            return named
+        end
         for _, brain in ArmyBrains do
             local i = brain:GetArmyIndex()
             if not ArmyIsCivilian(i) and OkayToMessWithArmy(i) then return i end
@@ -669,7 +674,7 @@ do
 
     local function Paint(data)
         if type(data) ~= 'table' then return end
-        local army = SenderArmy()
+        local army = SenderArmy(data.Army)
         if not army then return end
         if not Sync.ReforgedPaint then Sync.ReforgedPaint = {} end
         if data.Clear then

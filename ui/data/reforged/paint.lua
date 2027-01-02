@@ -219,6 +219,7 @@ function ReceivedWatcher(sender, data)
 end
 
 local function Send(data)
+    data.Army = GetFocusArmy()  -- (whose hand it is: with cheats allowed the simulation cannot tell it from the order, TODO 378)
     State.sent = data
     SimCallback({ Func = 'ReforgedPaint', Args = data }, false)
 end

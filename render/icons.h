@@ -84,7 +84,7 @@ class StrategicIcons {
   // writes both). Its symbols are put together here in the army's colour: a glowing edge, dark glass, a bright sign. "": the game's own
   // symbols, drawn as ever. A symbol the set does not know stays the game's own. `effects`: a light band and a flicker on selected
   // units' symbols, and a short flicker as a symbol comes into the picture. Cheap when nothing changed: asked every frame.
-  void UseSet(const std::string& folder, bool effects);
+  void UseSet(const std::string& folder, int effects);
   int glassDrawn = 0;  // (tests) the set's symbols in the last Draw
   // How many pixels further down a unit's bars go so that they lie under its symbol of the set, not on its sign (0: none is drawn there)
   float BarDrop(const Kind* kind, Vec3 position, Vec3 barAt) const;
@@ -310,7 +310,8 @@ class StrategicIcons {
   void SizeGlass(GlassSheet* sheet, int cell) const;
   void GlassColour(const uint8_t* mask, float down, const float army[3], bool lit, float band, bool gold, float out[4]) const;
   std::string setFolder_;
-  bool setOn_ = false, setEffects_ = true, glassChanged_ = false;
+  bool setOn_ = false, glassChanged_ = false;
+  int setEffects_ = 2;  // (UseSet's: 0 nothing moves, 1 selected units' symbols, 2 every symbol, the others' fainter)
   int setRow_ = 0;                                    // cells a row of the sheet
   std::vector<uint8_t> setPixels_;
   int setWidth_ = 0, setHeight_ = 0;

@@ -30,6 +30,7 @@
 #endif
 
 #include "app/backdrop.h"
+#include "app/game_points.h"
 #include "app/game_session.h"
 #include "app/menu_flight.h"
 #include "app/interface_scripts.h"
@@ -653,8 +654,12 @@ int main(int argc, char** argv) {
   if (ownMounted) cfg.hookDirs.push_back(stockScripts ? "/moho64ui/stock/hook" : "/moho64ui/hook");
   else Logf(LogLevel::Warning, "moho64ui: this program's own files were not found (--own <folder>): the lobby has no day and weather options");
 #ifdef MOHO64UI_WORLD_PICTURE
-  for (const std::string& folder : remastersFolders)
-    Logf(LogLevel::Info, "moho64ui: remastered units: %d from %s", render::MountRemasters(&vfs, folder), hostfs::DisplayPath(folder).c_str());
+  // [remade units] (models that rest on the game's own: those parts come from the player's files, app/game_points.h)
+  ui::FillPointsIn(&vfs);
+  for (const std::string& folder : remastersFolders) {
+    const std::vector<std::string> without = ui::UnitsWithoutPoints(vfs, folder);
+    Logf(LogLevel::Info, "moho64ui: remastered units: %d from %s", render::MountRemasters(&vfs, folder, false, false, &without), hostfs::DisplayPath(folder).c_str());
+  }
   // (FAF's game files: they hold /lua/version.lua, FAF's own; the original's lua.scd has none)
   const bool fafData = vfs.Exists("/lua/version.lua");
 #ifndef REFORGED_RELEASE

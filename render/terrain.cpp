@@ -87,7 +87,18 @@ Texture2D maskHigh : register(t3);
 Texture2D waterMap : register(t4);
 Texture2D waterRamp : register(t5);
 #endif
+#ifdef GROUND_PAINTED
+// [painted] the painted ground (ground_paint.h) in the layers' place: its colour, its small shapes, which grain lies where,
+// and the grain (sand, dirt, rock, grass)
+Texture2D paintColour : register(t6);
+Texture2D paintRelief : register(t7);
+Texture2D paintKinds : register(t8);
+Texture2D paintDetail[4] : register(t9);
+Texture2D paintGlow : register(t13);  // (the glowing look's second layer: its lava, laid over the painted ground as it was over the tiles)
+static float3 paintedHere = 0;
+#else
 Texture2D albedoMaps[10] : register(t6);
+#endif
 Texture2D normalMaps[9] : register(t16);
 Texture2DArray materialMaps : register(t25);  // per layer: r creases' shading, g roughness, b height
 #ifdef GROUND_MORE
@@ -348,6 +359,9 @@ float2 DentParallax(float3 world, float2 stepX, float2 stepY, float soft) {
 }
 // The layers' average colour here (each layer's smallest level, blended as the layers are; the upper layer as it is
 // here): what the ground pressed smooth comes to, its small shapes pressed out of it.
+#ifdef GROUND_PAINTED
+float3 LayersAverage(float4 low, float4 high, float4 upper) { return paintedHere; }
+#else
 float3 LayersAverage(float4 low, float4 high, float4 upper) {
   #define AVERAGE(n) albedoMaps[n].SampleLevel(samplerLinear, float2(0.5, 0.5), 16).rgb
   float3 a = AVERAGE(0);
@@ -362,6 +376,7 @@ float3 LayersAverage(float4 low, float4 high, float4 upper) {
   #undef AVERAGE
   return lerp(a, upper.rgb, upper.a);
 }
+#endif
 // The ground where it is pressed, by what kind of ground it is (its layers' kinds blended as their colours are):
 //   snow (a layer of it): deep troughs, a berm of pushed snow, the bottom packed, greyer, bluer and smoother;
 //   mud: dark wet ruts, sheen, water standing in them when the ground is wet (dirt turns to mud in the wet);
@@ -1031,6 +1046,19 @@ float2 GroundParallax(float3 world, float3 base, float4 low, float4 high, float2
 }
 #endif
 
+#ifdef GROUND_PAINTED
+// [painted] A grain at a place: read twice, at its own size and some four times as large and turned, so that its repeats do
+// not show. xy slope, z light and dark (-1..1), w height (0..1).
+float4 PaintGrain(Texture2D t, float2 p, float2 dx, float2 dy, float size) {
+  const float2x2 turn = float2x2(0.8253, -0.5646, 0.5646, 0.8253);
+  float s = 1 / size, b = s * 0.237;
+  float4 a = t.SampleGrad(samplerAniso, p * s, dx * s, dy * s);
+  float4 c = t.SampleGrad(samplerAniso, mul(turn, p) * b + 0.37, mul(turn, dx) * b, mul(turn, dy) * b);
+  a.xy = (a.xy - 0.5) * 2.5, c.xy = mul((c.xy - 0.5) * 2.5, turn);
+  return float4(a.xy + 0.6 * c.xy, (a.z - 0.5) * 1.2 + (c.z - 0.5) * 1.1, 0.6 * a.w + 0.4 * c.w);
+}
+#endif
+
 float4 Ground(VOut i) {
   float2 xz = i.world.xz;
   float2 uv = MirrorUv(xz * mapSize.zw);
@@ -1095,6 +1123,81 @@ float4 Ground(VOut i) {
   #define LXZ dentXZ
   #define TRACKS_XZ dentXZ
 #endif
+#ifdef GROUND_PAINTED
+  // [painted] the map's own picture for the colour and the small shapes; over it the grain of what lies here
+  float2 pdx = stepX * mapSize.zw, pdy = stepY * mapSize.zw;
+  // (read half a pixel inside the map's edge: the sampler repeats, and would draw the far side's colour along it)
+  float2 rim = min(0.5 * (abs(pdx) + abs(pdy)) + 0.0002, 0.25), paintAt = clamp(uv, rim, 1 - rim);
+  float4 painted = paintColour.SampleGrad(samplerAniso, paintAt, pdx, pdy), worn = paintRelief.SampleGrad(samplerAniso, paintAt, pdx, pdy);
+  float4 kinds = paintKinds.SampleGrad(samplerAniso, paintAt, pdx, pdy);
+  float2 tilt = (worn.xy - 0.5) * 3.2 * mirrored;
+  float4 stored = normalMap.Sample(samplerLinearClamp, uv);
+  float3 base;
+  base.xz = (stored.ag * 2 - 1) * mirrored;
+  base.y = sqrt(saturate(1 - dot(base.xz, base.xz)));
+  const float grainSize[4] = {5.5, 4.6, 9.0, 2.4};
+  const float grainDeep[4] = {0.42, 0.17, 0.85, 0.24}, grainLight[4] = {0.13, 0.14, 0.30, 0.18};
+  float4 g[4];
+  float w[4], all = 1e-4, top = 0;
+  {
+    [unroll] for (int k = 0; k < 4; ++k) {
+      g[k] = float4(0, 0, 0, 0.4);
+      w[k] = 0;
+      [branch] if (kinds[k] > 0.02) {
+        float2 p = LXZ, dx = stepX, dy = stepY;
+        // (a steep face is seen from its side: its grain laid on it from there, not drawn out from above)
+        if (k == 2 && base.y < 0.72) {
+          bool side = abs(base.x) > abs(base.z);
+          p = side ? float2(i.world.z, i.world.y) : float2(i.world.x, i.world.y);
+          float up = length(float2(stepX.x, stepY.x)) + length(float2(stepX.y, stepY.y));
+          dx = float2(up, 0), dy = float2(0, up);
+        }
+        g[k] = PaintGrain(paintDetail[k], p, dx, dy, grainSize[k]);
+        w[k] = kinds[k];
+        top = max(top, kinds[k] + 0.5 * g[k].w);
+      }
+    }
+    // where two grains meet, the higher parts of each come through
+    [unroll] for (int m = 0; m < 4; ++m) { w[m] = w[m] > 0 ? max(kinds[m] + 0.5 * g[m].w - top + 0.22, 0) : 0; all += w[m]; }
+  }
+  float2 grainTilt = 0;
+  float light = 0, roughGrain = 0;
+  {
+    [unroll] for (int k = 0; k < 4; ++k) {
+      float share = w[k] / all;
+      grainTilt += g[k].xy * (share * grainDeep[k]);
+      light += g[k].z * (share * grainLight[k]);
+    }
+  }
+  float4 albedo = float4(saturate(painted.rgb * (1 + light)), 0);
+  paintedHere = painted.rgb;
+  float4 upper = 0;
+  float3 glowing = 0;
+  float3 matter = float3(worn.z, worn.w, 1);
+  [branch] if (params.z > 0.5) {  // (the glowing look: see below, where the tiles have it)
+    float4 lavaMask = saturate(maskLow.Sample(samplerLinearClamp, uv) * 2 - 1);
+    float lava = lavaMask.y * (1 - lavaMask.z) * (1 - lavaMask.w);
+    [branch] if (lava > 0.003) {
+      float2 drift;
+      sincos(time * 0.125, drift.x, drift.y);
+      drift *= 0.01;
+      float2 ldx = stepX * albedoTile[2].x, ldy = stepY * albedoTile[2].x;
+      float3 flow = paintGlow.SampleGrad(samplerAniso, xz * albedoTile[2].x + drift, ldx, ldy).rgb;
+      glowing = flow * (paintGlow.SampleGrad(samplerAniso, xz * albedoTile[2].x + drift.yx, ldx, ldy).a * lava);
+      albedo.rgb = lerp(albedo.rgb, flow, lava);
+      grainTilt *= 1 - 0.8 * lava;
+      tilt *= 1 - 0.8 * lava;
+    }
+  }
+  // (the farther off, the steeper the land is lit: from far up its heights stand out as they do from near)
+  float pop = lerp(1.15, 2.4, saturate(log2(max(length(stepX.xy) + length(stepY.xy), 1e-4) / 0.12) / 3.4));
+  base = normalize(float3(base.x * pop, base.y, base.z * pop));
+  float3 detail = normalize(float3(-tilt.x * pop - grainTilt.x, 1, -tilt.y * pop - grainTilt.y));
+  float3 h = normalize(base + float3(0, 1, 0));
+  float3 axisX = float3(1 - 2 * h.x * h.x, 2 * h.x * h.y, -2 * h.x * h.z);
+  float3 axisZ = float3(-2 * h.z * h.x, 2 * h.z * h.y, 1 - 2 * h.z * h.z);
+  float3 N = normalize(float3(dot(detail, axisX), dot(detail, base), dot(detail, axisZ)));
+#else
 #ifdef GROUND_WET
   // [rain ground] a layer's own pictures or its wet twin's, by how much of it has gone over here (wetT, RICH: MORE_RICH);
   // [ground mud] the layers' height as they are laid (for the mud's hollows first)
@@ -1208,6 +1311,7 @@ float4 Ground(VOut i) {
   float3 axisX = float3(1 - 2 * h.x * h.x, 2 * h.x * h.y, -2 * h.x * h.z);
   float3 axisZ = float3(-2 * h.z * h.x, 2 * h.z * h.y, 1 - 2 * h.z * h.z);
   float3 N = float3(dot(detail, axisX), dot(detail, base), dot(detail, axisZ));
+#endif
 
   // under water: tinted toward the ramp's colour by depth
 #ifndef GROUND_MORE
@@ -1314,6 +1418,9 @@ float4 Ground(VOut i) {
     // and more over level ground, at most a seventh of the highlight goes. groundLook.y 0: by the light alone, as before.
     [branch] if (groundLook.y > 0.5)
       groundGraze = 1 - (1 - groundGraze) * smoothstep(0.12, 0.9, dot(base, normalize(cameraPosition - i.world)));
+#endif
+#ifdef GROUND_PAINTED
+    sceneShare = specularColor.w;  // [painted] (paintGain: 1 = the whole of the map's light, as the tiles had it)
 #endif
     float3 lit = ModernLight(GroundLift(ToLinear(albedo.rgb)), 0, roughness, creases, ToLinear(glowing) * 2.5, N, i.world, shadow);
     // the under-water tint is mixed the way the original mixes it (in screen colours, relative to
@@ -1513,12 +1620,12 @@ static float3 snowPackedNormal = float3(0, 1, 0);
 // mask's mud (GROUND_MORE; the modern look only), `wet`: and the wet twins (GROUND_WET). [snow ground] `snow`: and the lying
 // snow's own (GROUND_SNOW, with the other two). [leftover] `matt`: dry ground matt at grazing light (GROUND_MATT,
 // Terrain::mattGrazing: a variant of each, MattVariant); without it the source is as it was.
-std::string GroundSource(bool parallax, bool more = false, bool wet = false, bool snow = false, bool matt = false) {
+std::string GroundSource(bool parallax, bool more = false, bool wet = false, bool snow = false, bool matt = false, bool painted = false) {
   // (the modern look has its own water: water.cpp)
   // (deep tracks: what the ground's shader read of them, for the lying snow and the puddles in ModernLight)
   return std::string(matt ? "#define GROUND_MATT 1\nstatic float groundGraze = 0;\nstatic float groundDry = 1;\n" : "") +  // [leftover] (lighting.h)
          std::string(snow ? kSnowStatics : "") + (wet ? "#define GROUND_WET 1\n" : "") + (more ? "#define GROUND_MORE 1\n" : "") +
-         (parallax ? "#define GROUND_PARALLAX 1\n" : "") +
+         (parallax ? "#define GROUND_PARALLAX 1\n" : "") + (painted ? "#define GROUND_PAINTED 1\n" : "") +  // [painted]
          "#define MODERN_WATER 1\n#define SUN_MASK_BUFFER 1\n" +  // [shadowmask] (lighting.h: the sun's shadow mask, from a buffer)
          "#define AIR_SMOOTH 1\n" +  // [weather] (view.h, AirAt: the light in the air read smoothly across the picture)
          "#define SURFACE_PUDDLES 1.0\n#define SURFACE_TRACKS 1\n" +
@@ -2207,6 +2314,8 @@ bool Terrain::Load(const MapData* map, std::string* error) {
   std::fill(&coverB_[0][0], &coverB_[0][0] + 40, 0.0f);
   if (groundColours_) device_->Destroy(groundColours_);  // (GroundColours: made again for this map when asked for)
   groundColours_ = {};
+  paint_.Clear(device_);  // [painted] (PreparePaint: made again for this map)
+  paintTried_ = false;
   const int w = map->width, h = map->height;
 
   if (!pipeline_) {
@@ -2275,6 +2384,7 @@ bool Terrain::Load(const MapData* map, std::string* error) {
   normalMap_ = embedded(map->normalMap, "the map's normal map", textures_->FlatNormal());
   {  // [terraform] (where the stored normals can follow the game's changes of the ground: terrain.h, normalsFollow)
     normalBlocks_ = nullptr;
+    mendedNormals_.clear();
     normalWidth_ = normalHeight_ = 0;
     normalDirty_.clear();
     normalBlocksChanged = 0;
@@ -3340,6 +3450,99 @@ gfx::Pipeline Terrain::MattVariant(gfx::Pipeline of) {
   return mattPipeline_[k] ? mattPipeline_[k] : of;
 }
 
+// [painted] The painted ground's pictures for this map, made the first time they are wanted (within a frame, outside a pass).
+// [painted] A map saved with an empty normal map (all of it one value, a cliff everywhere, as some map tools leave it) gets
+// one from its heights: the painted ground lays its grain by it and is lit by it. Any other map's stays the file's.
+void Terrain::MendNormals() {
+  if (!normalBlocks_ || !mendedNormals_.empty()) return;
+  const int w = map_->width, h = map_->height, blocksX = normalWidth_ / 4, blocksZ = normalHeight_ / 4;
+  const size_t row = static_cast<size_t>(w) + 1;
+  if (w < 2 || h < 2 || blocksX < 1 || blocksZ < 1 || map_->heights.size() < row * (static_cast<size_t>(h) + 1)) return;
+  const float perX = static_cast<float>(w) / static_cast<float>(normalWidth_), perZ = static_cast<float>(h) / static_cast<float>(normalHeight_);
+  const float scale = map_->heightScale;
+  // a texel's normal from the four heights round its middle
+  auto normalAt = [&](int tx, int tz, float* alpha, float* green) {
+    const int x = std::clamp(static_cast<int>((static_cast<float>(tx) + 0.5f) * perX), 0, w - 1), z = std::clamp(static_cast<int>((static_cast<float>(tz) + 0.5f) * perZ), 0, h - 1);
+    const uint16_t* a = map_->heights.data() + static_cast<size_t>(z) * row + static_cast<size_t>(x);
+    const float h00 = a[0], h10 = a[1], h01 = a[row], h11 = a[row + 1];
+    const float gx = (h10 + h11 - h00 - h01) * 0.5f * scale, gz = (h01 + h11 - h00 - h10) * 0.5f * scale, length = std::sqrt(gx * gx + gz * gz + 1);
+    *alpha = (-gx / length * 0.5f + 0.5f) * 255.0f;
+    *green = (-gz / length * 0.5f + 0.5f) * 255.0f;
+  };
+  auto steep = [](float alpha, float green) {
+    const float x = alpha / 127.5f - 1, z = green / 127.5f - 1;
+    return x * x + z * z > 0.75f;  // (60 degrees and more)
+  };
+  const int blocks = blocksX * blocksZ, every = std::max(blocks / 4096, 1) | 1;
+  int looked = 0, stored = 0, real = 0;
+  for (int i = 0; i < blocks; i += every, ++looked) {
+    float a[16], g[16], ta, tg;
+    DecodeNormalBlock(normalBlocks_ + static_cast<size_t>(i) * 16, a, g);
+    normalAt(i % blocksX * 4 + 1, i / blocksX * 4 + 1, &ta, &tg);
+    stored += steep(a[5], g[5]), real += steep(ta, tg);
+  }
+  if (stored < looked * 9 / 10 || real > looked / 2) return;
+  mendedNormals_.resize(static_cast<size_t>(blocks) * 16);
+  for (int i = 0; i < blocks; ++i) {
+    float a[16], g[16];
+    for (int p = 0; p < 16; ++p) normalAt(i % blocksX * 4 + (p & 3), i / blocksX * 4 + (p >> 2), &a[p], &g[p]);
+    EncodeNormalBlock(a, g, mendedNormals_.data() + static_cast<size_t>(i) * 16);
+  }
+  normalBlocks_ = mendedNormals_.data();
+  device_->UpdateTexture(normalMap_, 0, 0, normalWidth_, normalHeight_, mendedNormals_.data(), static_cast<uint32_t>(blocksX) * 16);
+  printf("render: painted ground: this map's normal map is empty: one made from its heights\n");
+}
+
+void Terrain::PreparePaint() {
+  paint_.Tidy(device_);
+  if (!paintedGround || paintTried_ || !map_ || levels_.empty()) return;
+  paintTried_ = true;
+  MendNormals();
+  GroundPaintInput in;
+  in.width = map_->width;
+  in.height = map_->height;
+  in.heightScale = 65535.0f * map_->heightScale;
+  in.secondMask = shaderKind_ == 1;
+  if (map_->water.present) in.water = map_->water.elevation;
+  in.sunYellow = map_->lighting.sunColor.x / std::max(std::max(map_->lighting.sunColor.y, 0.48f * (map_->lighting.sunColor.x + std::min(map_->lighting.sunColor.y, map_->lighting.sunColor.z))), 0.01f);
+  {
+    const Vec3 sun = map_->lighting.sunColor, fill = map_->lighting.shadowFill;
+    in.lightBlue = (std::min(sun.z, std::max(sun.x, sun.y)) + fill.z) / std::max(std::max(sun.y, 0.48f * (sun.x + sun.z)) + fill.y, 0.01f);
+  }
+  in.heights = heightTexture_;
+  in.maskLow = maskLow_;
+  in.maskHigh = maskHigh_;
+  for (int i = 0; i < 10; ++i) {
+    in.albedo[i] = albedo_[i];
+    std::copy(groundKind_[i], groundKind_[i] + 6, in.kinds[i]);
+  }
+  // (half as fine where the card has little room left: 4096 across takes about 190 MB of it, 2048 a quarter of that)
+  uint64_t budget = 0, used = 0;
+  const bool little = device_->MemoryBudget(&budget, &used) && budget < used + (1400ull << 20);
+  paint_.Make(device_, in, little ? paintAcross / 2 : paintAcross);
+  const MapLighting& l = map_->lighting;
+  printf("render: painted ground: the map's light x%.2f, sun %.2f %.2f %.2f, ambience %.2f %.2f %.2f, fill %.2f %.2f %.2f, %.0f degrees high\n", static_cast<double>(l.multiplier), static_cast<double>(l.sunColor.x),
+         static_cast<double>(l.sunColor.y), static_cast<double>(l.sunColor.z), static_cast<double>(l.sunAmbience.x), static_cast<double>(l.sunAmbience.y), static_cast<double>(l.sunAmbience.z), static_cast<double>(l.shadowFill.x),
+         static_cast<double>(l.shadowFill.y), static_cast<double>(l.shadowFill.z), std::asin(std::clamp(static_cast<double>(Normalize(l.sunDirection).y), -1.0, 1.0)) * 57.2958);
+}
+
+bool Terrain::PaintedPipeline() {
+  if (paintedPipelineTried_) return static_cast<bool>(paintedPipeline_);
+  paintedPipelineTried_ = true;
+  const std::string source = GroundSource(false, false, false, false, true, true);
+  gfx::PipelineDesc pd;
+  pd.name = "terrain, painted";
+  pd.vertexSource = pd.pixelSource = source;
+  pd.attrs = {{"POSITION", 0, gfx::AttrType::Float2, 0}};
+  pd.stride = 8;
+  pd.colorFormat = kSceneFormat;
+  pd.samples = gSceneSamples;
+  std::string error;
+  paintedPipeline_ = device_->CreatePipeline(pd, &error);
+  if (!paintedPipeline_) fprintf(stderr, "render: the painted ground cannot be drawn: %s\n", error.c_str());
+  return static_cast<bool>(paintedPipeline_);
+}
+
 // [shoresmooth] (how far the ground's finest level reaches in a picture; each next one twice as far)
 float Terrain::FinestReach(const View& view) const {
   return static_cast<float>(view.height) / (2 * std::tan(view.fovY * 0.5f) * std::max(1.0f, quadPixels));
@@ -3394,6 +3597,7 @@ void Terrain::Draw(const View& view, bool shadowPass, bool beyondToo) {
   c.specularColor[1] = m.lighting.specular.y;
   c.specularColor[2] = m.lighting.specular.z;
   c.specularColor[3] = m.lighting.specular.w;
+  if (paintedGround && !shadowPass) c.specularColor[3] = paintGain;  // [painted]
   for (int i = 0; i < 10; ++i) c.albedoTile[i][0] = albedoScale_[i] > 0 ? 1.0f / albedoScale_[i] : 0;
   for (int i = 0; i < 9; ++i) c.albedoTile[i][1] = richGround && material_[i] ? 1.0f : 0.0f;
   for (int i = 0; i < 9; ++i) c.normalTile[i][0] = normalScale_[i] > 0 ? 1.0f / normalScale_[i] : 0;
@@ -3421,12 +3625,13 @@ void Terrain::Draw(const View& view, bool shadowPass, bool beyondToo) {
   const bool snowMade = snowing && !snowFiles_[0][0].empty() && SnowReady();
   const bool wetLaid = !shadowPass && modern && rainGround && richGround && WetReady() && view.constants.weather[0] > 0;
   const int kind = wetLaid ? 1 : 0;
-  const bool snowLaid = snowing && shelter_ && SnowPipeline(kind);
+  const bool painted = !shadowPass && modern && paintedGround && paint_.Made() && PaintedPipeline();  // [painted]
+  const bool snowLaid = !painted && snowing && shelter_ && SnowPipeline(kind);
   if (!shadowPass) snowLaidNow_ = snowLaid, snowMaterialsNow_ = false;  // [decalsnow]
-  const bool more = snowLaid || ((mudLaid || wetLaid) && MorePipeline(kind));
+  const bool more = !painted && (snowLaid || ((mudLaid || wetLaid) && MorePipeline(kind)));
   const bool split = more && !wetLaid && !snowLaid && patchMud_.size() == patches_.size();
   c.mudInfo[0] = mud ? 1.0f : 0.0f;
-  c.mudInfo[2] = m.water.elevation;  // [shoresmooth]
+  c.mudInfo[2] = m.water.present || !paintedGround ? m.water.elevation : -1e6f;  // [shoresmooth]
   c.mudInfo[3] = !smoothShore_ ? 0.0f : shadowPass && !beyondToo ? 2.0f : 1.0f;
   if (c.mudInfo[3] > 1.5f) {  // (a shadow map reads no material: the place for the picture's eye)
     c.specularColor[0] = pictureEye_.x, c.specularColor[1] = pictureEye_.y, c.specularColor[2] = pictureEye_.z;
@@ -3489,7 +3694,7 @@ void Terrain::Draw(const View& view, bool shadowPass, bool beyondToo) {
 
   // [parallax] the ground's relief close by: by its own pipeline (made the first time), each remastered layer's depth
   // ([ground mud] [rain ground] or in the GROUND_MORE pipelines, which have it too)
-  const bool relief = parallax && !shadowPass && materials_ && richGround && ((more && !split) || ParallaxPipeline());
+  const bool relief = !painted && parallax && !shadowPass && materials_ && richGround && ((more && !split) || ParallaxPipeline());
   if (relief) {
     for (int i = 0; i < 9; ++i) c.albedoTile[i][2] = material_[i] ? LayerDepth(i) : 0.0f;
     c.parallax[0] = 1;
@@ -3502,7 +3707,7 @@ void Terrain::Draw(const View& view, bool shadowPass, bool beyondToo) {
   // [leftover] (dry ground matt at grazing light: the variant of whichever is drawn with; without it as before)
   const bool matt = !shadowPass && modern && mattGrazing;
   const gfx::Pipeline drawWith = shadowPass ? shadowPipeline_ : moreAll ? (snowLaid ? snowPipeline_[kind] : morePipeline_[kind]) : relief ? parallaxPipeline_ : pipeline_;
-  device_->SetPipeline(matt ? MattVariant(drawWith) : drawWith);
+  device_->SetPipeline(painted ? paintedPipeline_ : matt ? MattVariant(drawWith) : drawWith);
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   device_->SetConstants(1, &c, sizeof c);
   device_->SetTexture(0, heightTexture_);
@@ -3518,6 +3723,13 @@ void Terrain::Draw(const View& view, bool shadowPass, bool beyondToo) {
       device_->SetTexture(5, waterRamp_);
     }
     for (int i = 0; i < 10; ++i) device_->SetTexture(6 + i, albedo_[i]);
+    if (painted) {  // [painted]
+      device_->SetTexture(6, paint_.colour);
+      device_->SetTexture(7, paint_.relief);
+      device_->SetTexture(8, paint_.kinds);
+      for (int k = 0; k < GroundPaint::kDetails; ++k) device_->SetTexture(9 + k, paint_.detail[k]);
+      device_->SetTexture(13, albedo_[2]);  // (the glowing look's lava)
+    }
     for (int i = 0; i < 9; ++i) device_->SetTexture(16 + i, normal_[i]);
     if (materials_) device_->SetTexture(25, materials_);
     device_->SetTexture(26, tracksMap ? tracksMap : textures_->Black());

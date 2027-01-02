@@ -1,5 +1,7 @@
 #include "core/vfs.h"
 
+#include <zlib.h>
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -10,6 +12,8 @@
 #include "core/log.h"
 
 namespace fs = std::filesystem;
+
+#include "core/sim_heap.h"
 
 namespace moho {
 
@@ -32,7 +36,10 @@ bool Vfs::AddFile(const std::string& vpath, FileRef ref) {
     const auto owner = std::find_if(mounts_.begin(), mounts_.end(), [&](const MountPoint& m) { return !m.memory && m.mountPoint == closed; });
     if (owner == mounts_.end() || static_cast<size_t>(owner - mounts_.begin()) != ref.mount) return false;
   }
-  if (files_.count(vpath)) return true;  // an earlier search path already provides it
+  if (files_.count(vpath)) {  // an earlier search path already provides it
+    if (vpath.size() > 4 && vpath.compare(vpath.size() - 4, 4, ".scm") == 0) hidden_[vpath].push_back(std::move(ref));  // [remade units]
+    return true;
+  }
   files_.emplace(vpath, std::move(ref));
   // Register parent directories.
   size_t p = vpath.rfind('/');
@@ -336,24 +343,82 @@ std::optional<std::string> Vfs::ReadFile(std::string_view vpath) const {
   // entries never move or change once mounted, and no mount is ever taken away), so a read never holds the lock
   // through the disk.
   const std::string p = Normalize(vpath);
-  const ZipArchive* zip = nullptr;
-  const ZipArchive::Entry* entry = nullptr;
-  std::string host;
+  Place place;
   {
     std::shared_lock<std::shared_mutex> lock(mutex_);
     auto it = files_.find(p);
     if (it == files_.end()) return std::nullopt;
-    const MountPoint& m = mounts_[it->second.mount];
-    if (m.memory) return m.text;
-    if (m.zip) {
-      zip = m.zip.get();
-      entry = &zip->Entries()[it->second.entry];
-    } else {
-      host = m.hostPath + "/" + it->second.relHost;
-    }
+    place = PlaceOf(it->second);
   }
-  if (zip) return zip->Read(*entry);
-  return hostfs::ReadFile(host);
+  auto bytes = ReadPlace(place);
+  if (!filler_ || !bytes || bytes->compare(0, kPartMark.size(), kPartMark) != 0) return bytes;
+  // (a game may be reading, whose memory goes when it ends: what the filler makes and keeps lies outside it, and the answer
+  // is the reader's own copy)
+  std::optional<std::string> filled;
+  {
+    const simheap::Scope outside(-1);
+    filled = filler_(p, std::string(std::string_view(*bytes)));
+  }
+  if (filled && simheap::tl_on) return std::string(std::string_view(*filled));
+  return filled;
+}
+
+// [remade units] (vfs.h)
+Vfs::Place Vfs::PlaceOf(const FileRef& ref) const {
+  const MountPoint& m = mounts_[ref.mount];
+  Place place;
+  if (m.memory) {
+    place.text = m.text;
+    return place;
+  }
+  place.zip = m.zip.get();
+  place.entry = ref.entry;
+  if (!place.zip) place.host = m.hostPath + "/" + ref.relHost;
+  return place;
+}
+
+std::optional<std::string> Vfs::ReadPlace(Place& place) {
+  if (place.text) return std::move(place.text);
+  if (place.zip) return place.zip->Read(place.zip->Entries()[place.entry]);
+  return hostfs::ReadFile(place.host);
+}
+
+std::vector<Vfs::Place> Vfs::VersionsOf(std::string_view vpath, uint64_t size) const {
+  std::vector<Place> places;
+  const std::string p = Normalize(vpath);
+  const std::shared_lock<std::shared_mutex> lock(mutex_);
+  auto it = files_.find(p);
+  if (it == files_.end()) return places;
+  if (it->second.size == size) places.push_back(PlaceOf(it->second));
+  if (auto more = hidden_.find(p); more != hidden_.end())
+    for (const FileRef& ref : more->second)
+      if (ref.size == size) places.push_back(PlaceOf(ref));
+  return places;
+}
+
+static uint32_t Crc32Of(const std::string& bytes) {
+  return static_cast<uint32_t>(crc32(crc32(0, nullptr, 0), reinterpret_cast<const Bytef*>(bytes.data()), static_cast<uInt>(bytes.size())));
+}
+
+bool Vfs::HasVersion(std::string_view vpath, uint64_t size, uint32_t crc) const {
+  for (Place& place : VersionsOf(vpath, size)) {
+    if (place.zip) {
+      if (place.zip->Entries()[place.entry].crc32 == crc) return true;
+      continue;
+    }
+    const auto bytes = ReadPlace(place);
+    if (bytes && bytes->size() == size && Crc32Of(*bytes) == crc) return true;
+  }
+  return false;
+}
+
+std::optional<std::string> Vfs::ReadVersion(std::string_view vpath, uint64_t size, uint32_t crc) const {
+  for (Place& place : VersionsOf(vpath, size)) {
+    if (place.zip && place.zip->Entries()[place.entry].crc32 != crc) continue;
+    auto bytes = ReadPlace(place);
+    if (bytes && bytes->size() == size && Crc32Of(*bytes) == crc) return bytes;
+  }
+  return std::nullopt;
 }
 
 std::vector<std::string> Vfs::FindFiles(std::string_view dir, std::string_view pattern) const {

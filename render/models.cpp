@@ -2117,6 +2117,8 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
     lod.specular = texture(s.specular, s.specularNamed, gfx::Texture{}, nullptr, &specularFile);  // (none: black, or see plainMaterial below)
     lod.secondary = texture(s.secondary, s.secondaryNamed, textures_->White());
     lod.labPbr = kind == "labpbr" || kind == "labpbralpha";
+    lod.glowMore = lod.labPbr ? s.glowMore : 0;
+    lod.fine = s.fine;
     // Remastered textures from outside the blueprint: a previewed model's own, for every level; or,
     // when the names were read from a .bp file (which does not show what mods' scripts change), the
     // lab's LabVisuals mod's for the finest level, as that mod's script would set them.
@@ -2208,6 +2210,8 @@ void ModelCache::SetDisplayModels(const std::vector<std::string>& options) {
     std::string error;
     DisplayUnit d;
     d.folder = folder;
+    d.glowMore = static_cast<float>(std::clamp(entry["Glow"].NumberOr(1.0), 1.0, 8.0)) - 1;
+    d.painted = Lower(entry["Material"].StringOr(std::string())) == "labpbr";
     if (!ReadSources(UnitBlueprintPath(unit), &sources, &scale, &error) || sources.empty() || sources[0].mesh.empty()) {
       fprintf(stderr, "render: display models: %s: its blueprint cannot be read (%s): drawn as its own\n", unit.c_str(), error.c_str());
       continue;
@@ -2258,6 +2262,9 @@ bool ModelCache::DisplaySources(const std::string& unitId, std::vector<LodSource
   size_t levels = 1;
   while (levels < mine.size() && mine[levels].mesh != (*sources)[levels].mesh) ++levels;
   mine.resize(levels);
+  if (it->second.painted)
+    for (LodSource& s : mine)
+      if (s.fine = true; Lower(s.shader) != "wreckage") s.shader = "LabPBR", s.glowMore = it->second.glowMore;  // (its wreck: burnt as the game burns its own)
   *sources = std::move(mine);
   *simMesh = first;
   return true;

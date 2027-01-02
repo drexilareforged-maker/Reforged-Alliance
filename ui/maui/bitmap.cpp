@@ -97,13 +97,43 @@ class Bitmap : public Control {
     if (PortraitLook() && !tiled && !turnedX && !turnedY) {
       const float scale = target.Scale();
       if (const Image* holo = PortraitPicture(ScriptState::From(L)->vfs(), textures[index], border, static_cast<int>(std::lround((dst.x1 - dst.x0) * scale)), static_cast<int>(std::lround((dst.y1 - dst.y0) * scale)))) {
-        if (PortraitEffects() && PortraitKindOf(textures[index]) == PortraitKind::GroundOver) {
+        const PortraitKind kind = PortraitKindOf(textures[index]);
+        const bool moves = PortraitEffects() >= 2 && kind == PortraitKind::Unit && u0 == 0 && v0 == 0 && u1 == 1 && v1 == 1;
+        if (PortraitEffects() && kind == PortraitKind::GroundOver) {
           const float since = std::chrono::duration<float>(std::chrono::steady_clock::now() - textureSince).count();
           const float share = since < 0.05f ? 0.35f : since < 0.10f ? 0.95f : since < 0.16f ? 0.25f : since < 0.22f ? 1.0f : since < 0.28f ? 0.55f : 1.0f;
           tint = 0x00ffffffu | static_cast<uint32_t>(static_cast<float>(AlphaByte()) * share) << 24;
         }
         const float w = static_cast<float>(holo->width), h = static_cast<float>(holo->height);
+        // (every portrait as the launcher's picked faction: a light band down it every 2.6 seconds and, every 5, two short dips of its
+        // light; each at its own time, by its place, so that the light runs along a row. Thirty steps a second: between two of them
+        // nothing is drawn anew)
+        const double now = std::floor(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() * 30) / 30;
+        if (moves) {
+          const double at = now / 5 + dst.x0 * 0.00371 + dst.y0 * 0.00617, p = at - std::floor(at);
+          const float share = p < 0.93 ? 1.0f : p < 0.94 ? 0.7f : p < 0.96 ? 1.0f : p < 0.97 ? 0.82f : 1.0f;
+          tint = 0x00ffffffu | static_cast<uint32_t>(static_cast<float>(AlphaByte()) * share) << 24;
+        }
         target.DrawImage(*holo, Rect{u0 * w, v0 * h, u1 * w, v1 * h}, dst, tint);
+        if (moves) {
+          const double at = now / 2.6 - dst.x0 * 0.0011 - dst.y0 * 0.0016;
+          const float middle = static_cast<float>(at - std::floor(at)) * 1.6f - 0.3f, half = 0.24f;
+          const Image* light = PortraitPicture(ScriptState::From(L)->vfs(), textures[index], border, holo->width, holo->height, true);
+          if (light) {
+            // (its glow swells and sinks with the same beat, in twelve steps)
+            const float beat = std::round((0.5f - 0.5f * std::cos(static_cast<float>(at - std::floor(at)) * 6.2831853f)) * 12) / 12;
+            if (beat > 0) target.DrawImage(*light, Rect{0, 0, w, h}, dst, 0x00ffffffu | static_cast<uint32_t>(static_cast<float>(AlphaByte()) * 0.30f * beat) << 24);
+            const int steps = 8;
+            for (int k = 0; k < steps; ++k) {  // (whole rows of the picture, each slice as bright as it is near the band's middle)
+              const int y0 = std::clamp(static_cast<int>(std::lround((middle - half + 2 * half * static_cast<float>(k) / steps) * h)), 0, holo->height);
+              const int y1 = std::clamp(static_cast<int>(std::lround((middle - half + 2 * half * static_cast<float>(k + 1) / steps) * h)), 0, holo->height);
+              if (y1 <= y0) continue;
+              const float near = 1 - std::fabs((static_cast<float>(k) + 0.5f) / steps * 2 - 1);
+              const float top = dst.y0 + (dst.y1 - dst.y0) * static_cast<float>(y0) / h, low = dst.y0 + (dst.y1 - dst.y0) * static_cast<float>(y1) / h;
+              target.DrawImage(*light, Rect{0, static_cast<float>(y0), w, static_cast<float>(y1)}, Rect{dst.x0, top, dst.x1, low}, 0x00ffffffu | static_cast<uint32_t>(static_cast<float>(AlphaByte()) * near) << 24);
+            }
+          }
+        }
         return;
       }
     }
@@ -116,7 +146,10 @@ class Bitmap : public Control {
         Rect from{u0 * w, v0 * h, u1 * w, v1 * h};
         if (turnedX) std::swap(from.x0, from.x1);
         if (turnedY) std::swap(from.y0, from.y1);
+        const bool whole = uw > 0.999f && vh > 0.999f && !turnedX && !turnedY;
+        if (const float share = whole ? InterfaceFlicker(textures[index], dst) : 1; share < 1) tint = 0x00ffffffu | static_cast<uint32_t>(static_cast<float>(AlphaByte()) * share) << 24;
         target.DrawImage(*look, from, dst, tint);
+        if (whole) DrawInterfaceLight(target, ScriptState::From(L)->vfs(), textures[index], border, look->width, look->height, dst, tint);
         return;
       }
     }

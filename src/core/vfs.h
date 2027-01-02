@@ -10,6 +10,7 @@
 #pragma once
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -107,6 +108,21 @@ class Vfs {
   std::optional<FileInfo> GetFileInfo(std::string_view vpath) const;
   std::optional<std::string> ReadFile(std::string_view vpath) const;
 
+  // [remade units] (FA Remastered's way, MIT) A file whose first eight bytes are kPartMark is only a part: what an art pack
+  // holds of a model that otherwise rests on the game's own. ReadFile hands such a one to the filler and returns its answer
+  // (nothing: as if it could not be read); every other file, and every file while no filler is set, comes back as it is
+  // stored. Set once, before other threads read. The filler is called on whichever thread reads, several at a time, with no
+  // lock held: it may read through this Vfs itself (not its own path by ReadFile: that would not end).
+  static constexpr std::string_view kPartMark = "FARPART1";
+  using Filler = std::function<std::optional<std::string>(const std::string& vpath, std::string bytes)>;
+  void SetFiller(Filler filler) { filler_ = std::move(filler); }
+
+  // [remade units] The model file (.scm) of this size and CRC-32 at `vpath` from whichever search path has it, those an
+  // earlier one hides too (a mod's own version of a file hides the game's). HasVersion reads no archive's file: the
+  // directory names both numbers. ReadVersion checks the bytes it read and gives them as stored, never through the filler.
+  bool HasVersion(std::string_view vpath, uint64_t size, uint32_t crc) const;
+  std::optional<std::string> ReadVersion(std::string_view vpath, uint64_t size, uint32_t crc) const;
+
   // All files under `dir` (recursively) whose name matches `pattern`, sorted.
   std::vector<std::string> FindFiles(std::string_view dir, std::string_view pattern) const;
 
@@ -138,12 +154,25 @@ class Vfs {
   };
   std::vector<MountPoint> mounts_;
   std::map<std::string, FileRef> files_;  // first mount wins
+  std::map<std::string, std::vector<FileRef>> hidden_;  // [remade units] (models only: the later mounts' files of a path files_ holds, in their order)
+  Filler filler_;
   std::set<std::string> dirs_;
   mutable std::shared_mutex mutex_;  // [supcom-fork] (the three above; see the top of this file)
 
   // (both only with mutex_ held alone, and neither takes it)
   // False: the path lies in a closed folder (vfs.cpp kClosedFolders) that is another search path's, so it is not added.
   bool AddFile(const std::string& vpath, FileRef ref);
+
+  // Where a file's bytes lie, taken from the lists under their lock: read after it (an archive once mounted stays where it is).
+  struct Place {
+    const ZipArchive* zip = nullptr;
+    uint32_t entry = 0;
+    std::string host;
+    std::optional<std::string> text;  // (a memory file's bytes)
+  };
+  Place PlaceOf(const FileRef& ref) const;  // (the lock held)
+  static std::optional<std::string> ReadPlace(Place& place);
+  std::vector<Place> VersionsOf(std::string_view vpath, uint64_t size) const;
   // The files of the folder mount `idx` (its host folder `root`, mounted at `mp`) below `start` (root or a folder in
   // it), each with its virtual path, sorted by it: Mount's walk, which Rescan makes again.
   static std::vector<std::pair<std::string, FileRef>> ListFolder(const std::string& root, const std::string& start,

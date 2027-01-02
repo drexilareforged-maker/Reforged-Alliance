@@ -8,18 +8,20 @@
 
 namespace moho::ui {
 
-// On or off (the console's ui_UnitHolograms; off unless the mod is on), whether anything moves (ui_IconEffects), and the folder of the set of map
+// On or off (the console's ui_UnitHolograms; off unless the mod is on), what moves (ui_IconEffects: 0 nothing, 1 the button under the mouse, 2 every
+// portrait, as the launcher's: a light band and a faint flicker), and the folder of the set of map
 // symbols that is on (ui_IconSet; empty: the game's own).
-void SetPortraitLook(bool on, bool effects, const std::string& iconSet);
+void SetPortraitLook(bool on, int effects, const std::string& iconSet);
 bool PortraitLook();
-bool PortraitEffects();
+int PortraitEffects();
 
 enum class PortraitKind { None, Unit, Ground, GroundOver, GroundDown };  // (Ground...: the land, sea, air and amphibious backs of a button)
 PortraitKind PortraitKindOf(const std::string& vpath);
 
 // The picture at `vpath` in that look, `width` x `height` pixels, its border (`border` pixels of the file on each side) left out. Null: it is
 // no portrait, or it cannot be read (the picture as it is then).
-const Image* PortraitPicture(const Vfs* vfs, const std::string& vpath, int border, int width, int height);
+// `lit`: only the light that runs over it (its edge and its picture in near white, the rest clear), to be laid over it where the light band stands.
+const Image* PortraitPicture(const Vfs* vfs, const std::string& vpath, int border, int width, int height, bool lit = false);
 
 // The map symbol at `vpath` (.../strategicicons/<name>_rest.dds: the corner of a build button, the unit's panel) as the set that is on draws it, for
 // the unit whose portrait is `portrait` (may be empty), a square of `cell` pixels with the symbol's frame in the middle. Null: no set is on, or it has

@@ -84,6 +84,7 @@ int RecoverTest(const moho::Vfs& vfs, const RecoverTestSetup& s) {
   // They are the host's to set on every world it is given: in BeginMap's `before`, and again after RecoverDevice, whose
   // world is another object.
   const auto dress = [&s](World& pw) {
+    if (s.settings.find("painted-ground") != std::string::npos) pw.paintedGround = true;  // [painted]
     if (s.settings.find("battle-effects") != std::string::npos) {
       pw.blastWaves = pw.blastDust = pw.blastDebris = pw.litSmoke = pw.smokeShadows = pw.heatShimmer = pw.unitScars = true;
       pw.hotMetal = pw.movementDust = pw.volumeExplosions = pw.remasteredBuild = pw.energyShields = pw.waterRipples = true;

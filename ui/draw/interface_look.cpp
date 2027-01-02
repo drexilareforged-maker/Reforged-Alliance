@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -33,6 +34,17 @@ std::map<std::string, std::string> gFonts;
 std::map<uint32_t, std::string> gWriting;  // a colour of the scripts' writing -> ours: aarrggbb, or "f", the faction's, light
 bool gLog = false;
 std::map<std::string, Image> gMade;
+// The light of a picture: the rows with nothing in them between its two sides (most of a panel's) are not drawn there
+struct Shine { Image picture; std::vector<uint8_t> middle; int side = 0; bool any = false; };
+std::map<std::string, Shine> gShine;
+int gEffects = 2;
+// Too many pictures (a window pulled to many sizes), or another look: the old ones are kept until the next time, for what is being drawn now still uses them
+template <typename Map>
+void Retire(Map& map) {
+  static Map old;
+  old = std::move(map);
+  map.clear();
+}
 std::map<std::string, const Rule*> gRuleOf;
 
 bool Glob(const char* g, const char* s) {
@@ -83,9 +95,17 @@ State StateOf(const std::string& path) {
 struct Canvas {
   int w, h;
   std::vector<std::array<float, 4>> at;
+  bool light = false;  // only its light: what is drawn with Shine, in near white
   Canvas(int width, int height) : w(width), h(height), at(static_cast<size_t>(width) * static_cast<size_t>(height), {0, 0, 0, 0}) {}
   std::array<float, 4>& px(int x, int y) { return at[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)]; }
+  void Shine(int x, int y, Colour c, float a) {
+    if (light) c = Mix(c, kWhite, 0.7f);
+    Put(x, y, c, a);
+  }
   void Lay(int x, int y, Colour c, float a) {
+    if (!light) Put(x, y, c, a);
+  }
+  void Put(int x, int y, Colour c, float a) {
     a = std::clamp(a, 0.0f, 1.0f);
     if (a <= 0) return;
     auto& o = px(x, y);
@@ -122,19 +142,20 @@ Glass PanelGlass(Colour c) {
   return {Mix(c, kWhite, 0.60f), Mix(c, {0, 0, 0}, 0.16f), Mix(kNight, c, 0.26f), Mix(kNight, c, 0.05f)};
 }
 
-// `light(y)` 1 at the upper edge, 0 where the glass is darkest; `shade(y)` the same for the edge's colour
+// `light(y)` 1 at the upper edge, 0 where the glass is darkest; `shade(y)` the same for the edge's colour; `sheen` how much of its light lies on the glass
 template <typename Light, typename Shade>
-void DrawFrame(Canvas* to, const Frame& f, const Glass& g, float scale, Light light, Shade shade) {
+void DrawFrame(Canvas* to, const Frame& f, const Glass& g, float scale, Light light, Shade shade, float sheen = 0) {
   const float line = std::max(1.0f, g.line * scale), glow = 3.2f * scale;
   for (int y = 0; y < to->h; ++y)
     for (int x = 0; x < to->w; ++x) {
       const float px = static_cast<float>(x) + 0.5f, py = static_cast<float>(y) + 0.5f, in = f.In(px, py);
       const float body = std::clamp(in + 0.5f, 0.0f, 1.0f), inner = std::clamp(in - line + 0.5f, 0.0f, 1.0f);
       const Colour edge = Mix(g.edgeLow, g.edgeTop, std::clamp(shade(py), 0.0f, 1.0f));
-      if (body < 1 && g.glow > 0) to->Lay(x, y, edge, (1 - body) * g.glow * std::exp(in / glow));
+      if (body < 1 && g.glow > 0) to->Shine(x, y, edge, (1 - body) * g.glow * std::exp(in / glow));
       if (body <= 0) continue;
+      if (to->light) to->Shine(x, y, edge, body * (0.30f * std::exp(-in / (4 * scale)) - 0.004f + sheen));
       to->Lay(x, y, Mix(g.low, g.top, std::clamp(light(py), 0.0f, 1.0f)), body * g.body);
-      to->Lay(x, y, edge, body - inner);
+      to->Shine(x, y, edge, body - inner);
     }
 }
 
@@ -174,8 +195,8 @@ void DrawSign(Canvas* to, const Sign& sign, float cx, float cy, float side, Colo
     for (int x = 0; x < to->w; ++x) {
       const float sx = (static_cast<float>(x) + 0.5f - cx) * px + 8, sy = (static_cast<float>(y) + 0.5f - cy) * px + 8;
       if (sx < -3 || sy < -3 || sx > 19 || sy > 19) continue;
-      if (glow > 0) to->Lay(x, y, c, SignAt(sign, sx, sy, px * 6) * glow * alpha);
-      to->Lay(x, y, c, SignAt(sign, sx, sy, px) * alpha);
+      if (glow > 0) to->Shine(x, y, c, SignAt(sign, sx, sy, px * 6) * glow * alpha);
+      to->Shine(x, y, c, SignAt(sign, sx, sy, px) * alpha);
     }
 }
 
@@ -239,7 +260,7 @@ Box Solid(const Image& file, int border) {
   return b;
 }
 
-Image Draw(const Rule& rule, State s, Colour c, const Box& solid, int w, int h, float shown) {
+Image Draw(const Rule& rule, State s, Colour c, const Box& solid, int w, int h, float shown, bool lit = false) {
   constexpr float kFar = 1e6f;
   const float W = static_cast<float>(w), H = static_cast<float>(h);
   // (a picture shown smaller than it is: everything in it smaller with it)
@@ -252,6 +273,7 @@ Image Draw(const Rule& rule, State s, Colour c, const Box& solid, int w, int h, 
     return t[0] == '-' ? whole + v * scale : v * scale;
   };
   Canvas to(w, h);
+  to.light = lit;
   for (const Op& o : rule.ops) {
     const bool panel = o.kind == "panel", button = o.kind == "button" || o.kind == "thumb";  // (thumb: a button that never lights up)
     if (panel || button) {  // panel|button [part] [cut] [body] [colour]: glass where the player's own picture is solid
@@ -264,16 +286,16 @@ Image Draw(const Rule& rule, State s, Colour c, const Box& solid, int w, int h, 
       const Colour own = Named(Word(o, 3, "f"), c);
       Glass g = panel ? PanelGlass(own) : ButtonGlass(own, o.kind == "thumb" ? State::Up : s);
       g.body = Num(o, 2, g.body);
-      const float y0 = has.t ? f.y0 : 0, y1 = has.b ? f.y1 : H, tall = std::max(1.0f, y1 - y0), lit = std::min(34 * scale, tall);
+      const float y0 = has.t ? f.y0 : 0, y1 = has.b ? f.y1 : H, tall = std::max(1.0f, y1 - y0), upper = std::min(34 * scale, tall);
       auto light = [&](float y) {
         if (button) return 1 - (y - y0) / tall;
-        return has.t ? std::pow(std::clamp(1 - (y - y0) / lit, 0.0f, 1.0f), 1.5f) : 0.0f;
+        return has.t ? std::pow(std::clamp(1 - (y - y0) / upper, 0.0f, 1.0f), 1.5f) : 0.0f;
       };
       auto shade = [&](float y) {
         if (button || (has.t && has.b)) return 1 - (y - y0) / tall * 1.2f;
-        return has.t ? 0.4f + 0.6f * std::clamp(1 - (y - y0) / lit, 0.0f, 1.0f) : has.b ? 0.4f * std::clamp((y1 - y) / lit, 0.0f, 1.0f) : 0.4f;
+        return has.t ? 0.4f + 0.6f * std::clamp(1 - (y - y0) / upper, 0.0f, 1.0f) : has.b ? 0.4f * std::clamp((y1 - y) / upper, 0.0f, 1.0f) : 0.4f;
       };
-      DrawFrame(&to, f, g, scale, light, shade);
+      DrawFrame(&to, f, g, scale, light, shade, button && o.kind != "thumb" ? 0.12f : 0.0f);
     } else if (o.kind == "step") {  // step <x> <y>: the frame is open above y from x on (the build panel's shelf for its tech buttons)
       const float x0 = Num(o, 0, 0) * scale, y0 = Num(o, 1, 0) * scale, top = static_cast<float>(solid.y0) * scale, low = H - static_cast<float>(solid.h - solid.y1) * scale;
       const Glass g = PanelGlass(c);
@@ -284,10 +306,11 @@ Image Draw(const Rule& rule, State s, Colour c, const Box& solid, int w, int h, 
           const float shelf = std::min({py - top, x0 - px, ((x0 - px) + (py - top) - cut) * 0.70711f}), body = std::max(shelf, py - y0), in = std::min(body, low - py);
           const float on = std::clamp(in + 0.5f, 0.0f, 1.0f), inner = std::clamp(in - line + 0.5f, 0.0f, 1.0f);
           const Colour edge = Mix(g.edgeLow, g.edgeTop, py < y0 + 4 * scale ? std::clamp(1 - 0.6f * (py - top) / (34 * scale), 0.4f, 1.0f) : 0.4f * std::clamp((low - py) / (34 * scale), 0.0f, 1.0f));
-          if (on < 1) to.Lay(x, y, edge, (1 - on) * g.glow * std::exp(in / glow));
+          if (on < 1) to.Shine(x, y, edge, (1 - on) * g.glow * std::exp(in / glow));
           if (on <= 0) continue;
+          if (lit) to.Shine(x, y, edge, on * (0.30f * std::exp(-in / (4 * scale)) - 0.004f));
           to.Lay(x, y, Mix(g.low, g.top, std::pow(std::clamp(1 - (py - top) / (34 * scale), 0.0f, 1.0f), 1.5f)), on * g.body);
-          to.Lay(x, y, edge, on - inner);
+          to.Shine(x, y, edge, on - inner);
         }
     } else if (o.kind == "well" || o.kind == "strip") {  // well|strip <x0> <y0> <x1> <y1> [cut]: a darker field with a thin edge; a lighter band
       const Frame f{place(o, 0, W, true), place(o, 1, H, true), place(o, 2, W, false), place(o, 3, H, false), Num(o, 4, 6) * scale};
@@ -301,7 +324,7 @@ Image Draw(const Rule& rule, State s, Colour c, const Box& solid, int w, int h, 
     } else if (o.kind == "line") {  // line <x0> <y0> <x1> <y1>: a thin line, or a narrow block
       const float x0 = place(o, 0, W, true), y0 = place(o, 1, H, true), x1 = std::max(place(o, 2, W, false), x0 + 1), y1 = std::max(place(o, 3, H, false), y0 + 1);
       for (int y = std::max(0, static_cast<int>(y0)); y < std::min(h, static_cast<int>(std::ceil(y1))); ++y)
-        for (int x = std::max(0, static_cast<int>(x0)); x < std::min(w, static_cast<int>(std::ceil(x1))); ++x) to.Lay(x, y, Mix(kNight, c, 0.75f), 0.55f);
+        for (int x = std::max(0, static_cast<int>(x0)); x < std::min(w, static_cast<int>(std::ceil(x1))); ++x) to.Shine(x, y, Mix(kNight, c, 0.75f), 0.55f);
     } else if (o.kind == "sign") {  // sign <name> [colour] [share of the solid part]: one of signs.txt in the middle of it
       const auto sign = gSigns.find(Word(o, 0, ""));
       if (sign == gSigns.end()) continue;
@@ -320,7 +343,7 @@ Image Draw(const Rule& rule, State s, Colour c, const Box& solid, int w, int h, 
           const float side = std::min(dx, dy), along = std::max(dx, dy) / (22 * scale);
           if (along > 1 || side < -4 * scale) continue;
           const float on = std::clamp(side + 0.5f, 0.0f, 1.0f) * std::clamp(2.2f * scale - side + 0.5f, 0.0f, 1.0f);
-          to.Lay(x, y, own, std::max(on, 0.35f * std::exp(-std::fabs(side - 1.1f * scale) / (2.5f * scale))) * std::min(1.0f, (1 - along) * 3));
+          to.Shine(x, y, own, std::max(on, 0.35f * std::exp(-std::fabs(side - 1.1f * scale) / (2.5f * scale))) * std::min(1.0f, (1 - along) * 3));
         }
     } else if (o.kind == "fill") {  // fill <colour> [alpha]: a bar's filling
       const Colour own = Named(Word(o, 0, "f"), c);
@@ -340,7 +363,7 @@ Image Draw(const Rule& rule, State s, Colour c, const Box& solid, int w, int h, 
   return to.Done();
 }
 
-Image Make(const Vfs* vfs, const std::string& vpath, const std::string& rest, const Rule& rule, Colour c, int border, int w, int h, float scale) {
+Image Make(const Vfs* vfs, const std::string& vpath, const std::string& rest, const Rule& rule, Colour c, int border, int w, int h, float scale, bool lit = false) {
   if (rule.ops.front().kind == "clear") {
     Image none;
     none.width = none.height = 1, none.pixels = {0};
@@ -354,8 +377,78 @@ Image Make(const Vfs* vfs, const std::string& vpath, const std::string& rest, co
     const Op& o = rule.ops.front();
     solid.x0 = static_cast<int>(Num(o, 0, 0)), solid.y0 = static_cast<int>(Num(o, 1, 0)), solid.x1 = static_cast<int>(Num(o, 2, 0)), solid.y1 = static_cast<int>(Num(o, 3, 0));
   }
-  return Draw(rule, StateOf(rest), c, solid, w, h, scale);
+  return Draw(rule, StateOf(rest), c, solid, w, h, scale, lit);
 }
+
+// What a picture's light is made of, ready to be drawn in parts
+Shine ShineOf(Image picture, float scale) {
+  Shine s;
+  s.picture = std::move(picture);
+  const int w = s.picture.width, h = s.picture.height;
+  s.side = std::min(w / 2, static_cast<int>(std::lround(18 * scale)));
+  s.middle.assign(static_cast<size_t>(std::max(h, 0)), 0);
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x)
+      if (s.picture.pixels[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] >> 24 > 2) {
+        s.any = true;
+        if (x >= s.side && x < w - s.side) { s.middle[static_cast<size_t>(y)] = 1; break; }
+      }
+  return s;
+}
+
+// (thirty steps a second: between two of them nothing is drawn anew)
+double Now() { return std::floor(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() * 30) / 30; }
+
+// A button or a sign (`own`) has a light of its own, at its own time by its place; the panels share one that runs down the window, every 300 of the interface's
+// pixels, so that it goes on from one piece of a frame to the next
+void DrawShine(DrawTarget& target, const Shine& s, const Rect& at, uint32_t alpha, bool own) {
+  if (!s.any) return;
+  const float w = static_cast<float>(s.picture.width), h = static_cast<float>(s.picture.height), tall = at.y1 - at.y0;
+  const double now = Now();
+  auto band = [&](float middle, float half) {  // (places in the interface's pixels, from the window's top)
+    constexpr int kSteps = 8;
+    for (int k = 0; k < kSteps; ++k) {
+      const float from = middle - half + 2 * half * static_cast<float>(k) / kSteps, to = middle - half + 2 * half * static_cast<float>(k + 1) / kSteps;
+      const int y0 = std::clamp(static_cast<int>(std::lround((from - at.y0) / tall * h)), 0, s.picture.height), y1 = std::clamp(static_cast<int>(std::lround((to - at.y0) / tall * h)), 0, s.picture.height);
+      if (y1 <= y0) continue;
+      const uint32_t tint = 0x00ffffffu | static_cast<uint32_t>(static_cast<float>(alpha) * (1 - std::fabs((static_cast<float>(k) + 0.5f) / kSteps * 2 - 1))) << 24;
+      const float top = at.y0 + tall * static_cast<float>(y0) / h, low = at.y0 + tall * static_cast<float>(y1) / h, side = static_cast<float>(s.side), wide = (at.x1 - at.x0) * side / w;
+      if (s.side * 2 >= s.picture.width || std::any_of(s.middle.begin() + y0, s.middle.begin() + y1, [](uint8_t v) { return v != 0; })) {
+        target.DrawImage(s.picture, Rect{0, static_cast<float>(y0), w, static_cast<float>(y1)}, Rect{at.x0, top, at.x1, low}, tint);
+      } else {
+        target.DrawImage(s.picture, Rect{0, static_cast<float>(y0), side, static_cast<float>(y1)}, Rect{at.x0, top, at.x0 + wide, low}, tint);
+        target.DrawImage(s.picture, Rect{w - side, static_cast<float>(y0), w, static_cast<float>(y1)}, Rect{at.x1 - wide, top, at.x1, low}, tint);
+      }
+    }
+  };
+  if (own) {
+    const double t = now / 2.6 - at.x0 * 0.0011 - at.y0 * 0.0016;
+    const float part = static_cast<float>(t - std::floor(t)), beat = std::round((0.5f - 0.5f * std::cos(part * 6.2831853f)) * 12) / 12;
+    if (beat > 0) target.DrawImage(s.picture, Rect{0, 0, w, h}, at, 0x00ffffffu | static_cast<uint32_t>(static_cast<float>(alpha) * 0.25f * beat) << 24);  // (its glow, with the same beat)
+    band(at.y0 + tall * (part * 1.6f - 0.3f), std::max(6.0f, tall * 0.25f));
+  } else {
+    constexpr float kApart = 300, kHalf = 40;
+    const double t = now / 3.9;
+    const float first = static_cast<float>(t - std::floor(t)) * kApart;
+    for (float y = first + kApart * std::floor((at.y0 - kHalf - first) / kApart); y < at.y1 + kHalf; y += kApart)
+      if (y + kHalf > at.y0) band(y, kHalf);
+  }
+}
+
+// (0 to 1: the launcher's two short dips every five seconds)
+float Flicker(const Rect& at) {
+  const double t = Now() / 5 + at.x0 * 0.00371 + at.y0 * 0.00617, p = t - std::floor(t);
+  return p < 0.93 ? 1.0f : p < 0.94 ? 0.7f : p < 0.96 ? 1.0f : p < 0.97 ? 0.82f : 1.0f;
+}
+
+const Op* OpOf(const Rule& rule, std::initializer_list<const char*> kinds) {
+  for (const Op& o : rule.ops)
+    for (const char* kind : kinds)
+      if (o.kind == kind) return &o;
+  return nullptr;
+}
+// A button, or a sign by itself
+bool Alone(const Rule& rule) { return OpOf(rule, {"button"}) || (OpOf(rule, {"sign"}) && !OpOf(rule, {"panel"})); }
 
 Colour OfArgb(uint32_t v) { return {static_cast<float>(v >> 16 & 255) / 255, static_cast<float>(v >> 8 & 255) / 255, static_cast<float>(v & 255) / 255}; }
 uint32_t ToArgb(Colour c, uint32_t alpha) {
@@ -370,7 +463,42 @@ uint32_t Night(uint32_t colour) {
   return ToArgb(Mix(kNight, SkinColour(gSkin), most * 0.8f), colour >> 24);
 }
 
+// The rule a picture was drawn by (InterfacePicture asked for it before)
+const Rule* KnownRule(const std::string& vpath) {
+  const auto known = gRuleOf.find(Vfs::Normalize(vpath));
+  const Rule* rule = known == gRuleOf.end() ? nullptr : known->second;
+  return !rule || rule->ops.front().kind == "keep" || rule->ops.front().kind == "clear" || rule->ops.front().kind == "holo" ? nullptr : rule;
+}
+bool Bright(State s) { return s != State::Up && s != State::Off; }
+
 }  // namespace
+
+void SetInterfaceEffects(int effects) { gEffects = effects; }
+
+void DrawInterfaceLight(DrawTarget& target, const Vfs* vfs, const std::string& vpath, int border, int width, int height, const Rect& at, uint32_t tint) {
+  if (gFolder.empty() || gEffects < 1 || width < 2 || height < 2 || width > 4096 || height > 4096) return;
+  const Rule* rule = KnownRule(vpath);
+  if (!rule) return;
+  const std::string path = Vfs::Normalize(vpath), rest = path.substr(path.find('/', path.find("/textures/ui/") + 13) + 1);
+  const State s = StateOf(rest);
+  const bool alone = Alone(*rule);
+  if (s == State::Off || (gEffects < 2 && !(alone && Bright(s)))) return;
+  const std::string key = path + "|" + std::to_string(border) + "|" + std::to_string(width) + "|" + std::to_string(height);
+  auto made = gShine.find(key);
+  if (made == gShine.end()) {
+    if (gShine.size() > 4000) Retire(gShine);
+    made = gShine.emplace(key, ShineOf(Make(vfs, path, rest, *rule, SkinColour(gSkin), border, width, height, target.Scale(), true), target.Scale())).first;
+  }
+  DrawShine(target, made->second, at, tint >> 24, alone);
+}
+
+float InterfaceFlicker(const std::string& vpath, const Rect& at) {
+  if (gFolder.empty() || gEffects < 1) return 1;
+  const Rule* rule = KnownRule(vpath);
+  if (!rule || !Alone(*rule)) return 1;
+  const size_t from = vpath.find_last_of('/');
+  return Bright(StateOf(from == std::string::npos ? vpath : vpath.substr(from + 1))) ? Flicker(at) : 1;
+}
 
 bool DrawInterfaceFill(DrawTarget& target, Rect at, uint32_t colour, float alpha) {
   const float wide = at.x1 - at.x0, tall = at.y1 - at.y0;
@@ -391,14 +519,25 @@ bool DrawInterfaceFill(DrawTarget& target, Rect at, uint32_t colour, float alpha
     const int w = static_cast<int>(std::lround(wide * scale)), h = static_cast<int>(std::lround(tall * scale));
     const std::string key = std::string(name) + "|" + std::to_string(w) + "|" + std::to_string(h);
     auto made = gMade.find(key);
-    if (made == gMade.end()) {
-      if (gMade.size() > 4000) gMade.clear();
+    auto draw = [&](bool lit) {
       const std::string& s = rule->ops.front().kind == "state" && !rule->ops.front().args.empty() ? rule->ops.front().args[0] : std::string();
       Box all;
       all.w = all.x1 = static_cast<int>(wide), all.h = all.y1 = static_cast<int>(tall);
-      made = gMade.emplace(key, Draw(*rule, s == "over" ? State::Over : s == "sel" ? State::Chosen : s == "dis" ? State::Off : State::Up, SkinColour(gSkin), all, w, h, scale)).first;
+      return Draw(*rule, s == "over" ? State::Over : s == "sel" ? State::Chosen : s == "dis" ? State::Off : State::Up, SkinColour(gSkin), all, w, h, scale, lit);
+    };
+    if (made == gMade.end()) {
+      if (gMade.size() > 4000) Retire(gMade);
+      made = gMade.emplace(key, draw(false)).first;
     }
     target.DrawImage(made->second, Rect{0, 0, static_cast<float>(w), static_cast<float>(h)}, at, tint);
+    if (gEffects >= 2 && w > 1 && h > 1) {
+      auto shine = gShine.find(key);
+      if (shine == gShine.end()) {
+        if (gShine.size() > 4000) Retire(gShine);
+        shine = gShine.emplace(key, ShineOf(draw(true), scale)).first;
+      }
+      DrawShine(target, shine->second, at, tint >> 24, Alone(*rule));
+    }
     return true;
   }
   const uint32_t night = Night(colour);
@@ -427,7 +566,7 @@ bool InterfaceLook() { return !gFolder.empty(); }
 
 void SetInterfaceLook(const Vfs* vfs, const std::string& folder, const std::string& skin) {
   if (!skin.empty()) gSkin = skin;
-  gMade.clear(), gRuleOf.clear();
+  Retire(gMade), Retire(gShine), gRuleOf.clear();
   if (folder == gFolder && skin.size() && !gRules.empty() && !gLog) return;  // (only the skin is another)
   gFolder = folder, gRules.clear(), gSigns.clear(), gFonts.clear(), gWriting.clear(), gLog = false;
   if (folder.empty()) return;
@@ -491,7 +630,7 @@ const Image* InterfacePicture(const Vfs* vfs, const std::string& vpath, int bord
   const std::string key = path + "|" + std::to_string(border) + "|" + (kind == "holo" || kind == "clear" ? std::string() : std::to_string(width) + "|" + std::to_string(height));
   auto made = gMade.find(key);
   if (made == gMade.end()) {
-    if (gMade.size() > 4000) gMade.clear();  // (a window pulled to many sizes)
+    if (gMade.size() > 4000) Retire(gMade);  // (a window pulled to many sizes)
     made = gMade.emplace(key, Make(vfs, path, rest, *rule, SkinColour(gSkin), border, width, height, scale)).first;
   }
   return made->second.valid() ? &made->second : nullptr;

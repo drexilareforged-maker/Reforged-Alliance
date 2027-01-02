@@ -118,7 +118,8 @@ cbuffer MeshKind : register(b3) {
                 // shell, 7: its texture's own colours, 8: a quantum gate's field, 9: a zapper's ball, 10 and 11:
                 // a shield's flash where it is hit, 12: a personal shield's shell; none of them is lit),
                 // z: 1 = the colour multiplies the albedo (0: it replaces it where the team mask says),
-                // w: 1 = the specular texture is a remastered unit's material
+                // w: 1 = the specular texture is a remastered unit's material (1 + n: its glow n times more, ModelLod::glowMore);
+                // 0.25: not, but a finely built model of ours (ModelLod::fine)
   float4 kind2; // x: whose look the textures were painted for: 0 UEF and all else, 1 Aeon, 2 Cybran, 3 Seraphim;
                 // y: 1 = leaves (ModelLod::leaves); z: 1 = a remastered level without its material texture;
                 // w: 1 = the map's border (ModelLod::border)
@@ -984,7 +985,7 @@ float4 Shade(VOut i, bool front) {
       base = lerp(ToLinear(albedo.rgb), ToLinear(i.color.rgb * saturate(0.15 + luma * 1.3)), teamMask);
       metallic = spec.r;
       roughness = spec.g;
-      emission = base * spec.b * 1.5;
+      emission = base * spec.b * 1.5 * kind.w;
     } else if (kind.z < 0.5) {
       occlusion = 1;
       if (faction == 1) {
@@ -1206,7 +1207,7 @@ float4 Shade(VOut i, bool front) {
     [branch] if (i.tint.z < 0 && abs(i.tint.x + 0.25) < 0.01) {
       // (for its thin parts: how sharply the surface turns for the model's size, from the neighbouring pixels, which take
       // this branch alike: they are of the same triangle)
-      float turn = length(fwidth(vertexNormal)) / max(length(fwidth(i.shape)), 1e-5);
+      float turn = kind.w > 0.1 && kind.w < 0.5 ? 0 : length(fwidth(vertexNormal)) / max(length(fwidth(i.shape)), 1e-5);
       emission += HotMetalGlow(-i.tint.y, -i.tint.z, i.shape, turn, kind.w > 0.5, albedo.rgb, spec.r, spec.g, soot) *
                   (kHotMetalStrength * pow(falling.w > 0 ? falling.w : 1, 0.6));
     }
@@ -1241,7 +1242,34 @@ float4 Shade(VOut i, bool front) {
       RockScarSurface(sootByte / 255, (marks - sootByte * 256) / 255, (-i.tint.x - 0.35) / 0.1, side, i.shape, normalize(i.restNormal), i.world,
                       vertexNormal, base, metallic, roughness);
     }
+    // [painted] (a unit or a building, not a prop, a wreck's part nor what stands in for them: lit whole)
+    bool unitHere = kind.x < 0.4 && kind.z < 0.5 && kind.y < 0.5 && kind2.w < 0.5 && kind2.y < 0.5 && kind4.x < 0.5;
+    if (unitHere) sceneShare = 1, sceneShade = 0;
+    // [unit pop] on painted ground a unit stands out of the land as a toy on a table does: its own colours, the team's lighter
+    // and fuller, and the whole brighter than ground of the same colour would be
+    bool popping = unitHere && paintedScene.w < 1;
+    if (popping) {
+      float3 team = ToLinear(i.color.rgb);
+      float teamLight = max(dot(team, float3(0.3, 0.55, 0.15)), 1e-3);
+      base = min(base * lerp(1.25, clamp(0.17 / teamLight, 1, 2.2), teamMask), 0.92);
+    }
+    // [painted] (a tree on painted ground: seen from the side away from the sun it was nearly black on the bright land; its
+    // crown takes the light from above and shows its green)
+    if (paintedScene.w < 1 && !unitHere && kind4.x < 0.5 && kind.x > 0.4 && (kind2.y > 0.5 || kind.z > 0.5)) {  // (cut-out props: the game's trees)
+      N = normalize(N + float3(0, 1.1, 0));
+      shadow = lerp(0.4, 1, shadow);  // (its crown lets light through)
+      float leafLight = max(dot(base, float3(0.3, 0.55, 0.15)), 1e-3);  // (its own hue, a little greener, as light as a wood by day)
+      base = lerp(base / leafLight, float3(0.75, 1.25, 0.45), 0.35) * clamp(leafLight * 3.2, 0.045, 0.2);
+    }
     float3 lit = ModernLight(base, metallic, roughness, occlusion, emission, N, i.world, shadow);
+    [branch] if (popping) {
+      // (what faces the player is seldom what faces the sun: a soft light from where the eye is)
+      lit += base * ToLinear(sunColor) * (lightMultiplier * modern.x * occlusion * (0.03 + 0.15 * saturate(dot(N, toCamera))) * (1 - 0.4 * metallic));
+      float3 own = max(lit - emission, 0);
+      float ownLight = dot(own, float3(0.3, 0.55, 0.15));
+      own = max(lerp(ownLight.xxx, own, 1.28), 0);
+      lit = own * (1.85 * pow(saturate(ownLight * 2.2), 0.22) / (1 + 0.95 * ownLight)) + emission;
+    }
     if (kind2.y > 0.5 && leaves.x < 0.5) {  // leaves: some of the light that falls on the far side comes through
       float3 falls = ToLinear(sunColor) * (lightMultiplier * modern.x);
 #ifdef UNDER_SNOW
@@ -2880,7 +2908,7 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
         batch[i] = items_[at + i].entry->instance;
         batch[i].bones[0] = items_[at + i].bones;
       }
-    float kind[52] = {lod->alphaCut, lod->shell ? 12.0f : lod->impact ? 9.0f + static_cast<float>(lod->impact) : lod->unlit ? 6.0f + static_cast<float>(lod->unlit) : lod->nuke ? 4.0f + static_cast<float>(lod->nuke) : lod->fades ? 4.0f : lod->shield ? 3.0f : lod->frame ? 2.0f : lod->vertexNormals ? 1.0f : 0.0f, lod->teamMask ? 0.0f : 1.0f, lod->labPbr ? 1.0f : 0.0f,
+    float kind[52] = {lod->alphaCut, lod->shell ? 12.0f : lod->impact ? 9.0f + static_cast<float>(lod->impact) : lod->unlit ? 6.0f + static_cast<float>(lod->unlit) : lod->nuke ? 4.0f + static_cast<float>(lod->nuke) : lod->fades ? 4.0f : lod->shield ? 3.0f : lod->frame ? 2.0f : lod->vertexNormals ? 1.0f : 0.0f, lod->teamMask ? 0.0f : 1.0f, lod->labPbr ? 1.0f + lod->glowMore : lod->fine ? 0.25f : 0.0f,
                             static_cast<float>(lod->faction), lod->leaves ? 1.0f : 0.0f, lod->plainMaterial ? 1.0f : 0.0f, lod->border ? 1.0f : 0.0f,
                             lod->sway, 1 / lod->swayHeight, 0, 1,
                             lod->chrome ? 2.0f : lod->wreck ? 1.0f : 0.0f, lod->shieldTint.x, lod->shieldTint.y, lod->shieldTint.z};

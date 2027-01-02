@@ -1332,6 +1332,7 @@ struct Options {
   int motionView = 0;                   // --motion-view
   bool plantMotion = true;              // [leftover] --no-plant-motion
   bool groundMatt = false;              // [leftover] --ground-matt
+  bool paintedGround = false;           // [painted] --painted-ground
   bool groundMattEye = true;            // [matteye] --ground-matt-light-only
   bool surroundMatt = true;             // [surmatt] --surround-shine
   bool puddleSunSoft = true;            // [puddlesun] --puddle-sun-mirror
@@ -1639,6 +1640,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--keep-decor-under-structures") o->keepDecorUnderStructures = true;  // [underfoot]
     else if (a == "--no-plant-motion") o->plantMotion = false;  // [leftover]
     else if (a == "--ground-matt") o->groundMatt = true;        // [leftover]
+    else if (a == "--painted-ground") o->paintedGround = true;  // [painted]
     else if (a == "--ground-matt-light-only") o->groundMattEye = false;  // [matteye]
     else if (a == "--surround-shine") o->surroundMatt = false;           // [surmatt]
     else if (a == "--puddle-sun-mirror") o->puddleSunSoft = false;       // [puddlesun]
@@ -3217,6 +3219,7 @@ int main(int argc, char** argv) {
   world.motionView = opt.motionView;
   world.plantMotion = opt.plantMotion;  // [leftover]
   world.groundMatt = opt.groundMatt;    // [leftover]
+  world.paintedGround = opt.paintedGround;  // [painted]
   world.groundMattEye = opt.groundMattEye;      // [matteye]
   world.surroundMatt = opt.surroundMatt;        // [surmatt]
   world.puddleSunSoft = opt.puddleSunSoft;      // [puddlesun]

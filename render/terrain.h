@@ -17,6 +17,7 @@
 
 #include "deep_tracks.h"
 #include "gfx.h"
+#include "ground_paint.h"
 #include "json.h"
 #include "scmap.h"
 #include "seasons.h"  // [seasons]
@@ -118,6 +119,14 @@ class Terrain {
   // with a broad sheen that read as wet plastic at dusk and dawn. Drawn by variants of the ground's pipelines (MattVariant);
   // false: as before.
   bool mattGrazing = false;
+  // [painted] The painted ground (ground_paint.h; World::paintedGround; the modern look): one picture over the whole map in
+  // place of its repeated tiles, worked out by PreparePaint the first frame it is wanted, `paintAcross` texels along the
+  // map's longer side.
+  bool paintedGround = false;
+  int paintAcross = 4096;
+  float paintGain = 1;  // how much of the light the painted ground gives back, against a unit of the same colour
+  void PreparePaint();
+  bool Painted() const { return paint_.Made(); }
   float snowWind[2] = {0.915f, 0.403f};  // (the way the wind blows, x and z: World's)
   // (each 0..2, 1 as tuned: how much the shelter cuts the sky's light, how much the trees' crowns take of the snow and its
   // light, how high the wind's drifts stand, how deep they lie and how much of them is drifted; the viewer's --snow-ground-tune)
@@ -287,6 +296,9 @@ class Terrain {
   int normalWidth_ = 0, normalHeight_ = 0;
   std::vector<uint8_t> normalDirty_;
   bool normalsSaid_ = false;
+  // [painted] the blocks made from the heights where a map was saved with an empty normal map (MendNormals; else empty)
+  std::vector<uint8_t> mendedNormals_;
+  void MendNormals();
   void NormalsChanged(int x0, int z0, int x1, int z1, const std::vector<uint16_t>& atOpen);
 
  public:
@@ -385,6 +397,10 @@ class Terrain {
   gfx::Texture coverA_tex_, coverB_tex_;
   gfx::Pipeline groundColoursPass_;
   gfx::Texture groundColours_;  // (GroundColours, made again for each map)
+  GroundPaint paint_;  // [painted]
+  gfx::Pipeline paintedPipeline_;
+  bool paintTried_ = false, paintedPipelineTried_ = false;
+  bool PaintedPipeline();
   // (deep tracks: each layer's kind of ground, as shares of snow, mud, sand, grass, dirt, hard; as remap.json gives
   // it; GroundKinds' pass and picture)
   float groundKind_[10][6] = {};

@@ -1042,6 +1042,9 @@ class World {
   // ground fades as the sun sinks (the soil between the grass blades no longer shows a sheen like wet plastic); wet ground,
   // puddles and lying snow keep theirs. Modern look; off by default here, in the game's "Ground Detail" (world_picture.h).
   bool groundMatt = false;
+  // [painted] The painted ground (ground_paint.h): every map painted over by its own heights, in the modern look.
+  bool paintedGround = false;
+  bool paintedHere = true;  // (false: this game keeps the map's own tiles whatever paintedGround says: a Vanilla game)
   // [matteye] Dry ground matt at grazing light also by the eye (with groundMatt; terrain.cpp, view.h's groundLook.y): the
   // sun's or the moon's highlight on dry ground fades as the eye sinks toward the ground's own slope as it does for the
   // light, by the same measure. Without it bare rock on a slope falling away from a low camera, the light ahead, shone
