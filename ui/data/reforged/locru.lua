@@ -115,6 +115,8 @@ Ru["Fabricators   %d on   %d off   needs %d energy/s   using %d   making %.1f ma
 Ru["No wrecks at the start"] = "Нет обломков в начале игры"
 Ru["Unit Limit in Campaign Operations"] = "Лимит юнитов в операциях кампании"
 Ru["How many units you may have at once in a new campaign operation. The original game's limit is 500. The enemies and allies keep theirs."] = "Сколько юнитов у вас может быть одновременно в новой операции кампании. В оригинальной игре предел — 500. У противников и союзников остаётся свой."
+Ru["Mods in Campaign Operations"] = "Моды в операциях кампании"
+Ru["Whether a new campaign operation loads the game mods selected in the Mods menu. On: the same game mods as skirmish, on top of the campaign's own balance. Off: only the campaign's own balance, as in the original."] = "Загружать ли в новой операции кампании игровые моды, выбранные в меню «Моды». Вкл.: те же игровые моды, что и в схватке, поверх собственного баланса кампании. Выкл.: только собственный баланс кампании, как в оригинале."
 Ru["in the description"] = "в описании"
 Ru["Search the options"] = "Поиск по настройкам"
 Ru["No option has that in its name or description."] = "Нет настройки с таким названием или описанием."

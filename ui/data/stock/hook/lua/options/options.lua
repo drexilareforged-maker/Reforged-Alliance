@@ -1565,6 +1565,24 @@ table.insert(options.gameplay.items, {
     },
 })
 
+-- [campaignmods] (2027-01-02) Whether a new campaign operation loads the game mods selected in the Mods menu:
+-- off, the original's behavior (the campaign's own Campaign Branch balance only); on, the Campaign Branch first and
+-- then the selected game mods, the same list skirmish loads. Read at the launch (mods.lua GetCampaignMods).
+table.insert(options.gameplay.items, {
+    title = "Mods in Campaign Operations",
+    key = 'reforged_campaign_mods',
+    tip = "Whether a new campaign operation loads the game mods selected in the Mods menu. On: the same game mods as skirmish, on top of the campaign's own balance. Off: only the campaign's own balance, as in the original.",
+    type = 'toggle',
+    default = 0,
+    set = function(key, value, startup) end,
+    custom = {
+        states = {
+            { text = "<LOC _Off>", key = 0 },
+            { text = "<LOC _On>", key = 1 },
+        },
+    },
+})
+
 -- A look of the Remastered Preset changed by hand: the preset shows Custom once that look is no longer its level's (the
 -- design's optional step, docs/ui-options-layout.md 4.2; as the game's own Fidelity, Shadow Fidelity and Render Sky set
 -- Fidelity Presets to Custom from their `update`: FAF's /lua/options/options.lua, with optionslogic.SetValue(key, 4, true)).
