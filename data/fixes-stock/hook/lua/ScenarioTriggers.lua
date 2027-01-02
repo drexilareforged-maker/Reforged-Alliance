@@ -41,11 +41,15 @@ do
         end
     end
 
-    -- A number of an army (units built, lost, killed): the first of the team to reach it
+    -- A number of an army (units built, lost, killed): all of the team together (TODO 340; before, the first of them to reach it)
     local CreateArmyStatTriggerBeforeCoop = CreateArmyStatTrigger
     function CreateArmyStatTrigger(callback, aiBrain, name, triggers)
         local team = Team(aiBrain)
         if not team then return CreateArmyStatTriggerBeforeCoop(callback, aiBrain, name, triggers) end
+        if Coop().CanWatch(triggers) then
+            ForkThread(Coop().WatchNumbers, callback, team, triggers)
+            return
+        end
         local once = Coop().Once(callback)
         for _, b in team do CreateArmyStatTriggerBeforeCoop(once, b, name, triggers) end
     end

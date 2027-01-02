@@ -654,6 +654,7 @@ class World {
   // brightness not below what the stock maps keep of the original look's, which a map that leans on its ambience or has a dark
   // ground (the lava tileset) fell short of. false: as before (the viewer's --no-map-light; the game's MOHO64UI_NO_MAP_LIGHT=1).
   bool mapLight = true;
+  float groundLift = 1;  // [darkground] (how much brighter the last frame drew the ground's own colours: map_light.h, GroundLiftFor)
   float mapLightSky = 1, mapLightSun = 1;  // (what the last frame lifted the sky's light and the sun by; for the log and the checks)
   // The time of day, in hours (0..24; 6 sunrise, 12 noon, 18 sunset): the modern look's light is
   // then the computed sky's (sky.h). Negative: the map's own light, as the original has it.
@@ -1979,6 +1980,7 @@ class World {
     double ms = 0;
   };
   std::future<SurroundAhead> surroundAhead_;
+  std::future<float> groundBrightness_;  // [darkground] (read as the map opens, taken by the first frame that wants it; after `terrain`: it reads it)
   void TakeSurroundAhead();
   // (surround) its scenery (surroundScenery): each piece's model and place, by squares of kSurroundCell world units (only
   // those with any; each its box and its group of still scenery with the model renderer, made the first time it is in

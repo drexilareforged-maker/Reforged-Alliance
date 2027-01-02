@@ -1315,7 +1315,7 @@ float4 Ground(VOut i) {
     [branch] if (groundLook.y > 0.5)
       groundGraze = 1 - (1 - groundGraze) * smoothstep(0.12, 0.9, dot(base, normalize(cameraPosition - i.world)));
 #endif
-    float3 lit = ModernLight(ToLinear(albedo.rgb), 0, roughness, creases, ToLinear(glowing) * 2.5, N, i.world, shadow);
+    float3 lit = ModernLight(GroundLift(ToLinear(albedo.rgb)), 0, roughness, creases, ToLinear(glowing) * 2.5, N, i.world, shadow);
     // the under-water tint is mixed the way the original mixes it (in screen colours, relative to
     // full sunlight), so that shallows keep the map's water colours
 #ifdef MODERN_WATER
@@ -2859,6 +2859,63 @@ bool Terrain::UpperByLayer(float out[9][4], const std::string* upperFile) const 
   for (int n = 0; n < 9; ++n)
     for (int k = 0; k < 4; ++k) out[n][k] = static_cast<float>(weight[n] > 1e-3 * places ? sum[n][k] / weight[n] : all[k] / places);
   return true;
+}
+
+// [darkground] How bright the map's ground is by its own textures: each layer's mean (the file's picture of about eight texels),
+// laid as the shader lays them by the two masks, read at 64 places across and down; the upper layer over it.
+float Terrain::GroundBrightness(const std::function<std::optional<std::string>(const std::string&)>& read) const {
+  if (!map_) return -1;
+  std::string why;
+  auto lin = [](double v) { return std::pow(v / 255.0, 2.2); };
+  // the mean of a picture, linear, and its mean alpha; false: none, or one that cannot be read here
+  auto mean = [&](const std::string& path, double* brightness, double* alpha) {
+    if (path.empty()) return false;
+    const std::optional<std::string> file = read(path);
+    DdsImage image;
+    if (!file || !ParseDds(*file, &image, &why) || image.cube) return false;
+    const size_t unit = static_cast<size_t>(gfx::BytesPerPixelOrBlock(image.format));
+    const bool blocks = image.format == gfx::Format::BC1 || image.format == gfx::Format::BC2 || image.format == gfx::Format::BC3;
+    while (image.mips > 1 && std::max(image.width, image.height) > 8) {
+      const size_t w = static_cast<size_t>(image.width), h = static_cast<size_t>(image.height);
+      const size_t bytes = blocks ? ((w + 3) / 4) * ((h + 3) / 4) * unit : w * h * unit;
+      if (bytes >= image.dataSize) return false;
+      image.data += bytes, image.dataSize -= bytes, --image.mips;
+      image.width = std::max(1, image.width / 2), image.height = std::max(1, image.height / 2);
+    }
+    std::vector<uint8_t> p;
+    if (!DecodeRgba(image, 0, &p) || p.empty()) return false;
+    double sum = 0, over = 0;
+    for (size_t i = 0; i + 3 < p.size(); i += 4) sum += 0.2126 * lin(p[i]) + 0.7152 * lin(p[i + 1]) + 0.0722 * lin(p[i + 2]), over += p[i + 3] / 255.0;
+    *brightness = sum / static_cast<double>(p.size() / 4), *alpha = over / static_cast<double>(p.size() / 4);
+    return true;
+  };
+  double layer[10] = {}, alpha[10] = {};
+  bool have[10] = {};
+  for (int n = 0; n < 10; ++n) have[n] = mean(map_->albedo[n].texture, &layer[n], &alpha[n]);
+  DdsImage low, high;
+  std::vector<uint8_t> l, h;
+  if (!have[0] || !ParseDds(map_->maskLow, &low, &why) || !DecodeRgba(low, 0, &l)) return -1;
+  const bool eight = shaderKind_ == 1 && ParseDds(map_->maskHigh, &high, &why) && DecodeRgba(high, 0, &h);
+  const int across = 64;
+  auto at = [](const std::vector<uint8_t>& pixels, const DdsImage& image, int i, int j) {
+    const int x = std::min(image.width - 1, (2 * i + 1) * image.width / (2 * across)), y = std::min(image.height - 1, (2 * j + 1) * image.height / (2 * across));
+    return pixels.data() + (static_cast<size_t>(y) * static_cast<size_t>(image.width) + static_cast<size_t>(x)) * 4;
+  };
+  double all = 0;
+  for (int j = 0; j < across; ++j)
+    for (int i = 0; i < across; ++i) {
+      const uint8_t* a = at(l, low, i, j);
+      const uint8_t* b = eight ? at(h, high, i, j) : nullptr;
+      double here = layer[0];
+      for (int n = 1; n < 9; ++n) {
+        const uint8_t raw = n <= 4 ? a[n - 1] : b ? b[n - 5] : 0;
+        if (have[n]) here += (layer[n] - here) * std::clamp(raw / 255.0 * 2 - 1, 0.0, 1.0);
+      }
+      all += here;
+    }
+  all /= across * across;
+  if (have[9]) all += (layer[9] - all) * alpha[9];
+  return static_cast<float>(all);
 }
 
 float Terrain::LayerDepth(int i) const {

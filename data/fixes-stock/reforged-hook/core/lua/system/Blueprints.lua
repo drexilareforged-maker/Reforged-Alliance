@@ -19,6 +19,8 @@
 --   3. the mods' .bp files (replacements and Merge = true), the mesh blueprints, ModBlueprints (mods' hooks), and
 --      the registration, all as the original does them. ([campaign141] The original's own campaign mod excepted: what
 --      a weapon may shoot at stays the Reforged rules', KeepTargets below, and the few numbers of KeptFields.)
+--   4. steps registered with ReforgedModUnitsStep(name, function(bps, ids) ... end): after all of it, for the units the mods
+--      brought (ids: theirs, sorted), things every building of the game has and a mod may have left out (70-range-rings.lua).
 -- So the Reforged rules are the base, and every mod's change lands on top of them.
 --
 -- Reforged changes to the game's scripts (the sim's units, weapons, shields...) are hooks of the same kind in
@@ -26,6 +28,8 @@
 -- Reforged game, one package after another in name order (this file is package "core"; the balance's is "balance").
 
 local ReforgedSteps = {}
+local ReforgedModSteps = {}
+local OwnUnits = {}   -- id -> true: the units there are before the mods'
 
 -- A change of the Reforged rules: fn(bps) runs once, after the game's own blueprints are loaded and before any
 -- mod's. Steps run in the order they are registered (the files' sorted order, then each file's own order).
@@ -35,6 +39,25 @@ function ReforgedBlueprintStep(name, fn)
         return
     end
     table.insert(ReforgedSteps, { name = name, fn = fn })
+end
+
+-- The same for the units mods bring: fn(bps, ids) runs once after the mods' files and hooks, just before the registration.
+function ReforgedModUnitsStep(name, fn)
+    table.insert(ReforgedModSteps, { name = name, fn = fn })
+end
+
+local function RunModUnitsSteps()
+    local ids = {}
+    for id, bp in original_blueprints.Unit do
+        if type(id) == 'string' and type(bp) == 'table' and not OwnUnits[id] then table.insert(ids, id) end
+    end
+    table.sort(ids)
+    if ids[1] then
+        for _, step in ipairs(ReforgedModSteps) do
+            safecall('Reforged rules, units of mods: ' .. step.name, step.fn, original_blueprints, ids)
+        end
+    end
+    ReforgedModSteps, OwnUnits = {}, {}
 end
 
 -- A unit of the Reforged rules' own (for a step): bp.BlueprintId (lower case) and bp.Source (the path a unit of
@@ -66,6 +89,7 @@ local function RunReforgedRules()
     end
     LOG('Reforged rules: ', run, ' file(s), ', table.getn(ReforgedSteps), ' step(s) applied to the game\'s own blueprints')
     ReforgedSteps = {}
+    for id in original_blueprints.Unit do OwnUnits[id] = true end
 end
 
 -- [campaign141] (2026-12-26, bug post 1586554130011394151) A mission runs with the original's "Campaign Branch" mod, its unit
@@ -179,6 +203,7 @@ function LoadBlueprints()
     BlueprintLoaderUpdateProgress()
     LOG('Modding blueprints.')
     ModBlueprints(original_blueprints)
+    RunModUnitsSteps()
 
     BlueprintLoaderUpdateProgress()
     LOG('Registering blueprints...')

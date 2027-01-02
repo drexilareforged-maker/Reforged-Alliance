@@ -550,11 +550,13 @@ do
         return number and true or false
     end
 
-    -- the button
+    -- the button: at the left end of the strip with the tier tabs, so only where that strip is. (TODO 342: it lay over the arrows that
+    -- turn the page of the queue.)
     local saveButton = nil
+    local shownControls = nil
     local function UpdateSaveButton()
         pcall(function()
-            local show = (not Vanilla()) and On() and QT().AllFactories(sortedOptions and sortedOptions.selection)
+            local show = (not Vanilla()) and On() and (shownControls == 'construction' or shownControls == 'templates') and QT().AllFactories(sortedOptions and sortedOptions.selection)
             if show and not saveButton then
                 local b = Checkbox(controls.minBG)
                 b.icon = Bitmap(b)
@@ -577,7 +579,7 @@ do
                 controls.reforgedSaveQueue = b
             end
             if saveButton then
-                LayoutHelpers.RightOf(saveButton, controls.extraBtn2, 3)
+                LayoutHelpers.AtLeftTopIn(saveButton, controls.minBG, 20, 4)
                 if show then saveButton:Show() else saveButton:Hide() end
             end
         end)
@@ -585,6 +587,7 @@ do
     local CreateExtraControlsBeforeQueueTemplates = CreateExtraControls
     function CreateExtraControls(controlType)
         CreateExtraControlsBeforeQueueTemplates(controlType)
+        shownControls = controlType
         UpdateSaveButton()
     end
     -- (and with each new selection: the tabs' own refresh is not always called)
@@ -1140,6 +1143,109 @@ do
                 if any and controls.extraBtn1 then controls.extraBtn1:SetCheck(all, true) end
             end)
             if not ok then WARN("Reforged repeat button: " .. tostring(why)) end
+        end
+    end
+end
+
+-- (TODO 346, ours, 2027-01-01; a player with a large interface and unit mods: "scroll through icons in the construction menu using
+-- the mouse wheel") The wheel over the build icons or the queue moves through them while not all of them fit: a third of what shows
+-- a notch, towards you = on. Everything fits, the option is off or a Vanilla game: the wheel zooms the map there, as in the original.
+do
+    local function On()
+        if import('/moho64ui/reforged/mode.lua').Vanilla() then return false end
+        local v = import('/lua/user/prefs.lua').GetOption('reforged_wheel_build_bar')
+        return v == nil or v == 1 or v == true
+    end
+
+    local function Inside(c, x, y)
+        return c and not c:IsHidden() and x >= c.Left() and x <= c.Right() and y >= c.Top() and y <= c.Bottom()
+    end
+
+    -- the row under the pointer: its icons, or the arrows at its ends
+    local function GridAt(x, y)
+        for _, g in { controls.choices, controls.secondaryChoices } do
+            if g and not g:IsHidden() then
+                if Inside(g, x, y) then return g end
+                for _, c in { g._scrollMin, g._scrollMax, g._pageMin, g._pageMax } do
+                    if Inside(c, x, y) then return g end
+                end
+            end
+        end
+    end
+
+    -- true: the wheel was this row's (also at its end, so that the map does not jump when the last icon is reached)
+    local function Wheel(event)
+        local g = GridAt(event.MouseX, event.MouseY)
+        if not g or not g.DisplayData or not g.Items then return false end
+        local shown = 0
+        for _, item in g.Items do if not item:IsHidden() then shown = shown + 1 end end
+        if shown == 0 or (g.top <= 1 and table.getn(g.DisplayData) <= shown) then return false end
+        local under
+        for _, item in g.Items do if Inside(item, event.MouseX, event.MouseY) then under = item end end
+        local was = under and under.Data
+        local step = math.max(1, math.floor(shown / 3))
+        if (g.ReforgedRows or 1) > 1 then step = import('/moho64ui/reforged/buildrows.lua').Row(g) end
+        g:ScrollLines(event.WheelRotation > 0 and -step or step)
+        -- another unit lies under the pointer now: its panel in place of the last one's
+        if under and was and was.type == 'item' and not under:IsHidden() and under.Data ~= was then
+            OnRolloverHandler(under, 'exit')
+            OnRolloverHandler(under, 'enter')
+        end
+        return true
+    end
+
+    local CommonLogicBeforeWheel = CommonLogic
+    function CommonLogic()
+        CommonLogicBeforeWheel()
+        local group = controls.constructionGroup
+        if not group or group.ReforgedWheel then return end
+        group.ReforgedWheel = true
+        local Before = group.HandleEvent
+        group.HandleEvent = function(self, event)
+            if event.Type == 'WheelRotation' and On() then
+                local ok, took = pcall(Wheel, event)
+                if not ok then WARN("Reforged build bar wheel: " .. tostring(took)) end
+                if ok and took then return true end
+            end
+            return Before and Before(self, event) or false
+        end
+    end
+end
+
+-- (TODO 348, ours, 2027-01-01) the build icons in up to three rows (/moho64ui/reforged/buildrows.lua)
+do
+    local Rows = import('/moho64ui/reforged/buildrows.lua')
+    local CommonLogicBeforeRows = CommonLogic
+    function CommonLogic()
+        CommonLogicBeforeRows()
+        local grid = controls.choices
+        if not grid or grid.ReforgedRowsCalc then return end
+        local Before = grid.CalcVisible
+        grid.ReforgedRowsCalc = function(self)
+            local ok, why = pcall(Rows.Calc, self, controls, Before)
+            if not ok then
+                WARN("Reforged build rows: " .. tostring(why))
+                Before(self)
+            end
+        end
+        grid.CalcVisible = grid.ReforgedRowsCalc
+        local ScrollBefore = grid.ScrollLines
+        grid.ScrollLines = function(self, lines)   -- (the arrows: a row in place of an icon)
+            if (self.ReforgedRows or 1) > 1 and math.abs(lines) == 1 then lines = lines * Rows.Row(self) end
+            return ScrollBefore(self, lines)
+        end
+    end
+
+    local CreateTabsBeforeRows = CreateTabs
+    function CreateTabs(type)
+        CreateTabsBeforeRows(type)
+        pcall(Rows.Place, controls)
+    end
+
+    function ReforgedRowsAgain()
+        if controls and controls.choices and controls.choices.DisplayData and not controls.constructionGroup:IsHidden() then
+            controls.choices.top = 1
+            controls.choices:CalcVisible()
         end
     end
 end

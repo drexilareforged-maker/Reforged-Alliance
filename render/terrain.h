@@ -9,6 +9,8 @@
 #pragma once
 #include <algorithm>  // [shadowtri] (LowestIn)
 #include <limits>
+#include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -321,6 +323,9 @@ class Terrain {
   // ([surahead] `upperFile`: the upper layer's file's bytes, where the caller has read them: then nothing but the open
   // map is read here, and it may be called from another thread once the map is loaded)
   bool UpperByLayer(float out[9][4], const std::string* upperFile = nullptr) const;
+  // [darkground] How bright the map's ground is by its own textures, on the whole (linear, 0..1; -1: it cannot be told).
+  // `read`: a file's bytes by its virtual path. May be called from another thread once the map is loaded.
+  float GroundBrightness(const std::function<std::optional<std::string>(const std::string&)>& read) const;
   // (surround) [snowsur] The lying snow as the ground's last scene drawing laid it (Draw, by its snow pipeline), for
   // what lays snow as the ground does beside it (the map's surround, surround.h): its constants as the ground's shader
   // has them (snowInfo, snowSlice, snowWind, snowTune), the snow's normals and thin cover bound at `normalsSlot` (the

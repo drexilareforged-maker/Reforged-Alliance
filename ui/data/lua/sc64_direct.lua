@@ -19,8 +19,10 @@ local Mods = import('/lua/mods.lua')
 
 -- What it did, for the tests and the log
 State = { comm = false, config = false, isHost = false, myId = false, hostId = false, peers = {}, problem = false,
-          launching = false, launched = false, said = {}, screen = false, mine = false }
+          launching = false, launched = false, said = {}, screen = false, mine = false, take = false, heard = false, logged = {} }
 local S = State
+local kAnswerSeconds = 30  -- [start2] (how long the host waits for every game's answer right before the start)
+local kSilentSeconds, kLostSeconds = 15, 60  -- [start2] (the host's game unheard at a joiner that is ready: said, then given up)
 local kConnectSeconds = 240  -- (a fresh install's first version check takes 30 s and more: game fix 13)
 local kFactions = { 'uef', 'aeon', 'cybran', 'seraphim' }
 
@@ -46,9 +48,10 @@ local kRu = {
     ["Connected: the host's game starts the battle when everyone is"] = "Есть связь: игра хоста начнёт бой, когда подключатся все",
     ["You don't have this map: the host's game will say so"] = "У вас нет этой карты: игра хоста сообщит об этом",
     ["The battle starts"] = "Бой начинается",
+    ["The host's game isn't answering: waiting for it"] = "Игра хоста не отвечает, ждём её",
     ["Catching up with the saved game: every player's game alike"] = "Сохранённая игра догоняется, у всех одинаково",
 }
-local kRuNames = { { "^Waiting for (.+) to connect$", "Ждём подключения: " }, { "^Connecting to (.+)$", "Подключение к игрокам: " } }
+local kRuNames = { { "^Waiting for (.+) to connect$", "Ждём подключения: " }, { "^Waiting for (.+) to answer the start$", "Ждём ответа перед началом боя: " }, { "^Connecting to (.+)$", "Подключение к игрокам: " } }
 local russian = nil
 local function Words(en)
     if russian == nil then
@@ -327,6 +330,10 @@ local function DrawScreen()
         end
         local state = StateOf(who.id)
         if state == 'away' or state == 'here' or state == 'linking' then missing = missing + 1 end
+        if S.config and S.logged[who.id] ~= state then  -- [start2] (the log shows whose game was where, and when)
+            S.logged[who.id] = state
+            LOG("SupCom 64 online: " .. tostring(who.name) .. ": " .. state)
+        end
         local me = who.id == S.myId
         row.name:SetText(me and string.format(Words("%s (you)"), who.name) or who.name)
         row.name:SetColor('FFEFEAFF')
@@ -424,6 +431,33 @@ local function Launch(config)
     if not ok then Problem("The game couldn't start the battle: " .. tostring(why)) end
 end
 
+-- [start2] (TODO 356, 2027-01-01, a player's game: the battle began for the host and one player; the two others never got the
+-- word and waited without one.) The start in two steps: the host asks every game once more, and begins only when each has
+-- answered. The word itself is then a few bytes, and every game that gets it hands it on to the others before it begins: a
+-- player the host's own word does not reach still hears it. Whoever hears nothing more from the host is told so.
+local function Agreed(others)
+    S.take = tostring(math.floor(Clock() * 1000))
+    local ok, why = pcall(function() S.comm:BroadcastData({ Type = 'SC64Take', Take = S.take }) end)
+    if not ok then Problem("The host's game couldn't send the launch: " .. tostring(why)) return false end
+    local from = Clock()
+    while S.comm and not S.launching and not S.problem do
+        local waiting = {}
+        for id, name in others do
+            if not (S.peers[id] and S.peers[id].took == S.take) then table.insert(waiting, name) end
+        end
+        if table.getn(waiting) == 0 then return true end
+        table.sort(waiting)
+        local names = table.concat(waiting, ", ")
+        if Clock() - from > kAnswerSeconds then
+            Problem(names .. (table.getn(waiting) > 1 and "'s games" or "'s game") .. " stopped answering right before the start.")
+        elseif Clock() - from > 3 then
+            Status("Waiting for " .. names .. " to answer the start")
+        end
+        WaitFrames(1)
+    end
+    return false
+end
+
 -- the host: waits for every other player's Ready, compares, launches (or says what stops it)
 local function HostThread()
     local from = Clock()
@@ -484,8 +518,9 @@ local function HostThread()
                 Problem(table.concat(problems, " "))
                 return
             end
+            if not Agreed(others) then return end
             Status("Everyone is connected: the battle starts")
-            local ok, why = pcall(function() S.comm:BroadcastData({ Type = 'Launch', GameConfig = S.config }) end)
+            local ok, why = pcall(function() S.comm:BroadcastData({ Type = 'Launch', Take = S.take }) end)
             if not ok then Problem("The host's game couldn't send the launch: " .. tostring(why)) return end
             Launch(S.config)
             return
@@ -495,6 +530,30 @@ local function HostThread()
                 or "The host's version check took too long.")
             return
         end
+        WaitSeconds(0.25)
+    end
+end
+
+-- [start2] how long nothing came from the host's game: its link's silence (a game that runs sends something every 2 s), and
+-- once it has asked for the start, its words' (it says where everyone is every second until it begins)
+local function HostSilence()
+    local silent = S.take and Clock() - S.heard or 0
+    for _, p in S.comm:GetPeers() or {} do
+        if p.id == S.hostId then silent = math.max(silent, (p.quiet or 0) / 1000) end
+    end
+    return silent
+end
+
+-- [start2] a joiner that is ready: when the host's game is not heard any more and no word to start came either, the player is
+-- told, and after a minute goes back to the lobby
+local function ReadyThread()
+    while S.comm and not S.launching and not S.problem do
+        local silent = HostSilence()
+        if silent > kLostSeconds then
+            Problem("The host's game stopped answering right before the start: " .. tostring(S.comm:GetLocalPlayerName()) .. "'s game never got the word to begin.")
+            return
+        end
+        Status(silent > kSilentSeconds and "The host's game isn't answering: waiting for it" or S.readyLine)
         WaitSeconds(0.25)
     end
 end
@@ -516,8 +575,9 @@ local function JoinerThread()
         else
             local content = ContentFor(S.config)
             if SendTo(S.hostId, { Type = 'SC64Ready', Identity = Mine(), Content = content }) then
-                Status(content.map == "none" and "You don't have this map: the host's game will say so"
-                    or "Connected: the host's game starts the battle when everyone is")
+                S.readyLine = content.map == "none" and "You don't have this map: the host's game will say so"
+                    or "Connected: the host's game starts the battle when everyone is"
+                ReadyThread()
                 return
             end
         end
@@ -547,6 +607,7 @@ local Comm = Class(moho.lobby_methods) {
 
     DataReceived = function(self, data)
         local from = data.SenderID
+        if from == S.hostId then S.heard = Clock() end  -- [start2]
         if data.Type == 'SC64Hello' and S.isHost then
             local p = S.peers[from] or {}
             S.peers[from] = p
@@ -566,9 +627,18 @@ local Comm = Class(moho.lobby_methods) {
         elseif data.Type == 'SC64Wait' and from == S.hostId and not S.isHost and type(data.States) == 'table' then
             S.states = data.States  -- ([waitlist] where everyone's game is, as the host sees it)
             if type(data.Waited) == 'number' then S.since = Clock() - data.Waited end
-        elseif data.Type == 'Launch' and from == S.hostId and not S.isHost and type(data.GameConfig) == 'table' then
+        elseif data.Type == 'SC64Take' and from == S.hostId and not S.isHost and S.config and not S.launching then
+            S.take = data.Take
+            SendTo(from, { Type = 'SC64Took', Take = S.take })
+        elseif data.Type == 'SC64Took' and S.isHost and S.peers[from] then
+            S.peers[from].took = data.Take
+        elseif data.Type == 'Launch' and not S.isHost and S.take and data.Take == S.take and not S.launching and not S.problem then
+            if from ~= S.hostId then LOG("SupCom 64 online: the word to start came from " .. tostring(data.SenderName) .. "'s game, the host's own did not arrive") end
             Status("The battle starts")
-            Launch(data.GameConfig)
+            for id, _ in Others(S.config) do
+                if id ~= S.hostId and id ~= from then SendTo(id, { Type = 'Launch', Take = S.take }) end
+            end
+            Launch(S.config)
         end
     end,
 

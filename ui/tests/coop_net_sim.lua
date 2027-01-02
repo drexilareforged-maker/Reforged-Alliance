@@ -45,6 +45,14 @@ Callbacks.CoopWho = function(data)
                 if t then text = text .. ', weapon ' .. w .. ' at ' .. tostring(t.GetUnitId and t:GetUnitId()) .. string.format(' %.0f away', VDist3(t:GetPosition(), u:GetPosition())) end
             end
             LOG('COOP orders at tick ' .. GetGameTick() .. ':' .. text)
+            -- (who stands in its way)
+            if i == 1 or i == 8 then
+                local p, near = u:GetPosition(), ''
+                for _, o in GetUnitsInRect(Rect(p[1] - 16, p[3] - 10, p[1] + 10, p[3] + 10)) or {} do
+                    if o ~= u then near = near .. string.format(' %s of %d at %.0f, %.0f', o:GetUnitId(), o:GetArmy(), o:GetPosition()[1], o:GetPosition()[3]) end
+                end
+                LOG('COOP near it:' .. near)
+            end
         end
     end)
 end
@@ -84,6 +92,48 @@ Callbacks.CoopExpect = function(data)
     local ok = done >= 1
     LOG((ok and 'TEST ok   ' or 'TEST FAIL ') .. 'main objectives reached: ' .. done .. ' of ' .. all .. ' so far, mission ' .. tostring(ScenarioInfo.MissionNumber) .. ' at tick ' .. GetGameTick())
 end
+-- (TODO 340) an army for each player: the limit, the counting, a partner's commander killed
+local function CoopCheck(what, got, want)
+    LOG((got == want and 'TEST ok   ' or 'TEST FAIL ') .. 'sim: ' .. what .. ': ' .. tostring(got) .. (got == want and '' or ', want ' .. tostring(want)))
+end
+local function CoopPlayers()
+    local list = {}
+    for i, name in ListArmies() do if name == 'Player' or string.sub(name, 1, 4) == 'Coop' then table.insert(list, i) end end
+    return list
+end
+Callbacks.CoopLimit = function(data)
+    for _, i in CoopPlayers() do CoopCheck('the unit limit of ' .. ListArmies()[i], GetArmyUnitCap(i), data.units) end
+end
+Callbacks.CoopCount = function()
+    local all, own = 0, table.getn(ArmyBrains[1]:GetListOfUnits(categories.ALLUNITS, false))
+    for _, i in CoopPlayers() do all = all + table.getn(ArmyBrains[i]:GetListOfUnits(categories.ALLUNITS, false)) end
+    local function Ask() return table.getn(ArmyBrains[1]:GetListOfUnits(categories.ALLUNITS, false)) end
+    CoopCheck('another script counts the one army', Ask(), own)
+    setfenv(Ask, ScenarioInfo.Env)
+    CoopCheck('the operation counts all players (' .. own .. ' of them the first one\'s)', Ask(), all)
+    local Conditions = import('/lua/editor/OtherArmyUnitCountBuildConditions.lua')
+    local enemy = ArmyBrains[2]
+    CoopCheck('a base of the enemy counts all', Conditions.BrainGreaterThanOrEqualNumCategory(enemy, 'Player', all, categories.ALLUNITS) and true or false, true)
+    CoopCheck('and no more', Conditions.BrainGreaterThanOrEqualNumCategory(enemy, 'Player', all + 1, categories.ALLUNITS) and true or false, false)
+    local fired, people = 0, table.getn(CoopPlayers())
+    import('/lua/ScenarioTriggers.lua').CreateArmyStatTrigger(function() fired = fired + 1 end, ArmyBrains[1], 'CoopTest',
+        {{StatType = 'Units_Active', CompareType = 'GreaterThanOrEqual', Value = people, Category = categories.COMMAND}})
+    ForkThread(function() WaitSeconds(3) CoopCheck('a number awaited of the player is reached by all together, once', fired, 1) end)
+end
+Callbacks.CoopGift = function()
+    local p = ScenarioInfo.PlayerCDR:GetPosition()
+    CreateUnitHPR('uel0101', 1, p[1] + 3, p[2], p[3] + 3, 0, 0, 0)
+end
+Callbacks.CoopKill = function()
+    local i = CoopPlayers()[2]
+    local cdr = i and ArmyBrains[i]:GetListOfUnits(categories.COMMAND, false)[1]
+    CoopCheck('the partner has a commander', cdr ~= nil, true)
+    if not cdr then return end
+    cdr:SetCanTakeDamage(true)
+    cdr:SetCanBeKilled(true)
+    LOG('COOP kill: the commander of ' .. ListArmies()[i] .. ' at tick ' .. GetGameTick())
+    cdr:DoTakeDamage(cdr, 1000000, nil, 'Normal')
+end
 Callbacks.CoopEnd = function(data) import('/lua/ScenarioFramework.lua').EndOperation(data.success, data.success, false) end
 -- (second round) how a cinematic leaves the game: every army's units, the alliances, the area, the time it took
 do
@@ -120,10 +170,17 @@ Callbacks.CoopAuto = function()
             return 1
         end
         while not ScenarioInfo.CoopOver do
-            for _, u in ArmyBrains[1]:GetListOfUnits(categories.COMMAND, false) do Safe(u) end
+            for i, name in ListArmies() do
+                if name == 'Player' or string.sub(name, 1, 4) == 'Coop' then
+                    for _, u in ArmyBrains[i]:GetListOfUnits(categories.COMMAND, false) do Safe(u) end
+                end
+            end
             if ScenarioInfo.MissionNumber ~= mission then
                 mission = ScenarioInfo.MissionNumber last = GetGameTick()
                 LOG('AUTO mission ' .. tostring(mission) .. ' at tick ' .. last)
+                -- (TODO 340: the operation's own changes of the units allowed leave the chosen limit alone)
+                local units = tonumber(ScenarioInfo.Options.ReforgedCampaignUnits)
+                if units and last > 20 then Callbacks.CoopLimit({units = units}) end
             end
             for i, t in CoopTargets do
                 local o = t.objective
@@ -173,6 +230,7 @@ do
     local F = import('/lua/ScenarioFramework.lua')
     local over = F.EndOperation
     F.EndOperation = function(success, primary, secondary)
+        if ScenarioInfo.CoopOver then LOG('TEST FAIL sim: the operation ends a second time at tick ' .. GetGameTick()) end
         ScenarioInfo.CoopOver = true
         LOG('AUTO the operation ends at tick ' .. GetGameTick() .. ', success ' .. tostring(success) .. ', all main objectives ' .. tostring(primary) .. ', mission ' .. tostring(ScenarioInfo.MissionNumber))
         return over(success, primary, secondary)

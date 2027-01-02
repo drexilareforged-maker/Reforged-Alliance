@@ -222,7 +222,8 @@ struct ViewConstants {
   // (World::surroundEdgeBandWater; lighting.h's BEYOND_BAND in the water's pipelines, water.cpp's EDGE_SEA), where the land
   // dims over beyondLand.y: 0 as the land does
   // (as before); y [farform] how much of its form (its light and shade) the sculpted land far out keeps in the far
-  // distance's tone (World::surroundFarForm; lighting.h's BeyondFar; 0: none, as before); z, w unused.
+  // distance's tone (World::surroundFarForm; lighting.h's BeyondFar; 0: none, as before); z [darkground] how much brighter the
+  // ground's own colours are drawn, less one (GroundLift, map_light.h's GroundLiftFor; 0: as they are); w unused.
   float beyondMore[4];
 };
 
@@ -713,6 +714,8 @@ float3 BeyondGrey(float3 c) {
 // [maplight] What the modern look multiplies the sky's light and the fill by, to carry the map's own light in (map_light.h):
 // the constants' sunAmbience holds that factor minus one in the modern look (the modern look never reads it as the map's
 // ambience); in the original look the factor is 1.
+// [darkground] The ground's own colour as the modern look draws it: brighter on a map whose ground is nearly black.
+float3 GroundLift(float3 albedo) { return min(albedo * (1 + beyondMore.z), max(albedo, 0.8)); }
 float3 MapAmbient() { return look > 0.5 ? max(1 + sunAmbience, 0) : float3(1, 1, 1); }
 // What of it reaches a surface that faces that way, from all sides.
 float3 SkyAmbientPlain(float3 n) {  // [maplight] (the air's and the haze's own light: not lifted by the map's ambience)

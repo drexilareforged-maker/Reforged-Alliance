@@ -25,6 +25,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
 #include "linalg.h"
 #include "scmap.h"
@@ -61,6 +62,29 @@ struct MapLightFrame {
   bool computed = false;  // a computed sky (a time of day)
   float daylight = 1;     // 0..1: how much of this applies
 };
+
+// [darkground] (TODO 343, 2027-01-01) A generated map whose ground is nearly black by its own textures (the map generator's style of
+// lava and crystal: 22 of 255) is drawn with a brighter ground in the modern look, its colours times this: units, props and the
+// light are as they were. Maps made by hand keep their maker's ground (the game's own darkest, The Great Void and The Scar, are lit
+// for it). `brightness`: the ground's mean (Terrain::GroundBrightness). A ground at `dark` and over is drawn as it is.
+struct GroundLiftTune {
+  float dark = 0.035f;  // under this it is brought up
+  float share = 1.9f;   // how steeply (the picture is part haze and sheen, which are not lifted: 1 was a third of the way)
+  float most = 10.0f;
+};
+inline const GroundLiftTune& GroundLiftTuning() {  // (checks: MOHO64_GROUNDLIFT=dark,share,most)
+  static const GroundLiftTune tune = [] {
+    GroundLiftTune t;
+    if (const char* e = std::getenv("MOHO64_GROUNDLIFT")) std::sscanf(e, "%f,%f,%f", &t.dark, &t.share, &t.most);
+    return t;
+  }();
+  return tune;
+}
+inline bool GeneratedMap(const std::string& path) { return path.find("neroxis_map_generator") != std::string::npos; }
+inline float GroundLiftFor(float brightness, const GroundLiftTune& t) {
+  if (brightness < 0 || brightness >= t.dark) return 1;
+  return Clamp(std::pow(t.dark / std::max(brightness, 1e-4f), t.share), 1.0f, t.most);
+}
 
 struct MapLightResult {
   Vec3 sunScreen;       // the sun's colour to put into the constants

@@ -1,6 +1,19 @@
 -- [coop] (TODO 265) Two (or more) games of one network battle in a mission of the campaign, played together. In front of this
 -- file: ONLINE_ROLE host | join | rejoin, ONLINE_RUN_TO, COOP_WAY 'shared' | 'on', COOP_STEPS '<tick>:<what>,...' ; joined after it: online_direct.lua's
 -- front end. What both see is written as "EV <tick> ..." and compared by the runner.
+-- (TODO 340) COOP_WAY 'on', an army for each: COOP_FACTIONS = {1, 2, 3} the players' factions in the lobby's order; the steps limit, count,
+-- give, kill, lost (coop_net_sim.lua has the simulation's side of them).
+if rawget(_G, 'COOP_FACTIONS') and ONLINE_ROLE == 'host' and not (GetArmiesTable and GetArmiesTable()) then
+    local Setup = import('/moho64ui/reforged/coop_setup.lua')
+    local before = Setup.MissionSetup
+    Setup.MissionSetup = function(config)
+        local slots = {}
+        for slot, p in config.PlayerOptions do if p.Human then table.insert(slots, slot) end end
+        table.sort(slots)
+        for i, slot in slots do config.PlayerOptions[slot].Faction = COOP_FACTIONS[i] end
+        return before(config)
+    end
+end
 if GetArmiesTable and GetArmiesTable() then
     local ROLE, RUN_TO = ONLINE_ROLE, ONLINE_RUN_TO
     local WAY = rawget(_G, 'COOP_WAY') or 'shared'
@@ -40,7 +53,7 @@ if GetArmiesTable and GetArmiesTable() then
         return showInfo(parent, text, button, call, x)
     end
     -- what the mission tells the interface
-    local nis, opOver = nil, nil
+    local nis, opOver, ends = nil, nil, 0
     do
         local before = OnSync
         function OnSync()
@@ -55,7 +68,7 @@ if GetArmiesTable and GetArmiesTable() then
             if S.PlayableRect then LOG('EV ' .. t .. ' map area') end
             if S.RequestPlayerFaction then LOG('EV ' .. t .. ' faction asked') end
             if S.ReforgedCoopLeader then LOG('EV ' .. t .. ' leader ' .. S.ReforgedCoopLeader) end
-            if S.OperationComplete then opOver = S.OperationComplete LOG('EV ' .. t .. ' operation ends ' .. tostring(S.OperationComplete.success)) end
+            if S.OperationComplete then ends = ends + 1 opOver = S.OperationComplete LOG('EV ' .. t .. ' operation ends ' .. tostring(S.OperationComplete.success)) end
             before()
         end
     end
@@ -103,7 +116,7 @@ if GetArmiesTable and GetArmiesTable() then
                 LOG(string.format('WAY %s tick %d at %.1f, %.1f far %.1f idle %s', ROLE, told, q[1], q[3], far, tostring(u:IsIdle())))
             end
             return far > 4
-        end, 25)
+        end, 90)  -- (an attack move stops to fight on its way: mission 2 took 20 to 40 seconds)
         check(what .. ' goes where this player sends it', far > 4, true)
         SelectUnits(nil)
     end
@@ -157,6 +170,38 @@ if GetArmiesTable and GetArmiesTable() then
             check('the operation comes to its end', opOver and true or false, true)
             LOG('TEST note: ' .. ROLE .. ' the end: success ' .. tostring(opOver and opOver.success) .. ' at tick ' .. GameTick())
             WaitFor(function() return false end, 5)
+        end,
+        -- (TODO 340) every player's army has the unit limit COOP_UNITS
+        limit = function() if ROLE == 'host' then SimCallback({Func = 'CoopLimit', Args = {units = rawget(_G, 'COOP_UNITS') or 500}}) end end,
+        -- what the operation counts of the player it counts of all
+        count = function() if ROLE == 'host' then SimCallback({Func = 'CoopCount', Args = {}}) end end,
+        -- the host hands a unit to the partner by the interface's own gift
+        give = function()
+            if ROLE == 'host' then
+                SimCallback({Func = 'CoopGift', Args = {}})
+                WaitFor(function() return Units('TECH1 * LAND * MOBILE')[1] end, 20)
+                local u = Units('TECH1 * LAND * MOBILE')[1]
+                check('the host has a unit to give', u ~= nil, true)
+                if not u then return end
+                SelectUnits({u})
+                WaitFrames(2)
+                local to = nil
+                for i, a in GetArmiesTable().armiesTable do if a.human and i ~= GetFocusArmy() and not to then to = i end end
+                check('there is a partner to give it to', to ~= nil, true)
+                SimCallback({Func = 'GiveUnitsToPlayer', Args = {From = GetFocusArmy(), To = to}}, true)
+                SelectUnits(nil)
+            elseif ROLE == 'join' then
+                check('the partner has the unit given', WaitFor(function() return Units('TECH1 * LAND * MOBILE')[1] end, 40), true)
+                SelectUnits(nil)
+            end
+        end,
+        -- the partner's commander dies by damage; the operation is lost for everybody, once
+        kill = function() if ROLE == 'host' then SimCallback({Func = 'CoopKill', Args = {}}) end end,
+        lost = function()
+            check('the operation ends', WaitFor(function() return opOver end, 120), true)
+            check('and is lost', opOver and opOver.success, false)
+            WaitFor(function() return false end, 8)
+            check('once', ends, 1)
         end,
         fast = function() if ROLE == 'host' then SetGameSpeed(8) end end,
         slow = function() if ROLE == 'host' then SetGameSpeed(0) end end,

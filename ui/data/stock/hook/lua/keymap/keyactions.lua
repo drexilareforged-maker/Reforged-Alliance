@@ -348,6 +348,19 @@ do
         end
     end
 end
+-- (ours, 2027-01-01; TODO 350) units locked together in formation (/moho64ui/reforged/formlock.lua). Reforged games only.
+do
+    local ok, keys = pcall(import, '/moho64ui/reforged/formlock.lua')
+    if ok and keys and keys.Actions then
+        for _, a in keys.Actions do
+            keyActions[a.name] = {
+                action = 'UI_Lua import("/moho64ui/reforged/formlock.lua").Run("' .. a.name .. '")',
+                category = a.category,
+                reforgedOnly = true,
+            }
+        end
+    end
+end
 -- [ui3] (2026-12-11; ui.md F-ui-070) the Notify screen (/moho64ui/reforged/notifyscreen.lua), under the game's own
 -- Interface heading. Reforged games only (`reforgedOnly`); the presets that name it put it on Ctrl-Alt-F1.
 do

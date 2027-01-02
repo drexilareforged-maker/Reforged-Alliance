@@ -2073,7 +2073,7 @@ class WorldView : public Control {
     leftOrder_ = name.substr(8);
     leftUnder_ = miniMap || leftOrder_ == "Script" ? 0xffffffffu : UnitUnder(L, x, y);
     for (int i = 0; i < 3; ++i) leftAt_[i] = world[i];
-    leftShift_ = shift, leftCtrl_ = ctrl;
+    leftShift_ = shift, leftCtrl_ = ctrl || SelectionFormationLocked(L);
     leftHovered_ = miniMap ? 0xffffffffu : HoveredWaypoint(L);  // (0x81fbeb: the action's +0x58)
     leftX_ = x, leftY_ = y;
     leftOrderPress_ = press;
@@ -2792,8 +2792,9 @@ class WorldView : public Control {
       if (UiManager& uim = UserState::From(L)->ui(); uim.engineDragger == this && uim.draggerKey != e.keyCode) {
         // The left button pressed while the right one is held for an order: the formation's next shape, shown at once and
         // kept for the next orders, as the original's (0x8767a9..0x8767cf, press and double click; 0x83e620 also ends the
-        // half second's wait). The middle button does not (TODO 252; addresses of the Steam program).
-        if (rightHeld_ && e.left && !inputLocked && NextFormationShape(L)) rightSince_ = UserState::From(L)->clockNow() - 2 * kFormationHold;
+        // half second's wait). The middle button does not (TODO 252; addresses of the Steam program). OURS (TODO 347, two
+        // players tried it): in a Reforged game the middle button does it too; it did nothing there.
+        if (rightHeld_ && (e.left || (e.middle && !PlayedVanilla(L))) && !inputLocked && NextFormationShape(L)) rightSince_ = UserState::From(L)->clockNow() - 2 * kFormationHold;
         return true;
       }
     if (Control::HandleEvent(L, e)) return true;
@@ -2884,7 +2885,7 @@ class WorldView : public Control {
       if (order.rfind("RULEUCC_", 0) != 0) return false;
       rightOrder_ = order.substr(8);
       rightUnder_ = under;
-      rightShift_ = e.shift, rightCtrl_ = e.ctrl, rightAlt_ = e.alt, rightTurned_ = false;
+      rightShift_ = e.shift, rightCtrl_ = e.ctrl || SelectionFormationLocked(L), rightAlt_ = e.alt, rightTurned_ = false;
       rightDouble_ = e.type == EventType::ButtonDClick;            // (0x870f2c: +0x144, the event's type)
       rightHovered_ = miniMap ? 0xffffffffu : HoveredWaypoint(L);  // (0x81f59b: the action's +0x58)
       rightX_ = e.x, rightY_ = e.y;
@@ -3589,6 +3590,12 @@ int l_MapBorderAdd(lua_State* L) {
 int l_MapBorderClear(lua_State* L) {
   UserState::From(L)->mapBorders.clear();
   return 0;
+}
+// moho64ui_FormationLock([on]): are the selected units locked together (TODO 350); with a boolean they are locked, or freed.
+int l_FormationLock(lua_State* L) {
+  if (lua_isboolean(L, 1)) SelectionFormationLock(L, lua_toboolean(L, 1) != 0);
+  lua_pushboolean(L, SelectionFormationLocked(L));
+  return 1;
 }
 // OURS: moho64ui_SetPaint(strokes): the painted strokes shown from now on, replacing those before ({} or nil: none).
 // Each stroke { color = "AARRGGBB", width = pixels, points = { x1, y1, z1, x2, y2, z2, ... } } is drawn as the lines
@@ -5003,6 +5010,8 @@ void RegisterWorldViewBindings(lua_State* L) {
   SetGlobal(L, "MapBorderClear", l_MapBorderClear);
   lua_register(L, "moho64ui_MapBorders", l_MapBorders);
   lua_register(L, "moho64ui_SetPaint", l_SetPaint);  // (ours: map painting)
+  lua_register(L, "moho64ui_FormationLock", l_FormationLock);  // (ours: TODO 350)
+  ClearFormationLocks();
   g_paint.clear();  // (a new interface state: a new game, or the menu)
   lua_register(L, "moho64ui_BuildGhosts", l_BuildGhostsForTests);
   lua_register(L, "moho64ui_HandedGhosts", l_HandedGhostsForTests);

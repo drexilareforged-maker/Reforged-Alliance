@@ -130,6 +130,13 @@ do
         for _, a in keys.Actions do keyDescriptions[a.name] = a.text end
     end
 end
+-- (ours, 2027-01-01; TODO 350) units locked together in formation (/moho64ui/reforged/formlock.lua)
+do
+    local ok, keys = pcall(import, '/moho64ui/reforged/formlock.lua')
+    if ok and keys and keys.Actions then
+        for _, a in keys.Actions do keyDescriptions[a.name] = a.text end
+    end
+end
 -- [ui3] (2026-12-11) the Notify screen (/moho64ui/reforged/notifyscreen.lua)
 do
     local ok, keys = pcall(import, '/moho64ui/reforged/notifyscreen.lua')

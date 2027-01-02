@@ -344,6 +344,19 @@ int main(int argc, char** argv) {
       net::SetOnlineCheats(true);
       o.gameArgs.push_back("/onlinecheats");
     }
+    // [briefing] (TODO 340) --briefing X1CA_00n [--briefing-faction 1|2|3]: that mission's briefing alone, then the end (uimain.lua's
+    // hook, /moho64ui/reforged/briefing.lua: the scripts see /briefing and /briefingfaction)
+    else if (a == "--briefing") {
+      std::string mission = next();
+      for (char& c : mission) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+      if ((mission.size() != 8 || mission.compare(0, 7, "X1CA_00") != 0 || mission[7] < '1' || mission[7] > '6') && optionError.empty())
+        optionError = "the option --briefing wants a mission, X1CA_001 to X1CA_006 (it got \"" + mission + "\")";
+      o.gameArgs.push_back("/briefing");
+      o.gameArgs.push_back(mission);
+    } else if (a == "--briefing-faction") {
+      o.gameArgs.push_back("/briefingfaction");
+      o.gameArgs.push_back(next());
+    }
     else if (a == "--no-world") noWorld = true;
     else if (a == "--shader-cache") shaderCache = next();
     else if (a == "--shipped-shaders") shippedShaders = next();

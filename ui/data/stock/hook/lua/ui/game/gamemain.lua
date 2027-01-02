@@ -681,6 +681,16 @@ do
     end
 end
 
+-- (ours, 2027-01-01; TODO 350) the label of units locked together in formation (/moho64ui/reforged/formlock.lua)
+do
+    local OnFirstUpdateBeforeFormLock = OnFirstUpdate
+    function OnFirstUpdate()
+        OnFirstUpdateBeforeFormLock()
+        local ok, why = pcall(function() import('/moho64ui/reforged/formlock.lua').Start() end)
+        if not ok then WARN("Formation lock: " .. tostring(why)) end
+    end
+end
+
 -- (ours, 2026-12-29; TODO 250) The commander's name. The game's OnFirstUpdate gives the player's commander the player's name; a name the
 -- player gave it before (a saved game, a rejoined one) stays. And the enemies' names as "Show Player Names" has them
 -- (/moho64ui/reforged/armynames.lua; not in a Vanilla game, which has no such option).

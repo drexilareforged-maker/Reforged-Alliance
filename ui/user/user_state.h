@@ -1303,6 +1303,12 @@ bool CanReclaimAtPlace(lua_State* L, const float at[3], float within);
 // [reclaimhover] Whether the selection holds a unit of the player's that can reclaim (asked before anything else of a
 // reclaim under the pointer: with no builder selected nothing changes).
 bool SelectionCanReclaim(lua_State* L);
+// (ours, 2027-01-01; TODO 350) Units the player locked together: while every unit selected that can move is one of them,
+// each of their orders is given as with Ctrl held, in formation. Off (false) for the orders of a Vanilla game: nothing
+// locks there (/moho64ui/reforged/formlock.lua).
+bool SelectionFormationLocked(lua_State* L);
+void SelectionFormationLock(lua_State* L, bool on);
+void ClearFormationLocks();
 // [reclaimhover] How near a prop the simulation is asked to be when the picture has said where the prop drawn under the
 // pointer stands (WorldSource::PropAt): its own place, so its box holds the point; a little room for the rounding.
 constexpr float kDrawnPropWithin = 0.25f;

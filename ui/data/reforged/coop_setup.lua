@@ -41,6 +41,7 @@ function MissionSetup(config)
         players[i].Team = 1
     end
     local n = table.getn(armies)
+    local factions = import('/lua/factions.lua').Factions
     local shared = options.ReforgedCoop == 'shared'
     config.Observers = config.Observers or {}
     if shared and config.Observers[1] then return nil, "A mission played together takes no watchers." end
@@ -51,6 +52,8 @@ function MissionSetup(config)
             players[n + k - 1] = one.player
             one.player.StartSpot = n + k - 1
             one.player.Team = 1
+            -- (TODO 340: the campaign is made for three factions; another one's units are all forbidden in it)
+            if not factions[one.player.Faction] or one.player.Faction > 3 then one.player.Faction = 1 end
         end
     end
     config.PlayerOptions = players
@@ -65,7 +68,13 @@ function MissionSetup(config)
     options.Victory = 'sandbox'
     options.PrebuiltUnits = 'Off'
     options.NoRushOption = 'Off'
-    local factions = import('/lua/factions.lua').Factions
+    -- (TODO 340: the players' unit limit, each army's own; simInit.lua [campcap] sets it, 500 is the mission's own)
+    local units = tonumber(options.ReforgedCampaignUnits)
+    options.ReforgedCampaignUnits = units and units > 500 and tostring(math.min(units, 1500)) or nil
+    if options.ReforgedCoop == 'on' then
+        options.SC64AITakeover = 'teammate'  -- (the army of one who leaves stays, commanded by another player until they are back)
+        options.TeamLock = 'locked'          -- (nobody can break the alliance)
+    end
     options.FACampaignFaction = (factions[people[1].player.Faction] or factions[1]).Key
     LOG('SupCom 64 online: a campaign mission, ' .. table.getn(people) .. ' player(s), ' .. (n - 1) .. ' armies of its own')
     return config

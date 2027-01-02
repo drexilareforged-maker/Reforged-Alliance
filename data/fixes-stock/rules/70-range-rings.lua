@@ -7,12 +7,25 @@
 --     the carriers) how far off its planes look for it, 300 against guns that reach 100. In a Reforged game this circle is
 --     the build range, in gold beside the gun circles: armed units that move leave the category. (The air base buildings and
 --     the engineering stations keep theirs.)
+--   * (2027-01-01, bug post 1588490477634723960: no circle at the cursor while a mod's light shield or light artillery is placed.)
+--     Many mods' units name no OVERLAY category at all: 31 buildings of one mod, 32 of another. What a mod adds and a
+--     player can build gets the category of every gun and of the shield dome it has. Small ones (under 8: a mine, a wall's own shield) stay without.
 -- Categories of the interface only: nothing in the simulation or the AIs asks for them. (An upgrade's weapon has its circle
 -- once the upgrade is there: ui/user/range_rings.cpp.)
 local Kinds = { UWRC_DirectFire = 'OVERLAYDIRECTFIRE', UWRC_IndirectFire = 'OVERLAYINDIRECTFIRE' }
 
+-- every kind of gun, for the units of mods (above only the two a balance change moves a gun between)
+local All = { UWRC_DirectFire = 'OVERLAYDIRECTFIRE', UWRC_IndirectFire = 'OVERLAYINDIRECTFIRE', UWRC_AntiAir = 'OVERLAYANTIAIR',
+    UWRC_AntiNavy = 'OVERLAYANTINAVY', UWRC_Countermeasure = 'OVERLAYDEFENSE' }
+local Least = 8
+
 local function Has(list, cat)
     for _, c in list do if c == cat then return true end end
+    return false
+end
+
+local function Buildable(list)
+    for _, c in list do if type(c) == 'string' and string.sub(c, 1, 7) == 'BUILTBY' then return Has(list, 'SELECTABLE') end end
     return false
 end
 
@@ -47,4 +60,30 @@ rawget(_G, 'ReforgedBlueprintStep')('range circles', function(bps)
         end
     end
     LOG('Reforged range circles: a gun\'s circle added:', added, '; no air base distance drawn any more:', left)
+end)
+
+ReforgedModUnitsStep('range circles', function(bps, ids)
+    local given, n = '', 0
+    for _, id in ids do
+        local bp = bps.Unit[id]
+        if type(bp.Categories) == 'table' and Buildable(bp.Categories) then
+            local want, shield = {}, type(bp.Defense) == 'table' and type(bp.Defense.Shield) == 'table' and bp.Defense.Shield
+            if shield and (tonumber(shield.ShieldSize) or 0) >= Least then table.insert(want, 'OVERLAYDEFENSE') end
+            for _, w in (type(bp.Weapon) == 'table' and bp.Weapon) or {} do
+                local cat = type(w) == 'table' and All[w.RangeCategory or '']
+                if cat and not w.DummyWeapon and not w.EnabledByEnhancement and (tonumber(w.MaxRadius) or 0) >= Least
+                    and (tonumber(w.Damage) or 0) > 0 and w.WeaponCategory ~= 'Death' then
+                    table.insert(want, cat)
+                end
+            end
+            for _, cat in want do
+                if not Has(bp.Categories, cat) then
+                    table.insert(bp.Categories, cat)
+                    given = given .. ' ' .. id .. '/' .. string.sub(cat, 8)
+                    n = n + 1
+                end
+            end
+        end
+    end
+    LOG('Reforged range circles: ', n, ' given to the ', table.getn(ids), ' units of mods:', given)
 end)

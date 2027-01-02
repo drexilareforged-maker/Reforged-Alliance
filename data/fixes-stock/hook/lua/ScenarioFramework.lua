@@ -46,3 +46,53 @@ do
         return all
     end
 end
+
+-- [coop] (TODO 340, 2027-01-01) a mission with an army for each player: what the operation does about the player's commander and units
+-- it does about the partners' (/moho64ui/reforged/coop_sim.lua). Without ReforgedCoop = 'on' nothing changes.
+do
+    local function Coop()
+        if not (ScenarioInfo.Options and ScenarioInfo.Options.ReforgedCoop == 'on') then return nil end
+        return import('/moho64ui/reforged/coop_sim.lua')
+    end
+
+    -- the operation is lost with any player's commander
+    local CreateUnitDeathTriggerBeforeCoop = CreateUnitDeathTrigger
+    function CreateUnitDeathTrigger(cb, unit, camera)
+        CreateUnitDeathTriggerBeforeCoop(cb, unit, camera)
+        local coop = Coop()
+        if coop and unit and unit == ScenarioInfo.PlayerCDR then coop.CommanderRule(cb) end
+    end
+
+    -- a partner captures for the player
+    local CreateUnitCapturedTriggerBeforeCoop = CreateUnitCapturedTrigger
+    function CreateUnitCapturedTrigger(cbOldUnit, cbNewUnit, unit)
+        local coop = Coop()
+        if coop and cbNewUnit then
+            local call = cbNewUnit
+            cbNewUnit = function(new, captor) return call(new, coop.AsPlayer(captor)) end
+        end
+        return CreateUnitCapturedTriggerBeforeCoop(cbOldUnit, cbNewUnit, unit)
+    end
+
+    -- the player's units kept from harm during a cinematic (/lua/cinematics.lua SetInvincible), and given back after it
+    for _, name in {'FlagUnkillableSelect', 'FlagUnkillable', 'UnflagUnkillable'} do
+        local before = getfenv(1)[name]
+        getfenv(1)[name] = function(army, units)
+            before(army, units)
+            local coop = army == 1 and Coop()
+            if coop then
+                for _, i in coop.Partners() do before(i, units) end
+            end
+        end
+    end
+
+    -- the commander leaves the battlefield (the end of X1CA_004): the partners' with it
+    local FakeTeleportUnitBeforeCoop = FakeTeleportUnit
+    function FakeTeleportUnit(unit, kill)
+        local coop = unit and unit == ScenarioInfo.PlayerCDR and Coop()
+        if coop then
+            for _, cdr in coop.Commanders() do ForkThread(FakeTeleportUnitBeforeCoop, cdr, kill) end
+        end
+        return FakeTeleportUnitBeforeCoop(unit, kill)
+    end
+end

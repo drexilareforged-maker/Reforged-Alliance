@@ -23,6 +23,7 @@
 #include <string>
 #include <type_traits>
 #include <vector>
+#include <unordered_set>
 
 #include "core/log.h"
 #include "draw/draw.h"
@@ -2625,6 +2626,29 @@ bool SelectionCanReclaim(lua_State* L) {
     if (!u->gone && !u->view.dead && u->view.army == focusArmy + 1) caps |= u->view.commandCaps;
   return (caps & kReclaim) != 0;
 }
+
+static std::unordered_set<uint32_t> g_formationLocked;
+// (the selection's units of the player's own that can move: f of each)
+template <class F>
+static void EachSelectedMover(lua_State* L, F f) {
+  if (!UserState::From(L)->HasSim()) return;
+  const int focusArmy = FocusArmyNow(L);
+  for (UserUnit* u : Store(L).selection)
+    if (!u->gone && !u->view.dead && u->view.army == focusArmy + 1 && (u->view.commandCaps & 1)) f(u->view.id);
+}
+bool SelectionFormationLocked(lua_State* L) {
+  if (g_formationLocked.empty()) return false;
+  int movers = 0, locked = 0;
+  EachSelectedMover(L, [&](uint32_t id) { ++movers, locked += g_formationLocked.count(id) != 0; });
+  return movers > 1 && locked == movers;
+}
+void SelectionFormationLock(lua_State* L, bool on) {
+  EachSelectedMover(L, [&](uint32_t id) {
+    if (on) g_formationLocked.insert(id);
+    else g_formationLocked.erase(id);
+  });
+}
+void ClearFormationLocks() { g_formationLocked.clear(); }
 
 bool IssueReclaimAtPlace(lua_State* L, const float at[3], float within, bool clear) {
   ReclaimableView prop;

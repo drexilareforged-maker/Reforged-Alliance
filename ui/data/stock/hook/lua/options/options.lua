@@ -2074,6 +2074,27 @@ do
             set = function(key, value, startup) end,
             custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
         })
+        -- (TODO 346, a player's wish of 2027-01-01) the wheel over the build icons; /lua/ui/game/construction.lua (our hook)
+        table.insert(items, at + 2, {
+            title = "Mouse Wheel Scrolls the Build Bar", key = 'reforged_wheel_build_bar', type = 'toggle', default = 1,
+            tip = "With the pointer on the build icons, or on the queue beside them, the mouse wheel moves through them when not all fit. Off: the wheel zooms the map there too, as in the original game.",
+            set = function(key, value, startup) end,
+            custom = { states = { { text = "<LOC _Off>", key = 0 }, { text = "<LOC _On>", key = 1 } } },
+        })
+        -- (TODO 348, the same player's) more rows of build icons; /moho64ui/reforged/buildrows.lua
+        table.insert(items, at + 3, {
+            title = "Build Bar Rows", key = 'reforged_build_rows', type = 'toggle', default = 1,
+            tip = "How many rows of build icons the panel may show when they do not all fit in one, as with unit mods or a large interface. It grows upwards only as far as it must. One: as in the original game. For the bar along the bottom of the screen.",
+            set = function(key, value, startup)
+                if startup then return end
+                ForkThread(function()   -- (`set` runs before the value is saved)
+                    WaitSeconds(0.1)
+                    local ok, why = pcall(function() import('/lua/ui/game/construction.lua').ReforgedRowsAgain() end)
+                    if not ok then WARN("Reforged build rows: " .. tostring(why)) end
+                end)
+            end,
+            custom = { states = { { text = "One", key = 1 }, { text = "Up to two", key = 2 }, { text = "Up to three", key = 3 } } },
+        })
         -- ([ui3] 2026-12-11, F-ui-066) a middle click on the idle buttons selects what is on screen
         table.insert(gameplay, {
             title = "Middle-Click Idle Buttons", key = 'reforged_idle_middle', type = 'toggle', default = 0,

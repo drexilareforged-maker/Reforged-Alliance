@@ -38,6 +38,8 @@ ForkThread(function()
         for i, g in a do local hit = false for _, h in b do if VDist2(g.x, g.z, h.x, h.z) < 0.3 then hit = true end end if not hit then return false end end
         return true
     end
+    -- (TODO 347: -Options F252Button=Middle: the same with the middle button, which does it in a Reforged game only)
+    local WHICH = ((SessionGetScenarioInfo() or {}).Options or {}).F252Button or 'Left'
     -- hold; `clicks` left clicks while held; the shape shown after each
     local function hold(p, clicks, what)
         button('Right', true, p) WaitSeconds(clicks > 0 and 0.2 or 1)
@@ -45,7 +47,7 @@ ForkThread(function()
         local shown, dx, dz = { ghosts() }, scene.dx or 0, scene.dz or 1
         LOG('TEST shape ' .. what .. ' as pressed: ' .. table.getn(shown[1]) .. ' places, ' .. shape(shown[1], dx, dz, 1))
         for i = 1, clicks do
-            button('Left', true, p) WaitSeconds(0.1) button('Left', false, p) WaitSeconds(0.5)
+            button(WHICH, true, p) WaitSeconds(0.1) button(WHICH, false, p) WaitSeconds(0.5)
             shown[i + 1] = ghosts()
             LOG('TEST shape ' .. what .. ' after left click ' .. i .. ': ' .. table.getn(shown[i + 1]) .. ' places, ' .. shape(shown[i + 1], dx, dz, 1))
         end
@@ -59,7 +61,9 @@ ForkThread(function()
         LOG('TEST shape at the end of ' .. name .. ': ' .. shape(ended, scene.dx, scene.dz, 1.5))
     end
     local function order(want) local c = (units()[1]:GetCommandQueue() or {})[1] LOG('TEST note: the order is ' .. tostring(c and c.type) .. ' (' .. want .. ')') return c and c.type end
+    -- (F252Only=clicks: only the changes of the shape, two minutes in place of ten)
     local p = group('group')
+    if ((SessionGetScenarioInfo() or {}).Options or {}).F252Only ~= 'clicks' then
     LOG('TEST note: the stretch is level within ' .. scene.level)
     hold(p, 0, 'land') check('held: a formation move', order('FormMove') == 'FormMove', '') run('held')
     p = group('group') button('Right', true, p) WaitSeconds(0.1) button('Right', false, p) WaitSeconds(0.4)
@@ -96,9 +100,10 @@ ForkThread(function()
         if c[1] and not c[2] then run('ctrl left') end
     end
     p = group('group') Sim('formaggressive', { to = scene.to }) WaitSeconds(0.4) order('FormAggressiveMove, by script') run('formaggressive')
+    end
     p = group('group') local s = hold(p, 1, 'land')
     check('a left click while the right button is held changes the shape', not same(s[1], s[2]), '')
-    order('FormMove') run('held second shape')
+    order('FormMove') if ((SessionGetScenarioInfo() or {}).Options or {}).F252Only ~= 'clicks' then run('held second shape') end
     -- (the shape stays chosen for the next order, as the original's, and a second click comes back to the first)
     p = group('group') local t = hold(p, 1, 'land again')
     check('the next order starts with the shape chosen last', same(t[1], s[2]) and not same(t[1], s[1]), '')

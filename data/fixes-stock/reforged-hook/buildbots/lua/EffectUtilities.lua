@@ -7,6 +7,9 @@
 --   * A builder with no job and no order waiting calls them back; each one that reaches it (within 2) is gone.
 --     If it is moved meanwhile they are called to its new place; when a transport takes it up they are gone at once
 --     (TODO 106, 2026-12-26: they hung where it had stood).
+--   * The job they were sent to is finished or gone: they are called back whatever order waits (TODO 341, 2027-01-01: the
+--     drones of an engineer that went on to assist, patrol or help another ran after the finished experimental for good).
+--     A job only stopped with an order waiting, such as the next one it walks to, keeps them out.
 --   * When the builder dies or is removed they blow up one after another over about a second.
 --   * CreateCybranEngineerBuildEffects joins a beam to every drone, the builder's build bones taken in turn when there
 --     are more drones than bones.
@@ -48,8 +51,13 @@ do
                     builder.ReforgedBotWatch = nil
                     return
                 end
-                -- (a builder with an order waiting, such as the next job it is walking to, is not idle: its drones stay)
-                if builder:GetFocusUnit() or builder:IsUnitState('Building') or (builder:GetCommandQueue() or {})[1] then
+                -- (a builder with an order waiting, such as the next job it is walking to, is not idle: its drones stay,
+                -- but only while their own job is not done)
+                local job = builder.ReforgedBotsJob
+                local over = not job or job.Dead or job:BeenDestroyed() or job:GetFractionComplete() >= 1
+                local focus = builder:GetFocusUnit()
+                local busy = builder:IsUnitState('Building') or builder:IsUnitState('Repairing')
+                if busy or (focus and not (over and focus == job)) or (not over and (builder:GetCommandQueue() or {})[1]) then
                     builder.ReforgedBotsCalled = nil
                 else
                     local p = builder:GetPosition()
@@ -95,6 +103,7 @@ do
         end
         builder.ReforgedBuildBots = bots
         builder.ReforgedBotsCalled = nil
+        builder.ReforgedBotsJob = unitBeingBuilt
         if bots[1] then
             IssueClearCommands(bots)
             if unitBeingBuilt and not unitBeingBuilt:BeenDestroyed() then IssueGuard(bots, unitBeingBuilt) end

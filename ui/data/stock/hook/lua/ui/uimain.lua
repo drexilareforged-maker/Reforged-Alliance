@@ -31,6 +31,10 @@ do
     function StartFrontEndUI()
         if done then return StartFrontEndUIBeforeCampaign() end
         done = true
+        -- [briefing] (TODO 340) --briefing X1CA_00n: that mission's briefing alone (/moho64ui/reforged/briefing.lua)
+        if GetCommandLineArg and GetCommandLineArg('/briefing', 1) then
+            return import('/moho64ui/reforged/briefing.lua').Show()
+        end
         local how = GetCommandLineArg and GetCommandLineArg('/campaign', 1)
         how = type(how) == 'table' and how[1]
         if how == 'new' or how == 'continue' or how == 'select' then

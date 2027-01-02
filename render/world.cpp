@@ -1066,6 +1066,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
       return false;
     }
     std::string why;
+    if (groundBrightness_.valid()) groundBrightness_.get();  // [darkground] (the map before's, never taken: it reads `map`)
     if (!LoadMap(*file, &map, &why)) {
       *error = "map " + mapPath + ": " + why;
       return false;
@@ -1116,6 +1117,10 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
       *error = "terrain: " + why;
       return false;
     }
+    groundLift = 1;  // [darkground]
+    if (GeneratedMap(mapPath)) groundBrightness_ = std::async(std::launch::async, [this] {
+      return terrain.GroundBrightness([this](const std::string& file) { return vfs_->ReadFile(moho::Vfs::Normalize(file)); });
+    });
     if (options.lodPixels > 0) terrain.quadPixels = options.lodPixels;
     distantLand.Forget(map, mapPath);  // (beyondland: read from this map as opened; the land far off made when it is wanted)
     if (surroundAhead_.valid()) surroundAhead_.get();  // [surahead] (the map before's, never taken: let go of first)
@@ -3156,6 +3161,12 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     mapLightSky = mapLightSun = 1;
     c.sunAmbience[0] = c.sunAmbience[1] = c.sunAmbience[2] = 0;  // (the modern look's factor minus one; the map's ambience is read here)
     if (mapLight && haveMap_) {
+      if (groundBrightness_.valid()) {  // [darkground]
+        const float bright = groundBrightness_.get();
+        groundLift = GroundLiftFor(bright, GroundLiftTuning());
+        if (std::getenv("MOHO64_MAPLIGHT_LOG") || groundLift > 1) printf("render: the map's ground is %.4f bright, drawn x%.2f (%s)\n", bright, groundLift, terrain.mapPath.c_str());
+      }
+      c.beyondMore[2] = groundLift - 1;
       MapLightFrame f;
       f.computed = c.skyZenith[3] > 0.5f;
       f.sunScreen = {c.sunColor[0], c.sunColor[1], c.sunColor[2]};
