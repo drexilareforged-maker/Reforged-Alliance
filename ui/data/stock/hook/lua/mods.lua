@@ -60,3 +60,37 @@ do
         return selected
     end
 end
+
+-- [campaignmods] (2027-01-02) The player's option to load game mods in campaign operations. The stock
+-- GetCampaignMods gives a campaign only the Campaign Branch mod (the original's campaign balance), not the player's
+-- selected mods. With Options > Gameplay's "Mods in Campaign Operations" on, the campaign gets the Campaign Branch
+-- first and then the game mods the Mods menu has selected, the same list a skirmish would load, so they sit on top
+-- of the campaign's own balance. Off (the default, and when there is no profile), the stock behavior is kept.
+if type(GetCampaignMods) == 'function' and type(GetGameMods) == 'function' then
+    local StockGetCampaignMods = GetCampaignMods
+    local campaignBranch = '6AAFE20A-E851-11DB-B8BE-ECC755D89593'
+    function GetCampaignMods(scenario)
+        if not (scenario and scenario.type == 'campaign') then
+            return StockGetCampaignMods(scenario)
+        end
+        local on = false
+        -- (GetOptions is a C function in this Lua 5.0: type() reports "cfunction", not "function")
+        local getOptions = rawget(_G, 'GetOptions')
+        if getOptions then
+            local ok, value = pcall(function() return tonumber(getOptions('reforged_campaign_mods')) end)
+            on = ok and value == 1
+        end
+        if not on then
+            return StockGetCampaignMods(scenario)
+        end
+        local selected = GetSelectedMods() or {}
+        local game = {}
+        for uid, enabled in pairs(selected) do
+            if enabled and uid ~= campaignBranch then game[uid] = true end
+        end
+        local out = {}
+        for _, mod in ipairs(GetGameMods({ [campaignBranch] = true })) do table.insert(out, mod) end
+        for _, mod in ipairs(GetGameMods(game)) do table.insert(out, mod) end
+        return out
+    end
+end
