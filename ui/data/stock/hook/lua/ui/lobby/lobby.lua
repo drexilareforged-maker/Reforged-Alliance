@@ -305,17 +305,24 @@ do
     end
 
     local function Mine()
-        if not V.mine and rawget(_G, 'moho64ui_GameIdentity') then V.mine = moho64ui_GameIdentity() end
+        if not V.mine and rawget(_G, 'moho64ui_GameIdentity') then
+            V.mine = moho64ui_GameIdentity()
+            if V.mine then  -- [editions375] (identity_diff.lua)
+                local ok, limits = pcall(function() return import('/moho64ui/lua/identity_diff.lua').Limits() end)
+                V.mine.limits = ok and limits or nil
+            end
+        end
         return V.mine
     end
 
     -- the parts of two identities that differ, in words ("the game program and Reforged's scripts"), or nil
-    local kParts = { { 'program', "the game program" }, { 'code', "the game's files" }, { 'ours', "Reforged's scripts" } }
+    local kParts = { { 'program', "the game program" }, { 'code', "the game's files" }, { 'ours', "Reforged's scripts" }, { 'limits', "the list of unit restrictions" } }
     function V.Differs(a, b)
         if not a or not b then return nil end
         local parts = {}
+        local limited = import('/moho64ui/lua/identity_diff.lua').Limited((Game() or {}).GameOptions)  -- [editions375]
         for _, p in kParts do
-            if a[p[1]] ~= b[p[1]] then
+            if a[p[1]] ~= b[p[1]] and (p[1] ~= 'limits' or limited) then
                 local text = p[2]
                 if p[1] == 'code' then  -- (PR-81: which archive differs, when both identities list their sources)
                     local ok, detail = pcall(function() return import('/moho64ui/lua/identity_diff.lua').Detail(a, b) end)
@@ -331,7 +338,8 @@ do
     -- (PR-152) what to do about a difference in the game's archives (an extra or changed one in gamedata), in English then
     -- Russian, or nil: identity_diff.lua's Hint, long form (the chat has room)
     function V.Hint(a, b)
-        if not a or not b or a.code == b.code then return nil end
+        if not a or not b then return nil end
+        if a.code == b.code then return import('/moho64ui/lua/identity_diff.lua').LimitsHint(a, b, (Game() or {}).GameOptions) end  -- [editions375]
         local ok, hint = pcall(function() return import('/moho64ui/lua/identity_diff.lua').Hint(a, b, 'long') end)
         if ok then return hint end
         return nil

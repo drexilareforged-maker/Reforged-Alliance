@@ -23,6 +23,12 @@ local NukeTexture = '/textures/ui/common/game/AreaTargetDecal/nuke_icon_small.dd
 local SpreadTexture = '/moho64ui/reforged/textures/spread_ring.dds'  -- [ui8vis] ours: a clean ring, no cross-hairs (made by code)
 local ShortCursor = '/moho64ui/reforged/textures/oc_cursor_short.png'     -- orange: the shot would not kill it
 local UnknownCursor = '/moho64ui/reforged/textures/oc_cursor_unknown.png' -- grey: nothing is known of the target
+-- (for a mod of ours: its own pictures instead, the rings' folder and who says a pointer's picture by its name; the mod "Reforged Battlefield")
+local OurPointer
+function UsePictures(folder, pointer)
+    AttackTexture, NukeTexture, SpreadTexture = folder .. 'attack.dds', folder .. 'nuke.dds', folder .. 'spread.dds'
+    OurPointer = pointer
+end
 local PerDamage = 6   -- energy per point of overcharge damage (the simulation's)
 
 function Reforged()
@@ -209,6 +215,7 @@ end
 
 -- the cursor of a verdict: the game's own one when the shot kills (nil), else ours
 function CursorFor(verdict)
+    if OurPointer and (verdict == 'short' or verdict == 'unknown') then return { OurPointer('overcharge_' .. verdict), 2, 2 } end
     if verdict == 'short' then return { ShortCursor, 15, 15 } end
     if verdict == 'unknown' then return { UnknownCursor, 15, 15 } end
     return nil

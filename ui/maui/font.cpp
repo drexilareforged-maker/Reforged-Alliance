@@ -12,6 +12,7 @@
 #include "core/log.h"
 #include "core/vfs.h"
 #include "draw/draw.h"
+#include "draw/interface_look.h"
 
 // GDI on Windows; elsewhere (and on Windows with MOHO64UI_STB_FONTS, to compare the two) the font
 // files are read and drawn here with stb_truetype (ui/third_party/stb).
@@ -73,7 +74,29 @@ HDC MeasureDC() {
   return dc;
 }
 
-GdiFont& Font(const std::string& family, int size) {
+// [iface] (ours, TODO 366, the mod "Reforged Interface") Whether Windows has a font of that name (it gives another one without a word)
+bool HasFont(const std::string& family) {
+  static std::map<std::string, bool> known;
+  auto it = known.find(family);
+  if (it != known.end()) return it->second;
+  bool has = false;
+  if (HDC dc = CreateCompatibleDC(nullptr)) {
+    if (HFONT font = CreateFontA(-16, 0, 0, 0, 0, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, family.c_str())) {
+      HGDIOBJ before = SelectObject(dc, font);
+      char face[LF_FACESIZE] = "";
+      GetTextFaceA(dc, LF_FACESIZE, face);
+      has = _stricmp(face, family.c_str()) == 0;
+      SelectObject(dc, before);
+      DeleteObject(font);
+    }
+    DeleteDC(dc);
+  }
+  return known.emplace(family, has).first->second;
+}
+
+GdiFont& Font(const std::string& asked, int size) {
+  const std::string& looks = InterfaceFont(asked);  // [iface]
+  const std::string& family = &looks == &asked || HasFont(looks) ? looks : asked;
   static std::map<std::pair<std::string, int>, GdiFont> cache;
   auto key = std::make_pair(family, size);
   auto it = cache.find(key);

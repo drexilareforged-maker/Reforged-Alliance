@@ -47,11 +47,12 @@ local Columns = {
     { key = 'Kills', width = 44, extra = true, value = 5 },
     { key = 'Mass', width = 44, click = 1, value = 1 },
     { key = 'Energy', width = 48, click = 2, value = 2 },
-    { key = 'Score', width = 50 },
+    { key = 'Score', width = 50, score = true },
 }
 local ExtraWidth, AlwaysWidth = 0, 0
-do
+local function Lay()
     -- (`off`: from the line's right end to the column's right end)
+    ExtraWidth, AlwaysWidth = 0, 0
     local off = Edge
     for i = table.getn(Columns), 1, -1 do
         local c = Columns[i]
@@ -59,9 +60,35 @@ do
         off = off + c.width
         if c.extra then ExtraWidth = ExtraWidth + c.width else AlwaysWidth = AlwaysWidth + c.width end
     end
+    FullWidth = NameLeft + NameWidth + ExtraWidth + AlwaysWidth + Edge
+    ShortWidth = NameLeft + NameWidth + AlwaysWidth + Edge
 end
-FullWidth = NameLeft + NameWidth + ExtraWidth + AlwaysWidth + Edge
-ShortWidth = NameLeft + NameWidth + AlwaysWidth + Edge
+Lay()
+
+-- [iface] (ours, 2027-01-01; TODO 366, the mod "Reforged Interface") The table in the mod's form, asked for before it is made
+-- (Create): larger lines; the rating in a column of its own, signs for titles, the units last and always there; in a game
+-- with teams each team's figures together under the players' lines (an enemy team's: the ratings and the score, which every
+-- line shows); short only with more than 8 armies or where the whole table would reach the buttons at the top centre.
+-- `signs`: the folder of the titles' pictures. What is shown of an enemy is the same as without it.
+local Wide = nil
+local Look = { font = 12, title = 11, mass = 'ffb7e75f', energy = 'fff7e75f', own = 'ffffa030', name = 'ffffffff', sum = 'ffa9c8f5' }
+function UseWide(signs, sumColor)
+    if T or Wide then return end
+    Wide = signs
+    HeadHeight, TitleHeight, RowHeight, MapHeight, TeamGap = 27, 19, 18, 18, 4
+    NameLeft, NameWidth, Edge = 29, 148, 11
+    Look = { font = 13, title = 11, mass = 'ffa6e84a', energy = 'ffffb52e', own = 'ffffffff', name = 'ffd6e4f5', sum = sumColor or Look.sum, wide = true }
+    Columns = {
+        { key = 'Rating', width = 44, extra = true, rating = true, sign = 'rating' },
+        { key = 'Value', width = 46, extra = true, value = 4 },
+        { key = 'Kills', width = 44, extra = true, value = 5, sign = 'kills' },
+        { key = 'Mass', width = 48, click = 1, value = 1, sign = 'mass' },
+        { key = 'Energy', width = 52, click = 2, value = 2, sign = 'energy' },
+        { key = 'Score', width = 50, score = true },
+        { key = 'Units', width = 40, click = 3, value = 3, sign = 'units' },
+    }
+    Lay()
+end
 
 local function Hud() return import('/moho64ui/reforged/hud.lua') end
 local function Score() return import('/lua/ui/game/score.lua') end
@@ -170,7 +197,12 @@ end
 
 local function PaintLine(r)
     local color = '00000000'
-    if r.army == GetFocusArmy() then color = r.hover and '30ffd090' or '14ffd090'
+    if Wide then
+        if r.sum then color = '00000000'
+        elseif r.army == GetFocusArmy() then color = r.hover and 'e0304a6c' or 'e0203a5c'  -- (the look's list gives these two the faction's colour)
+        elseif r.ally then color = r.hover and '3054c86a' or '1054c86a'
+        elseif r.hover then color = '28ffffff' end
+    elseif r.army == GetFocusArmy() then color = r.hover and '30ffd090' or '14ffd090'
     elseif r.ally then color = r.hover and '3854c86a' or '1c54c86a'
     elseif r.hover then color = '28ffffff' end
     if r.painted ~= color then
@@ -205,15 +237,15 @@ local function Line()
     r.back.Depth:Set(r.Depth)
     r.back:SetSolidColor('00000000')
     r.color = Bitmap(r)
-    r.color.Width:Set(13)
-    r.color.Height:Set(13)
+    r.color.Width:Set(Wide and 15 or 13)
+    r.color.Height:Set(Wide and 15 or 13)
     r.color:DisableHitTest()
-    LayoutHelpers.AtLeftIn(r.color, r, 4)
+    LayoutHelpers.AtLeftIn(r.color, r, Wide and 9 or 4)
     LayoutHelpers.AtVerticalCenterIn(r.color, r)
     r.faction = Bitmap(r.color)
     LayoutHelpers.FillParent(r.faction, r.color)
     r.faction:DisableHitTest()
-    r.name = UIUtil.CreateText(r, '', 12, UIUtil.bodyFont)
+    r.name = UIUtil.CreateText(r, '', Look.font, UIUtil.bodyFont)
     r.name:DisableHitTest()
     LayoutHelpers.AtLeftIn(r.name, r, NameLeft)
     LayoutHelpers.AtVerticalCenterIn(r.name, r)
@@ -225,7 +257,7 @@ local function Line()
     r.ping:DisableHitTest()
     LayoutHelpers.AtVerticalCenterIn(r.ping, r)
     r.ping.Right:Set(function() return r.Left() + NameLeft + NameWidth end)
-    Cells(r, 12)
+    Cells(r, Look.font)
     r:DisableHitTest()
     ShownWhile(r, function() return r.used end)
     r.back.HandleEvent = function(self, event)
@@ -264,6 +296,12 @@ local Cut = 7
 local Dark = 'c0081014'
 local function Ground()
     T.back = Bitmap(T)
+    if Wide then
+        T.back:SetSolidColor('d0101822')   -- (the look's list makes it a panel)
+        LayoutHelpers.FillParent(T.back, T)
+        T.back:DisableHitTest()
+        return
+    end
     T.back:SetSolidColor(Dark)
     T.back.Left:Set(T.Left)
     T.back.Right:Set(T.Right)
@@ -310,6 +348,13 @@ function Create()
     T.real.Left:Set(function() return T.speed.Right() + (T.speed.Width() > 0 and 10 or 0) end)
     LayoutHelpers.AtVerticalCenterIn(T.real, score.time)
 
+    if Wide then
+        for _, t in { score.time, score.units } do if t then t:SetFont(UIUtil.bodyFont, 13) end end
+        if score.time and score.timeIcon then LayoutHelpers.RightOf(score.time, score.timeIcon, 4) end
+        if score.time then score.time:SetColor('ffffffff') end
+        if score.units then score.units:SetColor('ffffffff') end
+    end
+
     -- the columns' titles, and the switch of the mass and energy columns
     local h = Group(T)
     T.head = h
@@ -317,25 +362,41 @@ function Create()
     h.Height:Set(TitleHeight)
     LayoutHelpers.AtLeftTopIn(h, T, 0, HeadHeight)
     h:DisableHitTest()
-    Cells(h, 11)
+    Cells(h, Look.title)
     local tips = Hud().HeadTips("the switch at the left of this line", Word)
+    tips.Rating = { text = Word("Rating"), body = Word("The player's rating in this game's ladder or lobby.") }
     tips.Score = { text = Word("Score"), body = Word("The army's score, as the game counts it. A dash: this game keeps the enemies' scores hidden until its end.") }
     for i, c in Columns do
         local t = h.cells[i]
         t:SetText(Word(c.key))
-        t:SetColor('ff7fa8bf')
+        t:SetColor(Wide and Look.sum or 'ff7fa8bf')
+        if Wide and c.sign then
+            -- (the title is a picture where the figures end; the word stays its tip)
+            t:SetText('')
+            t = Bitmap(c.extra and h.extra or h, Wide .. c.sign .. '.dds')
+            LayoutHelpers.AtVerticalCenterIn(t, h)
+            local off = c.off
+            t.Right:Set(function() return h.Right() - off end)
+        end
         t:EnableHitTest()
         Tooltip.AddControlTooltip(t, tips[c.key])
     end
     T.mode = Hud().ModeSwitch(h, 54)
-    LayoutHelpers.AtLeftIn(T.mode, h, 5)
+    LayoutHelpers.AtLeftIn(T.mode, h, Wide and 9 or 5)
+
+    T.noRush = UIUtil.CreateText(h, '', 12, UIUtil.bodyFont)
+    T.noRush:SetColor('ffffc45e')
+    T.noRush:DisableHitTest()
+    LayoutHelpers.RightOf(T.noRush, T.mode, 8)
+    LayoutHelpers.AtVerticalCenterIn(T.noRush, h)
 
     T.mapLine = Hud().MapLine(T, Word)
     ShownWhile(T.mapLine, function() return T.full end)
-    LayoutHelpers.AtLeftIn(T.mapLine, T, 6)
+    LayoutHelpers.AtLeftIn(T.mapLine, T, Wide and 10 or 6)
     LayoutHelpers.AtTopIn(T.mapLine, T, HeadHeight)
     T.mapLine.Right:Set(function() return T.Right() - 6 end)
     T.lines = {}
+    T.sums = {}
     T:Hide()
 end
 
@@ -363,6 +424,9 @@ function Relay()
     T.observer = nil
     dirty = true
 end
+
+-- No Rush's time left under the clock, '' when there is none (score.lua's hook, every beat)
+function NoRush(text) if T then SetText(T.noRush, text) end end
 
 -- (for the tests: the table itself)
 function Panel() return T end
@@ -419,10 +483,79 @@ local function NameOf(hud, army, nickname)
     local s = hud.State
     local n = names[army]
     if not n or n.shown ~= shown or n.nick ~= nickname or n.r ~= s.ratings or n.d ~= s.divisions or n.t ~= s.clanTags then
-        n = { shown = shown, nick = nickname, r = s.ratings, d = s.divisions, t = s.clanTags, text = hud.BoardName(army) }
+        n = { shown = shown, nick = nickname, r = s.ratings, d = s.divisions, t = s.clanTags }
+        if Wide then n.text, n.rating = hud.NameAndRating(army) else n.text = hud.BoardName(army) end
         names[army] = n
     end
-    return n.text
+    return n.text, n.rating
+end
+
+-- [iface] a team's line: its figures together (TeamSums: which teams have one, in the lines' order)
+local function SumLine(i)
+    local r = T.sums[i]
+    if not r then
+        r = Line()
+        r.sum = true
+        r.color:Hide()
+        r.color.OnHide = function(self, hidden) return not hidden end
+        T.sums[i] = r
+    end
+    return r
+end
+
+local function TeamSums(list)
+    local sums, at = {}, {}
+    for _, e in list do
+        local t = at[e.team]
+        if not t then
+            t = { team = e.team, armies = {}, shown = {}, rating = 0, score = 0, all = true }
+            at[e.team] = t
+            table.insert(sums, t)
+        end
+        table.insert(t.armies, e.index)
+        if e.sumS and e.shown then table.insert(t.shown, { army = e.index, s = e.sumS }) else t.all = false end
+        if e.sumRating then t.rating, t.rated = t.rating + e.sumRating, true end
+        if e.sumScore then t.score = t.score + e.sumScore else t.hidden = true end
+    end
+    return sums
+end
+
+function FillSums(list, sumLines, y, full)
+    if sumLines > 0 then
+        y = y + TeamGap
+        for i, t in TeamSums(list) do
+            local r = SumLine(i)
+            if r.y ~= y then
+                r.y = y
+                LayoutHelpers.AtLeftTopIn(r, T, 0, y)
+            end
+            y = y + RowHeight
+            local values = t.all and Hud().TeamValues(t.shown) or nil
+            SetText(r.name, string.format(Word('Team %d'), i))
+            SetColor(r.name, Look.sum)
+            for k, cell in r.cells do
+                local c = Columns[k]
+                local text = c.value and (values and values[c.value] or '') or c.rating and (t.rated and string.format('%d', t.rating) or '') or c.score and (t.hidden and '-' or string.format('%d', t.score)) or ''
+                SetText(cell, text)
+                local color = c.value == 1 and Look.mass or c.value == 2 and Look.energy or Look.sum
+                if (c.value == 1 or c.value == 2) and text ~= '-' and string.sub(text, 1, 1) == '-' then color = 'ffff7a5a' end
+                SetColor(cell, color)
+            end
+            if not full then r.extra:Hide() end
+            if not r.used then
+                r.used = true
+                r:Show()
+            end
+        end
+    end
+    for i = sumLines + 1, table.getn(T.sums) do
+        local r = T.sums[i]
+        if r.used then
+            r.used = false
+            r:Hide()
+        end
+    end
+    return y
 end
 
 function Refresh()
@@ -462,13 +595,16 @@ function Refresh()
     if teams then for i = 2, n do if list[i].team ~= list[i - 1].team then gaps = gaps + 1 end end end
     local observer = score.ReforgedObserverLine()
     local body = HeadHeight + TitleHeight + RowHeight * n + TeamGap * gaps + (observer and observer.Height() + 2 or 0) + 2
+    local sumLines = Look.wide and teams and gaps + 1 or 0
+    if sumLines > 0 then body = body + sumLines * RowHeight + TeamGap end
     -- (TODO 328, a player's wish: 'full' never the short form, but where the whole table would lie on the buttons at the top middle)
-    State.short = Prefs.GetOption('reforged_score_table') ~= 'full' and (n > ManyArmies or FullWidth * (body + MapHeight) > TwoArea(controls, n, watching and n or own)) or MeetsCentre()
+    State.short = Prefs.GetOption('reforged_score_table') ~= 'full' and (n > ManyArmies or not Look.wide and FullWidth * (body + MapHeight) > TwoArea(controls, n, watching and n or own)) or MeetsCentre()
     if not State.short then State.open = false end
     local full = not State.short or State.open
     if T.full ~= full then
         T.full = full
         for _, r in T.lines do if full and r.used then r.extra:Show() else r.extra:Hide() end end
+        for _, r in T.sums do if full and r.used then r.extra:Show() else r.extra:Hide() end end
         if full then T.head.extra:Show() T.mapLine:Show() else T.head.extra:Hide() T.mapLine:Hide() end
     end
     local height = body + (full and MapHeight or 0)
@@ -528,14 +664,14 @@ function Refresh()
         end
         r.shown = e.shown and s and true or false
         r.ally = e.index ~= focus and focus ~= -1 and IsAlly(focus, e.index)
-        local color = out and 'ffa0a0a0' or e.index == focus and 'ffffa030' or 'ffffffff'
-        local name = NameOf(hud, e.index, e.a.nickname)
+        local color = out and 'ffa0a0a0' or e.index == focus and Look.own or Look.name
+        local name, rating = NameOf(hud, e.index, e.a.nickname)
         SetColor(r.name, color)
         local pingText, pingColor = nil, nil
         if not out then pingText, pingColor = hud.PingText(e.a.nickname) end
         SetText(r.ping, pingText or '')
         if pingText then SetColor(r.ping, pingColor) end
-        local room = NameWidth + (r.shown and 0 or (full and ExtraWidth or 0) + AlwaysWidth - Columns[6].width)
+        local room = NameWidth + ((r.shown or Look.wide) and 0 or (full and ExtraWidth or 0) + AlwaysWidth - Columns[6].width)
         if pingText then room = NameWidth - PingWidth end
         if r.room ~= room then
             r.room = room
@@ -546,11 +682,12 @@ function Refresh()
         local points = s and (s.ReforgedHidden and '-' or gen.score ~= nil and tostring(gen.score)) or ''
         if out and lastScore[e.index] then points = lastScore[e.index] end
         lastScore[e.index] = points ~= '' and points ~= '-' and points or nil
+        e.sumS, e.sumRating, e.sumScore = s, tonumber(rating), tonumber(points)
         for k, t in r.cells do
             local at = Columns[k].value
-            local text = at and (values and values[at] or '') or not at and points
+            local text = at and (values and values[at] or '') or Columns[k].rating and (rating or '') or not at and not Columns[k].rating and points
             SetText(t, text)
-            local c = at == 1 and 'ffb7e75f' or at == 2 and 'fff7e75f' or color
+            local c = at == 1 and Look.mass or at == 2 and Look.energy or Columns[k].rating and not out and Look.sum or color
             if out then c = 'ff909090' elseif (at == 1 or at == 2) and text ~= '-' and string.sub(text, 1, 1) == '-' then c = 'ffff7a5a' end
             SetColor(t, c)
         end
@@ -571,6 +708,7 @@ function Refresh()
         end
     end
     T.linesEnd = y
+    y = FillSums(list, sumLines, y, full)
     if observer then
         if T.observer ~= observer or T.observerY ~= y then
             LayoutHelpers.AtLeftTopIn(observer, T, 4, y + 2)

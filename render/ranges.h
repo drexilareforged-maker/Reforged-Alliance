@@ -69,6 +69,9 @@ class Ranges {
   void Lay(const View& view, const Camera& camera, gfx::Texture sceneDepth, bool onWater);
 
   int drawnRings = 0;
+  // [field] (ours, TODO 367, the mod "Reforged Battlefield") a finer line with short marks along its inside, as on an instrument, and a faint light
+  // inside it; where rings of a group run into one another only their common outline has them, as before.
+  bool fine = false;
 
   // [ringfsr] For the temporal upscaler (FSR 3): a ring that follows its unit moves over ground that stands still, so it
   // has no motion vectors of its own, and the upscaler's locks on a thin bright line kept dots of it where it had been.
@@ -105,7 +108,7 @@ class Ranges {
  private:
   void CameraConstants(const View& view, const Camera& camera, float* out) const;
   gfx::Device* device_;
-  gfx::Pipeline mask_, gather_, lay_;
+  gfx::Pipeline mask_, gather_, lay_, maskFine_;  // ([field] maskFine_: its alpha is a measure of its own)
   gfx::Buffer cube_;
   gfx::Texture maskTarget_, lines_, linesBefore_;  // (the outlines, and the picture of them one group back)
   int width_ = 0, height_ = 0;

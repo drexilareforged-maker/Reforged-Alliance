@@ -4,6 +4,7 @@
 
 #include "core/log.h"
 #include "core/vfs.h"
+#include "draw/interface_look.h"
 #include "maui/control.h"
 #include "maui/input.h"
 #include "script/script_state.h"
@@ -96,6 +97,11 @@ class Scrollbar : public Control {
     uint32_t tint = WithAlpha(0xffffffffu, alpha);
     auto put = [&](const std::string& file, const Rect& dst) {
       const Image& img = LoadTexture(vfs, file);
+      if (InterfaceLook() && img.valid() && dst.x1 > dst.x0 && dst.y1 > dst.y0) {  // [iface] (ours, TODO 366: ui/draw/interface_look.h)
+        const float s = target.Scale();
+        if (const Image* look = InterfacePicture(vfs, file, 1, std::max(1, static_cast<int>(std::lround((dst.x1 - dst.x0) * s))), std::max(1, static_cast<int>(std::lround((dst.y1 - dst.y0) * s))), s))
+          return target.DrawImage(*look, Rect{0, 0, static_cast<float>(look->width), static_cast<float>(look->height)}, dst, tint);
+      }
       if (img.valid())
         target.DrawImage(img, Rect{1, 1, static_cast<float>(img.width - 1), static_cast<float>(img.height - 1)}, dst, tint);
     };

@@ -164,3 +164,20 @@ do
         return OnCommandIssuedBeforeCapPrompt(command)
     end
 end
+
+-- [autoex] (TODO 351) An order the interface gives by itself (hud.lua RunAutoUpgrades) is none of the player's: what they are
+-- just placing or aiming stays at the cursor, which the game's own handler ends with every order. The last of these hooks.
+do
+    local quiet = false
+    local OnCommandIssuedBeforeQuiet = OnCommandIssued
+    function OnCommandIssued(command)
+        if quiet then return end
+        return OnCommandIssuedBeforeQuiet(command)
+    end
+    function ReforgedQuietly(give)
+        quiet = true
+        local ok, why = pcall(give)
+        quiet = false
+        if not ok then WARN("Reforged order by itself: " .. tostring(why)) end
+    end
+end

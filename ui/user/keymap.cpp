@@ -17,6 +17,8 @@
 #include <vector>
 
 #include "core/log.h"
+#include "draw/interface_look.h"
+#include "draw/portrait.h"
 #include "maui/control.h"
 #include "script/script_state.h"
 #include "user/bindings.h"
@@ -1435,6 +1437,12 @@ ConVarNow ConVarOf(lua_State* L, const std::string& key) {
   else if (key == "SHADOW_FIDELITY") set("shadow_Fidelity", 'i', looks.shadows);
   else if (key == "UI_STRATEGICICONSCALE") set("ui_StrategicIconScale", 'f', looks.iconScale);
   else if (key == "UI_DEPOSITICONSCALE") set("ui_DepositIconScale", 'f', looks.depositScale);  // (ours)
+  else if (key == "UI_ICONSET") set("ui_IconSet", 's', 0), v.text = looks.iconSet;  // [glassicons] (ours)
+  else if (key == "UI_ICONEFFECTS") set("ui_IconEffects", 'b', looks.iconEffects);
+  else if (key == "UI_UNITHOLOGRAMS") set("ui_UnitHolograms", 'b', looks.unitHolograms);  // [holo] (ours)
+  else if (key == "UI_INTERFACELOOK") set("ui_InterfaceLook", 's', 0), v.text = looks.interfaceLook;  // [iface] (ours)
+  else if (key == "UI_INTERFACESKIN") set("ui_InterfaceSkin", 's', 0), v.text = looks.interfaceSkin;
+  else if (key == "UI_BATTLEFIELDLOOK") set("ui_BattlefieldLook", 's', 0), v.text = looks.fieldLook;  // [field] (ours)
   else if (key == "UI_COMMANDERHIGHLIGHT") set("ui_CommanderHighlight", 'i', looks.commanderHighlight);  // [cmdring] (ours)
   else if (key == "UI_ALWAYSRENDERSTRATEGICICONS") set("ui_AlwaysRenderStrategicIcons", 'b', looks.iconsAlways);
   else if (key == "UI_NISRENDERICONS") set("ui_NisRenderIcons", 'b', looks.strategicIcons);
@@ -1620,6 +1628,14 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     lua_settop(L, top);
     return;
   }
+  // UI_RotateLayout +|- (the key actions switch_layout_up and switch_layout_down): the game's uiutil.RotateLayout, which takes the
+  // next or the last of the skin's layouts (bottom, left, right). Only in a game: the function works on the game's panels.
+  if (Upper(name) == "UI_ROTATELAYOUT") {
+    if (!UserState::From(L)->gameInterface) return ConsoleNoSession(L);
+    const size_t a = rest.find_first_not_of(" \t");
+    const size_t b = rest.find_last_not_of(" \t");
+    return CallScript(L, "/lua/ui/uiutil.lua", "RotateLayout", a == std::string::npos ? std::string("+") : rest.substr(a, b - a + 1));
+  }
   {  // the custom names' four (CustomNameStyle; a value left out leaves it, the switch toggles)
     const std::string key = Upper(name);
     const size_t at = rest.find_first_not_of(" \t");
@@ -1781,6 +1797,15 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
       if (!value.empty()) looks.iconScale = std::max(1.0f, std::min(4.0f, static_cast<float>(std::atof(value.c_str()))));
       return;
     }
+    if (key == "UI_ICONSET") return void((looks.iconSet = value == "0" ? std::string() : value, SetPortraitLook(looks.unitHolograms, looks.iconEffects, looks.iconSet)));  // [glassicons] (ours: a folder of the game's files)
+    if (key == "UI_ICONEFFECTS") return void((looks.iconEffects = value.empty() ? !looks.iconEffects : on, SetPortraitLook(looks.unitHolograms, looks.iconEffects, looks.iconSet)));
+    if (key == "UI_UNITHOLOGRAMS") return void((looks.unitHolograms = value.empty() ? !looks.unitHolograms : on, SetPortraitLook(looks.unitHolograms, looks.iconEffects, looks.iconSet)));  // [holo]
+    if (key == "UI_INTERFACELOOK" || key == "UI_INTERFACESKIN") {  // [iface] (ours: the mod Reforged Interface, a folder of the game's files; the faction whose colour it takes)
+      (key == "UI_INTERFACELOOK" ? looks.interfaceLook : looks.interfaceSkin) = value == "0" ? std::string() : value;
+      SetInterfaceLook(ScriptState::From(L)->vfs(), looks.interfaceLook, looks.interfaceSkin);
+      return;
+    }
+    if (key == "UI_BATTLEFIELDLOOK") return void((looks.fieldLook = value == "0" ? std::string() : value));  // [field] (ours: the mod Reforged Battlefield)
     if (key == "UI_COMMANDERHIGHLIGHT") {  // [cmdring] (ours: the Options' Commander Highlight, 0 to 2)
       if (!value.empty()) looks.commanderHighlight = std::max(0, std::min(2, std::atoi(value.c_str())));
       return;

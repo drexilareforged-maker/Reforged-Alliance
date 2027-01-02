@@ -62,6 +62,9 @@ class OrderLines {
   float lineScale = 1, curveSmoothness = 35;
   int curveSegments = 32;
   float markMinPixels = 7, markMaxPixels = 100;
+  // [field] (ours, TODO 367, the mod "Reforged Battlefield") a thin line with arrow heads running along it toward the order's place, drawn here (the
+  // legs' textures are not used); as wide for many units as the original's ribbon says, but between 9 and 30 pixels of a screen 1080 high.
+  bool fine = false;
 
   // Into the window's pass, after the finished picture (it writes the window's depth, which nothing drawn after it
   // reads: the icons and the interface draw without it). `view`: the
@@ -75,6 +78,7 @@ class OrderLines {
     float uv[2];
     uint32_t color;  // RGBA8 as bytes
     float depth;     // where it lies in the window's depth (nearer for the legs drawn first)
+    float across;    // [field] how many pixels the ribbon is wide (0: with its texture)
   };
   gfx::Device* device_;
   TextureCache* textures_;

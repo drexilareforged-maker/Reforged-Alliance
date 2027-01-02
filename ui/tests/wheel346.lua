@@ -18,6 +18,8 @@ ForkThread(function()
     WaitSeconds(2)
     local function Grid(name) return C.controls[name] end
     local function Shown(g) local n = 0 for _, i in g.Items do if not i:IsHidden() then n = n + 1 end end return n end
+    -- (what lies under a place: a gap between the kinds is narrower than an icon, so after a notch it need not be the same item)
+    local function Under(g, x, y) for _, i in g.Items do if not i:IsHidden() and i.Data and i.Data.id and x >= i.Left() and x < i.Right() and y >= i.Top() and y < i.Bottom() then return i.Data.id end end end
     local function Mid(c) return c.Left() + c.Width() / 2, c.Top() + c.Height() / 2 end
     local function Turn(x, y, n) moho64ui_MouseMove(x, y); moho64ui_MouseWheel(x, y, n); WaitSeconds(0.2) end
     SelectUnits({ cdr })
@@ -28,7 +30,7 @@ ForkThread(function()
     check("not all the build icons fit", all > shown, true)
     local x, y = Mid(g.Items[2])
     local zoom = cam:GetTargetZoom()
-    local first = g.Items[2].Data.id
+    local first = Under(g, x, y)
     Turn(x, y, -1)
     if vanilla then
         check("Vanilla: the icons stay", g.top, 1)
@@ -39,7 +41,7 @@ ForkThread(function()
     end
     local step = math.max(1, math.floor(shown / 3))
     check("a notch towards you: a third of the row on", g.top, 1 + step)
-    check("another unit is under the pointer", g.Items[2].Data.id ~= first, true)
+    check("another unit is under the pointer", first ~= nil and Under(g, x, y) ~= first, true)
     local D = import('/lua/ui/game/unitviewdetail.lua')
     check("its panel shows", D.View and not D.View:IsHidden(), true)
     for i = 1, 40 do moho64ui_MouseWheel(x, y, -1) end
@@ -58,11 +60,11 @@ ForkThread(function()
     Turn(ax, ay, 1)
     -- a click on an icon after the wheel builds what it shows
     Turn(x, y, -1)
-    local want = g.Items[2].Data.id
+    local want = Under(g, x, y)
     moho64ui_MouseButton('Left', true, x, y); moho64ui_MouseButton('Left', false, x, y)
     WaitSeconds(0.3)
     local mode = import('/lua/ui/game/commandmode.lua').GetCommandMode()
-    check("a click takes the unit it shows now", mode[2] and mode[2].name, want)
+    check("a click takes the unit it shows now", want ~= nil and mode[2] and mode[2].name, want or 'an icon')
     import('/lua/ui/game/commandmode.lua').EndCommandMode(true)
     -- the option off: the map's
     Prefs.SetOption('reforged_wheel_build_bar', 0)

@@ -154,7 +154,7 @@ end
 --
 -- And the extractor counts of Reforged's economy panel (ours, the QoL list's "Economy panel"): every 2 seconds, each
 -- army's mass extractors by tier and how many of them are upgrading, in Sync.ReforgedEconomy[army] = { t1, t2, t3,
--- up = n }. Only read from the simulation, never changed; the interface shows the focus army's (our hook of
+-- up = n, idle = { the tech 1, the tech 2 ones not upgrading: entity ids } }. Only read from the simulation, never changed; the interface shows the focus army's (our hook of
 -- /lua/UserSync.lua, /moho64ui/reforged/hud.lua).
 do
     local function EconomyCounts()
@@ -166,16 +166,18 @@ do
             for _, brain in ArmyBrains do
                 local index = brain:GetArmyIndex()
                 if not brain:IsDefeated() and not ArmyIsCivilian(index) then
-                    local c = { 0, 0, 0, up = 0 }
+                    local c = { 0, 0, 0, up = 0, idle = { {}, {} } }
                     for _, u in brain:GetListOfUnits(extractors, false) or {} do
                         if not u.Dead and not u:IsBeingBuilt() then
+                            local upgrading = u:IsUnitState('Upgrading')
                             for t = 1, 3 do
                                 if EntityCategoryContains(tiers[t], u) then
                                     c[t] = c[t] + 1
+                                    if t < 3 and not upgrading then table.insert(c.idle[t], u:GetEntityId()) end
                                     break
                                 end
                             end
-                            if u:IsUnitState('Upgrading') then c.up = c.up + 1 end
+                            if upgrading then c.up = c.up + 1 end
                         end
                     end
                     all[index] = c

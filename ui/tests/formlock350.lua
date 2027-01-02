@@ -36,7 +36,7 @@ ForkThread(function()
         check('locked: the label', shown(), true)
         local l = F.Label()
         check('the label lies in the window', l.Left() >= 0 and l.Right() <= GetFrame(0).Right() and l.Bottom() <= GetFrame(0).Bottom(), true)
-        if moho64ui_CaptureForTests then moho64ui_CaptureForTests('D:/sc64-build/r112/out/formlock350.png') WaitSeconds(0.5) end
+        if rawget(_G, 'moho64ui_CaptureForTests') then moho64ui_CaptureForTests('D:/sc64-build/r112/out/formlock350.png') WaitSeconds(0.5) end
         check('locked: a plain click', click(), 'FormMove')
         check('locked: Alt and a click', click('Alt'), 'FormAggressiveMove')
         import('/lua/ui/game/commandmode.lua').StartCommandMode('order', { name = 'RULEUCC_Move' }) WaitSeconds(0.2)

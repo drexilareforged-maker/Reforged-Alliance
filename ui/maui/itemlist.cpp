@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "draw/interface_look.h"
 #include "maui/control.h"
 #include "maui/font.h"
 #include "maui/input.h"
@@ -43,7 +44,7 @@ class ItemList : public Control {
       float y = r.y0 + static_cast<float>(index - this->top) * row;
       target.FillRect(Rect{r.x0, y, r.x1, y + m.height}, WithAlpha(color, alpha));
     };
-    target.FillRect(r, WithAlpha(colors[1], alpha));
+    target.FillRect(r, WithAlpha(InterfaceGround(colors[1]), alpha));  // [iface]
     if (showMouseover) band(mouseover, colors[5]);
     if (showSelection) band(selection, colors[3]);
     target.SetClip(r);

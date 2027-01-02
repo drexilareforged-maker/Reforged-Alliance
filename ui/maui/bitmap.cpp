@@ -1,10 +1,14 @@
 // Bitmap: a textured (or solid colour) rectangle, optionally an animation of several textures.
 #include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <vector>
 
 #include "core/log.h"
 #include "core/vfs.h"
+#include "draw/interface_look.h"
+#include "draw/portrait.h"
 #include "maui/control.h"
 #include "maui/texture_info.h"
 #include "script/script_state.h"
@@ -49,6 +53,7 @@ class Bitmap : public Control {
     // (A solid colour is a texture of that colour (CD3DSolidBatchTexture) under the same white: its alpha times the
     // byte's. INFERRED: the product rounded, as our software way rounds it.)
     if (solid) {
+      if (InterfaceLook() && DrawInterfaceFill(target, dst, ParseColor(color), drawAlpha)) return;  // [iface]
       target.FillRect(dst, WithAlpha(ParseColor(color), drawAlpha));
       return;
     }
@@ -60,7 +65,61 @@ class Bitmap : public Control {
     float b = static_cast<float>(border);
     float iw = static_cast<float>(img.width) - 2 * b, ih = static_cast<float>(img.height) - 2 * b;
     Rect src{b + u0 * iw, b + v0 * ih, b + u1 * iw, b + v1 * ih};
-    const uint32_t tint = 0x00ffffffu | AlphaByte() << 24;
+    uint32_t tint = 0x00ffffffu | AlphaByte() << 24;
+    // [holo] (ours, TODO 364, the mod "Reforged Portraits") a unit's portrait and the back of its button as a hologram, made for this very size;
+    // a button's back flickers a moment as the mouse comes over it
+    // (the mod "Reforged Icons", its set of map symbols: the small one in the corner of a build button and in the unit's panel too, of the unit whose portrait it
+    // lies on or beside)
+    if (SymbolSetOn() && !tiled && !turnedX && !turnedY && textures[index].find("/strategicicons/") != std::string::npos) {
+      std::string portrait;
+      Rect card{0, 0, 0, 0}, drawn{0, 0, 0, 0};
+      if (const Control* over = parent()) {
+        auto of = [&](const Control* one) {
+          const Bitmap* b = dynamic_cast<const Bitmap*>(one);
+          if (portrait.empty() && b && b != this && !b->textures.empty() && PortraitKindOf(b->textures[0]) == PortraitKind::Unit) portrait = b->textures[0], b->GetRect(&card.x0, &card.y0, &card.x1, &card.y1);
+        };
+        of(over);
+        if (portrait.empty())
+          for (const Control* beside : over->children()) of(beside);
+      }
+      const float scale = target.Scale(), cell = 32;
+      if (const Image* symbol = SymbolPicture(ScriptState::From(L)->vfs(), textures[index], portrait, static_cast<int>(std::lround(cell * scale)), &drawn)) {
+        float cx = std::round((dst.x0 + dst.x1) * 0.5f * scale) / scale, cy = std::round((dst.y0 + std::min(dst.y1 - dst.y0, 16.0f) * 0.5f) * scale) / scale;
+        // (a symbol with more around its frame, as the brackets of a launcher, is moved in until all of it is inside the portrait's edge)
+        if (card.x1 - card.x0 > cell && card.y1 - card.y0 > cell && dst.x0 >= card.x0 && dst.y0 >= card.y0) {
+          const float in = std::ceil(3 * scale) / scale;
+          cx += std::max(0.0f, card.x0 + in - (cx - cell / 2 + drawn.x0 / scale)), cy += std::max(0.0f, card.y0 + in - (cy - cell / 2 + drawn.y0 / scale));
+        }
+        target.DrawImage(*symbol, Rect{0, 0, static_cast<float>(symbol->width), static_cast<float>(symbol->height)}, Rect{cx - cell / 2, cy - cell / 2, cx + cell / 2, cy + cell / 2}, tint);
+        return;
+      }
+    }
+    if (PortraitLook() && !tiled && !turnedX && !turnedY) {
+      const float scale = target.Scale();
+      if (const Image* holo = PortraitPicture(ScriptState::From(L)->vfs(), textures[index], border, static_cast<int>(std::lround((dst.x1 - dst.x0) * scale)), static_cast<int>(std::lround((dst.y1 - dst.y0) * scale)))) {
+        if (PortraitEffects() && PortraitKindOf(textures[index]) == PortraitKind::GroundOver) {
+          const float since = std::chrono::duration<float>(std::chrono::steady_clock::now() - textureSince).count();
+          const float share = since < 0.05f ? 0.35f : since < 0.10f ? 0.95f : since < 0.16f ? 0.25f : since < 0.22f ? 1.0f : since < 0.28f ? 0.55f : 1.0f;
+          tint = 0x00ffffffu | static_cast<uint32_t>(static_cast<float>(AlphaByte()) * share) << 24;
+        }
+        const float w = static_cast<float>(holo->width), h = static_cast<float>(holo->height);
+        target.DrawImage(*holo, Rect{u0 * w, v0 * h, u1 * w, v1 * h}, dst, tint);
+        return;
+      }
+    }
+    // [iface] (ours, TODO 366, the mod "Reforged Interface") the game's interface picture in Reforged's look, drawn for this very size
+    if (InterfaceLook()) {
+      const float scale = target.Scale(), uw = std::fabs(u1 - u0), vh = std::fabs(v1 - v0);
+      const float fw = uw > 0.999f ? dst.x1 - dst.x0 : iw, fh = vh > 0.999f ? dst.y1 - dst.y0 : ih;  // (a bar's filling shows a part of its picture)
+      if (const Image* look = InterfacePicture(ScriptState::From(L)->vfs(), textures[index], border, std::max(1, static_cast<int>(std::lround(fw * scale))), std::max(1, static_cast<int>(std::lround(fh * scale))), scale)) {
+        const float w = static_cast<float>(look->width), h = static_cast<float>(look->height);
+        Rect from{u0 * w, v0 * h, u1 * w, v1 * h};
+        if (turnedX) std::swap(from.x0, from.x1);
+        if (turnedY) std::swap(from.y0, from.y1);
+        target.DrawImage(*look, from, dst, tint);
+        return;
+      }
+    }
     // (Not read: how the original's DRAW_TiledQuad, 0x455150, lays the tiles of a turned quad. Here
     // they are laid unmirrored from its top left.)
     if (tiled) {
@@ -112,6 +171,7 @@ class Bitmap : public Control {
   bool solid = false;
   std::string color;  // as the script gave it ("ffRRGGBB" or a colour name)
   float u0 = 0, v0 = 0, u1 = 1, v1 = 1;
+  std::chrono::steady_clock::time_point textureSince;  // [holo] when the texture shown was given (SetNewTexture, another than before)
   bool tiled = false, alphaHitTest = false;
   const Vfs* vfs_ = nullptr;  // where the textures come from (for HitTest, which has no script state)
   // The animation, as the original's (FA exe, CMauiBitmap; read 2026-10-16, notes in the ui chat's
@@ -201,6 +261,7 @@ int l_InternalCreateBitmap(lua_State* L) {
 int l_SetNewTexture(lua_State* L) {
   Bitmap* b = CheckControl<Bitmap>(L, 1);
   b->border = static_cast<int>(luaL_optnumber(L, 3, 1));
+  const std::string shown = b->textures.empty() ? std::string() : b->textures[0];
   b->textures.clear();
   if (lua_type(L, 2) == LUA_TSTRING) {
     b->textures.push_back(lua_tostring(L, 2));
@@ -216,6 +277,7 @@ int l_SetNewTexture(lua_State* L) {
     }
   }
   b->solid = false;
+  if (b->textures.empty() || b->textures[0] != shown) b->textureSince = std::chrono::steady_clock::now();  // [holo]
   // (0x780f50: the place to the start, then the forward pattern of the new textures; playing, loop
   // and the rate are kept. A texture of another size than the first is warned of, and kept.)
   b->SetFrame(0);

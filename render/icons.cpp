@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <sstream>
 
 #include "bp_reader.h"
 #include "core/vfs.h"
@@ -18,6 +19,7 @@ namespace {
 // black outlines and white markings stay as they are.
 const char kShader[] = R"hlsl(
 Texture2D symbols : register(t0);
+Texture2D glass : register(t1);  // [glassicons] (GlassSheet)
 
 struct VIn {
   float2 position : POSITION;
@@ -42,6 +44,28 @@ float4 Tinted(float4 c, float3 army, bool plain) {
   else if (dot(d, d) < 0.25) c.rgb = army;
   return c;
 }
+// [glassicons] (TODO 363; StrategicIcons::GlassColour is the same on the CPU, for the minimap) `mask` a cell's four masks, `down` 0..1 the
+// place from the cell's top, `lit` a selected unit's, `band` where the light band stands (below 0: none)
+float3 Bright(float3 army) {
+  const float light = dot(army, float3(0.30, 0.59, 0.11)), more = saturate((0.42 - light) / 0.42) * 0.16;
+  const float top = max(max(army.r, army.g), max(army.b, 1e-3)), grow = 1 + (max(top, 0.85) / top - 1) * saturate(more * 8);
+  return min(army * grow, 1) * (1 - more) + more;
+}
+// (`gold`: the edge gold in place of the army's colour, white for an army that is yellow itself)
+float4 Glass(float4 mask, float down, float3 said, bool lit, float band, bool gold) {
+  const float3 army = Bright(said);
+  const float3 rim = !gold ? army : army.r > 0.7 && army.g > 0.45 && army.b < 0.45 ? float3(1, 1, 1) : float3(1, 0.76, 0.18);
+  const float t = saturate((down - 0.22) / 0.56);
+  float3 edge = lerp(lerp(float3(1, 1, 1), rim, lit ? 0.08 : 0.6), lerp(float3(1, 1, 1), rim, lit ? 0.3 : 0.95), t);
+  if (band >= 0) edge = lerp(edge, float3(1, 1, 1), saturate(1 - abs(down - band) / 0.1) * 0.8);
+  const float3 dark = float3(0.028, 0.047, 0.085) + army * 0.13;
+  const float3 sign = min(edge * 0.35 + float3(0.66, 0.68, 0.70), 1);
+  float4 o = float4(army, 1) * mask.a * (lit ? 1.0 : 0.75);
+  o = float4(dark, 1) * mask.b + o * (1 - mask.b);
+  o = float4(edge, 1) * mask.r + o * (1 - mask.r);
+  o = float4(sign, 1) * mask.g + o * (1 - mask.g);
+  return float4(o.a > 0 ? o.rgb / o.a : float3(0, 0, 0), o.a);
+}
 float4 PS(VOut i) : SV_Target {
   // [shotglow] (PR-19) a projectile's picture comes with its texture place moved 2 along u: drawn in its own colours, as
   // the original draws it (primbatcher.fx PrimBatcherPS: the texture times white), not by the grey rule below
@@ -57,6 +81,23 @@ float4 PS(VOut i) : SV_Target {
   float2 span = fwidth(t);
   float2 k = 1.0 / max(span, 1e-6);
   float4 c;
+  if (i.uv.x >= 3.5) {  // [glassicons] the set's symbols: their texture place moved 4 along u, 6 a selected unit's; 4 more a gold edge
+    const bool gold = i.uv.x >= 7.5;
+    const float2 from = i.uv - float2(gold ? 4 : 0, 0);
+    const bool lit = from.x >= 5.5;
+    const float2 at = from - float2(lit ? 6 : 4, 0);
+    const bool moves = lit && i.uv.y < 1.5;  // (v moved 2 down: the effects are off)
+    const float2 place = float2(at.x, moves ? at.y : at.y - (lit ? 2 : 0));
+    const float band = moves ? frac(time / 2.6) * 1.3 - 0.15 : -1;
+    c = Glass(glass.SampleLevel(samplerLinearClamp, place, 0), frac(place.y * 16), army, lit, band, gold);
+    if (moves) {  // (the launcher's fac-flicker)
+      const float p = frac(time / 5);
+      c.a *= p < 0.93 ? 1 : p < 0.94 ? 0.7 : p < 0.96 ? 1 : p < 0.97 ? 0.82 : 1;
+    }
+    c.a *= i.color.a;
+    if (c.a <= 0) discard;
+    return c;
+  }
   if (any(span <= 1e-6) || all(abs(k - round(k)) < 0.01)) {
     c = Tinted(symbols.SampleLevel(samplerPointClamp, uv, 0), army, plain);
   } else {
@@ -287,6 +328,11 @@ const StrategicIcons::Kind* StrategicIcons::ForBlueprint(const std::string& blue
     for (const char* d : drones)
       if (blueprintPath.find(d) != std::string::npos) kind->drone = true;
   }
+  {  // [glassicons] the unit's id: its file's name without "_unit.bp"
+    const size_t slash = blueprintPath.rfind('/'), end = blueprintPath.rfind("_unit.bp");
+    if (slash != std::string::npos && end != std::string::npos && end > slash) kind->unit = blueprintPath.substr(slash + 1, end - slash - 1);
+    for (char& c : kind->unit) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  }
   auto said = said_.find(blueprintPath);
   if (said != said_.end()) {  // the simulation's word for it, in place of the file's
     const Said& s = said->second;
@@ -297,6 +343,7 @@ const StrategicIcons::Kind* StrategicIcons::ForBlueprint(const std::string& blue
       kind->icon = Icon(name);
       if (vfs_->Exists(kIconFolder + name + "_selected.dds")) kind->iconSelected = Icon(name + "_selected", "");
       kind->iconBlip = BlipIcon(name, readable ? bp["Physics"]["MotionType"].StringOr(std::string()) : std::string());
+      kind->symbol = name, kind->symbolBlip = NameOf(kind->iconBlip), GlassFor(kind);
     }
     kind->priority = std::clamp(s.priority, 0, 255);
     if (s.fadeIn > 0) kind->fadeIn = s.fadeIn;
@@ -321,6 +368,7 @@ const StrategicIcons::Kind* StrategicIcons::ForBlueprint(const std::string& blue
     kind->icon = Icon(name);
     if (vfs_->Exists(kIconFolder + name + "_selected.dds")) kind->iconSelected = Icon(name + "_selected", "");
     kind->iconBlip = BlipIcon(name, bp["Physics"]["MotionType"].StringOr("RULEUMT_None"));
+    kind->symbol = name, kind->symbolBlip = NameOf(kind->iconBlip), GlassFor(kind);
   }
   kind->selectionX = static_cast<float>(bp["SelectionSizeX"].NumberOr(0.5));
   kind->selectionZ = static_cast<float>(bp["SelectionSizeZ"].NumberOr(0.5));
@@ -359,6 +407,210 @@ void StrategicIcons::Begin(const View& view) {
   const float screen = ScreenScale(view.height), player = std::clamp(playerScale, 1.0f, 4.0f);
   pixel_ = scale > 0 ? scale : screen * player;
   barPixel_ = scale > 0 ? scale : std::max(screen, std::min(player, 2.0f));
+  // [glassicons] the set's symbols made for this size (4 pixels a unit at the most: larger ones are drawn out from that)
+  if (setOn_) {
+    const int cell = std::clamp(static_cast<int>(std::lround(static_cast<float>(kGlassUnits) * pixel_)), 16, 128);
+    if (cell != glassScreen_.cell) SizeGlass(&glassScreen_, cell), glassChanged_ = true;
+  }
+}
+
+// [glassicons] (TODO 363; icons.h)
+std::string StrategicIcons::NameOf(int icon) const {
+  if (icon >= 0)
+    for (const auto& [name, index] : iconByName_)
+      if (index == icon) return name;
+  return std::string();
+}
+
+void StrategicIcons::UseSet(const std::string& folder, bool effects) {
+  setEffects_ = effects;
+  if (folder == setFolder_) return;
+  setFolder_ = folder;
+  setOn_ = false;
+  setIcons_.clear(), setUnits_.clear(), glassByMasks_.clear(), glass_.clear(), setPixels_.clear(), glassLast_.clear(), glassSince_.clear();
+  glassScreen_ = GlassSheet(), glassMap_ = GlassSheet();
+  if (!folder.empty()) {
+    auto sheet = vfs_->ReadFile(folder + "/sheet.dds"), list = vfs_->ReadFile(folder + "/icons.txt");
+    DdsImage image;
+    std::string error;
+    if (!sheet || !list) fprintf(stderr, "render: icon set %s: sheet.dds or icons.txt not found, the game's own symbols stay\n", folder.c_str());
+    else if (!ParseDds(*sheet, &image, &error) || !DecodeRgba(image, 0, &setPixels_) || image.width % 128 || image.height % 128 || image.width <= 0 || image.height <= 0)
+      fprintf(stderr, "render: icon set %s: %s, the game's own symbols stay\n", folder.c_str(), error.empty() ? "a sheet of another form" : error.c_str());
+    else {
+      setWidth_ = image.width, setHeight_ = image.height, setRow_ = setWidth_ / 128;
+      const int masks = setRow_ * (setHeight_ / 128) * 4;
+      std::istringstream in(std::string(reinterpret_cast<const char*>(list->data()), list->size()));
+      std::string line, what, name;
+      while (std::getline(in, line)) {
+        std::istringstream words(line);
+        Masks m;
+        if (!(words >> what >> name >> m.body >> m.rim >> m.sign >> m.marks >> m.brackets) || (what != "icon" && what != "unit")) continue;
+        bool good = true;
+        std::string more;
+        m.gold = (words >> more) && more == "gold";
+        for (const int v : {m.body, m.rim, m.sign, m.marks, m.brackets}) good = good && v >= -1 && v < masks;
+        if (good) (what == "icon" ? setIcons_ : setUnits_)[name] = m;
+      }
+      SizeGlass(&glassMap_, kGlassUnits);
+      setOn_ = !setIcons_.empty();
+    }
+  }
+  for (auto& [path, kind] : kinds_) GlassFor(kind.get());
+}
+
+int StrategicIcons::GlassOf(const std::string& symbol, const std::string& unit) {
+  if (!setOn_) return -1;
+  auto found = unit.empty() ? setUnits_.end() : setUnits_.find(unit);
+  if (found == setUnits_.end()) {
+    found = setIcons_.find(symbol);
+    if (found == setIcons_.end()) return -1;
+  }
+  const Masks& m = found->second;
+  const std::string key = std::to_string(m.body) + " " + std::to_string(m.rim) + " " + std::to_string(m.sign) + " " + std::to_string(m.marks) + " " + std::to_string(m.brackets) + (m.gold ? " gold" : "");
+  auto known = glassByMasks_.find(key);
+  if (known != glassByMasks_.end()) return known->second;
+  if (glass_.size() >= static_cast<size_t>(kGlassRow) * kGlassRow) return -1;  // (full: the game's own symbol)
+  const int index = static_cast<int>(glass_.size());
+  glass_.push_back(m), glassLast_.push_back(-1e9f), glassSince_.push_back(-1e9f);
+  glassByMasks_.emplace(key, index);
+  if (glassScreen_.cell > 0) MakeGlass(static_cast<size_t>(index), &glassScreen_), glassChanged_ = true;
+  MakeGlass(static_cast<size_t>(index), &glassMap_);
+  return index;
+}
+
+bool StrategicIcons::SetPicture(const std::string& name, const std::string& unit, const float color[3], int cell, std::vector<uint32_t>* pixels) {
+  cell = std::clamp(cell, 16, 128);
+  if (setOn_ && glassScreen_.cell != cell) SizeGlass(&glassScreen_, cell);
+  const int glass = GlassOf(name, unit);
+  if (glass < 0) return false;
+  const size_t n = static_cast<size_t>(cell), side = n * kGlassRow, left = static_cast<size_t>(glass % kGlassRow) * n, top = static_cast<size_t>(glass / kGlassRow) * n;
+  pixels->assign(n * n, 0);
+  for (size_t y = 0; y < n; ++y)
+    for (size_t x = 0; x < n; ++x) {
+      float c[4];
+      GlassColour(&glassScreen_.pixels[((top + y) * side + left + x) * 4], (static_cast<float>(y) + 0.5f) / static_cast<float>(n), color, false, -1, glass_[static_cast<size_t>(glass)].gold, c);
+      auto byte = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
+      (*pixels)[y * n + x] = byte(c[3]) << 24 | byte(c[0]) << 16 | byte(c[1]) << 8 | byte(c[2]);
+    }
+  return true;
+}
+
+void StrategicIcons::GlassFor(Kind* kind) {
+  kind->glass = kind->icon >= 0 && !kind->symbol.empty() ? GlassOf(kind->symbol, kind->unit) : -1;
+  kind->glassBlip = kind->iconBlip >= 0 && !kind->symbolBlip.empty() ? GlassOf(kind->symbolBlip, std::string()) : -1;
+}
+
+void StrategicIcons::SizeGlass(GlassSheet* sheet, int cell) const {
+  sheet->cell = cell;
+  const size_t side = static_cast<size_t>(cell) * kGlassRow;
+  sheet->pixels.assign(side * side * 4, 0);
+  sheet->bounds.clear(), sheet->low.clear();
+  for (size_t i = 0; i < glass_.size(); ++i) MakeGlass(i, sheet);
+}
+
+// One symbol put into its cell: its masks made that small (each pixel the average of what it covers), the glow and the dark line round
+// it blurred from its outline.
+void StrategicIcons::MakeGlass(size_t which, GlassSheet* sheet) const {
+  const int n = sheet->cell;
+  const size_t count = static_cast<size_t>(n) * static_cast<size_t>(n);
+  auto small = [&](int mask) {
+    std::vector<float> out(count, 0.0f);
+    if (mask < 0) return out;
+    const int left = mask / 4 % setRow_ * 128, top = mask / 4 / setRow_ * 128, channel = mask % 4;
+    const float step = 128.0f / static_cast<float>(n);
+    std::vector<float> across(static_cast<size_t>(n) * 128, 0.0f);  // first across, then down
+    auto share = [&](int i, auto&& add) {
+      const float a = static_cast<float>(i) * step, b = a + step;
+      for (int s = static_cast<int>(a); s < 128 && static_cast<float>(s) < b; ++s) add(s, (std::min(b, static_cast<float>(s + 1)) - std::max(a, static_cast<float>(s))) / step);
+    };
+    for (int y = 0; y < 128; ++y)
+      for (int x = 0; x < n; ++x)
+        share(x, [&](int s, float w) { across[static_cast<size_t>(y * n + x)] += w * static_cast<float>(setPixels_[(static_cast<size_t>(top + y) * static_cast<size_t>(setWidth_) + static_cast<size_t>(left + s)) * 4 + static_cast<size_t>(channel)]) / 255.0f; });
+    for (int y = 0; y < n; ++y)
+      share(y, [&](int s, float w) { for (int x = 0; x < n; ++x) out[static_cast<size_t>(y * n + x)] += w * across[static_cast<size_t>(s * n + x)]; });
+    return out;
+  };
+  auto blurred = [&](const std::vector<float>& from, float sigma) {
+    const int reach = std::max(1, static_cast<int>(std::ceil(sigma * 3)));
+    std::vector<float> weight(static_cast<size_t>(reach) + 1), one(count, 0.0f), out(count, 0.0f);
+    float sum = 0;
+    for (int i = 0; i <= reach; ++i) weight[static_cast<size_t>(i)] = std::exp(-0.5f * static_cast<float>(i * i) / (sigma * sigma)), sum += weight[static_cast<size_t>(i)] * (i ? 2.0f : 1.0f);
+    for (int pass = 0; pass < 2; ++pass) {
+      const std::vector<float>& a = pass ? one : from;
+      std::vector<float>& b = pass ? out : one;
+      for (int y = 0; y < n; ++y)
+        for (int x = 0; x < n; ++x) {
+          float v = 0;
+          for (int i = -reach; i <= reach; ++i) {
+            const int qx = pass ? x : x + i, qy = pass ? y + i : y;
+            if (qx >= 0 && qy >= 0 && qx < n && qy < n) v += a[static_cast<size_t>(qy * n + qx)] * weight[static_cast<size_t>(std::abs(i))];
+          }
+          b[static_cast<size_t>(y * n + x)] = v / sum;
+        }
+    }
+    return out;
+  };
+  const Masks& m = glass_[which];
+  const std::vector<float> body = small(m.body), rim = small(m.rim), sign = small(m.sign), marks = small(m.marks), brackets = small(m.brackets);
+  std::vector<float> whole(count);
+  for (size_t i = 0; i < count; ++i) whole[i] = std::min(1.0f, body[i] + marks[i] + brackets[i]);
+  const float unit = static_cast<float>(n) / static_cast<float>(kGlassUnits);
+  const std::vector<float> glow = blurred(whole, 1.5f * unit), line = blurred(whole, 0.45f * unit);
+  const size_t side = static_cast<size_t>(n) * kGlassRow, left = which % kGlassRow * static_cast<size_t>(n), top = which / kGlassRow * static_cast<size_t>(n);
+  auto byte = [](float v) { return static_cast<uint8_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
+  int x0 = n, y0 = n, x1 = 0, y1 = 0, low = 0;
+  for (int y = 0; y < n; ++y)
+    for (int x = 0; x < n; ++x) {
+      const size_t i = static_cast<size_t>(y * n + x);
+      uint8_t* q = &sheet->pixels[((top + static_cast<size_t>(y)) * side + left + static_cast<size_t>(x)) * 4];
+      q[0] = byte(std::max(rim[i], brackets[i])), q[1] = byte(std::max(sign[i], marks[i]));
+      q[2] = byte(std::max(body[i], std::min(1.0f, line[i] * 2) * 0.85f)), q[3] = byte(glow[i]);
+      if (q[0] > 64 || q[1] > 64) low = y + 1;
+      if (q[0] > 4 || q[1] > 4 || q[2] > 4 || q[3] > 4) x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x + 1), y1 = std::max(y1, y + 1);
+    }
+  if (sheet->bounds.size() <= which) sheet->bounds.resize(which + 1), sheet->low.resize(which + 1);
+  sheet->low[which] = low;
+  sheet->bounds[which] = x1 > x0 ? Rect{x0, y0, x1 - x0, y1 - y0} : Rect{0, 0, 1, 1};
+}
+
+float StrategicIcons::BarDrop(const Kind* kind, Vec3 position, Vec3 barAt) const {
+  if (!setOn_ || !showSymbols || kind->glass < 0 || glassScreen_.cell <= 0 || (!always && ComeIn(kind, position) <= 0)) return 0;
+  float x, y, bx, by;
+  if (!OnScreen(position, &x, &y) || !OnScreen(barAt, &bx, &by)) return 0;
+  const float whole = std::round(static_cast<float>(kGlassUnits) * pixel_);
+  const float under = std::floor(y - whole * 0.5f + 0.5f) + static_cast<float>(glassScreen_.low[static_cast<size_t>(kind->glass)]) * whole / static_cast<float>(glassScreen_.cell) + 1;
+  return std::max(0.0f, std::ceil(under - by));
+}
+
+// (a player's dark colour made lighter, so that the edge and the glow of a dark blue or green show on dark ground; the shader's Bright)
+static void Bright(const float army[3], float out[3]) {
+  const float light = army[0] * 0.30f + army[1] * 0.59f + army[2] * 0.11f, more = std::clamp((0.42f - light) / 0.42f, 0.0f, 1.0f) * 0.16f;
+  const float top = std::max({army[0], army[1], army[2], 1e-3f}), grow = 1 + (std::max(top, 0.85f) / top - 1) * std::clamp(more * 8, 0.0f, 1.0f);
+  for (int c = 0; c < 3; ++c) out[c] = std::min(army[c] * grow, 1.0f) * (1 - more) + more;
+}
+
+// (the shader's Glass, its values)
+void StrategicIcons::GlassColour(const uint8_t* mask, float down, const float said[3], bool lit, float band, bool gold, float out[4]) const {
+  float army[3];
+  Bright(said, army);
+  static const float white[3] = {1, 1, 1}, yellow[3] = {1, 0.76f, 0.18f};
+  const float* rim = !gold ? army : army[0] > 0.7f && army[1] > 0.45f && army[2] < 0.45f ? white : yellow;
+  const float t = std::clamp((down - 0.22f) / 0.56f, 0.0f, 1.0f), m[4] = {static_cast<float>(mask[0]) / 255.0f, static_cast<float>(mask[1]) / 255.0f, static_cast<float>(mask[2]) / 255.0f, static_cast<float>(mask[3]) / 255.0f};
+  const float shine = band >= 0 ? std::clamp(1 - std::abs(down - band) / 0.1f, 0.0f, 1.0f) * 0.8f : 0.0f;
+  static const float deep[3] = {0.028f, 0.047f, 0.085f}, pale[3] = {0.66f, 0.68f, 0.70f};
+  const float glow = m[3] * (lit ? 1.0f : 0.75f);
+  out[3] = glow;
+  for (const int layer : {2, 0, 1}) out[3] = m[layer] + out[3] * (1 - m[layer]);
+  for (int c = 0; c < 3; ++c) {
+    const float hi = 1 + (rim[c] - 1) * (lit ? 0.08f : 0.6f), lo = 1 + (rim[c] - 1) * (lit ? 0.3f : 0.95f);
+    float edge = hi + (lo - hi) * t;
+    edge += (1 - edge) * shine;
+    float v = army[c] * glow;
+    v = (deep[c] + army[c] * 0.13f) * m[2] + v * (1 - m[2]);
+    v = edge * m[0] + v * (1 - m[0]);
+    v = std::min(edge * 0.35f + pale[c], 1.0f) * m[1] + v * (1 - m[1]);
+    out[c] = out[3] > 0 ? v / out[3] : 0.0f;
+  }
 }
 
 float StrategicIcons::ScreenScale(int height) {
@@ -374,7 +626,8 @@ void StrategicIcons::Blit(const Kind* kind, Vec3 color, bool selected, int cx, i
   const uint32_t army[3] = {byte(color.x), byte(color.y), byte(color.z)};
   // [cmdring] a commander's ring under its symbol (not on a blip that shows only the generic symbol)
   const bool ring = commanderHighlight >= 1 && kind->commander && !generic && ringIcon_ >= 0;
-  for (const int which : {ring ? ringIcon_ : -1, icon}) {
+  const int glass = setOn_ ? generic ? kind->glassBlip : kind->glass : -1;  // [glassicons]
+  for (const int which : {ring ? ringIcon_ : -1, glass < 0 ? icon : -1}) {
     if (which < 0) continue;
     const Rect& r = rects_[static_cast<size_t>(which)];
     for (int y = 0; y < r.height; ++y) {
@@ -396,6 +649,33 @@ void StrategicIcons::Blit(const Kind* kind, Vec3 color, bool selected, int cx, i
                        blue = (c[2] * a + (to & 0xff) * ia) / 255;
         to = 0xff000000u | red << 16 | green << 8 | blue;
       }
+    }
+  }
+  if (glass >= 0) BlitGlass(glass, color, selected, cx, cy, pixels, width, height, dim);  // [glassicons]
+}
+
+// [glassicons] the set's symbol into plain pixels, its cell's middle at (cx, cy) (Blit's)
+void StrategicIcons::BlitGlass(int glass, Vec3 color, bool selected, int cx, int cy, uint32_t* pixels, int width, int height, float dim) const {
+  const int n = glassMap_.cell;
+  const Rect& r = glassMap_.bounds[static_cast<size_t>(glass)];
+  const size_t side = static_cast<size_t>(n) * kGlassRow, left = static_cast<size_t>(glass % kGlassRow * n), top = static_cast<size_t>(glass / kGlassRow * n);
+  const float army[3] = {std::clamp(color.x, 0.0f, 1.0f), std::clamp(color.y, 0.0f, 1.0f), std::clamp(color.z, 0.0f, 1.0f)};
+  for (int y = r.y; y < r.y + r.height; ++y) {
+    const int py = cy - n / 2 + y;
+    if (py < 0 || py >= height) continue;
+    for (int x = r.x; x < r.x + r.width; ++x) {
+      const int px = cx - n / 2 + x;
+      if (px < 0 || px >= width) continue;
+      float c[4];
+      GlassColour(&glassMap_.pixels[((top + static_cast<size_t>(y)) * side + left + static_cast<size_t>(x)) * 4], (static_cast<float>(y) + 0.5f) / static_cast<float>(n), army, selected, -1, glass_[static_cast<size_t>(glass)].gold, c);
+      const float a = c[3] * std::min(dim, 1.0f);
+      uint32_t& to = pixels[static_cast<size_t>(py) * static_cast<size_t>(width) + static_cast<size_t>(px)];
+      uint32_t made = 0xff000000u;
+      for (int k = 0; k < 3; ++k) {
+        const int shift = 16 - 8 * k;
+        made |= static_cast<uint32_t>(std::clamp(c[k] * 255.0f * a + static_cast<float>((to >> shift) & 0xff) * (1 - a) + 0.5f, 0.0f, 255.0f)) << shift;
+      }
+      to = made;
     }
   }
 }
@@ -491,7 +771,7 @@ bool StrategicIcons::SameAs(size_t listedAt, size_t barsAt, size_t marksAt, cons
                             size_t bars1, size_t marks0, size_t marks1) const {
   if (listed_.size() != listedAt + (listed1 - listed0) || bars_.size() != barsAt + (bars1 - bars0) || marks_.size() != marksAt + (marks1 - marks0)) return false;
   auto bits = [](const auto& a, const auto& b) { return std::memcmp(&a, &b, sizeof a) == 0; };  // (floats: bit for bit)
-  auto listed = [&](const Listed& a, const Listed& b) { return bits(a.x, b.x) && bits(a.y, b.y) && a.icon == b.icon && a.color == b.color && a.priority == b.priority && a.ring == b.ring && a.tag == b.tag; };
+  auto listed = [&](const Listed& a, const Listed& b) { return bits(a.x, b.x) && bits(a.y, b.y) && a.icon == b.icon && a.color == b.color && a.priority == b.priority && a.ring == b.ring && a.tag == b.tag && a.glass == b.glass && a.lit == b.lit; };
   for (size_t i = listed0; i < listed1; ++i)
     if (!listed(listed_[listedAt + (i - listed0)], from.listed[i])) return false;
   for (size_t i = marks0; i < marks1; ++i)
@@ -504,12 +784,14 @@ bool StrategicIcons::SameAs(size_t listedAt, size_t barsAt, size_t marksAt, cons
   return true;
 }
 
-void StrategicIcons::AddUnder(int icon, Vec3 position, float alpha) {
-  if (icon < 0 || alpha <= 0.004f) return;
+void StrategicIcons::AddUnder(int icon, Vec3 position, float alpha, int glass, uint32_t color, float big) {
+  if ((icon < 0 && glass < 0) || alpha <= 0.004f) return;
   float x, y;
   if (!OnScreen(position, &x, &y)) return;
   if (x < -40 || y < -40 || x > static_cast<float>(view_.width) + 40 || y > static_cast<float>(view_.height) + 40) return;
-  under_.push_back({x, y, icon, (static_cast<uint32_t>(std::min(alpha, 1.0f) * 255.0f + 0.5f) << 24) | 0xffffffu, 0});
+  Listed l{x, y, icon, (static_cast<uint32_t>(std::min(alpha, 1.0f) * 255.0f + 0.5f) << 24) | (glass >= 0 ? color & 0xffffffu : 0xffffffu), 0};
+  l.glass = glass, l.big = big;
+  under_.push_back(l);
 }
 
 // [shoticons] (icons.h) Kept at the screen's place of the projectile, rounded down to a whole pixel as the original does
@@ -607,12 +889,14 @@ bool StrategicIcons::MakeListed(Listed* out, const Kind* kind, Vec3 position, Ve
   float x, y;
   if (!OnScreen(position, &x, &y)) return false;
   const Rect& r = rects_[static_cast<size_t>(icon)];
-  const float halfW = static_cast<float>(r.width) * pixel_ * 0.5f, halfH = static_cast<float>(r.height) * pixel_ * 0.5f;
+  const int glass = setOn_ ? blip && !known && kind->iconBlip >= 0 ? kind->glassBlip : kind->glass : -1;  // [glassicons]
+  const float halfW = static_cast<float>(glass >= 0 ? kGlassUnits : r.width) * pixel_ * 0.5f, halfH = static_cast<float>(glass >= 0 ? kGlassUnits : r.height) * pixel_ * 0.5f;
   if (x + halfW < 0 || y + halfH < 0 || x - halfW > static_cast<float>(view_.width) || y - halfH > static_cast<float>(view_.height)) return false;
   auto byte = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
   *out = {x, y, icon, byte(alpha) << 24 | byte(color.z) << 16 | byte(color.y) << 8 | byte(color.x), kind->priority};
   // [cmdring] a commander's ring under its symbol (not on a blip that shows only the generic symbol: it would tell)
   out->tag = blip ? 0 : kind->variant;  // [ui8]
+  out->glass = glass, out->lit = selected;  // [glassicons]
   out->ring = commanderHighlight >= 1 && kind->commander && ringIcon_ >= 0 && !(blip && !known && kind->iconBlip >= 0);
   return true;
 }
@@ -651,6 +935,7 @@ void StrategicIcons::Draw() {
   if (!showSymbols) listed_.clear();
   drawn = static_cast<int>(listed_.size());
   ringsDrawn = 0;
+  glassDrawn = 0;  // [glassicons]
   shotsDrawn = static_cast<int>(shots_.size());  // [shoticons]
   shotPictures = shotGlows = 0;  // [shotglow]
   if (listed_.empty() && bars_.empty() && marks_.empty() && under_.empty() && shots_.empty()) return;
@@ -664,6 +949,17 @@ void StrategicIcons::Draw() {
     atlas_ = device_->CreateTexture(td);
     atlasChanged_ = false;
   }
+  if (setOn_ && glassChanged_ && glassScreen_.cell > 0) {  // [glassicons] (made anew when a kind of unit is first seen, or the size changed)
+    if (glassTexture_) device_->Destroy(glassTexture_);
+    gfx::TextureDesc td;
+    td.width = td.height = glassScreen_.cell * kGlassRow;
+    td.format = gfx::Format::RGBA8;
+    td.data = glassScreen_.pixels.data();
+    td.dataSize = glassScreen_.pixels.size();
+    glassTexture_ = device_->CreateTexture(td);
+    glassChanged_ = false;
+  }
+  const float now = view_.constants.time;
   // bottom first: the highest priority numbers, then down to 0; within one number in the list's order
   uint32_t starts[256] = {};  // by 255 - priority: first how many there are, then where each group begins
   for (const Listed& l : listed_) ++starts[255 - l.priority];
@@ -687,9 +983,33 @@ void StrategicIcons::Draw() {
     const bool ring = n >= first && n < last && l.ring;
     ringsDrawn += ring ? 1 : 0;
     for (int pass = ring ? 0 : 1; pass < 2; ++pass) {
+      if (pass == 1 && l.glass >= 0) {  // [glassicons]
+        const size_t g = static_cast<size_t>(l.glass);
+        // (a symbol that was nowhere in the picture for half a second comes in with a short flicker)
+        if (now < glassLast_[g] || now - glassLast_[g] > 0.5f) glassSince_[g] = now;
+        glassLast_[g] = now;
+        uint32_t color = l.color;
+        const float since = now - glassSince_[g];
+        if (setEffects_ && since < 0.4f) {
+          const float share = since < 0.06f ? 0.35f : since < 0.12f ? 0.9f : since < 0.18f ? 0.3f : since < 0.28f ? 1.0f : since < 0.33f ? 0.6f : 1.0f;
+          color = (color & 0xffffffu) | static_cast<uint32_t>(static_cast<float>(color >> 24) * share + 0.5f) << 24;
+        }
+        const Rect& b = glassScreen_.bounds[g];
+        const float whole = std::round(static_cast<float>(kGlassUnits) * pixel_ * l.big), grow = whole / static_cast<float>(glassScreen_.cell);
+        const float left = std::floor(l.x - whole * 0.5f + 0.5f), top = std::floor(l.y - whole * 0.5f + 0.5f);
+        const float x0 = left + static_cast<float>(b.x) * grow, y0 = top + static_cast<float>(b.y) * grow;
+        const float x1 = x0 + static_cast<float>(b.width) * grow, y1 = y0 + static_cast<float>(b.height) * grow;
+        const float part = 1.0f / static_cast<float>(glassScreen_.cell * kGlassRow), du = (l.lit ? 6.0f : 4.0f) + (glass_[g].gold ? 4.0f : 0.0f), dv = l.lit && !setEffects_ ? 2.0f : 0.0f;
+        const float u0 = static_cast<float>(l.glass % kGlassRow * glassScreen_.cell + b.x) * part + du, v0 = static_cast<float>(l.glass / kGlassRow * glassScreen_.cell + b.y) * part + dv;
+        const float u1 = u0 + static_cast<float>(b.width) * part, v1 = v0 + static_cast<float>(b.height) * part;
+        const Vertex va{x0, y0, u0, v0, color}, vb{x1, y0, u1, v0, color}, vc{x1, y1, u1, v1, color}, vd{x0, y1, u0, v1, color};
+        for (const Vertex& v : {va, vb, vc, va, vc, vd}) vertices_.push_back(v);
+        if (n >= first) ++glassDrawn;  // (the units' alone)
+        continue;
+      }
       const Rect& r = rects_[static_cast<size_t>(pass == 0 ? ringIcon_ : l.icon)];
       const uint32_t color = pass == 0 ? (l.color & 0xff000000u) | 0xffffffu : l.color;
-      const float big = n < last ? 1.0f : 2.0f * markScale;  // (a mark at twice its picture's size: it must be seen; [ui8] markScale 1 as the original)
+      const float big = n < last ? (pass == 0 && l.glass >= 0 ? 1.3f : 1.0f) : 2.0f * markScale;  // (a mark at twice its picture's size: it must be seen; [ui8] markScale 1 as the original)
       // on whole pixels, so every pixel of the symbol covers the same number of the screen's ([iconsize] and a whole
       // number of them across at any scale: the symbol looks the same wherever it is, and does not shimmer as it moves)
       const float wide = std::max(1.0f, std::round(static_cast<float>(r.width) * pixel_ * big)), high = std::max(1.0f, std::round(static_cast<float>(r.height) * pixel_ * big));
@@ -709,6 +1029,20 @@ void StrategicIcons::Draw() {
   };
   for (const Bar& bar : bars_) {
     const float half = std::floor(bar.width * 0.5f), x0 = std::floor(bar.x) - half, y0 = std::floor(bar.y), high = std::max(bar.thick, 2.0f) * barPixel_;
+    if (fineBars) {  // [field] (ours, TODO 367, the mod "Reforged Battlefield"): the same places, sizes and limits; dark glass with a faint edge, up to ten cells
+      const float edge = std::max(1.0f, std::round(barPixel_)), x1 = x0 + 2 * half;
+      rect(x0 - edge, y0 - edge, x1 + edge, y0 + high + edge, 0x50ffd8b4u);
+      rect(x0, y0, x1, y0 + high, 0xe0281408u);
+      const uint32_t light = bar.kind == 1 ? 0xff38a8ffu : bar.kind == 2 ? 0xffffc878u : bar.fraction > 0.5f ? 0xff8cf078u : bar.fraction > 0.25f ? 0xff50d2ffu : 0xff4850ffu;
+      const float reach = bar.kind == 1 ? std::floor(2 * half * bar.fraction + 0.5f) : std::max(2 * barPixel_, 2 * half * bar.fraction);
+      if (bar.fraction > 0 && reach > 0) rect(x0, y0, x0 + reach, y0 + high, light);
+      const int cells = std::clamp(static_cast<int>(2 * half / (5 * edge)), 1, 10);
+      for (int k = 1; k < cells; ++k) {
+        const float at = std::floor(x0 + 2 * half * static_cast<float>(k) / static_cast<float>(cells));
+        if (at < x0 + reach) rect(at, y0, at + edge, y0 + high, 0xd0281408u);
+      }
+      continue;
+    }
     rect(x0, y0, x0 + 2 * half, y0 + high, 0xff000000u);
     // 0xAABBGGRR: green, yellow at middling health, red when low; a unit's work in orange, its shield in pale blue
     const uint32_t color = bar.kind == 1 ? 0xff0098ffu : bar.kind == 2 ? 0xffffc040u : bar.fraction > 0.5f ? 0xff20ff20u : bar.fraction > 0.25f ? 0xff10e8ffu : 0xff2020ffu;
@@ -767,6 +1101,7 @@ void StrategicIcons::Draw() {
   device_->SetPipeline(pipeline_);
   device_->SetConstants(0, &view_.constants, sizeof view_.constants);
   device_->SetTexture(0, atlas_);
+  device_->SetTexture(1, setOn_ && glassTexture_ ? glassTexture_ : atlas_);  // [glassicons]
   device_->UpdateBuffer(buffer_, vertices_.data(), static_cast<uint32_t>(vertices_.size() * sizeof(Vertex)));
   device_->SetVertexBuffer(buffer_);
   device_->Draw(static_cast<uint32_t>(vertices_.size()));

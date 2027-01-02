@@ -265,6 +265,7 @@ end
 local ReforgedGameSetLayout = SetLayout
 function SetLayout()
     ReforgedGameSetLayout()
+    if controls.armyGroup then controls.armyGroup.ReforgedTop = nil end
     if ReforgedOne.on and controls.bg then ReforgedOneLayout() end
 end
 
@@ -282,6 +283,44 @@ local function ReforgedStandIn(army)
     return s
 end
 
+-- [norush] (ours; TODO 358) The game's clock says what is left of No Rush while that option runs, without a word about it: it read
+-- as a clock that counts down. In a Reforged game the clock is the time played, and No Rush's time stands under it with its
+-- name: in the one table's line of titles, else in a line of its own over the armies. A Vanilla game's clock is the original's.
+function ReforgedNoRush()
+    if ReforgedVanilla == nil then ReforgedVanilla = import('/moho64ui/reforged/mode.lua').Vanilla() end
+    local minutes = not ReforgedVanilla and sessionInfo and sessionInfo.Options and tonumber(sessionInfo.Options.NoRushOption)
+    local left = minutes and minutes * 60 - GetGameTimeSeconds() or 0
+    local text = ''
+    if left > 0 then
+        left = math.ceil(left)
+        text = string.format(import('/moho64ui/reforged/scoretable.lua').Word('No Rush %d:%02d'), math.floor(left / 60), math.mod(left, 60))
+        controls.time:SetText(sessionInfo.Options.GameSpeed == 'adjustable' and string.format("%s (%+d)", GetGameTime(), gameSpeed) or GetGameTime())
+    end
+    import('/moho64ui/reforged/scoretable.lua').NoRush(ReforgedOne.on and text or '')
+    local own = ReforgedOne.on and '' or text
+    local line = controls.reforgedNoRush
+    if not line then
+        if own == '' then return end
+        line = UIUtil.CreateText(controls.bgTop, '', 12, UIUtil.bodyFont)
+        line:SetColor('ffffc45e')
+        line:DisableHitTest()
+        LayoutHelpers.AtLeftIn(line, controls.time)
+        LayoutHelpers.AtTopIn(line, controls.bgTop, 23)
+        controls.reforgedNoRush = line
+        if controls.bgTop:IsHidden() then line:Hide() end
+    end
+    if line.said ~= own then
+        line.said = own
+        line:SetText(own)
+    end
+    -- (the armies' lines make room for it; the layout puts them back at 25)
+    local top = own ~= '' and 39 or 25
+    if controls.armyGroup.ReforgedTop ~= top then
+        controls.armyGroup.ReforgedTop = top
+        LayoutHelpers.AtLeftTopIn(controls.armyGroup, controls.bgTop, 10, top)
+    end
+end
+
 local ReforgedGameOnBeat = _OnBeat
 local function ReforgedOneBeat()
     local lines, focus = controls.armyLines, GetFocusArmy()
@@ -289,6 +328,7 @@ local function ReforgedOneBeat()
     local ok, why = pcall(ReforgedGameOnBeat)
     controls.armyLines = lines
     if not ok then error(why, 0) end
+    ReforgedNoRush()
     ReforgedClock()
     ReforgedObserverLineShown(ReforgedWatching())
     ReforgedUnitCount()
@@ -298,6 +338,7 @@ end
 function _OnBeat()
     if ReforgedOne.on then return ReforgedOneBeat() end
     ReforgedGameOnBeat()
+    ReforgedNoRush()
     ReforgedHiddenScores()
     ReforgedClock()
     ReforgedSteadyLines()

@@ -120,6 +120,7 @@ function Economy(all)
     economy = focus ~= -1 and all[focus] or nil
     State.economy = economy
     if controls.eco then controls.eco:Refresh() end
+    RunAutoUpgrades()
 end
 
 -- [extractor-upgrade] (a player's report on ui-56, 2026-12-11: one click upgraded every idle extractor of the tier at
@@ -189,14 +190,15 @@ function ExtractorOrder(units)
 end
 
 -- What the economy has to spare a second for an upgrade of `seconds` (mass, energy): income less what is asked for,
--- plus what is stored spread over the upgrade's time, less what upgrades told but not yet under way will take.
-function Spare(seconds)
+-- plus what is stored spread over the upgrade's time, less what upgrades told but not yet under way will take. `keep`: that
+-- share of the storage's size is left out of what is stored.
+function Spare(seconds, keep)
     local econ = GetEconomyTotals()
     local perTick = GetSimTicksPerSecond and GetSimTicksPerSecond() or 10
     local function of(kind)
         local income = (econ.income and econ.income[kind] or 0) * perTick
         local asked = (econ.lastUseRequested and econ.lastUseRequested[kind] or 0) * perTick
-        local stored = econ.stored and econ.stored[kind] or 0
+        local stored = (econ.stored and econ.stored[kind] or 0) - (keep or 0) * (econ.maxStorage and econ.maxStorage[kind] or 0)
         return income - asked + stored / math.max(seconds, 1)
     end
     local mass, energy = of('MASS'), of('ENERGY')
@@ -246,16 +248,76 @@ function UpgradeExtractors(tier, count)
     SelectUnits(before)
     local n = table.getn(told)
     if n > 0 then
-        Notice(string.format("%d tech %d extractor%s upgrading", n, tier, n == 1 and '' or 's'), 'ff8fe388', 4)
+        Notice(string.format(LOC(n == 1 and "%d tech %d extractor upgrading" or "%d tech %d extractors upgrading"), n, tier), 'ff8fe388', 4)
     end
     if short then
-        local what = short.mass < short.cost.mass and string.format("mass %+.0f/s of %.0f/s", short.mass, short.cost.mass)
-            or string.format("energy %+.0f/s of %.0f/s", short.energy, short.cost.energy)
-        Notice(string.format("Not enough to spare for %s tech %d upgrade (%s)", n > 0 and 'another' or 'a', tier, what), 'ffffb060', 4)
+        local what = short.mass < short.cost.mass and string.format(LOC("mass %+.0f/s of %.0f/s"), short.mass, short.cost.mass)
+            or string.format(LOC("energy %+.0f/s of %.0f/s"), short.energy, short.cost.energy)
+        Notice(string.format(LOC(n > 0 and "Not enough to spare for another tech %d upgrade (%s)" or "Not enough to spare for a tech %d upgrade (%s)"), tier, what), 'ffffb060', 4)
     elseif n == 0 then
-        Notice(string.format("No idle tech %d extractor to upgrade", tier), nil, 4)
+        Notice(string.format(LOC("No idle tech %d extractor to upgrade"), tier), nil, 4)
     end
     return n, told
+end
+
+-- [autoex] (a player's wish of 2027-01-01, TODO 351) A right click on Upgrade T1 or Upgrade T2 has the extractors of that
+-- tier upgrade by themselves until the next right click: every 2 seconds (with the simulation's counts) the next one in
+-- ExtractorOrder starts while the economy carries it to its end, a fifth of the storage left alone. With both on, no tech
+-- 2 one starts while a tech 1 one still waits. One the player stops is not started again by itself. Off in every new
+-- game; not in a Vanilla one. The orders go to the extractor itself: what the player has selected or aims stays as it is.
+local AutoKeep = 0.2
+local auto = { false, false }
+local autoTold = {}     -- entity id -> the tick it was told by itself; false: the player stopped it
+
+function CanAuto()
+    if SessionIsReplay() or GetFocusArmy() == -1 then return false end
+    return ((SessionGetScenarioInfo() or {}).Options or {}).ReforgedMode ~= 'vanilla'
+end
+
+function AutoUpgrades(tier) return auto[tier] end
+
+function SetAutoUpgrades(tier, on)
+    if not CanAuto() or auto[tier] == on then return end
+    auto[tier] = on
+    if on then
+        autoTold = {}
+        Notice(string.format(LOC("Tech %d extractors now upgrade by themselves while the economy can carry it. Right-click again to stop."), tier), 'ff8fe388', 6)
+    else
+        Notice(string.format(LOC("Tech %d extractors no longer upgrade by themselves"), tier), nil, 4)
+    end
+    if controls.eco then controls.eco:Refresh() end
+end
+
+function RunAutoUpgrades()
+    if not (auto[1] or auto[2]) or not (economy and economy.idle) or not CanAuto() then return end
+    DropPending()
+    local now = GameTick()
+    for tier = 1, 2 do
+        if auto[tier] then
+            local idle = {}
+            for _, id in economy.idle[tier] or {} do
+                local u = GetUnitById(id)
+                if u and not u:IsDead() and u:IsIdle() and not pending[id] and UpgradeCost(u) then
+                    if autoTold[id] and now - autoTold[id] > 50 then autoTold[id] = false end
+                    if autoTold[id] == nil then table.insert(idle, u) end
+                end
+            end
+            local u = ExtractorOrder(idle)[1]
+            if u then
+                local cost = UpgradeCost(u)
+                local mass, energy = Spare(cost.seconds, AutoKeep)
+                if mass >= cost.mass and energy >= cost.energy then
+                    local id = u:GetEntityId()
+                    import('/lua/ui/game/commandmode.lua').ReforgedQuietly(function()
+                        IssueBlueprintCommandToUnit(u, "UNITCOMMAND_Upgrade", cost.to, 1, false)
+                    end)
+                    pending[id] = { mass = cost.mass, energy = cost.energy, tick = now }
+                    autoTold[id] = now
+                end
+                return
+            end
+        end
+    end
 end
 
 local function SmallButton(parent, text, onClick)
@@ -444,14 +506,18 @@ function PanelsChanged()
     if controls.eco then controls.eco:Refresh() end
 end
 
+-- (Reforged Interface, 2027-01-01: the line is a panel of its own there, and the ping panel under it makes room while it shows)
+EconomyOwn = false
+function UseOwnEconomyPanel() EconomyOwn = true end
+
 local function CreateEconomyPanel()
     local econ = import('/lua/ui/game/economy.lua').GUI
     if not (econ and econ.bg) then return end
     local g = Group(econ.bg)
     g.Depth:Set(function() return econ.bg.Depth() + 20 end)
     LayoutHelpers.Below(g, econ.bg, 2)
-    LayoutHelpers.AtLeftIn(g, econ.bg, 12)
-    g.Height:Set(18)
+    LayoutHelpers.AtLeftIn(g, econ.bg, EconomyOwn and 4 or 12)
+    g.Height:Set(EconomyOwn and 20 or 18)
     g.Width:Set(300)
     g.back = Bitmap(g)
     g.back:SetSolidColor('a0081014')
@@ -465,12 +531,16 @@ local function CreateEconomyPanel()
     g.text = UIUtil.CreateText(g, '', 11, UIUtil.bodyFont)
     g.text:SetColor('ffb8d8e8')
     g.text:DisableHitTest()
-    LayoutHelpers.AtLeftIn(g.text, g, 6)
+    LayoutHelpers.AtLeftIn(g.text, g, EconomyOwn and 9 or 6)
     LayoutHelpers.AtVerticalCenterIn(g.text, g)
     -- (a click: one extractor; Shift and a click: five; see UpgradeExtractors)
     local function Press(tier)
         return function(event)
             local shift = event and event.Modifiers and event.Modifiers.Shift
+            if event and event.Modifiers and event.Modifiers.Right and CanAuto() then  -- [autoex]
+                SetAutoUpgrades(tier, not AutoUpgrades(tier))
+                return
+            end
             UpgradeExtractors(tier, shift and ExtractorUpgradeCount.shift or ExtractorUpgradeCount.click)
         end
     end
@@ -478,8 +548,9 @@ local function CreateEconomyPanel()
     g.up2 = SmallButton(g, 'Upgrade T2', Press(2))
     local Tooltip = import('/lua/ui/game/tooltip.lua')
     for tier, b in { g.up1, g.up2 } do
-        Tooltip.AddControlTooltip(b, { text = string.format('Upgrade T%d extractors', tier),
-            body = string.format('Click: upgrade one idle tech %d mass extractor. Shift+click: upgrade %d. The nearest to your commander go first. An upgrade starts only while your spare mass and energy can carry it.', tier, ExtractorUpgradeCount.shift) })
+        Tooltip.AddControlTooltip(b, { text = string.format(LOC('Upgrade T%d extractors'), tier),
+            body = string.format(LOC('Click: upgrade one idle tech %d mass extractor. Shift+click: upgrade %d. The nearest to your commander go first. An upgrade starts only while your spare mass and energy can carry it.'), tier, ExtractorUpgradeCount.shift)
+                .. (CanAuto() and ' ' .. LOC('Right-click: they upgrade by themselves, one after the other, until you right-click again.') or '') })
     end
     LayoutHelpers.RightOf(g.up1, g.text, 8)
     LayoutHelpers.AtVerticalCenterIn(g.up1, g)
@@ -489,15 +560,36 @@ local function CreateEconomyPanel()
     g.back.Top:Set(g.Top)
     g.back.Bottom:Set(g.Bottom)
     g.back.Right:Set(function() return g.up2.Right() + 4 end)
+    -- (EconomyOwn, and the left and right layouts: the ping panel stands under the line while it shows, else where the game put
+    -- it; the left layout's orders and build panels, which hang under the ping panel, make the same room)
+    local function Room(shown)
+        if not EconomyOwn and UIUtil.currentLayout == 'bottom' then return end
+        local c = import('/lua/ui/game/multifunction.lua').controls
+        if not (c and c.bg and c.collapseArrow) or IsDestroyed(c.bg) then return end
+        if g.room == shown and g.roomOf == c.bg and g.roomLayout == UIUtil.currentLayout then return end
+        LayoutHelpers.Below(c.bg, econ.bg, shown and 25 or 5)
+        LayoutHelpers.AtTopIn(c.collapseArrow, GetFrame(0), shown and 117 or 97)
+        if UIUtil.currentLayout == 'left' then
+            local b = import('/lua/ui/game/borders.lua').controls
+            b.controlClusterGroup.Top:Set(function() return b.statusClusterGroup.Bottom() + (shown and 20 or 0) end)
+        end
+        g.room, g.roomOf, g.roomLayout = shown, c.bg, UIUtil.currentLayout
+    end
     g.Refresh = function(self)
         if not OptionOn('reforged_economy_panel') or not economy or PanelsAway() then
             self:Hide()
+            Room(false)
             return
         end
         self:Show()
+        Room(true)
         local c = economy
-        local up = c.up and c.up > 0 and string.format('  (%d upgrading)', c.up) or ''
-        self.text:SetText(string.format('Extractors  T1 %d  T2 %d  T3 %d%s', c[1] or 0, c[2] or 0, c[3] or 0, up))
+        local up = c.up and c.up > 0 and string.format(LOC('  (%d upgrading)'), c.up) or ''
+        for tier, b in { self.up1, self.up2 } do  -- [autoex]
+            b.label:SetText(string.format(LOC(auto[tier] and 'Auto T%d' or 'Upgrade T%d'), tier))
+            b.label:SetColor(auto[tier] and 'ff8fe388' or 'ffd8e6ee')
+        end
+        self.text:SetText(string.format(LOC('Extractors  T1 %d  T2 %d  T3 %d%s'), c[1] or 0, c[2] or 0, c[3] or 0, up))
         -- (PR-67: the buttons are their own switch, the option "Extractor Upgrade Buttons"; the panel's back is only as wide
         -- as what it holds)
         local buttons = OptionOn('reforged_extractor_buttons')
@@ -517,8 +609,18 @@ local function CreateEconomyPanel()
             if (c[2] or 0) > 0 then self.up2:Show() else self.up2:Hide() end
         end
     end
+    -- the game has laid its panels out anew
+    g.LayoutChanged = function(self)
+        self.room = nil
+        self:Refresh()
+    end
     g:Hide()
     controls.eco = g
+end
+
+-- The game has changed its layout (gamemain.lua's hook of SetLayout).
+function LayoutChanged()
+    if controls.eco and not IsDestroyed(controls.eco) then controls.eco:LayoutChanged() end
 end
 
 -- (for the tests: the panel itself)
@@ -681,8 +783,7 @@ local function Signed(v)
 end
 
 -- the mass and energy cells of an army, as the mode (or the mouse) asks
-local function EcoCells(index, res)
-    local f = figures[index]
+local function EcoText(f, res)
     local mode = hoverStorage and 'storage' or EcoMode()
     if mode == 'storage' then
         if not f then return '-', '-' end
@@ -694,6 +795,8 @@ local function EcoCells(index, res)
     if f then return Signed(f.mi), Signed(f.ei) end
     return Rate(res.massin and res.massin.rate), Rate(res.energyin and res.energyin.rate)
 end
+
+local function EcoCells(index, res) return EcoText(figures[index], res) end
 
 function SetHoverStorage(on)
     if hoverStorage == on then return end
@@ -903,6 +1006,34 @@ function BoardValues(army, s)
         Short(math.max(0, built - lost)),
         Short(gen.kills and gen.kills.mass),
     }
+end
+
+-- [iface] (ours, 2027-01-01, TODO 366; for the score table of the mod "Reforged Interface") A team's figures together, as
+-- BoardValues gives an army's; `list`: { { army = , s = its score }, ... }
+function TeamValues(list)
+    local f, all = { mi = 0, mo = 0, ms = 0, ei = 0, eo = 0, es = 0 }, true
+    local units, value, kills, massin, energyin = 0, 0, 0, 0, 0
+    for _, e in list do
+        local gen, res, own = e.s.general or {}, e.s.resources or {}, figures[e.army]
+        for k in f do
+            if own then f[k] = f[k] + (tonumber(own[k]) or 0) else all = false end
+        end
+        units = units + (gen.currentunits and tonumber(gen.currentunits.count) or 0)
+        value = value + math.max(0, (gen.built and gen.built.mass or 0) - (gen.lost and gen.lost.mass or 0))
+        kills = kills + (gen.kills and gen.kills.mass or 0)
+        massin = massin + (res.massin and res.massin.rate or 0)
+        energyin = energyin + (res.energyin and res.energyin.rate or 0)
+    end
+    local mass, energy = EcoText(all and f or nil, { massin = { rate = massin }, energyin = { rate = energyin } })
+    return { mass, energy, Short(units), Short(value), Short(kills) }
+end
+
+-- (the same) the name without its rating, and the rating (nil: none, or the name is not shown)
+function NameAndRating(army)
+    local text, a = BoardName(army), GetArmiesTable().armiesTable[army]
+    local rating = a and Nickname(army) == a.nickname and RatingOf(a.nickname) or nil
+    if rating then text = string.sub(text, 1, string.len(text) - string.len(rating) - 3) end
+    return text, rating
 end
 
 -- a slow link's ping and its colour, or nil

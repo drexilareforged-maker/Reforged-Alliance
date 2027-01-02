@@ -25,4 +25,18 @@ inline bool InterfaceOnly(std::string_view path) {
   return false;
 }
 
+// [editions375] What the online version check leaves out of the original's files (ui/user/identity.cpp):
+// - what only the interface reads (above);
+// - the unit restrictions' list (kUnitLimits). The editions sold differ in it, and a battle reads it only when its lobby forbids
+//   units. What it says is compared on its own, and only then (ui/data/lua/identity_diff.lua Limits, sc64_direct.lua);
+// - top folders the game does not have (a language pack's own, say): only a script could name one, and scripts are compared.
+inline bool NotCompared(std::string_view path) {
+  constexpr std::string_view kUnitLimits = "/lua/ui/lobby/restrictedunitsdata.lua";
+  constexpr std::string_view kFolders[] = {"/lua/", "/units/", "/projectiles/", "/props/", "/effects/", "/env/", "/meshes/", "/objects/", "/textures/", "/editor/", "/schook/", "/hook/"};
+  if (path == kUnitLimits || InterfaceOnly(path)) return true;
+  for (std::string_view f : kFolders)
+    if (path.substr(0, f.size()) == f) return false;
+  return true;
+}
+
 }  // namespace moho

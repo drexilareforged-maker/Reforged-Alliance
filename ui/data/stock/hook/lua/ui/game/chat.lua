@@ -22,6 +22,11 @@ local function Watching()
     return GetFocusArmy() == -1 and ReforgedGame() and not SessionIsReplay()
 end
 
+-- [replay chat] (ours; TODO 357) a replay in the Reforged interface: the window opens there too, to read only
+local function Reading()
+    return SessionIsReplay() and ReforgedGame()
+end
+
 local function Say(text)
     pcall(function() import('/moho64ui/reforged/chat.lua').Say(text) end)
 end
@@ -81,7 +86,7 @@ end
 -- the window opened for a watcher: what the game's ToggleChat does for a player
 local ToggleChatBeforeU7 = ToggleChat
 function ToggleChat()
-    if GUI.bg:IsHidden() and Watching() then
+    if GUI.bg:IsHidden() and (Watching() or Reading()) then
         Labels()
         ChatOptions[-1] = true
         GUI.bg:Show()
@@ -102,6 +107,7 @@ end
 
 local ActivateChatBeforeU7 = ActivateChat
 function ActivateChat(modifiers)
+    if Reading() then return ToggleChat() end
     if Watching() then
         ChatTo:Set('allies')
         ToggleChat()
@@ -729,4 +735,85 @@ local ToggleChatBeforeCopy = ToggleChat
 function ToggleChat()
     ToggleChatBeforeCopy()
     LinesTakeClicks()
+end
+
+-- [replay chat] (ours; TODO 357) The chat of a replay. A replay holds the players' orders, not their chat, which goes from one
+-- client to another: so the lines this player is shown are kept in a small file beside the game's replay, on this PC only
+-- (moho64ui_KeepChatLine: ui/user/replay_timeline.h), and come again at their time when the replay is watched. The AIs' lines
+-- come with the replay's own simulation and are not kept. Enter opens the window in a replay as in a game: it takes no keys and
+-- stays until it is closed, and in place of the edit line it says that it is for reading.
+local Row = '^(%d+)\t(%w+)\t(%d)\t([^\t]*)\t(.*)$'
+local Away = { '<LOC chat_ro_0000>A replay: the chat can be read, not written.', '<LOC chat_ro_0001>A replay. The players\' chat is not kept with this one.' }
+
+local function Keep(sender, msg)
+    if SessionIsReplay() or FromArmy or not rawget(_G, 'moho64ui_KeepChatLine') or not ReforgedGame() then return end
+    if type(sender) ~= 'string' or type(msg) ~= 'table' or not msg.Chat or msg.ReforgedGift or type(msg.text) ~= 'string' then return end
+    if msg.to ~= 'all' and msg.to ~= 'allies' and type(msg.to) ~= 'number' then return end
+    for _, a in GetArmiesTable().armiesTable do
+        if a.nickname == sender and not a.human then return end
+    end
+    moho64ui_KeepChatLine(string.format('%d\t%s\t%d\t%s\t%s', GameTick(), tostring(msg.to), msg.echo and 1 or 0,
+        (string.gsub(sender, '%c', ' ')), (string.gsub(msg.text, '%c', ' '))))
+end
+
+local ReceiveChatBeforeKeep = ReceiveChat
+function ReceiveChat(sender, msg)
+    local ok, why = pcall(Keep, sender, msg)
+    if not ok then WARN("Reforged chat: a line was not kept for the replay: " .. tostring(why)) end
+    return ReceiveChatBeforeKeep(sender, msg)
+end
+
+-- the kept lines of this replay: { tick, to, echo, sender, text }, nil without a file
+local function Kept()
+    local all = rawget(_G, 'moho64ui_ReplayChat') and moho64ui_ReplayChat()
+    if not all then return nil end
+    local rows = {}
+    for line in string.gfind(all, '[^\r\n]+') do
+        local _, _, tick, to, echo, sender, text = string.find(line, Row)
+        if tick then table.insert(rows, { tick = tonumber(tick), to = tonumber(to) or to, echo = echo == '1' or nil, sender = sender, text = text }) end
+    end
+    return rows
+end
+
+local rows, nextRow, lastTick = nil, 1, 0
+local function ReplayBeat()
+    local now = GameTick()
+    if now < lastTick then   -- (the replay went back)
+        ReforgedClear()
+        nextRow = 1
+    end
+    lastTick = now
+    while rows[nextRow] and rows[nextRow].tick <= now do
+        local r = rows[nextRow]
+        nextRow = nextRow + 1
+        local ok, why = pcall(ReceiveChat, r.sender, { Chat = true, to = r.to, echo = r.echo, text = r.text })
+        if not ok then WARN("Reforged chat: a replay's line: " .. tostring(why)) end
+    end
+end
+
+local CreateChatBeforeReading = CreateChat
+function CreateChat()
+    CreateChatBeforeReading()
+    if not Reading() then return end
+    local group = GUI.chatEdit
+    group.edit.AcquireFocus = function() end
+    group.edit:AbandonFocus()
+    group.OnHide = function(self, hidden) return not hidden end
+    group:Hide()
+    GUI.bg.OnFrame = function(self) self:SetNeedsFrameUpdate(false) end
+    local note = UIUtil.CreateText(GUI.bg:GetClientGroup(), '', 13, UIUtil.bodyFont)
+    note:SetColor('ffb8d8e8')
+    note:SetDropShadow(true)
+    note:DisableHitTest()
+    note.Left:Set(function() return group.Left() + 8 end)
+    note.Bottom:Set(function() return group.Bottom() - 1 end)
+    note:SetText(LOC(Away[1]))
+    if GUI.bg:IsHidden() then note:Hide() end
+    GUI.bg.ReforgedNote = note
+    -- (the replay's file is known once it plays)
+    ForkThread(function()
+        while GameTick() < 1 do WaitSeconds(0.1) end
+        rows = Kept()
+        if rows then import('/lua/ui/game/gamemain.lua').AddBeatFunction(ReplayBeat) else note:SetText(LOC(Away[2])) end
+    end)
 end

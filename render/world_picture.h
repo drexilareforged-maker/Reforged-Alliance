@@ -648,6 +648,7 @@ class WorldPicture {
     float a[3], b[3];
     uint32_t color;
     float width = 1;
+    bool fine = false;  // [field]
   };
   struct Ring {
     float centre[3];

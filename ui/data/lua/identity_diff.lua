@@ -179,3 +179,37 @@ function Hint(mine, theirs, size)
     if cap and remove and text.cap then Add(text.cap) end
     return table.concat(en, " ") .. " / " .. table.concat(ru, " ")
 end
+
+-- [editions375] Limits() -> what this copy's list of unit restrictions says, as a short text, or nil: its names and the categories
+-- each one forbids, in name order, not its titles and tips. The editions sold have different files there; a battle reads the list
+-- only when its lobby forbids units (so sc64_direct.lua compares this only then), and it is no part of `code` (src/core/interface_only.h).
+function Limits()
+    local ok, known = pcall(function() return import('/lua/ui/lobby/restrictedunitsdata.lua').restrictedUnits end)
+    if not ok or type(known) ~= 'table' then return nil end
+    local names = {}
+    for name, _ in known do table.insert(names, tostring(name)) end
+    table.sort(names)
+    local a, b = 7, 11
+    for _, name in names do
+        local one = known[name]
+        local text = name .. "=" .. table.concat(type(one) == 'table' and type(one.categories) == 'table' and one.categories or {}, ",") .. ";"
+        for i = 1, string.len(text) do  -- (two small sums: every step stays a whole number)
+            local c = string.byte(text, i)
+            a, b = math.mod(a * 31 + c, 65521), math.mod(b * 57 + c, 65519)
+        end
+    end
+    return string.format("%d-%d-%d", table.getn(names), a, b)
+end
+
+-- [editions375] does a lobby with these options forbid units (then, and only then, Limits counts)
+function Limited(options)
+    local ok, chosen = pcall(function() return options.RestrictedCategories end)
+    return ok and type(chosen) == 'table' and next(chosen) ~= nil
+end
+
+-- [editions375] what to do when only that list differs in a game that forbids units, in English then Russian, or nil
+function LimitsHint(mine, theirs, options)
+    if mine.code ~= theirs.code or mine.limits == theirs.limits or not Limited(options) then return nil end
+    return "Start without unit restrictions: the copies of the game have different lists of them. / " ..
+        "Начните без запретов юнитов: в копиях игры разные списки запретов."
+end

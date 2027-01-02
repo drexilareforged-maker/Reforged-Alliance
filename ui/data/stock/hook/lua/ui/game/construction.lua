@@ -1236,6 +1236,12 @@ do
         end
     end
 
+    local SetLayoutBeforeRows = SetLayout
+    function SetLayout(layout)
+        pcall(Rows.Drop, controls)
+        SetLayoutBeforeRows(layout)
+    end
+
     local CreateTabsBeforeRows = CreateTabs
     function CreateTabs(type)
         CreateTabsBeforeRows(type)

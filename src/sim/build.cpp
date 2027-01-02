@@ -1878,6 +1878,12 @@ int TickMobileBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
           t.waitUntil = sim.tick() + 49;  // return 50: runs again 49 beats later
           return kTaskRunning;
         }
+        // [drop373] (a Reforged game) The original counts no unit in the air here, and what a transport has just let go over
+        // the site is killed as it lands on the new building. Units that fall onto the site are waited for (a second or so);
+        // then they stand there and the test above goes for them.
+        if (sim.ReforgedRules())
+          for (const Unit* f : UnitsMeetingBox(sim, fr[0] - 6.0f, fr[1] - 6.0f, fr[2] + 6.0f, fr[3] + 6.0f))
+            if (UnitFallsInto(sim, f, fr)) return kTaskRunning;
       }
       if (!u->armReady) return kTaskRunning;  // 0x5f7ba7: wait for the build arm (after the location checks)
       // 0x5f7bb7 -> 0x5f7bc0: a paused builder returns 10, after the arm's wait: the 10-beat rounds start when the

@@ -12,9 +12,8 @@ local label = nil
 function Label() return label end
 
 local function Create()
-    label = Kit.MovablePanel('formlock_place', 660, function()
-        return GetFrame(0).Height() - 157 - import('/moho64ui/reforged/buildrows.lua').Higher()
-    end, 150, 18, 'Middle')
+    local x, y = import('/moho64ui/reforged/buildrows.lua').LabelPlace(157)
+    label = Kit.MovablePanel('formlock_place', x, y, 150, 18, 'Middle')
     label.text = Kit.Text(label, 12, 'ffd8e4ea')
     label.text:SetText(LOC("Formation lock"))
     LayoutHelpers.AtLeftTopIn(label.text, label, 6, 1)

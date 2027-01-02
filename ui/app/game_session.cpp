@@ -112,6 +112,11 @@ void WorldLooks(render::World& w, const LookSettings& looks, bool photoLook) {
   w.sight.dome.x = looks.domeX, w.sight.dome.z = looks.domeZ, w.sight.dome.radius = looks.domeRadius;  // [rsurv1] (Reforged Survival's dark)
   w.sight.dome.outsideLight = looks.domeLight, w.sight.dome.ring = looks.domeRing, w.sight.dome.next = looks.domeNext, w.sight.dome.height = looks.domeHeight;
   w.icons.commanderHighlight = looks.commanderHighlight;  // [cmdring] (ours: Commander Highlight)
+  w.icons.UseSet(looks.iconSet, looks.iconEffects);  // [glassicons] (ours: the mod Reforged Icons)
+  {  // [field] (ours: the mod Reforged Battlefield)
+    const uint32_t light = BattlefieldLight(looks.fieldLook);
+    w.SetFieldLook(!looks.fieldLook.empty(), {static_cast<float>((light >> 16) & 0xff) / 255, static_cast<float>((light >> 8) & 0xff) / 255, static_cast<float>(light & 0xff) / 255});
+  }
   w.bloom = looks.bloom;
   w.bloomIntensity = looks.bloomIntensity;
   w.waterRipples = looks.waterRipples;  // (Water Ripples: the renderer's World::waterRipples)
@@ -632,6 +637,7 @@ struct GameSession::Picture : WorldSource {
       for (int i = 0; i < 3; ++i) o.a[i] = l.a[i], o.b[i] = l.b[i];
       o.color = l.color;
       o.width = l.width;
+      o.fine = l.fine;  // [field]
       lines.push_back(o);
     }
     picture.SetShapes(lines, {});
@@ -3618,6 +3624,8 @@ static void KeepLastGame(const std::filesystem::path& folder) {
   }
   const std::string marks = ReplayBookmarksFile(TextOf(last));
   if (hostfs::IsFile(marks)) fs::rename(PathOf(marks), PathOf(ReplayBookmarksFile(TextOf(to))), ec);
+  const std::string chat = ReplayChatFile(TextOf(last));
+  if (hostfs::IsFile(chat)) fs::rename(PathOf(chat), PathOf(ReplayChatFile(TextOf(to))), ec);
   Logf(LogLevel::Info, "moho64ui: the last game's replay kept as %s (%ju bytes)", TextOf(to.filename()).c_str(), size);
 }
 
@@ -3633,6 +3641,7 @@ void GameSession::StartReplayFile(const SessionDescription& session, const Sim& 
   std::filesystem::create_directories(folder, ec);
   KeepLastGame(folder);  // [supcom-fork] (the game before this one, kept)
   const std::filesystem::path file = folder / "LastGame.SCFAReplay";
+  std::filesystem::remove(PathOf(ReplayChatFile(TextOf(file))), ec);  // (the chat of a game too short to be kept)
   replay_ = OpenForWriting(file);
   if (!replay_) {
     Logf(LogLevel::Warning, "moho64ui: cannot write the replay %s", TextOf(file).c_str());
@@ -5919,6 +5928,7 @@ void GameSession::PushDeviceState(lua_State* L) {
     num("iconScale", w->icons.playerScale);
     num("iconPixel", w->icons.Pixel());  // [iconsize] (tests) the last frame's screen pixels per symbol pixel, and its symbols
     num("iconsDrawn", w->icons.drawn);
+    num("setIconsDrawn", w->icons.glassDrawn);  // [glassicons] (tests)
     num("barsListed", static_cast<double>(w->icons.BarCount()));  // (TODO 272: the tests)
     num("commanderHighlight", w->icons.commanderHighlight);  // [cmdring] (tests) the world's, and its rings in the last frame
     num("commanderRings", w->icons.ringsDrawn);

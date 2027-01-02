@@ -2416,6 +2416,7 @@ class WorldView : public Control {
     float sizeX = 1, sizeZ = 1;
     BuildSpacingOf(L, site.blueprint, &sizeX, &sizeZ);
     const float x0 = site.position[0] - sizeX / 2, z0 = site.position[2] - sizeZ / 2;
+    if (!Looks().fieldLook.empty()) return FieldSite(L, site, color, x0, z0, sizeX, sizeZ, lines);  // [field]
     auto side = [&](float ax, float az, float bx, float bz) {
       const int pieces = std::max(1, static_cast<int>(std::ceil(std::max(std::fabs(bx - ax), std::fabs(bz - az)))));
       for (int i = 0; i < pieces; ++i) {
@@ -2437,6 +2438,47 @@ class WorldView : public Control {
     side(x0 + sizeX, z0, x0 + sizeX, z0 + sizeZ);
     side(x0 + sizeX, z0 + sizeZ, x0, z0 + sizeZ);
     side(x0, z0 + sizeZ, x0, z0);
+  }
+  // [field] OURS (TODO 367, the mod "Reforged Battlefield") The same ground's outline as four fine corners, cut where the building is large, and a faint
+  // line between them; in the faction's light, a place where it cannot stand in red with a cross over it, one beside a building it gains from in
+  // white, the standing buildings fainter.
+  void FieldSite(lua_State* L, const WorldGhost& site, uint32_t color, float x0, float z0, float sizeX, float sizeZ, std::vector<WorldLine>* lines) {
+    const bool ground = static_cast<bool>(UserState::From(L)->config().groundHeight);
+    const uint32_t light = BattlefieldLight(Looks().fieldLook) & 0xffffffu;
+    const bool blocked = color == 0xffe02020u || color == 0xd8d80000u, gains = color == 0xff00ff00u, standing = color == 0xd800d800u || color == 0xc00080ffu;
+    const uint32_t rgb = blocked ? 0xff4038u : gains ? 0xf4f8ffu : light;
+    auto stroke = [&](float ax, float az, float bx, float bz, uint32_t alpha, float width) {
+      const int pieces = std::max(1, static_cast<int>(std::ceil(std::max(std::fabs(bx - ax), std::fabs(bz - az)))));
+      for (int i = 0; i < pieces; ++i) {
+        const float t0 = static_cast<float>(i) / static_cast<float>(pieces), t1 = static_cast<float>(i + 1) / static_cast<float>(pieces);
+        WorldLine line;
+        line.a[0] = ax + (bx - ax) * t0, line.a[2] = az + (bz - az) * t0, line.b[0] = ax + (bx - ax) * t1, line.b[2] = az + (bz - az) * t1;
+        line.a[1] = ground ? FocusHeightAt(L, line.a[0], line.a[2]) : site.position[1];
+        line.b[1] = ground ? FocusHeightAt(L, line.b[0], line.b[2]) : site.position[1];
+        line.color = alpha << 24 | rgb;
+        line.width = width;
+        line.fine = true;
+        lines->push_back(line);
+      }
+    };
+    const float least = std::min(sizeX, sizeZ), arm = std::clamp(least * 0.2f, std::min(0.3f, least * 0.5f), 2.5f), cut = least >= 3 ? std::min(arm * 0.45f, 0.7f) : 0.0f;
+    const float x1 = x0 + sizeX, z1 = z0 + sizeZ;
+    for (int c = 0; c < 4; ++c) {
+      const float x = (c & 1) ? x1 : x0, z = (c & 2) ? z1 : z0, inX = (c & 1) ? -1.0f : 1.0f, inZ = (c & 2) ? -1.0f : 1.0f;
+      const uint32_t alpha = standing ? 0x90 : 0xff;
+      const float width = standing ? 1.5f : 2.5f;
+      stroke(x + inX * (cut + arm), z, x + inX * cut, z, alpha, width);
+      if (cut > 0) stroke(x + inX * cut, z, x, z + inZ * cut, alpha, width);
+      stroke(x, z + inZ * cut, x, z + inZ * (cut + arm), alpha, width);
+    }
+    const uint32_t faint = standing ? 0x30 : 0x58;
+    const float from = cut + arm;
+    if (sizeX > 2 * from) stroke(x0 + from, z0, x1 - from, z0, faint, 1), stroke(x0 + from, z1, x1 - from, z1, faint, 1);
+    if (sizeZ > 2 * from) stroke(x0, z0 + from, x0, z1 - from, faint, 1), stroke(x1, z0 + from, x1, z1 - from, faint, 1);
+    if (blocked) {
+      const float mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, r = least * 0.3f;
+      stroke(mx - r, mz - r, mx + r, mz + r, 0xff, 2.5f), stroke(mx + r, mz - r, mx - r, mz + r, 0xff, 2.5f);
+    }
   }
   // Whether the skirts of a standing building and a ghost touch: the original's 0x854a30 (READ 2026-11-04), on the
   // rectangles {x0, z0, x1, z1} (ours the guide's, BuildSpacingOf round the place; the original's GetSkirtRect may sit
@@ -4493,6 +4535,12 @@ void PostCameraShake(const float at[3], float radius, float maxAtMiddle, float m
 }
 void SetCameraShakeMult(float mult) { g_shakeMult = std::max(0.0f, mult); }
 float CameraShakeMult() { return g_shakeMult; }
+uint32_t BattlefieldLight(const std::string& skin) {  // [field]
+  if (skin == "cybran") return 0xffff8c5cu;
+  if (skin == "aeon") return 0xff66f099u;
+  if (skin == "seraphim") return 0xffffd161u;
+  return 0xff6eb4ffu;
+}
 LookSettings& Looks() {
   static LookSettings looks;
   return looks;

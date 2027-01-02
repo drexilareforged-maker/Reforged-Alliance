@@ -73,14 +73,29 @@ float4 PS(VOut i) : SV_Target {
   float d = length(world.xz - i.ring.xy);
   // what one pixel spans there, for soft edges; and no line thinner than a pixel and a half
   float pixel = max(dot(world - cameraPosition, -cameraBack.xyz) * 2 * cameraRight.w * viewport.w, 1e-4);
-  float outer = max(lineInfo.x, pixel * 1.5), inner = max(lineInfo.y, pixel * 1.5);
+  bool fine = boxInfo.w > 0.5;  // [field]
+  float large = fine ? max(1, 1 / max(viewport.w * 1080, 1e-4)) : 1;  // (a screen higher than 1080 lines: its marks as much larger)
+  float outer = max(lineInfo.x * (fine ? 0.6 : 1), pixel * 1.5 * large), inner = max(lineInfo.y * (fine ? 0.6 : 1), pixel * 1.5 * large);
+  float reach = clamp(pixel * 15 * large, outer * 2, i.ring.z * 0.25);  // [field] (how far inside its marks and light go)
+  [branch] if (fine && (d > i.ring.z + pixel || (d < i.ring.z - reach && (i.ring.w <= 0 || d > i.ring.w + inner + pixel))))
+    return d > i.ring.z ? float4(0, 0, 0, 0) : float4(1, 1, 0, 1);  // (well outside or well inside: nothing to work out)
   float whole = saturate((i.ring.z - d) / pixel + 0.5);
   float core = saturate((i.ring.z - outer - d) / pixel + 0.5);
   if (i.ring.w > 0) {
     whole *= saturate((d - i.ring.w) / pixel + 0.5);
     core *= saturate((d - i.ring.w - inner) / pixel + 0.5);
   }
-  return float4(whole, core, 0, 1);
+  if (!fine) return float4(whole, core, 0, 1);
+  // [field] blue: the marks, one for every `step` of its length (a power of two of the world's units, so that a ring's marks stand still while the
+  // camera moves; some 20 pixels apart or more), every fifth one longer; alpha: how deep inside the ring the place lies, where no mark shows
+  float apart = exp2(ceil(log2(max(pixel * 20 * large, 0.25))));
+  float count = max(20, round(6.2831853 * i.ring.z / apart / 5) * 5);
+  float turn = (atan2(world.z - i.ring.y, world.x - i.ring.x) / 6.2831853 + 0.5) * count;
+  float off = abs(turn - round(turn)) * 6.2831853 * i.ring.z / count;
+  bool fifth = frac(round(turn) / 5 + 0.05) < 0.15;
+  float mark = saturate((fifth ? 1.3 : 0.9) * (0.5 + 0.5 * large) - off / pixel + 0.25) * saturate((d - (i.ring.z - reach * (fifth ? 0.85 : 0.5))) / pixel + 0.5);
+  float deep = saturate((i.ring.z - d) / reach);
+  return float4(whole, core, mark * whole, deep * whole);
 }
 )hlsl";
 
@@ -102,6 +117,10 @@ Texture2D before : register(t2);
 float4 PS(float4 position : SV_Position) : SV_Target {
   float4 m = mask.Load(int3(position.xy, 0));
   float edge = saturate(m.r) * (1 - saturate(m.g));
+  if (boxInfo.w > 0.5) {  // [field] the marks and the light fade toward the inside of all the group's rings together
+    float shallow = 1 - saturate(m.a);
+    edge = max(edge, saturate(m.r) * max(saturate(m.b) * step(0.02, shallow) * 0.75, 0.16 * shallow * shallow));
+  }
   float4 mine = float4(lineColor.rgb * edge, edge * lineColor.a);
   if (fillColor.a > 0) {  // [range fill] the group's inside first, over what the groups before laid; then its line, as below
     float4 under = boxInfo.z < 0.5 ? float4(0, 0, 0, 0) : before.Load(int3(position.xy, 0));
@@ -206,6 +225,10 @@ bool Ranges::Init(std::string* error) {
   pd.colorFormat = gfx::Format::RGBA8;
   mask_ = device_->CreatePipeline(pd, error);
   if (!mask_) return false;
+  pd.name = "range rings, fine";  // [field]
+  pd.blend = gfx::Blend::AdditiveWhole;
+  maskFine_ = device_->CreatePipeline(pd, error);
+  if (!maskFine_) return false;
   pd.name = "range outlines";
   pd.vertexSource = pd.pixelSource = gatherSource;
   pd.attrs.clear();
@@ -291,7 +314,8 @@ void Ranges::Build(const View& view, const Camera& camera, gfx::Texture sceneDep
   constants[15] = 0;
   constants[16] = (low + high) * 0.5f;
   constants[17] = (high - low) * 0.5f + 2;
-  constants[18] = constants[19] = 0;
+  constants[18] = 0;
+  constants[19] = fine ? 1.0f : 0.0f;  // [field]
   std::vector<float> batch(kBatch * 4);
   bool first = true;
   for (const RangeGroup& g : groups) {
@@ -316,7 +340,7 @@ void Ranges::Build(const View& view, const Camera& camera, gfx::Texture sceneDep
     gfx::PassDesc pass;
     pass.color = maskTarget_;
     device_->BeginPass(pass);
-    device_->SetPipeline(mask_);
+    device_->SetPipeline(fine ? maskFine_ : mask_);
     device_->SetConstants(0, &view.constants, sizeof view.constants);
     device_->SetConstants(1, constants, sizeof constants);
     device_->SetTexture(1, sceneDepth);

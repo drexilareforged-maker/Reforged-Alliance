@@ -137,3 +137,20 @@ do
         end
     end
 end
+
+-- [iface] (ours, 2027-01-01, TODO 366) the mod "Reforged Interface" in the main menu and the other pages before a battle (/moho64ui/reforged/frontlook.lua);
+-- in a battle the mod's own hooks do it
+do
+    local SetupUIBeforeReforgedInterface = SetupUI
+    local looked = false
+    function SetupUI()
+        local front = not looked and not (rawget(_G, 'SessionIsActive') and SessionIsActive())
+        looked = true
+        if front then pcall(function() import('/moho64ui/reforged/frontlook.lua').Before() end) end
+        SetupUIBeforeReforgedInterface()
+        if front then
+            local ok, why = pcall(function() import('/moho64ui/reforged/frontlook.lua').After() end)
+            if not ok then WARN("Reforged Interface: the main menu keeps the game's own look: " .. tostring(why)) end
+        end
+    end
+end

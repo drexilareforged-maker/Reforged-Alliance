@@ -359,6 +359,9 @@
 // --range-commander  [ringfsr] with --ranges: in their place a commander's: yellow (12 units) and red (22) that walk, and a
 //           cyan one (7) that stands, their lines 0.2 units wide, without a glow
 // --range-trails  [ringfsr] with FSR 3 moving rings not marked for the upscaler, as before (World::rangeNoLocks off)
+// --overlay-walk x,z  [fsrmarks] with --ghost: the ghosts and their outlines move so many world units a frame, as with the
+//           cursor; --overlay-step <n>: only every n-th frame, as with one that snaps to the grid; --overlay-until <frame>: they stop there; --overlay-gone <frame>: gone from there on. --select-units: every
+//           unit there is has its brackets. --cursor-disc x,z,size,<picture>: a picture on the ground as with an aimed nuke, moved by the same switches. --overlay-trails: World::overlayNoLocks off (not marked for FSR 3, as before)
 // --dolly <factor>  [ringfsr] the camera's distance times this every frame (--pan's sister)
 // --range-fill  [range fill] with --ranges: the red group filled inside its lines (the original's range_Fill)
 // --wrecks-once-seen  [wrecksseen] a wreck made in the game is drawn only once the army the picture is for (--focus) has
@@ -1460,6 +1463,10 @@ struct Options {
   std::string sideCheck;          // (gate G7) --side-check
   float rangeWalk[2] = {0, 0}, dolly = 1;       // [ringfsr] --range-walk, --dolly
   int rangeWalkUntil = 1 << 30, rangeGone = 1 << 30;
+  float overlayWalk[2] = {0, 0};                // [fsrmarks] --overlay-walk
+  int overlayUntil = 1 << 30, overlayGone = 1 << 30, overlayStep = 1;
+  bool overlayTrails = false, selectUnits = false;  // --overlay-trails, --select-units
+  std::string cursorDisc;                           // --cursor-disc
   bool rangeTrails = false, rangeCommander = false;  // --range-trails, --range-commander
   bool rangeFill = false;                       // [range fill] --range-fill
   std::string enhancement;
@@ -1755,6 +1762,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--no-minimap-resources") o->minimapResources = false;  // [minimap deposits]
     else if (a == "--range-commander") o->ranges = o->rangeCommander = true;  // [ringfsr]
     else if (a == "--range-trails") o->rangeTrails = true;  // [ringfsr]
+    else if (a == "--overlay-trails") o->overlayTrails = true;  // [fsrmarks]
+    else if (a == "--select-units") o->selectUnits = true;  // [fsrmarks]
     else if (a == "--range-fill") o->rangeFill = true;  // [range fill]
     else if (a == "--shielded") o->shielded = true;
     else if (a == "--shields-at-rest") o->shieldsAtRest = 2;  // [shieldhit]
@@ -2048,6 +2057,13 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--range-walk") {  // [ringfsr]
       if (sscanf(v, "%f,%f", &o->rangeWalk[0], &o->rangeWalk[1]) != 2) return false;
     }
+    else if (a == "--overlay-walk") {  // [fsrmarks]
+      if (sscanf(v, "%f,%f", &o->overlayWalk[0], &o->overlayWalk[1]) != 2) return false;
+    }
+    else if (a == "--cursor-disc") o->cursorDisc = v;  // [fsrmarks]
+    else if (a == "--overlay-step") o->overlayStep = std::max(atoi(v), 1);
+    else if (a == "--overlay-until") o->overlayUntil = atoi(v);
+    else if (a == "--overlay-gone") o->overlayGone = atoi(v);
     else if (a == "--range-walk-until") o->rangeWalkUntil = atoi(v);
     else if (a == "--range-gone") o->rangeGone = atoi(v);
     else if (a == "--dolly") o->dolly = static_cast<float>(atof(v));
@@ -3238,6 +3254,7 @@ int main(int argc, char** argv) {
   world.fallNoLocks = !opt.fallTrails;         // [falltrail]
   world.fsr3Steady = !opt.fsr3Plain;           // [fsrthin]
   world.rangeNoLocks = !opt.rangeTrails;       // [ringfsr]
+  world.overlayNoLocks = !opt.overlayTrails;   // [fsrmarks]
   world.shadowSize = opt.shadowSize;
   world.meshes.depthPrepass = opt.prepass;
   if (opt.shadowFitMargin >= 0) world.shadows.fitMargin = opt.shadowFitMargin;  // [shadowtri]
@@ -5209,7 +5226,25 @@ int main(int argc, char** argv) {
         ribbons.MoveTrail(trailHandles[i], at);
       }
     }
-    if (!opt.ghosts.empty() && world.ghosts.empty()) {  // [glitches] --ghost: as the interface sets a ghost and its outline
+    if (opt.selectUnits)  // [fsrmarks]
+      for (const auto& u : frame.units) world.selected.insert(u.id);
+    if (!world.ghosts.empty() && frameCount >= opt.overlayGone) world.ghosts.clear(), world.lines.clear();  // [fsrmarks]
+    if (!opt.cursorDisc.empty()) {  // [fsrmarks] as the interface's while a nuke is aimed
+      char picture[200] = {};
+      World::UserDecal d;
+      if (sscanf(opt.cursorDisc.c_str(), "%f,%f,%f,%199s", &d.x, &d.z, &d.sizeX, picture) == 4) {
+        const float steps = static_cast<float>(std::min(frameCount, opt.overlayUntil) / opt.overlayStep);
+        d.texture = picture, d.sizeZ = d.sizeX, d.x += opt.overlayWalk[0] * steps, d.z += opt.overlayWalk[1] * steps;
+        world.userDecals.clear();
+        if (frameCount < opt.overlayGone) world.userDecals.push_back(d);
+      }
+    }
+    if (!world.ghosts.empty() && frameCount < opt.overlayUntil && frameCount % opt.overlayStep == 0 && (opt.overlayWalk[0] != 0 || opt.overlayWalk[1] != 0)) {
+      auto move = [&](Vec3& p) { p.x += opt.overlayWalk[0], p.z += opt.overlayWalk[1], p.y = groundHeight(p.x, p.z); };
+      for (World::Ghost& g : world.ghosts) move(g.position);
+      for (World::Line& l : world.lines) move(l.a), move(l.b);
+    }
+    if (!opt.ghosts.empty() && world.ghosts.empty() && frameCount < opt.overlayGone) {  // [glitches] --ghost: as the interface sets a ghost and its outline
       for (const std::string& g : opt.ghosts) {
         char id[64] = {};
         float x = 0, z = 0, sx = 1, sz = 1;
@@ -5389,6 +5424,7 @@ int main(int argc, char** argv) {
         u.orientation[0] = q.x, u.orientation[1] = q.y, u.orientation[2] = q.z, u.orientation[3] = q.w;
         u.health = u.maxHealth = 1;
         u.layer = 1;
+        if (opt.selectUnits) world.selected.insert(u.id);  // [fsrmarks]
         drive.units.push_back(u);
         if (time >= d.nextPrint && dt > 0) {
           for (const TestTreads& t : testTreads[d.blueprint]) {

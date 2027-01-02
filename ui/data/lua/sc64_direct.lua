@@ -88,16 +88,26 @@ end
 local function Mine()
     if not S.mine then
         if rawget(_G, 'moho64ui_GameIdentity') then S.mine = moho64ui_GameIdentity() or false else S.mine = { none = true } end
+        if S.mine then  -- [editions375]
+            local ok, limits = pcall(function() return import('/moho64ui/lua/identity_diff.lua').Limits() end)
+            S.mine.limits = ok and limits or nil
+        end
     end
     return S.mine
 end
 
 -- the parts of two identities that differ, in words, or nil (as lobby.lua's hook says them)
-local kParts = { { 'program', "the program" }, { 'code', "the game code" }, { 'ours', "our scripts" } }
+local kParts = { { 'program', "the program" }, { 'code', "the game code" }, { 'ours', "our scripts" },
+    { 'limits', "the list of unit restrictions" } }
+-- [editions375] the restrictions' list counts only in a battle that forbids units (identity_diff.lua)
+local function Parts()
+    if import('/moho64ui/lua/identity_diff.lua').Limited((S.config or {}).GameOptions) then return kParts end
+    return { kParts[1], kParts[2], kParts[3] }
+end
 local function Differs(a, b, plain)  -- (plain: without the detail of which archive differs, PR-81)
     if not a or not b then return "the version check" end
     local parts = {}
-    for _, p in kParts do
+    for _, p in Parts() do
         if a[p[1]] ~= b[p[1]] then
             local text = p[2]
             if p[1] == 'code' and not plain then  -- (PR-81: which archive differs, when both identities list their sources)
@@ -115,7 +125,8 @@ DiffersForTests = Differs  -- (ui/tests/ident_sources.lua: the host's line for a
 -- (PR-152) what to do about a difference in the game's own archives, in English and Russian, 'long' | 'short' | 'tiny'
 -- (identity_diff.lua's Hint); nil unless the game code differs and the difference is in gamedata archives
 local function HintFor(a, b, size)
-    if not a or not b or a.code == b.code then return nil end
+    if not a or not b then return nil end
+    if a.code == b.code then return import('/moho64ui/lua/identity_diff.lua').LimitsHint(a, b, (S.config or {}).GameOptions) end  -- [editions375]
     local ok, hint = pcall(function() return import('/moho64ui/lua/identity_diff.lua').Hint(a, b, size) end)
     if ok then return hint end
     return nil
@@ -147,7 +158,7 @@ end
 -- the archive's name has room more often.
 local function Same(a, b)
     if not a or not b then return false end
-    for _, p in kParts do if a[p[1]] ~= b[p[1]] then return false end end
+    for _, p in Parts() do if a[p[1]] ~= b[p[1]] then return false end end
     return true
 end
 local function DifferLines(mine, people, level)

@@ -12,6 +12,16 @@ local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
 -- how much higher the panel stands now, for what has its place above it (targetmenu/main.lua)
 Higher = import('/lua/lazyvar.lua').Create(0)
 
+-- The game's layout now: 'bottom', 'left' or 'right' (gamemain.lua's hook of SetLayout sets it).
+Layout = import('/lua/lazyvar.lua').Create(UIUtil.currentLayout or 'bottom')
+
+-- The place of a small label of ours, `up` pixels over the screen's foot in the bottom and right layouts (over the build panel);
+-- in the left layout beside the build panel, over the unit's panel and the two lines of a build icon's.
+function LabelPlace(up)
+    return function() return Layout() == 'left' and 212 or 660 end,
+        function() return GetFrame(0).Height() - up - (Layout() == 'left' and 40 or Higher()) end
+end
+
 local RowHeight = 51   -- (a slot and the line under it: the panel's own distance between the icons and the queue)
 local Narrow = { arrow = true, spacer = true }
 
@@ -81,6 +91,18 @@ local function Panel(controls)
     end
     controls.ReforgedRowsPanel = P
     return P
+end
+
+-- The rows taken away before the game lays the panel out anew (another layout: its pictures are others, or gone).
+function Drop(controls)
+    local P = controls.ReforgedRowsPanel
+    if controls.choices then controls.choices.ReforgedRows = 1 end
+    Higher:Set(0)
+    if not P then return end
+    for _, part in P.parts do for _, b in part do b:Destroy() end end
+    for _, set in P.slots do for _, b in set do b:Destroy() end end
+    for _, name in Names do if controls[name] then controls[name]:SetAlpha(1) end end
+    controls.ReforgedRowsPanel = nil
 end
 
 -- the panel for this many rows (again after each thing of the game's that lays it out: the change of a tab)

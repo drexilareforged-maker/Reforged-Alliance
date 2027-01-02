@@ -2006,8 +2006,9 @@ void WorldPicture::SetBuildPreviews(const std::vector<BuildPreview>& previews) {
     g.position = {p.position[0], p.position[1], p.position[2]};
     g.heading = p.heading;
     g.tint = p.free ? Vec3{0.3f, 1.0f, 0.4f} : Vec3{1.0f, 0.25f, 0.2f};
+    if (impl_->world->fieldOn) g.tint = p.free ? impl_->world->fieldLight : Vec3{1.0f, 0.16f, 0.13f};  // [field] (ours)
     if (p.placing) g.tint = g.tint * 1.4f;  // [ghost] (ui request 41: the cursor's ghost brighter than the ordered sites)
-    else if (p.free && impl_->world->plannedLook > 0) g.tint = g.tint * World::kPlannedBright;  // [plannedlook] (an ordered site, clearer)
+    else if (p.free && impl_->world->plannedLook > 0 && !impl_->world->fieldOn) g.tint = g.tint * World::kPlannedBright;  // [plannedlook] (an ordered site, clearer)
     g.placing = p.placing;
     ghosts.push_back(std::move(g));
   }
@@ -2368,7 +2369,7 @@ void WorldPicture::SetShapes(const std::vector<Line>& lines, const std::vector<R
   World& w = *impl_->world;
   w.lines.clear();
   w.rings.clear();
-  for (const Line& l : lines) w.lines.push_back({{l.a[0], l.a[1], l.a[2]}, {l.b[0], l.b[1], l.b[2]}, l.color, l.width});
+  for (const Line& l : lines) w.lines.push_back({{l.a[0], l.a[1], l.a[2]}, {l.b[0], l.b[1], l.b[2]}, l.color, l.width, l.fine});
   for (const Ring& r : rings) w.rings.push_back({{r.centre[0], r.centre[1], r.centre[2]}, r.radius, r.color});
 }
 

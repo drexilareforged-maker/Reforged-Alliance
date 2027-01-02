@@ -16,8 +16,10 @@ struct VIn {
   float2 uv : TEXCOORD0;
   float4 color : COLOR;
   float depth : TEXCOORD1;
+  float across : TEXCOORD2;  // [field]
 };
 struct VOut {
+  nointerpolation float across : TEXCOORD1;
   float4 position : SV_Position;
   float2 uv : TEXCOORD0;
   float4 color : COLOR;
@@ -29,9 +31,20 @@ VOut VS(VIn i) {
   o.position.z = i.depth * o.position.w;
   o.uv = i.uv;
   o.color = i.color;
+  o.across = i.across;
   return o;
 }
 float4 Leg(VOut i) : SV_Target {
+  if (i.across > 0) {  // [field] a line two pixels wide, and every 1.9 of its widths an arrow head
+    float side = abs(i.uv.y * 2 - 1), far_ = side * i.across * 0.5, thin = max(i.across / 14, 1);
+    float core = saturate(thin + 0.5 - far_) * 0.6;
+    float at = frac(i.uv.x / 1.9) * 1.9, behind = 1.05 - side * 0.55 - at, soft = 1.0 / i.across;  // (how far behind the head's front edge)
+    float head = saturate(behind / soft + 0.5) * saturate((0.34 - behind) / soft + 0.5) * saturate((0.94 - side) * i.across * 0.5 + 0.5);
+    float glow = 0.16 * saturate(1 - side) * saturate(1 - side);
+    float4 c = float4(i.color.rgb, i.color.a * max(max(core, head), glow));
+    if (c.a <= 0.01) discard;
+    return c;
+  }
   float4 c = picture.Sample(samplerLinear, i.uv) * i.color;
   if (c.a <= 0) discard;
   return c;
@@ -66,7 +79,8 @@ bool OrderLines::Init(std::string* error) {
   pd.attrs = {{"POSITION", 0, gfx::AttrType::Float3, 0},
               {"TEXCOORD", 0, gfx::AttrType::Float2, 12},
               {"COLOR", 0, gfx::AttrType::UByte4N, 20},
-              {"TEXCOORD", 1, gfx::AttrType::Float1, 24}};
+              {"TEXCOORD", 1, gfx::AttrType::Float1, 24},
+              {"TEXCOORD", 2, gfx::AttrType::Float1, 28}};
   pd.stride = sizeof(Vertex);
   pd.cull = gfx::Cull::None;
   pd.blend = gfx::Blend::Alpha;
@@ -103,12 +117,19 @@ void OrderLines::Draw(const View& view, double ticks) {
   const float perPixel = 2 * std::tan(view.fovY * 0.5f) / static_cast<float>(view.height);
   auto pixelAt = [&](Vec3 p) { return std::max(m.m[3][0] * p.x + m.m[3][1] * p.y + m.m[3][2] * p.z + m.m[3][3], 0.01f) * perPixel; };
 
+  // [field] how many pixels wide a fine line's ribbon is, and that in the world's units
+  const float screen = std::max(1.0f, static_cast<float>(view.height) / 1080.0f);
+  auto pixelsOf = [&](const OrderLeg& leg) { return std::clamp((leg.baseWidth * 0.5f / std::max(pixelAt(leg.a), pixelAt(leg.b)) + 5) * lineScale, 9.0f, 30.0f) * screen; };
+  auto widthOf = [&](const OrderLeg& leg) {
+    const float pixel = std::max(pixelAt(leg.a), pixelAt(leg.b));
+    return fine ? (lineScale > 0 ? pixelsOf(leg) * pixel : 0.0f) : (leg.baseWidth + 2 * pixel) * lineScale;
+  };
   legVertices_.clear();
   const int segments = std::clamp(curveSegments, 1, 256);
   const float count = static_cast<float>(std::max<size_t>(legs.size(), 1));
   for (size_t k = 0; k < legs.size(); ++k) {
     const OrderLeg& leg = legs[k];
-    const float width = (leg.baseWidth + 2 * std::max(pixelAt(leg.a), pixelAt(leg.b))) * lineScale;
+    const float width = widthOf(leg);
     if (!(width > 0)) continue;
     const Vec3 chord = leg.b - leg.a;
     const float c = std::min(0.25f * Length(chord), curveSmoothness * width);
@@ -116,7 +137,9 @@ void OrderLines::Draw(const View& view, double ticks) {
     // (the depth, nearest for the first leg: one leg in front of every later one, all in front of the cleared depth)
     const float depth = 1 - 0.5f * static_cast<float>(k) / count;
     const uint32_t colour = Bytes(leg.color);
-    float u = 1 - static_cast<float>(ticks * static_cast<double>(leg.animRate) - std::floor(ticks * static_cast<double>(leg.animRate)));
+    const float pixels = fine ? pixelsOf(leg) : 0.0f;  // [field]
+    const float run = leg.animRate > 0 ? 0.24f : 0.11f;  // (of its widths, each tick)
+    float u = fine ? 1.9f - static_cast<float>(std::fmod(ticks * static_cast<double>(run), 1.9)) : 1 - static_cast<float>(ticks * static_cast<double>(leg.animRate) - std::floor(ticks * static_cast<double>(leg.animRate)));
     Vec3 before{}, beforeLeft{}, beforeRight{};
     float beforeU = u;
     for (int i = 0; i <= segments; ++i) {
@@ -127,11 +150,11 @@ void OrderLines::Draw(const View& view, double ticks) {
       const Vec3 side = Vec3{t.z, 0, -t.x} * (width * 0.5f);  // (not made unit length again: as the original's)
       const Vec3 left = p + side, right = p - side;  // (V 0 on the + side, 1 on the - side)
       if (i > 0) {
-        u += Length(p - before) * leg.uvAspect / width;
-        const Vertex v0{{beforeLeft.x, beforeLeft.y, beforeLeft.z}, {beforeU, 0}, colour, depth};
-        const Vertex v1{{beforeRight.x, beforeRight.y, beforeRight.z}, {beforeU, 1}, colour, depth};
-        const Vertex v2{{left.x, left.y, left.z}, {u, 0}, colour, depth};
-        const Vertex v3{{right.x, right.y, right.z}, {u, 1}, colour, depth};
+        u += Length(p - before) * (fine ? 1.0f : leg.uvAspect) / width;
+        const Vertex v0{{beforeLeft.x, beforeLeft.y, beforeLeft.z}, {beforeU, 0}, colour, depth, pixels};
+        const Vertex v1{{beforeRight.x, beforeRight.y, beforeRight.z}, {beforeU, 1}, colour, depth, pixels};
+        const Vertex v2{{left.x, left.y, left.z}, {u, 0}, colour, depth, pixels};
+        const Vertex v3{{right.x, right.y, right.z}, {u, 1}, colour, depth, pixels};
         legVertices_.insert(legVertices_.end(), {v0, v1, v2, v2, v1, v3});
       }
       before = p;
@@ -152,7 +175,7 @@ void OrderLines::Draw(const View& view, double ticks) {
     size_t first = 0;
     for (size_t k = 0, at = 0; k < legs.size(); ++k) {
       const OrderLeg& leg = legs[k];
-      const float width = (leg.baseWidth + 2 * std::max(pixelAt(leg.a), pixelAt(leg.b))) * lineScale;
+      const float width = widthOf(leg);
       if (!(width > 0)) continue;
       const bool last = k + 1 == legs.size();
       const bool change = last || legs[k + 1].texture != leg.texture;
@@ -170,8 +193,8 @@ void OrderLines::Draw(const View& view, double ticks) {
     const float half = std::clamp(mark.size / w, markMinPixels, markMaxPixels) * w;
     const Vec3 p = mark.position;
     const uint32_t colour = Bytes(mark.color);
-    const Vertex a{{p.x - half, p.y, p.z - half}, {0, 0}, colour, 1}, b{{p.x + half, p.y, p.z - half}, {1, 0}, colour, 1};
-    const Vertex c{{p.x - half, p.y, p.z + half}, {0, 1}, colour, 1}, d{{p.x + half, p.y, p.z + half}, {1, 1}, colour, 1};
+    const Vertex a{{p.x - half, p.y, p.z - half}, {0, 0}, colour, 1, 0}, b{{p.x + half, p.y, p.z - half}, {1, 0}, colour, 1, 0};
+    const Vertex c{{p.x - half, p.y, p.z + half}, {0, 1}, colour, 1, 0}, d{{p.x + half, p.y, p.z + half}, {1, 1}, colour, 1, 0};
     markVertices_.insert(markVertices_.end(), {a, b, c, c, b, d});
   }
   if (!markVertices_.empty()) {

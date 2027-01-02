@@ -1,0 +1,462 @@
+# What Reforged Interface draws for each of the game's interface pictures (ours, 2027-01-01, TODO 366). The first line whose path fits counts
+# (* any letters, ? one; paths under /textures/ui/<faction>/; @uef/... for one faction's only). writing <rrggbb> <rrggbb or f, the faction's>. <path> <what> [...] ; <what> [...]
+#   keep: the game's own | clear: nothing | holo: the player's own picture in the faction's colour
+#   panel|button [part] [cut] [body] [colour]: glass where the player's picture is solid; part: all, ul um ur ml m mr ll lm lr, top mid bot, left cen right
+#   inset x0 y0 x1 y1 (first): where the edge runs | thumb [part]: a button that never lights up | state <up|over|sel|dis> (first, for a colour/...)
+#   well|strip x0 y0 x1 y1 [cut] | line x0 y0 x1 y1 | sign <name> [colour] [size] | corner <ul..> | step x y | fill <colour> [alpha] | flat [colour share] [alpha]
+#   colours: f the faction's; c blue, r red, y yellow, g green, w white, m mass, e energy
+
+# not the interface's own: portraits, map symbols, maps, marks in the world
+icons/* keep
+game/strategicicons/* keep
+game/unit_bmp/* keep
+game/*-enhancements/* holo
+game/waypoints/* keep
+game/cursors/* keep
+game/orderline/* keep
+game/selection/* keep
+game/marker/* keep
+game/areatargetdecal/* keep
+game/beacons/* keep
+game/units_bmp/glow* keep
+widgets/faction-icons* keep
+dialogs/logo-btn/logo-* keep
+dialogs/faction_ico/* keep
+dialogs/mapselect*/commander* keep
+campaign/* keep
+logos/* keep
+
+# frames whose pieces do not meet of themselves
+game/filter-ping-list-panel/panel_brd_ul.dds inset 3 6 22 22 ; panel ul
+game/filter-ping-list-panel/panel_brd_horz_um.dds inset 0 2 6 18 ; panel um
+game/filter-ping-list-panel/panel_brd_ur.dds inset 0 6 19 22 ; panel ur
+game/filter-ping-list-panel/panel_brd_vert_l.dds inset 3 0 22 6 ; panel ml
+game/filter-ping-list-panel/panel_brd_vert_r.dds inset 0 0 19 6 ; panel mr
+game/filter-ping-list-panel/panel_brd_ll.dds inset 3 0 22 16 ; panel ll
+game/filter-ping-list-panel/panel_brd_lm.dds inset 0 0 6 16 ; panel lm
+game/filter-ping-list-panel/panel_brd_lr.dds inset 0 0 19 16 ; panel lr
+scx_menu/panel-brd/panel_brd_ul.dds inset 1 6 74 70 ; panel ul
+scx_menu/panel-brd/panel_brd_horz_um.dds inset 0 2 6 66 ; panel um
+scx_menu/panel-brd/panel_brd_ur.dds inset 0 6 73 70 ; panel ur
+scx_menu/panel-brd/panel_brd_vert_l.dds inset 1 0 74 6 ; panel ml
+scx_menu/panel-brd/panel_brd_vert_r.dds inset 0 0 73 6 ; panel mr
+scx_menu/panel-brd/panel_brd_ll.dds inset 1 0 74 64 ; panel ll
+scx_menu/panel-brd/panel_brd_lm.dds inset 0 0 6 64 ; panel lm
+scx_menu/panel-brd/panel_brd_lr.dds inset 0 0 73 64 ; panel lr
+game/chat_brd/chat_brd_ul.dds inset 1 2 42 46 ; panel ul
+game/chat_brd/chat_brd_horz_um.dds inset 0 2 6 46 ; panel um
+game/chat_brd/chat_brd_ur.dds inset 0 2 40 46 ; panel ur
+game/chat_brd/chat_brd_vert_l.dds inset 1 0 42 6 ; panel ml
+game/chat_brd/chat_brd_vert_r.dds inset 0 0 40 6 ; panel mr
+game/chat_brd/chat_brd_ll.dds inset 1 0 42 44 ; panel ll
+game/chat_brd/chat_brd_lm.dds inset 0 0 6 44 ; panel lm
+game/chat_brd/chat_brd_lr.dds inset 0 0 40 44 ; panel lr
+@uef/game/avatar-factory-panel/factory-panel_brd_ul.dds inset 4 4 34 14 ; panel ul
+@uef/game/avatar-factory-panel/factory-panel_brd_horz_um.dds inset 0 0 42 10 ; panel um
+@uef/game/avatar-factory-panel/factory-panel_brd_ur.dds inset 0 4 54 14 ; panel ur
+@uef/game/avatar-factory-panel/factory-panel_brd_vert_l.dds inset 4 0 34 42 ; panel ml
+@uef/game/avatar-factory-panel/factory-panel_brd_vert_r.dds inset 0 0 54 42 ; panel mr
+@uef/game/avatar-factory-panel/factory-panel_brd_ll.dds inset 4 0 34 46 ; panel ll
+@uef/game/avatar-factory-panel/factory-panel_brd_lm.dds inset 0 0 42 46 ; panel lm
+@uef/game/avatar-factory-panel/factory-panel_brd_lr.dds inset 0 0 54 46 ; panel lr
+game/map-options_brd/panel_brd_ul.dds inset 4 2 22 42 ; panel ul
+game/map-options_brd/panel_brd_horz_um.dds inset 0 2 6 42 ; panel um
+game/map-options_brd/panel_brd_ur.dds inset 0 2 18 42 ; panel ur
+game/map-options_brd/panel_brd_vert_l.dds inset 0 0 18 6 ; panel ml
+game/map-options_brd/panel_brd_vert_r.dds inset 0 0 18 6 ; panel mr
+game/map-options_brd/panel_brd_ll.dds inset 4 0 22 19 ; panel ll
+game/map-options_brd/panel_brd_lm.dds inset 0 0 6 19 ; panel lm
+game/map-options_brd/panel_brd_lr.dds inset 0 0 18 19 ; panel lr
+game/pda-panel/panel-objectives_bmp_l* inset 1 3 18 70 ; panel left 8
+game/pda-panel/panel-objectives_bmp_m* inset 0 1 2 68 ; panel cen 8
+game/pda-panel/panel-objectives_bmp_r* inset 0 1 20 68 ; panel right 8
+game/pda-panel/panel-time-units_bmp_l* inset 1 3 18 23 ; panel left 6
+game/pda-panel/panel-time-units_bmp_m* inset 0 1 2 21 ; panel cen 6
+game/pda-panel/panel-time-units_bmp_r* inset 0 1 20 21 ; panel right 6
+game/pda-panel/panel-ping_bmp_l* inset 1 3 18 55 ; panel left 8
+game/pda-panel/panel-ping_bmp_m* inset 0 1 2 53 ; panel cen 8
+game/pda-panel/panel-ping_bmp_r* inset 0 1 20 53 ; panel right 8
+game/objective-icons/panel-icon* clear
+game/objective-icons/primary-ring* panel all 6 0 r
+game/objective-icons/secondary-ring* panel all 6 0 y
+scx_menu/restrict_units/bg_sel* state sel ; button all 6
+scx_menu/restrict_units/bg* button all 6
+dialogs/time-units-tabs/panel-tracking_bmp_l* inset 2 5 22 38 ; panel left 7
+dialogs/time-units-tabs/panel-tracking_bmp_m* inset 0 2 2 35 ; panel cen 7
+dialogs/time-units-tabs/panel-tracking_bmp_r* inset 0 5 20 38 ; panel right 7
+dialogs/time-units-tabs/energy_bmp* line 7 0 7 26
+scx_menu/small-btn/small_btn_down* state sel ; button all 8
+
+# the arms that held the old panels
+game/bracket-* clear
+game/*/bracket_bmp* clear
+game/*/bracket-*_bmp* clear
+game/filter-ping-panel/bracket* clear
+game/resource-panel/bracket* clear
+game/pda-panel/bracket* clear
+game/control-group-bracket/* clear
+scx_menu/panel-brackets*/* clear
+scx_menu/bracket* clear
+# the main menu: thin lit rails in place of the machine arms
+scx_menu/main-menu/bracket-left-energy* line 37 12 37 -12
+scx_menu/main-menu/bracket-right-energy* line 22 12 22 -12
+scx_menu/main-menu/bracket* clear
+# the mission's briefing
+scx_menu/operation-briefing/text-panel* panel all 14
+scx_menu/operation-briefing/border-console-top_bmp* panel all 14
+scx_menu/operation-briefing/border-console-bot_bmp* clear
+scx_menu/operation-briefing/emiter-bar* clear
+*/movie-control/nav-back_btn* button all 6 ; sign first f 0.6
+*/movie-control/nav-end_btn* button all 6 ; sign last f 0.6
+*/movie-control/nav-ff_btn* button all 6 ; sign right f 0.6
+*/movie-control/nav-pause_btn* button all 6 ; sign pause f 0.6
+*/movie-control/nav-play_btn* button all 6 ; sign play f 0.6
+*/movie-control/nav-rr_btn* button all 6 ; sign left f 0.6
+scx_menu/operation-briefing/popup_btn* button all 8
+scx_menu/operation-briefing/subtitle_btn_on* state sel ; button all 8
+scx_menu/operation-briefing/subtitle_btn* button all 8
+scx_menu/*brackets*/* clear
+dialogs/dialog/bracket* clear
+dialogs/exit-dialog/brackets* clear
+dialogs/pause/brackets* clear
+game/drag-handle/drag-handle-ul* corner ul
+game/drag-handle/drag-handle-ur* corner ur
+game/drag-handle/drag-handle-ll* corner ll
+game/drag-handle/drag-handle-lr* corner lr
+
+# panels of the game's screen
+game/resource-panel/resources_panel_bmp* panel ; line 14 34 -14 34
+game/resource-panel/alert-*-panel* fill r 0.45
+game/resource-panel/caution-*-panel* fill y 0.35
+game/filter-ping-panel/filter-ping-panel* panel ; line 14 34 -14 34
+game/orders-panel*/order-panel_bmp* panel
+game/orders-panel/question-mark* sign help y 0.95
+game/construct-panel/construct-panel_bmp_l* panel left
+game/construct-panel/construct-panel_bmp_m1* panel cen
+game/construct-panel/construct-panel_bmp_m2* step 12 28
+game/construct-panel/construct-panel_bmp_m3* panel cen
+game/construct-panel/construct-panel_bmp_r* panel right
+game/construct-panel/construct-panel_s_bmp_l* panel left
+game/construct-panel/construct-panel_s_bmp_m* panel cen
+game/construct-panel/construct-panel_s_bmp_r* panel right
+game/construct-panel/que-panel* clear
+game/construct-panel_vert/construct-panel_bmp_t* inset 0 2 171 64 ; panel top
+game/construct-panel_vert/construct-panel_bmp_m* inset 0 0 171 8 ; panel mid
+game/construct-panel_vert/construct-panel_bmp_b* inset 0 0 171 12 ; panel bot
+game/construct-panel_vert/que-panel* clear
+game/unit-build-over-panel/build-over-back* panel ; strip 13 14 -20 30 8 ; well 12 34 58 80 ; well 65 55 -76 101 ; well -68 34 -22 80
+game/unit-build-over-panel/unit-over-back* panel ; strip 13 14 -20 30 8 ; well 12 34 58 80 ; well 65 34 -20 101
+game/score-panel/panel-score_bmp_t* panel top
+game/score-panel/panel-score_bmp_m* panel mid
+game/score-panel/panel-score_bmp_b* panel bot
+game/c-q-e-panel/divider* line 4 6 6 -6
+game/c-q-e-panel/* holo
+game/avatar/avatar-s-e-f* button all 5 0.9
+game/avatar/avatar_bmp* button all 6 0.9
+game/options-diplomacy-panel/panel-allies_bmp_t* inset 0 1 265 38 ; panel top 9 0.86 g
+game/options-diplomacy-panel/panel-allies_bmp_m* inset 0 0 265 6 ; panel mid 9 0.86 g
+game/options-diplomacy-panel/panel-allies_bmp_b* inset 0 0 265 16 ; panel bot 9 0.86 g
+game/options-diplomacy-panel/panel-enemy_bmp_t* inset 0 1 265 38 ; panel top 9 0.86 r
+game/options-diplomacy-panel/panel-enemy_bmp_m* inset 0 0 265 6 ; panel mid 9 0.86 r
+game/options-diplomacy-panel/panel-enemy_bmp_b* inset 0 0 265 16 ; panel bot 9 0.86 r
+game/options-diplomacy-panel/icon-ai* sign chip f 0.95
+game/options-diplomacy-panel/icon-person* sign person f 0.95
+
+# frames in nine pieces
+game/options-panel/options_brd_ul* inset 4 9 42 34 ; panel ul
+game/options-panel/options_brd_ur* inset 0 9 38 34 ; panel ur
+game/options-panel/options_brd_horz_um.dds inset 0 9 78 34 ; panel um
+game/options-panel/options_brd_horz_um?.dds inset 0 1 2 26 ; panel um
+game/options-panel/options_brd_horz_lm* inset 0 0 2 26 ; panel lm
+game/options-panel/options_brd_vert_l.dds inset 0 0 34 6 ; panel ml
+game/options-panel/options_brd_vert_r.dds inset 0 0 34 6 ; panel mr
+game/options-panel/options_brd_ll* inset 4 0 42 26 ; panel ll
+game/options-panel/options_brd_lr* inset 0 0 38 26 ; panel lr
+game/options-panel/options_brd_vert_ul* inset 4 0 38 22 ; panel ml
+game/options-panel/options_brd_vert_ll* inset 4 0 38 22 ; panel ml
+game/options-panel/options_brd_vert_ur* inset 0 0 34 22 ; panel mr
+game/options-panel/options_brd_vert_lr* inset 0 0 34 22 ; panel mr
+game/mini-map-glow-brd/*_horz_um* panel um 8 0
+game/mini-map-glow-brd/*_vert_l.dds panel ml 8 0
+game/mini-map-glow-brd/*_vert_r.dds panel mr 8 0
+game/mini-map-glow-brd/*_ul* panel ul 8 0
+game/mini-map-glow-brd/*_ur* panel ur 8 0
+game/mini-map-glow-brd/*_ll* panel ll 8 0
+game/mini-map-glow-brd/*_lr* panel lr 8 0
+game/mini-map-glow-brd/*_lm* panel lm 8 0
+*_brd_horz_um* panel um
+*_brd_horz_lm* panel lm
+*_brd_vert_l* panel ml
+*_brd_vert_r* panel mr
+*_brd_ul* panel ul
+*_brd_ur* panel ur
+*_brd_ll* panel ll
+*_brd_lr* panel lr
+*_brd_lm* panel lm
+*_brd_um* panel um
+*_brd_m.dds panel m
+
+# windows
+dialogs/dialog*/panel_bmp_t* panel top 14 0.95 ; well 24 20 -24 ~
+dialogs/dialog*/panel_bmp_m* panel mid 14 0.95 ; well 24 ~ -24 ~
+dialogs/dialog*/panel_bmp_b* panel bot 14 0.95 ; well 24 ~ -24 8
+scx_menu/options/panel_bmp* panel all 16 0.96 ; strip 16 30 -14 62 10 ; well 14 110 -13 -94 ; line 14 -84 -14 -84
+scx_menu/options/content-box* well 0 4 -4 -4 5
+dialogs/options*/content-box* well 0 4 -4 -4 5
+scx_menu/replay/panel_bmp* panel all 16 0.96 ; strip 18 28 -18 58 10 ; well 32 112 -52 -154 ; well 36 -130 -36 -106 5 ; line 18 -84 -18 -84
+scx_menu/*/panel_bmp* panel all 16 0.96
+dialogs/transmision-log/panel_bmp* panel all 16 0.96 ; strip 28 28 360 54 10 ; well 45 92 -76 -98
+dialogs/*/panel_bmp_t* panel top 14 0.95
+dialogs/*/panel_bmp_m* panel mid 14 0.95
+dialogs/*/panel_bmp_b* panel bot 14 0.95
+dialogs/*/panel_bmp* panel all 14 0.95
+
+# buttons
+scx_menu/tab_btn/* button all 8
+scx_menu/*btn*/*glow* clear
+scx_menu/*btn*/* button all 9
+widgets*/small_btn* button all 8
+widgets*/small02_btn* button all 8
+widgets*/large*_btn* button all 9
+widgets*/medium_btn* button all 9
+game/medium-btn/*glow* clear
+game/medium-btn/* button all 9
+dialogs/standard*btn* button all 8
+*/toggle_btn/toggle-s* state sel ; button all 6
+*/toggle_btn/toggle* button all 6
+*/toggle_btn/icon-shared-resources* sign give f 0.95
+*/toggle_btn/icon-allied-victory* sign team f 0.95
+*/drop_btn_*_l* button left 5
+*/drop_btn_*_m* button cen 5
+*/drop_btn_*_r* button right 5 ; sign down f 0.55
+*/sort_btn_*_l* button left 4
+*/sort_btn_*_m* button cen 4
+*/sort_btn_*_r* button right 4
+*/sort-arrow-down* sign down f 0.9
+*/sort-arrow-up* sign up f 0.9
+small-stretch_btn/*_l* button left 6
+small-stretch_btn/*_m* button cen 6
+small-stretch_btn/*_r* button right 6
+dialogs/check-box_btn/radio-s* button all 4 ; sign check f 0.7
+dialogs/check-box_btn/radio-d* button all 4
+game/chat-box_btn/* button all 4 ; sign chat f 0.7
+
+# orders
+game/orders/glow* keep
+game/orders/*empty* clear
+game/orders/autocast* holo
+game/orders/move_btn* button all 7 0.92 c ; sign move c
+game/orders/attack_btn* button all 7 0.92 r ; sign attack r
+game/orders/patrol_btn* button all 7 0.92 c ; sign patrol c
+game/orders/stop_btn* button all 7 0.92 r ; sign stop r
+game/orders/guard_btn* button all 7 0.92 y ; sign guard y
+game/orders/return-fire_btn* button all 7 0.92 r ; sign returnfire r
+game/orders/hold-fire_btn* button all 7 0.92 r ; sign holdfire r
+game/orders/stand-ground_btn* button all 7 0.92 r ; sign standground r
+game/orders/retaliate_btn* button all 7 0.92 r ; sign retaliate r
+game/orders/overcharge_btn* button all 7 0.92 y ; sign overcharge y
+game/orders/convert_btn* button all 7 0.92 c ; sign capture c
+game/orders/reclaim_btn* button all 7 0.92 g ; sign reclaim g
+game/orders/repair_btn* button all 7 0.92 y ; sign repair y
+game/orders/sacrifice_btn* button all 7 0.92 y ; sign sacrifice y
+game/orders/ferry_btn* button all 7 0.92 c ; sign ferry c
+game/orders/load_btn* button all 7 0.92 c ; sign load c
+game/orders/unload*_btn* button all 7 0.92 c ; sign unload c
+game/orders/teleport_btn* button all 7 0.92 c ; sign teleport c
+game/orders/dive_btn* button all 7 0.92 c ; sign dive c
+game/orders/dock_btn* button all 7 0.92 c ; sign dock c
+game/orders/deploy_btn* button all 7 0.92 c ; sign deploy c
+game/orders/drone_btn* button all 7 0.92 c ; sign drone c
+game/orders/*nuke_btn* button all 7 0.92 y ; sign nuke y
+game/orders/silo-build-tactical* button all 7 0.92 y ; sign silo y
+game/orders/*tactical_btn* button all 7 0.92 r ; sign missile r
+game/orders/pause_btn* button all 7 0.92 c ; sign pause c
+game/orders/production* button all 7 0.92 g ; sign production g
+game/orders/shield* button all 7 0.92 c ; sign shield c
+game/orders/stealth* button all 7 0.92 c ; sign stealth c
+game/orders/jamming* button all 7 0.92 c ; sign jamming c
+game/orders/intel-counter* button all 7 0.92 c ; sign stealth c
+game/orders/intel* button all 7 0.92 c ; sign intel c
+game/orders/radar* button all 7 0.92 c ; sign radar c
+game/orders/sonar* button all 7 0.92 c ; sign radar c
+game/orders/omni* button all 7 0.92 c ; sign radar c
+game/orders/skry* button all 7 0.92 c ; sign vision c
+game/orders/vision* button all 7 0.92 c ; sign vision c
+game/orders/area-assist* button all 7 0.92 y ; sign area y
+game/orders/enhancement* button all 7 0.92 y ; sign enhancement y
+game/orders/activate-weapon* button all 7 0.92 r ; sign attack r
+game/orders/toggle-weapon* button all 7 0.92 r ; sign weapon r
+game/orders/* holo
+
+# small buttons of the game's screen
+game/mfd_btn/control* button all 5 ; sign globe f 0.72
+game/mfd_btn/economy* button all 5 ; sign economy f 0.8
+game/mfd_btn/intelligence* button all 5 ; sign intel f 0.76
+game/mfd_btn/military-radar* button all 5 ; sign radar f 0.76
+game/mfd_btn/military* button all 5 ; sign military f 0.72
+game/mfd_btn/defenses* button all 5 ; sign defense f 0.72
+game/mfd_btn/team-color* button all 5 ; sign team f 0.76
+game/mfd_btn/ping-alert* button all 5 0.92 y ; sign pingalert y 0.76
+game/mfd_btn/ping-attack* button all 5 0.92 r ; sign attack r 0.76
+game/mfd_btn/ping-move* button all 5 0.92 c ; sign move c 0.76
+game/mfd_btn/ping-marker* button all 5 0.92 w ; sign marker w 0.76
+game/mfd_btn/ping_btn* button all 5 ; sign marker f 0.76
+game/mfd_btn/* button all 5
+game/filter-arrow_btn/* button all 5 ; sign right f 0.6
+game/options_tab/menu* button all 6 ; sign menu f 0.66
+game/options_tab/diplomacy* button all 6 ; sign diplomacy f 0.8
+game/options_tab/objectives* button all 6 ; sign objectives f 0.66
+game/options_tab/pause* button all 6 ; sign pause f 0.6
+game/options_tab/play* button all 6 ; sign play f 0.6
+game/options_btn/menu* button all 6 ; sign menu f 0.66
+game/options_btn/diplomacy* button all 6 ; sign diplomacy f 0.8
+game/options_btn/objectives* button all 6 ; sign objectives f 0.66
+game/options_btn/inbox* button all 6 ; sign inbox f 0.66
+game/options_btn/score* button all 6 ; sign score f 0.66
+game/*pause*btn/pause* button all 6 ; sign pause f 0.6
+game/*pause*btn/play* button all 6 ; sign play f 0.6
+*/menu-btns/close* sign close f 1
+*/menu-btns/config* sign config f 1.15
+*/menu-btns/default* sign default f 1
+*/menu-btns/pinned* sign pinned f 1.15
+*/menu-btns/pin* sign pin f 1.15
+game/camera-btn/* sign camera f 0.9
+dialogs/close_btn*/* sign close f 0.8
+game/tab-l-btn/tab-close* button all 3 ; sign left f 0.9
+game/tab-l-btn/tab-open* button all 3 ; sign right f 0.9
+game/tab-r-btn/tab-close* button all 3 ; sign right f 0.9
+game/tab-r-btn/tab-open* button all 3 ; sign left f 0.9
+game/tab-t-btn/tab-close* button all 3 ; sign up f 0.95
+game/tab-t-btn/tab-open* button all 3 ; sign down f 0.95
+game/avatar-arrow_btn/tab-open* button all 3 ; sign left f 0.9
+game/avatar-arrow_btn/tab-close* button all 3 ; sign right f 0.9
+game/construct-tab*_btn/top_tab* button all 7 ; sign wrench f 0.72
+game/construct-tab*_btn/mid_tab* button all 7 ; sign selection f 0.86
+game/construct-tab*_btn/bot_tab* button all 7 ; sign enhancement f 0.8
+game/construct-tech_btn/t1* sign t1 f 1.2
+game/construct-tech_btn/t2* sign t2 f 1.2
+game/construct-tech_btn/t3* sign t3 f 1.2
+game/construct-tech_btn/t4* sign t4 f 1.2
+game/construct-tech_btn/template* sign template f 1.3
+game/construct-tech_btn/* holo
+game/construct-sm_btn/left_btn* button left 5 0.8
+game/construct-sm_btn/mid_btn* button all 5 0.8
+game/construct-sm_btn/right_btn* button right 5 0.8
+game/construct-sm_btn/back* sign back f 1.1
+game/construct-sm_btn/forward* sign forward f 1.3
+game/construct-sm_btn/rewind* sign first f 1.15
+game/construct-sm_btn/fforward* sign last f 1.15
+game/construct-sm_btn/pause* sign pause f 1.05
+game/construct-sm_btn/infinite* sign infinite f 1.2
+game/construct-sm_btn/template* sign template f 1
+
+# bars and sliders
+game/resource-bars/mini-mass-bar_bmp* fill m
+game/resource-bars/mini-energy-bar_bmp* fill e
+game/resource-mini-bars/mini-mass-bar_bmp* fill m
+game/resource-mini-bars/mini-energy-bar_bmp* fill e
+game/*mini*bar-back* flat 0.12 0.9
+game/avatar/health-bar-back* flat 0.1 0.9
+game/avatar/health-bar-green* fill g
+game/avatar/health-bar-yellow* fill y
+game/avatar/health-bar-red* fill r
+game/unit-build-over-panel/healthbar_bg* flat 0.12 0.9
+game/unit-build-over-panel/healthbar_green* fill g
+game/unit-build-over-panel/healthbar_yellow* fill y
+game/unit-build-over-panel/healthbar_red* fill r
+game/unit-build-over-panel/shieldbar* fill c
+game/unit-build-over-panel/fuelbar* fill y
+game/unit-over/health-bars-back* flat 0.12 0.9
+game/unit-over/bar01* fill y
+slider02/slider-back* line 6 10 -6 13
+*/slider-back* line 6 8 -6 11
+*slider_btn* button all 4
+small-vert_scroll/arrow-up* button all 4 ; sign up f 0.62
+small-vert_scroll/arrow-down* button all 4 ; sign down f 0.62
+small-vert_scroll/back* flat 0.08 0.6
+small-vert_scroll/bar-top* thumb top 3
+small-vert_scroll/bar-mid* thumb mid 3
+small-vert_scroll/bar-bot* thumb bot 3
+
+# signs beside numbers (signs/: this mod's own pictures, blank ones that only hold the place)
+signs/rating* sign overcharge f 1
+signs/kills* sign kills r 1
+signs/mass* sign mass m 1
+signs/energy* sign energy e 1
+signs/units* sign units f 1
+signs/clock* sign clock f 1
+signs/speed* sign speed f 1
+game/resources/mass_btn* sign mass m 0.86
+game/resources/energy_btn* sign energy e 0.86
+game/unit-over/icon-mass* sign mass m 1
+game/unit-over/icon-energy* sign energy e 1
+game/unit-over/icon-clock* sign clock f 1
+game/unit_view_icons/mass* sign mass m 1
+game/unit_view_icons/energy* sign energy e 1
+game/unit_view_icons/time* sign clock f 1
+game/unit_view_icons/shield* sign shield c 1
+game/unit_view_icons/redcross* sign cross g 1
+game/unit_view_icons/fuel* sign fuel y 1.1
+game/unit_view_icons/kills* sign kills r 1.1
+game/unit_view_icons/missiles* sign missile y 1
+game/idle_mini_icon/* sign warning y 1
+dialogs/score-overlay/clock* sign clock f 1
+dialogs/score-overlay/tank* sign units f 1.1
+
+# the plain colours of our own windows: the windows, their buttons (at rest, under the mouse, chosen)
+colour/c0101a20 state up ; button all 5
+colour/e0304450 state over ; button all 5
+colour/e02a6a3a state sel ; button all 5
+colour/ff3d6b3a button all 5 0.92 g
+colour/ff4a2e2e button all 5 0.92 r
+colour/a0081014 panel all 6 0.9
+colour/f0101820 panel all 14 0.95
+colour/f0141c22 panel all 14 0.95
+colour/f0101a20 panel all 14 0.95
+colour/ee101820 panel all 14 0.95
+colour/e0101820 panel all 12 0.95
+colour/c0101820 panel all 9
+colour/d00c1218 panel all 9
+colour/cc081014 panel all 9
+colour/b0081014 panel all 6
+colour/cc1c2a33 state up ; button all 5
+colour/dd1c2a33 state up ; button all 5
+colour/ee2e4757 state over ; button all 5
+colour/ff2c3a48 state up ; button all 5
+colour/ff1c242c state up ; button all 5
+colour/ff3f5468 state over ; button all 5
+colour/ff2f5568 state sel ; button all 5
+colour/ff3f6a80 state over ; button all 5
+colour/ff4a6f8f state sel ; button all 5
+colour/ff4a6a8a state sel ; button all 5
+
+# the score table: its ground, the player's own line
+colour/d0101822 panel all 12 0.88
+colour/e0203a5c strip ~ ~ ~ ~ 0
+colour/e0304a6c state over ; button mid 0 0.8
+
+# the writing (fonts every Windows has; where they are missing the game's own stay)
+writing 000000 ffffff
+writing 00ff00 7fe08a
+writing 00f000 7fe08a
+writing 00ff72 62dfa0
+writing ff0000 ff6a5c
+writing f00000 ff6a5c
+writing f30017 ff6a5c
+writing ff3c00 ff7a62
+writing e24f2d ff7a62
+writing ff9e06 f
+writing ff9900 f
+writing ff9000 f
+writing ff7f00 f
+writing ffff00 ffe070
+writing feff77 f
+writing fff600 ffe070
+writing fff700 ffe070
+font Zeroes_Three Bahnschrift
+font Arial Segoe_UI
+font Arial_Bold Segoe_UI_Semibold
+font Arial_Narrow Bahnschrift
+font Andale_Mono Consolas
+
+* holo

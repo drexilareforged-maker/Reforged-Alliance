@@ -222,9 +222,8 @@ end
 function Rebuild() if not Kit.Dead(menu) then Fill() Refresh() end end
 
 local function Create()
-    head = Kit.MovablePanel('tpm_place', 660, function()
-        return GetFrame(0).Height() - 137 - import('/moho64ui/reforged/buildrows.lua').Higher()
-    end, 150, 18, 'Middle')
+    local x, y = import('/moho64ui/reforged/buildrows.lua').LabelPlace(137)
+    head = Kit.MovablePanel('tpm_place', x, y, 150, 18, 'Middle')
     head:SetSolidColor(BACK)
     head.label = Kit.Text(head, 12, 'ffd8e4ea')
     LayoutHelpers.AtLeftTopIn(head.label, head, 6, 1)

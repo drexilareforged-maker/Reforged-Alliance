@@ -87,6 +87,7 @@
 #include "volume_blasts.h"
 #include "placed.h"
 #include "plants.h"  // [plants]
+#include "overlay_marks.h"  // [fsrmarks]
 #include "ranges.h"
 #include "wakes.h"
 #include "hull_wash.h"  // [hulls]
@@ -368,6 +369,12 @@ class World {
   // its tint lit by its shape, the ground showing through, its outline brighter); 0 the solid model in one colour, its
   // textures' light and dark kept, as before. A player's option.
   int ghostLook = 1;
+  // [field] OURS (TODO 367, the mod "Reforged Battlefield"): the marks of the battlefield in Reforged's look. fieldOn: a building's ghost is a hologram
+  // (MeshRenderer: built kHologram), the corners about a selected unit are fine cut ones drawn here (LoadBrackets), rings, lines and bars have their
+  // own switches (Ranges::fine, OrderLines::fine, StrategicIcons::fineBars), set with it. fieldLight: the faction's light, as the screen shows it.
+  bool fieldOn = false;
+  Vec3 fieldLight{0.43f, 0.71f, 1.0f};
+  void SetFieldLook(bool on, Vec3 light);
   // [detail] (2026-11-06: close up, a factory's side "feels too low res"; with the visuals track's 4K re-bakes) A
   // remastered unit's surface gains a fine grain of its own where its textures are magnified (a texel over more than about
   // two pixels: only at the nearest zoom), in the paint's light and dark and in its relief, fading in with the magnification,
@@ -412,6 +419,7 @@ class World {
     Vec3 a, b;
     uint32_t color = 0xffffffffu;
     float width = 1;  // pixels on the screen
+    bool fine = false;  // [field] blended, as strong as its colour's alpha; its width for a screen 1080 high
   };
   struct Ring {
     Vec3 centre;
@@ -822,6 +830,9 @@ class World {
   // [ringfsr] With FSR 3, range rings that move with their units marked in that mask too, where they are and where they
   // were (Ranges::Mark): no dots of a line left behind it. False: not marked, as before (the viewer's --range-trails).
   bool rangeNoLocks = true;
+  // [fsrmarks] The same for the brackets round units, the see-through buildings and the lines of a building's site
+  // (OverlayMarks). False: not marked, as before (the viewer's --overlay-trails).
+  bool overlayNoLocks = true;
   // [fsrthin] With FSR 3: still thin features held steady (Fsr3::Inputs::steady; the test of 2026-11-13, the
   // flickering light strip in the UEF land factory's bay): edges and slivers of what stands up off the ground keep their
   // gathered picture instead of jumping with the jitter. Never on the water, on dust and smoke, or on the ground itself
@@ -1431,6 +1442,7 @@ class World {
   std::unordered_map<uint32_t, HullSeen> hullsSeen_;
   uint32_t hullsSwept_ = 0;  // (the frame its forgotten ones were last looked for)
   Ranges ranges;          // range rings, each group as one outline (set ranges.groups)
+  OverlayMarks overlayMarks;  // [fsrmarks] what the interface lays into the scene and moves, for the temporal upscaler's mask
   PlacedMeshes placedDraw;  // what of `placed` is not an ordinary lit model
   OrderLines orders;        // the order lines while Shift is held (order_lines.h: the host sets orders.legs, marks)
   SkyLight skyLight;  // of this frame, when a time of day is set
@@ -1658,6 +1670,7 @@ class World {
     bool known = false;
     bool section = false;   // a shield's flash where it is hit ("shieldsection")
     bool uefShell = false;  // the UEF's bubble
+    bool ping = false;      // [field] the figure of a ping (attack, move, alert)
     std::string faction;    // whose shield's mesh it is (MeshFaction; empty: nobody's)
     std::vector<std::pair<std::string, const Model*>> models;  // its model in a faction's look (null: it has no blueprint file)
   };
@@ -1793,6 +1806,12 @@ class World {
   // The game's bracket pictures, each cut into its four corners: [0] a selected unit's, [1..3] the
   // kinds of `hoverKind`; corners in the picture's order: top left, top right, bottom left, bottom right.
   gfx::Texture brackets_[4][4];
+  // [field] the corners in Reforged's look: by kind, by corner, by how many pixels across a piece is drawn (kFieldPieces: its line two of them wide)
+  static constexpr int kFieldSizes = 7;
+  static constexpr int kFieldPieces[kFieldSizes] = {14, 20, 28, 40, 56, 80, 112};
+  gfx::Texture fieldBrackets_[4][4][kFieldSizes];
+  bool haveFieldBrackets_ = false;
+  void MakeFieldBrackets();
   bool haveBrackets_ = false;
   void LoadBrackets();
   void AddBrackets(int kind, Vec3 position, const Quat& orientation, const StrategicIcons::Kind& unit, const Model* model);

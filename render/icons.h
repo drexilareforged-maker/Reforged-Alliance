@@ -74,7 +74,20 @@ class StrategicIcons {
     // of their class (the Cybran Brick and the Loyalist; the UEF Cooper torpedo boat and the destroyers): a short gold bar under
     // the symbol tells them apart; 0 none.
     uint8_t variant = 0;
+    // [glassicons] (TODO 363) its symbol in the icon set that is on (UseSet), and the one a radar blip of it shows; -1: the set
+    // has none, the game's own symbol is drawn
+    int glass = -1, glassBlip = -1;
+    std::string symbol, symbolBlip, unit;  // (by which the set is asked: the symbols' names, the blueprint's id)
   };
+  // [glassicons] (ours, 2027-01-01, TODO 363, the mod "Reforged Icons") Another set of symbols, `folder` in the game's files: sheet.dds
+  // (masks, 128 x 128 a cell, four to a cell, one a colour channel) and icons.txt (which masks make which symbol: work/iconset363/pack.py
+  // writes both). Its symbols are put together here in the army's colour: a glowing edge, dark glass, a bright sign. "": the game's own
+  // symbols, drawn as ever. A symbol the set does not know stays the game's own. `effects`: a light band and a flicker on selected
+  // units' symbols, and a short flicker as a symbol comes into the picture. Cheap when nothing changed: asked every frame.
+  void UseSet(const std::string& folder, bool effects);
+  int glassDrawn = 0;  // (tests) the set's symbols in the last Draw
+  // How many pixels further down a unit's bars go so that they lie under its symbol of the set, not on its sign (0: none is drawn there)
+  float BarDrop(const Kind* kind, Vec3 position, Vec3 barAt) const;
   // The kind a unit blueprint file describes ("/units/uel0201/uel0201_unit.bp"); read once.
   // Never null.
   const Kind* ForBlueprint(const std::string& blueprintPath);
@@ -132,7 +145,13 @@ class StrategicIcons {
   // A picture on a place in the world UNDER all the symbols, at its own size, `alpha` 0..1 of it
   // there: the icon the original shows on a mass or hydrocarbon deposit from far up (a unit's
   // symbol on the spot covers it). Shown whether the symbols are or not.
-  void AddUnder(int icon, Vec3 position, float alpha);
+  // [glassicons] `glass` (SetSymbol): the set's symbol in its place, in `color` (0xBBGGRR), `big` times its size; -1: the picture `icon`
+  void AddUnder(int icon, Vec3 position, float alpha, int glass = -1, uint32_t color = 0xffffffu, float big = 1);
+  // (the set's symbol of that name, -1: no set is on or it has none: deposit_mass, deposit_hydrocarbon)
+  int SetSymbol(const std::string& name) { return GlassOf(name, std::string()); }
+  // [holo] (the interface's own StrategicIcons, without a device: ui/draw/portrait.cpp) The set's symbol for a name or a unit's id as plain
+  // pixels, 0xAARRGGBB, `cell` pixels each way (32 units of the drawings); false: the set has none.
+  bool SetPicture(const std::string& name, const std::string& unit, const float color[3], int cell, std::vector<uint32_t>* pixels);
   // [shoticons] (engine batch 5, players' report PR-06) A projectile's mark seen from far out, as the original draws them
   // over the picture (its world view's projectile icons, FA exe 0x867d90, READ 2026-12-12): `icon` >= 0 (Picture) that
   // picture at its own size, in its own colours; -1 a filled square `size` symbol pixels across in `color` (0xAABBGGRR).
@@ -193,6 +212,7 @@ class StrategicIcons {
   // symbol, own and enemy, on the screen and on the minimap (not on a radar blip whose kind is not known); 2 that, and a
   // gold ring on the ground under a commander seen close up (World's). Set per game: off in a Vanilla game.
   int commanderHighlight = 0;
+  bool fineBars = false;  // [field] (ours, TODO 367) the bars under units in cells, on dark glass
   int ringsDrawn = 0;  // [cmdring] (tests) the commanders' rings in the last Draw
 
  private:
@@ -207,6 +227,9 @@ class StrategicIcons {
     int priority;
     bool ring = false;  // [cmdring] the commander's highlight ring drawn under it
     uint8_t tag = 0;    // [ui8] Kind::variant: a short bright bar under the symbol (0: none)
+    int glass = -1;     // [glassicons] the set's symbol drawn in place of `icon` (-1: none), and whether the unit is selected
+    bool lit = false;
+    float big = 1;      // (AddUnder's)
   };
   struct Vertex {
     float x, y, u, v;
@@ -267,6 +290,36 @@ class StrategicIcons {
   int Load(const std::string& key, const std::string& path, int size = 0, bool clear = false);  // into the symbols' texture; known by `key`
   // ([cmdring] Load's own: rgba rows put into the shared texture; the rect's index, -1 when there is no room)
   int Place(const std::string& what, const uint8_t* pixels, int width, int height);
+  // [glassicons] One symbol of the set by its masks (-1: none), and the symbols made from them at one size: 16 x 16 cells, a texture 16
+  // cells across; in a cell red: what is lit in the army's colour (edge, brackets), green: the bright sign, blue: the dark glass and
+  // the dark line round it all, alpha: the glow.
+  // `gold`: its edge gold, whatever the army's colour (the T3 extractor's: seen from far out which extractors are upgraded)
+  struct Masks { int body = -1, rim = -1, sign = -1, marks = -1, brackets = -1; bool gold = false; };
+  struct GlassSheet {
+    int cell = 0;                  // pixels across a cell (32 units)
+    std::vector<uint8_t> pixels;   // (16 cells)^2, rgba
+    std::vector<Rect> bounds;      // by symbol: where in its cell there is anything
+    std::vector<int> low;          // by symbol: the row under its lowest lit pixel (the glow aside)
+  };
+  static constexpr int kGlassRow = 16, kGlassUnits = 32;
+  int GlassOf(const std::string& symbol, const std::string& unit);
+  void GlassFor(Kind* kind);
+  std::string NameOf(int icon) const;
+  void BlitGlass(int glass, Vec3 color, bool selected, int x, int y, uint32_t* pixels, int width, int height, float dim) const;
+  void MakeGlass(size_t which, GlassSheet* sheet) const;
+  void SizeGlass(GlassSheet* sheet, int cell) const;
+  void GlassColour(const uint8_t* mask, float down, const float army[3], bool lit, float band, bool gold, float out[4]) const;
+  std::string setFolder_;
+  bool setOn_ = false, setEffects_ = true, glassChanged_ = false;
+  int setRow_ = 0;                                    // cells a row of the sheet
+  std::vector<uint8_t> setPixels_;
+  int setWidth_ = 0, setHeight_ = 0;
+  std::unordered_map<std::string, Masks> setIcons_, setUnits_;
+  std::unordered_map<std::string, int> glassByMasks_;  // (the same five masks are one symbol)
+  std::vector<Masks> glass_;
+  GlassSheet glassScreen_, glassMap_;                 // for the picture, and for the minimap (Blit)
+  gfx::Texture glassTexture_;
+  std::vector<float> glassLast_, glassSince_;         // by symbol: when it was last in the picture, and since when it is
   int ringIcon_ = -1;  // [cmdring] the highlight ring, drawn here at Init (no file)
 
   gfx::Device* device_;

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <string>
 
+#include "draw/interface_look.h"
 #include "maui/clipboard.h"
 #include "maui/control.h"
 #include "maui/font.h"
@@ -527,7 +528,7 @@ class Edit : public Control {
     if (family.empty()) return;
     Rect r;
     GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
-    if (showBackground) target.FillRect(r, WithAlpha(ParseColor(background), alpha));
+    if (showBackground) target.FillRect(r, WithAlpha(InterfaceGround(ParseColor(background)), alpha));  // [iface]
     FontMetrics m = GetFontMetrics(family, size);
     float x = r.x0, baseline = r.y0 + m.ascent;
     int end = clipOffset + visible;

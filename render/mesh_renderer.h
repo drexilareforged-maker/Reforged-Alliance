@@ -87,6 +87,9 @@ class MeshRenderer {
   // ground and what stands behind showing through. It casts no shadow, and is left out of what the rest of the frame takes
   // from the list (ForEachAdded: the ground cover's discs, the rays' scene): it is not there.
   void SeeThroughGhost();
+  // [field] (ours, TODO 367) Add's `built` for a see-through ghost that is to be a hologram: the unit's own picture in the tint's light, fine lines
+  // across it, its edges bright, a band of light running up it.
+  static constexpr float kHologram = 1.0625f;
   // [hidden hull] The model just added is one whose script hid all of it (a mobile factory's helper: the unit's own model at
   // 1.6 times, every bone hidden): the passes draw nothing of it (the hidden bones), but the rest of the frame took the whole
   // model from the list (ForEachAdded: the rays' scene, the ground cover's discs) - an invisible Tempest's worth of shadow and

@@ -1343,6 +1343,27 @@ float4 PS(VOut i, bool front : SV_IsFrontFace) : SV_Target {
       }
       return float4(tint * ((0.4 + 0.9 * rim + 0.4 * shimmer) * veilNight), saturate(0.25 * rim * (0.6 + 0.4 * shimmer) + 0.04 * shimmer));
     }
+    // [field] (ours, TODO 367: MeshRenderer::kHologram, the mod "Reforged Battlefield") a hologram: the light and dark of its own textures and shape
+    // in the tint's light, the panels' edges and its outline drawn bright, lines across the screen four pixels apart (wider on a larger screen), a band
+    // of light that runs up it, and a soft flicker. Darker ground behind it than a ghost's, so that it reads on snow as on grass.
+    [branch] if (i.color.a > 1.03) {
+      float holoNight = look > 0.5 && falling.w > 0 ? pow(falling.w, 1 / 0.65) : 1;
+      float own = dot(albedoMap.Sample(samplerAniso, i.uv.xy).rgb, float3(0.35, 0.5, 0.15));
+      float relief = length(float2(ddx(own), ddy(own)));
+      float lines_ = saturate((relief - 0.02) * 7) + saturate(length(fwidth(n)) * 1.1 - 0.12);
+      float shade = saturate(0.25 + 0.55 * own + 0.5 * saturate(dot(n, sunDirection)));
+      float period = max(4, floor(viewport.y / 270));
+      float across = 0.74 + 0.26 * sin(i.position.y * 6.2831853 / period);
+      float up = saturate(i.shape.y), at = frac(time * 0.22) * 1.5 - 0.25;
+      float band = exp(-pow((up - at) / 0.05, 2)) * 0.55;
+      float beat = floor(time * 11);
+      float flicker = 1 - 0.10 * step(0.86, frac(sin(beat * 78.233) * 43758.5453)) - 0.03 * sin(time * 9);
+      float rimLight = pow(1 - facing, 3);
+      // (its light stays well under the tint's full strength, so that a red one keeps its shape too; what shines goes toward white)
+      float strength = (shade * shade * 0.62 + 0.04) * across + saturate(lines_) * 0.22 + band * 0.5 + rimLight * 0.35;
+      float shine = saturate(saturate(lines_) * 0.34 * across + band * 0.5 + rimLight * 0.3);
+      return float4((tint * strength + (1 - tint) * shine * (tint.g + tint.b > 0.6 ? 0.45 : 0.2)) * (flicker * holoNight), saturate(0.5 + 0.35 * rimLight + 0.25 * saturate(lines_)));
+    }
     // ([ghostfaint] 2026-11-06: a queued building's ghost "should be more transparent": 0.22 + 0.5 at the edge before)
     // ([ghostfaint] its outline softer: a bright rim on thin edges shimmered from frame to frame, the re-test 2026-11-06)
     // ([ghostnight] its own light, of one strength: faint by day as asked, but in the night's picture, which is shown many

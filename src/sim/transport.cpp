@@ -59,6 +59,7 @@ struct TransportTaskData {
   Quat aQ;
   Vec3 aPos;
   int retries = 0;
+  bool wetPickup = false;  // [pickup374] a load: the pickup point lies in the water, where its cargo is
   // unload
   std::vector<uint32_t> which;
   bool specific = false;
@@ -1388,6 +1389,45 @@ enum { kLoad = 1, kCall = 2, kUnload = 3 };
 
 // --- the transport's load (CUnitLoadUnits 0x624b70 / 0x625950) ---------------------------------
 
+// [pickup374] (a Reforged game) Where a transport goes to fetch cargo that is in the water. The original's pickup is a
+// landing, so the spot must be dry, level ground: near a shore it is on the land (up to some 120 away), and units that
+// swim under a steep bank never get there. As for an unload (FindUnloadSpot) the cargo decides: when the point between the
+// units is no ground to land on, one of them at least is in the water and all of them can stand round the point, the
+// transport comes to them, to the nearest such place within 12. false: the original's rule.
+bool WetPickupSpot(Sim& sim, Unit* T, const std::vector<Unit*>& cargo, Vec3* at) {
+  const TerrainMap* map = sim.map();
+  if (!sim.ReforgedRules() || !map || !map->hasWater || cargo.empty() || AirSpotGroundOk(sim, T, *at)) return false;
+  auto wet = [map](float x, float z) { return Elev(map, x, z) < map->waterElevation; };
+  if (std::none_of(cargo.begin(), cargo.end(), [&](const Unit* u) { return wet(u->position.x, u->position.z); })) return false;
+  std::vector<const Unit*> kinds;
+  for (const Unit* u : cargo)
+    if (std::none_of(kinds.begin(), kinds.end(), [u](const Unit* o) { return o->blueprint == u->blueprint; })) kinds.push_back(u);
+  const NamedFootprint& tf = Fp(T);
+  const float side = static_cast<float>(std::max(tf.sizeX, tf.sizeZ)) * 0.5f + 1.0f;  // (the cargo gathers under the bones)
+  auto takes = [&](const Vec3& p) {
+    if (!wet(p.x, p.z) || !AirSpotFree(sim, T, p)) return false;
+    for (const Unit* u : kinds)
+      for (int k = 0; k < 9; ++k)
+        if (!FootprintFitsAt(sim, u, Vec3{p.x + static_cast<float>(k % 3 - 1) * side, 0, p.z + static_cast<float>(k / 3 - 1) * side}))
+          return false;
+    return true;
+  };
+  const Vec3 a{std::nearbyint(at->x - tf.sizeX * 0.5f) + tf.sizeX * 0.5f, map->waterElevation,
+               std::nearbyint(at->z - tf.sizeZ * 0.5f) + tf.sizeZ * 0.5f};
+  Vec3 best = a;
+  float bestD = std::numeric_limits<float>::infinity();
+  for (int r = 0; r <= 12 && static_cast<float>(r) * r < bestD; ++r)  // (rings of cells; farther rings only while they can be nearer)
+    for (int i = -r; i <= r; ++i)
+      for (int j = -r; j <= r; j += (i == -r || i == r || r == 0) ? 1 : 2 * r) {
+        const float D = static_cast<float>(i * i + j * j);
+        const Vec3 p{a.x + i, a.y, a.z + j};
+        if (D < bestD && takes(p)) best = p, bestD = D;
+      }
+  if (bestD > 1e9f) return false;
+  *at = best;
+  return true;
+}
+
 void LoadDoTask(Sim& sim, Unit* T, TransportTaskData& d) {
   TransportObj& O = *T->transport;
   d.picks.clear();
@@ -1440,7 +1480,9 @@ void LoadDoTask(Sim& sim, Unit* T, TransportTaskData& d) {
       // transport whose load starts later in the same stage with its cargo's centre on the first's rect gets a
       // point beside it. The dtor frees whatever rect the transport holds (EndLoad). (READ, order audit D5.1; seen
       // in ours with the scene d5_1: before, the second transport of that scene took the first's point.)
-      if (CanFly(T)) {
+      d.wetPickup = CanFly(T) && WetPickupSpot(sim, T, L, &d.pickupPoint);
+      if (d.wetPickup) {
+      } else if (CanFly(T)) {
         AirPrepareMove(sim, T, &d.pickupPoint);
       } else {
         static const float none[4] = {0, 0, 0, 0};
@@ -1523,7 +1565,12 @@ int TickLoad(Sim& sim, Unit* T, BuildTask& t, TransportTaskData& d) {
             t.state = 2;
             return kTaskRunning;
           }
-          LandingMove(sim, T, d.pickupPoint);
+          if (d.wetPickup) {  // [pickup374] (the spot is chosen: no landing ground is looked for)
+            AirSetGoal(sim, T, d.pickupPoint, sim.tick(), 1 /*Land*/, true, true);
+            AirSetFirstGoal(sim, T, d.pickupPoint);
+          } else {
+            LandingMove(sim, T, d.pickupPoint);
+          }
           AirSetFacing(T, O.pickupFacing);
           d.moving = true;  // the move task sets Moving
           SetState(T, US("Moving"), true);
@@ -1995,11 +2042,9 @@ int FindUnloadSpot(Sim& sim, Unit* T, const std::vector<Unit*>& rem, const Vec3&
 // Would `u`, let go now, come down where it can stand? It falls on with its transport's speed (LandBallisticTick: the last
 // step, and 0.049 more downward every beat), 1 to 2 cells on a flat field and up to 5 over a falling shore, and a unit that
 // lands where its footprint does not fit is killed.
-bool FallFits(Sim& sim, Unit* u) {
+Vec3 FallEnd(Sim& sim, const Unit* u, Vec3 v) {
   const TerrainMap* map = sim.map();
-  if (!map) return true;
-  CatchUpCargo(sim, u);
-  Vec3 p = u->position, v = u->lastPosTick ? Sub(u->position, u->lastPosition) : u->motion.lastMove;
+  Vec3 p = u->position;
   const bool walksUnder = u->motion.bp && u->motion.bp->motionType == kMotionAmphibious;
   auto over = [&](const Vec3& q) {
     float g = Elev(map, q.x, q.z);
@@ -2019,8 +2064,26 @@ bool FallFits(Sim& sim, Unit* u) {
     p = q;
     was = now;
   }
-  return FootprintFitsAt(sim, u, p);
+  return p;
 }
+bool FallFits(Sim& sim, Unit* u) {
+  if (!sim.map()) return true;
+  CatchUpCargo(sim, u);
+  return FootprintFitsAt(sim, u, FallEnd(sim, u, u->lastPosTick ? Sub(u->position, u->lastPosition) : u->motion.lastMove));
+}
+
+}  // namespace
+
+// [drop373] (transport.h)
+bool UnitFallsInto(Sim& sim, const Unit* u, const int r[4]) {
+  if (!u->motion.ballistic || u->dead || !sim.map()) return false;
+  const NamedFootprint& fp = Fp(u);
+  const float hx = fp.sizeX * 0.5f + 0.5f, hz = fp.sizeZ * 0.5f + 0.5f;  // (half a cell more: the fall is worked out ahead)
+  auto in = [&](const Vec3& p) { return p.x + hx > r[0] && p.x - hx < r[2] && p.z + hz > r[1] && p.z - hz < r[3]; };
+  return in(u->position) || in(FallEnd(sim, u, u->motion.lastMove));
+}
+
+namespace {
 
 // An unload's move to its drop point p (TickUnload state 2; the point dragged: RetargetUnloadMoves). false: the units that
 // are still aboard (d.unloadTries > 0) can stand nowhere, no move is made.
@@ -2175,6 +2238,18 @@ int TickUnload(Sim& sim, Unit* T, BuildTask& t, TransportTaskData& d) {
           return kTaskDone;
         }
         const size_t before = sim.ReforgedRules() ? UnloadUnitsOf(sim, T, d).size() : 0;
+        // [drop373] At the original's own landing spot all was dry, free ground when the transport set out. A building begun
+        // there since (or a fall that ends on one beside it) would kill what comes down on it: then each unit is asked, as at
+        // a picked place, and the transport goes on with those that do not fit.
+        if (sim.ReforgedRules() && !d.ownSpot && CanFly(T)) {
+          const std::vector<Unit*> go = UnloadUnitsOf(sim, T, d);
+          if (std::any_of(go.begin(), go.end(), [&sim](Unit* u) { return !CanFly(u) && !FallFits(sim, u); })) {
+            d.ownSpot = true;
+            d.spot = T->position;
+            d.settle = 0;
+            d.dropped = false;
+          }
+        }
         if (d.ownSpot) {
           // [fix-transport] A transport that has come down to its hover height is on the layer it came down to, Land, and then
           // the original lets everything go without a look at the ground (TransportDetachUnit asks only under a carrier in

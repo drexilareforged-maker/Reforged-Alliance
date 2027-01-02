@@ -411,6 +411,18 @@ do
     end
 end
 
+-- The game's other layouts (Alt-Up, Alt-Down: the console's UI_RotateLayout; bottom, left, right): our own parts follow the
+-- game's panels (/moho64ui/reforged/hud.lua LayoutChanged, /moho64ui/reforged/buildrows.lua Layout).
+do
+    local SetLayoutBeforeOurs = SetLayout
+    function SetLayout(layout)
+        import('/moho64ui/reforged/buildrows.lua').Layout:Set(RemasterUIUtil.currentLayout)
+        SetLayoutBeforeOurs(layout)
+        local ok, why = pcall(function() import('/moho64ui/reforged/hud.lua').LayoutChanged() end)
+        if not ok then WARN("Reforged: the layout's change: " .. tostring(why)) end
+    end
+end
+
 -- [panelsaway] (2026-12-23, TODO 44) Reforged's own panels go and come with the game's (HideGameUI: the photo mode, a cinematic,
 -- the player's key), at once, a paused game's too.
 do
@@ -492,6 +504,11 @@ do
             if value ~= 0 and value ~= 1 and value ~= 2 then value = 1 end
             if import('/moho64ui/reforged/mode.lua').Vanilla() then value = 0 end
             ConExecute("ui_CommanderHighlight " .. tostring(value))
+            -- [glassicons] (ours, TODO 363) the game's own symbols; the mod "Reforged Icons" puts its set on after this
+            ConExecute("ui_IconSet 0")
+            ConExecute("ui_UnitHolograms 0")
+            ConExecute("ui_InterfaceLook 0")
+            ConExecute("ui_BattlefieldLook 0")
         end)
         if not ok then WARN("Commander Highlight: " .. tostring(why)) end
         OnFirstUpdateBeforeCommanderHighlight()

@@ -232,6 +232,7 @@ int l_RemoveSpecialFile(lua_State* L) {
   // (ours: a replay's bookmarks beside it go with it, user/replay_timeline.h ReplayBookmarksFile)
   const std::string bookmarks = ReplayBookmarksFile(file);
   if (hostfs::IsFile(bookmarks)) Recycle(bookmarks, "RemoveSpecialFile");
+  if (const std::string chat = ReplayChatFile(file); hostfs::IsFile(chat)) Recycle(chat, "RemoveSpecialFile");  // (and its chat)
   return 0;
 }
 
@@ -283,6 +284,10 @@ bool KeepCurrentReplay(lua_State* L, const std::string& to, const char* who, std
   if (LoadReplayBookmarks(from, digest, &bookmarks, &bookmarkWhy) && !bookmarks.empty() &&
       !SaveReplayBookmarks(to, digest, bookmarks, &bookmarkWhy))
     Logf(LogLevel::Warning, "moho64ui: %s: the bookmarks: %s", who, bookmarkWhy.c_str());
+  // (and the players' chat; an older one under this name goes)
+  const auto chat = hostfs::IsFile(ReplayChatFile(from)) ? hostfs::ReadFile(ReplayChatFile(from)) : std::nullopt;
+  if (!chat) fs::remove(PathOf(ReplayChatFile(to)), ec);
+  else if (!hostfs::WriteFile(ReplayChatFile(to), *chat)) Logf(LogLevel::Warning, "moho64ui: %s: the chat could not be written", who);
   return true;
 }
 

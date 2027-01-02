@@ -9,6 +9,7 @@
 
 #include "core/log.h"
 #include "core/vfs.h"
+#include "draw/interface_look.h"
 #include "draw/movie.h"
 #include "maui/control.h"
 #include "maui/texture_info.h"
@@ -36,7 +37,7 @@ class Border : public Control {
     Rect r;
     GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
     if (solid) {
-      target.FillRect(r, WithAlpha(ParseColor(color), alpha));
+      target.FillRect(r, WithAlpha(InterfaceGround(ParseColor(color)), alpha));  // [iface]
       return;
     }
     const Vfs* vfs = ScriptState::From(L)->vfs();
@@ -50,7 +51,13 @@ class Border : public Control {
       h[i] = img[i] ? static_cast<float>(img[i]->height - 2) : 0;
     }
     auto put = [&](int i, float x0, float y0, float x1, float y1) {
-      if (img[i]) target.DrawImage(*img[i], Rect{1, 1, 1 + w[i], 1 + h[i]}, Rect{x0, y0, x1, y1}, tint);
+      if (!img[i]) return;
+      if (InterfaceLook() && x1 > x0 && y1 > y0) {  // [iface] (ours, TODO 366: ui/draw/interface_look.h)
+        const float s = target.Scale();
+        if (const Image* look = InterfacePicture(vfs, textures[i], 1, std::max(1, static_cast<int>(std::lround((x1 - x0) * s))), std::max(1, static_cast<int>(std::lround((y1 - y0) * s))), s))
+          return target.DrawImage(*look, Rect{0, 0, static_cast<float>(look->width), static_cast<float>(look->height)}, Rect{x0, y0, x1, y1}, tint);
+      }
+      target.DrawImage(*img[i], Rect{1, 1, 1 + w[i], 1 + h[i]}, Rect{x0, y0, x1, y1}, tint);
     };
     put(2, r.x0, r.y0, r.x0 + w[2], r.y0 + h[2]);
     put(3, r.x1 - w[3], r.y0, r.x1, r.y0 + h[3]);

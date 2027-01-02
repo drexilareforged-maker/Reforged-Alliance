@@ -141,6 +141,8 @@ void SetAttachedUnitLayer(Sim& sim, Unit* u, const std::string& layer);
 void AttachedTransform(Unit* u, const Vec3& parentPos, const Quat& parentOri, Vec3* pos, Quat* ori,
                        Vec3* ownPos = nullptr, Quat* ownOri = nullptr, const Vec3* givenOwnPos = nullptr,
                        const Quat* givenOwnOri = nullptr);
+// [drop373] Does u fall (let go by a transport) and is over the cells r (x0, z0, x1, z1), or will come down on them?
+bool UnitFallsInto(Sim& sim, const Unit* u, const int r[4]);
 // Motion of a falling (detached) land unit: true while it falls.
 bool LandBallisticTick(Sim& sim, Unit* u);
 // Unit::Kill hooks: before SetDead (cargo leaves its transport) and after it (the dying unit's

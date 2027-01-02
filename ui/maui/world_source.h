@@ -53,6 +53,7 @@ struct WorldLine {
   float a[3], b[3];
   uint32_t color;   // 0xAARRGGBB
   float width = 1;  // pixels on the screen, the same from near and far
+  bool fine = false;  // [field] (ours, TODO 367) blended as strong as its alpha, its width for a screen 1080 high (render::World::Line)
 };
 // The order lines while Shift is held, as the original's command graph draws them (user_units.cpp
 // OrderLinesForWorld works them out; WorldPicture::SetOrderLines draws them, renderer request 30):

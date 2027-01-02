@@ -61,7 +61,10 @@ ForkThread(function()
         WaitSeconds(0.6)
     end
     local function looks(what)
-        for n = 1, 2 do click(n) check(what .. ': a click on line ' .. n .. ' looks through that army', GetFocusArmy(), T.lines[n].army) end
+        for n = 1, 2 do click(n)
+            -- (the view changes with the next beat; one beat of an M28 game's first map work can take a second and more)
+            for i = 1, 30 do if GetFocusArmy() == T.lines[n].army then break end WaitSeconds(0.1) end
+            check(what .. ': a click on line ' .. n .. ' looks through that army', GetFocusArmy(), T.lines[n].army) end
         check(what .. ": its line is marked", T.lines[2].name.wasColor, 'ffffa030')
         ConExecute('SetFocusArmy -1') WaitSeconds(0.6)
         check(what .. ': and everything again', GetFocusArmy(), -1)

@@ -1,4 +1,5 @@
 // Text: one line of text in one font and colour.
+#include "draw/interface_look.h"
 #include "maui/control.h"
 #include "maui/font.h"
 #include "user/bindings.h"
@@ -28,7 +29,7 @@ class Text : public Control {
     if (centeredHorizontally) x = x + w * 0.5f - StringAdvance(family, pointSize, text) * 0.5f;
     float baseline = centeredVertically ? top.Get() + height.Get() * 0.5f + (m.ascent - m.internalLeading) * 0.5f
                                         : top.Get() + m.ascent;
-    uint32_t c = WithAlpha(color.empty() ? 0xffffffffu : ParseColor(color), alpha);
+    uint32_t c = WithAlpha(color.empty() ? 0xffffffffu : InterfaceWriting(ParseColor(color)), alpha);
     float maxAdvance = clipToWidth ? w : -1.0f;
     if (dropShadow) DrawString(target, family, pointSize, text, x + 1, baseline + 1, c & 0xff000000u, maxAdvance);
     DrawString(target, family, pointSize, text, x, baseline, c, maxAdvance);

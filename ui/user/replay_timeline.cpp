@@ -6,6 +6,8 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 
 #include "core/hostfs.h"
 #include "core/log.h"
@@ -122,6 +124,33 @@ int l_ReplaySetBookmarks(lua_State* L) {
     return 2;
   }
   lua_pushboolean(L, 1);
+  return 1;
+}
+
+// moho64ui_KeepChatLine(line): a line put at the end of the chat file of the game being recorded (ReplayChatFile); nothing in a
+// replay, or in a game without one.
+int l_KeepChatLine(lua_State* L) {
+  std::string line = luaL_checkstring(L, 1);
+  const auto& current = UserState::From(L)->config().currentReplay;
+  const std::string replay = Source(L) || !current ? std::string() : current();
+  if (replay.empty() || line.size() > 4096) return 0;
+  for (char& c : line)
+    if (static_cast<unsigned char>(c) < 32 && c != '\t') c = ' ';
+  const std::string file = ReplayChatFile(replay);
+  std::ofstream(std::filesystem::path(std::u8string(file.begin(), file.end())), std::ios::binary | std::ios::app) << line << '\n';
+  return 0;
+}
+
+// moho64ui_ReplayChat(): the chat file's text of the replay being watched; nil when there is none.
+int l_ReplayChat(lua_State* L) {
+  ReplayTimelineSource* source = Source(L);
+  if (!source) return 0;
+  std::string replay = source->BookmarksFile();
+  replay.resize(replay.size() - std::min(replay.size(), ReplayBookmarksFile("").size()));
+  const std::string file = ReplayChatFile(replay);
+  const auto text = !replay.empty() && hostfs::IsFile(file) ? hostfs::ReadFile(file) : std::nullopt;
+  if (!text) return 0;
+  lua_pushlstring(L, text->data(), text->size());
   return 1;
 }
 
@@ -370,6 +399,8 @@ std::string PlainName(const std::string& name) {
 
 std::string ReplayBookmarksFile(const std::string& replay) { return replay + ".bookmarks.txt"; }
 
+std::string ReplayChatFile(const std::string& replay) { return replay + ".chat.txt"; }
+
 std::string ReplayDigest(const std::string& bytes) {
   uint64_t h = 0xcbf29ce484222325ull;  // (FNV-1a, 64 bits: its offset basis and prime)
   for (char ch : bytes) {
@@ -477,6 +508,8 @@ void RegisterTimelineBindings(lua_State* L) {
   lua_register(L, "moho64ui_ReplayTakeKept", l_ReplayTakeKept);
   lua_register(L, "moho64ui_ReplayBookmarks", l_ReplayBookmarks);
   lua_register(L, "moho64ui_ReplaySetBookmarks", l_ReplaySetBookmarks);
+  lua_register(L, "moho64ui_KeepChatLine", l_KeepChatLine);
+  lua_register(L, "moho64ui_ReplayChat", l_ReplayChat);
   lua_register(L, "moho64ui_ReplayWatchForTests", l_ReplayWatchForTests);
   lua_register(L, "moho64ui_ReplayWatchedForTests", l_ReplayWatchedForTests);
   lua_register(L, "moho64ui_ReplayCaptureForTests", l_ReplayCaptureForTests);

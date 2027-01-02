@@ -978,6 +978,20 @@ struct LookSettings {
   // gold ring around every commander's strategic icon (not a support commander's), 2 that and a ring on the ground under
   // it (the renderer's StrategicIcons::commanderHighlight). A Vanilla game's start sets 0 (gamemain.lua hook).
   int commanderHighlight = 1;
+  // [glassicons] OURS (Reforged, 2027-01-01, TODO 363, the mod "Reforged Icons"): console ui_IconSet, the folder of another set of
+  // strategic icons ("" or 0: the game's own), and ui_IconEffects, its light band and flicker (StrategicIcons::UseSet). Every
+  // game's start takes the set away (gamemain.lua hook); the mod's own hook puts it on after that.
+  std::string iconSet;
+  bool iconEffects = true;
+  // [holo] OURS (TODO 364, the mod "Reforged Portraits"): console ui_UnitHolograms, the unit portraits drawn as holograms (ui/draw/portrait.h); taken away and
+  // put on as the set is.
+  bool unitHolograms = false;
+  // [iface] OURS (TODO 366, the mod "Reforged Interface"): console ui_InterfaceLook, the folder of the interface's look (empty: the game's own
+  // pictures), and ui_InterfaceSkin, whose colour it takes (ui/draw/interface_look.h).
+  std::string interfaceLook, interfaceSkin = "uef";
+  // [field] OURS (TODO 367, the mod "Reforged Battlefield"): console ui_BattlefieldLook <uef|aeon|cybran|seraphim|0>: planned buildings as holograms,
+  // fine corners, lines, rings and bars on the battlefield, in that faction's light ("" or 0: the game's own). Away and on as the set is.
+  std::string fieldLook;
   // The cinematics' and the score screen's switches (console UI_NisRenderIcons, ren_SelectBoxes,
   // ren_Oblivion; gamemain.lua's NIS mode, score.lua): the strategic icons, the selection marks, the
   // world itself (off: black under the interface). WorldPicture::SetStrategicIcons,
@@ -1028,6 +1042,9 @@ struct LookSettings {
   bool rayTracingOwn = false, rayTracingAsked = true;
 };
 LookSettings& Looks();
+// [field] (ours, TODO 367) The faction's light on the battlefield, 0xffRRGGBB: a little paler than the interface's edges, to be seen on any ground.
+// The Cybran's is an ember, not the red that says "not here" and "attack".
+uint32_t BattlefieldLight(const std::string& skin);
 // [gpuamd2] Whether ray tracing is held off for this card (an AMD card, not turned on by the player himself).
 // (Linux, every card: 2026-12-23, it crashed there in the software driver's shaders and no real card has been tried yet.)
 inline bool RayTracingHeldForCard(const LookSettings& looks) {

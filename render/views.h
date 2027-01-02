@@ -28,6 +28,7 @@
 #include "mesh_renderer.h"
 #include "motion.h"
 #include "post.h"
+#include "overlay_marks.h"  // [fsrmarks]
 #include "ranges.h"
 #include "upscale.h"
 #include "view.h"
@@ -56,6 +57,7 @@ struct ViewSide {
   AmbientOcclusion ao;
   Upscaler upscaler;
   Ranges ranges;
+  OverlayMarks overlayMarks;  // [fsrmarks]
   HiddenOutlines outlines;
   Fsr3 fsr3;
   Motion motion;

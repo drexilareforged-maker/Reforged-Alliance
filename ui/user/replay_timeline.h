@@ -85,6 +85,11 @@ class ReplayTimelineSource {
 // The bookmarks' file of a replay: `<replay>.bookmarks.txt` beside it (the replay's whole name kept, so that two
 // replays of one name and another extension never share one; the game's Replay dialog lists only its replays').
 std::string ReplayBookmarksFile(const std::string& replay);
+// The players' chat of a replay: `<replay>.chat.txt` beside it. The replay itself holds orders only, and the players' lines go
+// from one client to another; so each PC keeps the lines it was shown, written as they come (moho64ui_KeepChatLine), on this PC
+// only. One line each: the beat, whom it was to, 1 for a private line the player sent, the sender, the text, with tabs between
+// (made and read by our hook of /lua/ui/game/chat.lua).
+std::string ReplayChatFile(const std::string& replay);
 // Which replay a bookmarks file belongs to: the replay's size in bytes and its FNV-1a 64-bit hash, "<size> <16 hex>"
 // (LastGame.SCFAReplay is written anew by every game: the bookmarks of an earlier game are not taken for the next).
 std::string ReplayDigest(const std::string& bytes);

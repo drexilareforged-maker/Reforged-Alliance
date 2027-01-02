@@ -23,6 +23,9 @@ class DebugDraw {
   // [glitches] `pull`: its ends moved this many world units toward the eye (where they show on the screen is the same), so that
   // what lies on the ground (a building's guide) shows over the ground cover round it.
   void WideLine(Vec3 a, Vec3 b, uint32_t color, float pixels, float pull = 0);
+  // [field] (ours, TODO 367) the same, blended over the picture as strong as its colour's alpha says; a line less than full stops at its ends, so that
+  // pieces of one do not cover one another.
+  void FineLine(Vec3 a, Vec3 b, uint32_t color, float pixels, float pull);
   void Box(Vec3 center, Vec3 halfSize, uint32_t color);
   void Flush(const View& view);
 
@@ -38,10 +41,11 @@ class DebugDraw {
     uint32_t color;
     float pixels;
     float pull;  // [glitches]
+    bool fine = false;  // [field] (FineLine)
   };
-  gfx::Pipeline solid_, lines_, wide_;
+  gfx::Pipeline solid_, lines_, wide_, fine_;
   gfx::Buffer solidBuffer_, lineBuffer_, wideBuffer_;
-  std::vector<Vertex> solidVertices_, lineVertices_, wideVertices_;
+  std::vector<Vertex> solidVertices_, lineVertices_, wideVertices_, fineVertices_;
   std::vector<Wide> wide_lines_;
 };
 

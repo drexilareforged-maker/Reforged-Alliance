@@ -475,9 +475,10 @@ bool World::UnitList::ListApart(const World& w, uint32_t index, Chunk& out) cons
       const float thick = std::clamp(std::floor(kind->lifeBarHeight / perPixel + 0.5f), 3.0f, 14.0f);
       const bool shield = life && (u.hasShield || u.shieldRatio > 0);
       const size_t before = out.icons.bars.size();
-      if (life) w.icons.AddBarTo(&out.icons, at, health / maxHealth, wide, 0, 0, thick);
-      if (shield) w.icons.AddBarTo(&out.icons, at, u.shieldRatio, wide, 2, thick, thick);
-      if (work) w.icons.AddBarTo(&out.icons, at, u.workProgress, wide, 1, (life ? thick : 0) + (shield ? thick : 0), thick);
+      const float under = w.icons.BarDrop(kind, position, at);  // [glassicons] (0 with the game's own symbols)
+      if (life) w.icons.AddBarTo(&out.icons, at, health / maxHealth, wide, 0, under, thick);
+      if (shield) w.icons.AddBarTo(&out.icons, at, u.shieldRatio, wide, 2, under + thick, thick);
+      if (work) w.icons.AddBarTo(&out.icons, at, u.workProgress, wide, 1, under + (life ? thick : 0) + (shield ? thick : 0), thick);
       float ax = 0, ay = 0;
       if (life && w.icons.BarsAnchorIn(out.icons, before, &ax, &ay)) out.anchors.push_back({u.id, ax, ay});
     }
@@ -957,6 +958,7 @@ World::World(gfx::Device* device, const moho::Vfs* vfs)
       hullWash(device),  // [hulls]
       fxMirror(device),  // [fxmirror]
       ranges(device),
+      overlayMarks(device),  // [fsrmarks]
       placedDraw(device, &models),
       orders(device, &textures),
       shadows(device),
@@ -1804,6 +1806,60 @@ void World::LoadBrackets() {
   }
 }
 
+// [field] (ours, TODO 367; the interface says the light: BattlefieldLight, ui/user/user_state.h)
+void World::SetFieldLook(bool on, Vec3 light) {
+  if (on && haveFieldBrackets_ && (light.x != fieldLight.x || light.y != fieldLight.y || light.z != fieldLight.z)) haveFieldBrackets_ = false;
+  fieldOn = on, fieldLight = light;
+  ranges.fine = orders.fine = icons.fineBars = on;
+}
+
+// The corners, drawn: each quarter of a square's edge with its corner cut, a clear line with a soft glow, its two ends thinning out. One picture for
+// every size a piece is seen at, so that the line is two pixels wide on a tank as on an experimental.
+void World::MakeFieldBrackets() {
+  haveFieldBrackets_ = true;
+  const Vec3 colours[4] = {fieldLight, Vec3{1, 1, 1} * 0.45f + fieldLight * 0.55f, {1.0f, 0.36f, 0.33f}, {0.92f, 0.95f, 1.0f}};
+  for (int s = 0; s < kFieldSizes; ++s) {
+    const int n = kFieldPieces[s];
+    const float middle = static_cast<float>(n) * 0.5f, cut = static_cast<float>(n) * 0.2f, arm = static_cast<float>(n) * 0.46f, half = 1.0f;
+    // (the piece of the corner at -x, -z: the square's corner lies in the picture's middle, its sides run to the right and down)
+    const float line[4][2] = {{middle + arm, middle}, {middle + cut, middle}, {middle, middle + cut}, {middle, middle + arm}};
+    std::vector<float> share(static_cast<size_t>(n) * static_cast<size_t>(n));
+    for (int y = 0; y < n; ++y)
+      for (int x = 0; x < n; ++x) {
+        const float px = static_cast<float>(x) + 0.5f, py = static_cast<float>(y) + 0.5f;
+        float near = 1e9f;
+        for (int k = 0; k < 3; ++k) {
+          const float ax = line[k][0], ay = line[k][1], bx = line[k + 1][0] - ax, by = line[k + 1][1] - ay;
+          const float t = std::clamp(((px - ax) * bx + (py - ay) * by) / (bx * bx + by * by), 0.0f, 1.0f);
+          near = std::min(near, std::hypot(px - ax - bx * t, py - ay - by * t));
+        }
+        const float clear = std::clamp(half + 0.5f - near, 0.0f, 1.0f), glow = 0.34f * std::exp(-near * near / 9.0f);
+        // (toward the two sides its arms run to it is gone before the picture ends, or the glow is cut off straight there)
+        const float soft = 1.5f + 0.06f * static_cast<float>(n), end = std::min(1.0f, (static_cast<float>(n) - std::max(px, py)) / soft);
+        share[static_cast<size_t>(y) * static_cast<size_t>(n) + static_cast<size_t>(x)] = std::max(clear, glow) * end;
+      }
+    for (int k = 0; k < 4; ++k)
+      for (int c = 0; c < 4; ++c) {
+        std::vector<uint8_t> pixels(share.size() * 4);
+        for (int y = 0; y < n; ++y)
+          for (int x = 0; x < n; ++x) {
+            const int fx = (c & 1) ? n - 1 - x : x, fy = (c >> 1) ? n - 1 - y : y;
+            uint8_t* p = &pixels[(static_cast<size_t>(y) * static_cast<size_t>(n) + static_cast<size_t>(x)) * 4];
+            const Vec3 v = colours[k];
+            p[0] = static_cast<uint8_t>(v.x * 255), p[1] = static_cast<uint8_t>(v.y * 255), p[2] = static_cast<uint8_t>(v.z * 255);
+            p[3] = static_cast<uint8_t>(share[static_cast<size_t>(fy) * static_cast<size_t>(n) + static_cast<size_t>(fx)] * 255 + 0.5f);
+          }
+        gfx::TextureDesc td;
+        td.width = td.height = n;
+        td.format = gfx::Format::RGBA8;
+        td.data = pixels.data();
+        td.dataSize = pixels.size();
+        if (fieldBrackets_[k][c][s]) device_->Destroy(fieldBrackets_[k][c][s]);
+        fieldBrackets_[k][c][s] = device_->CreateTexture(td);
+      }
+  }
+}
+
 // Four corner pieces about a unit, by the original's rule (docs/engine-answers.md, "render 23"):
 // the selection rectangle has half sides SelectionSizeX and Z times 0.75 (without them: the mesh's
 // half extents times 1.85), its centre moved by SelectionCenterOffset in the unit's own frame. On
@@ -1834,6 +1890,17 @@ void World::AddBrackets(int kind, Vec3 position, const Quat& orientation, const 
   const Vec3 eye = camera.target + (camera.PixelRay(view.width * 0.5f, view.height * 0.5f, static_cast<float>(view.width), static_cast<float>(view.height)).direction * -camera.distance);
   const float perPixel = 2 * std::tan(camera.fovY * 0.5f) / static_cast<float>(std::max(view.height, 1)) * Length(position - eye);
   f = std::max(f, 3 * perPixel / most);
+  // [field] (ours) wider pieces, their line in the middle, and the picture drawn for as many pixels as the piece is across
+  const gfx::Texture* pieces[4] = {&brackets_[kind][0], &brackets_[kind][1], &brackets_[kind][2], &brackets_[kind][3]};
+  if (fieldOn) {
+    if (!haveFieldBrackets_) MakeFieldBrackets();
+    f = std::max(0.62f, 7 * perPixel / most);
+    hx = std::max(hx * 1.3f, most * 0.85f), hz = std::max(hz * 1.3f, most * 0.85f);  // (clear of the unit, about where the original's picture ends)
+    const float across = 2 * f * most / perPixel / std::max(1.0f, static_cast<float>(view.height) / 1080.0f);  // (a larger screen: the line as much wider)
+    int size = 0;
+    while (size + 1 < kFieldSizes && across > std::sqrt(static_cast<float>(kFieldPieces[size]) * static_cast<float>(kFieldPieces[size + 1]))) ++size;
+    for (int c = 0; c < 4; ++c) pieces[c] = &fieldBrackets_[kind][c][size];
+  }
   const float piece = 2 * f * most;
   const Vec3 forward = Rotate(orientation, {0, 0, 1});
   const float heading = std::atan2(forward.x, forward.z);
@@ -1849,7 +1916,9 @@ void World::AddBrackets(int kind, Vec3 position, const Quat& orientation, const 
     const Vec3 along = Rotate(orientation, {1, 0, 0});
     for (int c = 0; c < 4; ++c) {
       const float sx = (c & 1) ? 1.0f : -1.0f, sz = (c >> 1) ? 1.0f : -1.0f;
-      decals.AddAloft(brackets_[kind][c], position + Rotate(orientation, {sx * hx, 0, sz * hz}) + Vec3{0, 0.12f, 0}, along * (piece * 0.5f), forward * (piece * 0.5f));
+      const Vec3 at = position + Rotate(orientation, {sx * hx, 0, sz * hz}) + Vec3{0, 0.12f, 0};
+      decals.AddAloft(*pieces[c], at, along * (piece * 0.5f), forward * (piece * 0.5f));
+      overlayMarks.Box(at, along * (piece * 0.5f), {0, 0.02f, 0}, forward * (piece * 0.5f), static_cast<uint32_t>(kind));  // [fsrmarks]
     }
     return;
   }
@@ -1858,7 +1927,20 @@ void World::AddBrackets(int kind, Vec3 position, const Quat& orientation, const 
     // has its top at the unit's back)
     const float sx = (c & 1) ? 1.0f : -1.0f, sz = (c >> 1) ? 1.0f : -1.0f;
     const Vec3 at = position + Rotate(orientation, {sx * hx, 0, sz * hz});
-    decals.AddMark(brackets_[kind][c], at, piece, piece, heading);
+    decals.AddMark(*pieces[c], at, piece, piece, heading);
+    if (overlayMarks.On()) {  // [fsrmarks] (between the lowest and the highest ground under it: it lies over the ground's rises)
+      const Vec3 x{std::cos(heading) * piece * 0.5f, 0, -std::sin(heading) * piece * 0.5f}, z{std::sin(heading) * piece * 0.5f, 0, std::cos(heading) * piece * 0.5f};
+      float low = at.y, high = at.y;
+      if (haveMap_) {
+        low = 1e9f, high = -1e9f;
+        for (int k = 0; k < 4; ++k) {
+          const Vec3 p = at + x * (k & 1 ? 1.0f : -1.0f) + z * (k & 2 ? 1.0f : -1.0f);
+          const float y = map.Height(Clamp(p.x, 0, static_cast<float>(map.width)), Clamp(p.z, 0, static_cast<float>(map.height)));
+          low = std::min(low, y), high = std::max(high, y);
+        }
+      }
+      overlayMarks.Box({at.x, (low + high) * 0.5f, at.z}, x, {0, (high - low) * 0.5f + 0.05f, 0}, z, static_cast<uint32_t>(kind));
+    }
   }
 }
 
@@ -2683,6 +2765,9 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     }
     temporalNow_ = fsr3State_ > 0;
   }
+  // [fsrmarks] (a side picture or a photo notes nothing and leaves what is kept of the frame before)
+  if (sidePicture || photo) overlayMarks.Pause();
+  else overlayMarks.Begin(temporalNow_ && overlayNoLocks);
   // frame generation: its passes made the first time it is asked for, the device asked to call MakeBetween at
   // each frame's end (or no longer); on for this frame where the device draws the window into its own picture
   // (cinecam: a photo's frame makes none and keeps none, and leaves the device as it is)
@@ -3399,6 +3484,8 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       hydrocarbonClear_ = icons.PictureClear("/env/common/splats/hydrocarbon_strategic.dds", size);
     }
     size_t depositNo = 0;
+    // [glassicons] (TODO 363) the set's own markers of the free places, in clear green and turquoise; Mass Marker Size as ever
+    const int spotMass = icons.SetSymbol("deposit_mass"), spotHydrocarbon = icons.SetSymbol("deposit_hydrocarbon");
     for (const Decals::Deposit& d : decals.Deposits()) {
       const size_t at = depositNo++;
       if (OutsidePlayable(d.position.x, d.position.z)) continue;  // (in the dark beyond the part that can be played)
@@ -3412,9 +3499,9 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
         // (a building stands there: no mark. The original's small one lay on the extractor at the heights where the building is still
         // drawn and not yet its icon. TODO 113)
         if (covered) continue;
-        icons.AddUnder(d.hydrocarbon ? hydrocarbonClear_ : massClear_, d.position, 1.0f);
+        icons.AddUnder(d.hydrocarbon ? hydrocarbonClear_ : massClear_, d.position, 1.0f, d.hydrocarbon ? spotHydrocarbon : spotMass, d.hydrocarbon ? 0xbee13cu : 0x32e6beu, depositScale);
       } else {
-        icons.AddUnder(d.hydrocarbon ? hydrocarbonIcon_ : massIcon_, d.position, alpha);
+        icons.AddUnder(d.hydrocarbon ? hydrocarbonIcon_ : massIcon_, d.position, alpha, d.hydrocarbon ? spotHydrocarbon : spotMass, d.hydrocarbon ? 0xbee13cu : 0x32e6beu, depositScale);
       }
     }
   }
@@ -3638,8 +3725,16 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     const Quat turn{0, std::sin(g.heading * 0.5f), 0, std::cos(g.heading * 0.5f)};
     // ([ghostfaint] a ghost over its finished building - a builder still has it queued, as the original shows it - drawn a
     // hair larger, so that its surfaces never lie at the building's own depth and flicker against it)
-    meshes.Add(model, Mat4::FromTRS(g.position, turn, model->scale * 1.01f), {0.6f, 0.6f, 0.6f}, 1, nullptr, &g.tint);
-    if (ghostLook == 1) meshes.SeeThroughGhost();  // [glitches]
+    const bool hologram = fieldOn;  // [field] (ours: its tint is the faction's light, or red, SetBuildPreviews)
+    meshes.Add(model, Mat4::FromTRS(g.position, turn, model->scale * 1.01f), {0.6f, 0.6f, 0.6f}, hologram ? MeshRenderer::kHologram : 1, nullptr, &g.tint);
+    if (ghostLook == 1 || hologram) meshes.SeeThroughGhost();  // [glitches]
+    if (overlayMarks.On()) {  // [fsrmarks] (its model's box)
+      const float s = model->scale * 1.01f;
+      const Vec3 half = (model->boundsMax - model->boundsMin) * (0.5f * s), middle = (model->boundsMax + model->boundsMin) * (0.5f * s);
+      overlayMarks.Box(g.position + Rotate(turn, middle), Rotate(turn, {half.x, 0, 0}), {0, half.y, 0}, Rotate(turn, {0, 0, half.z}),
+                       (static_cast<uint32_t>(Clamp(g.tint.x, 0, 1) * 255) << 16) | (static_cast<uint32_t>(Clamp(g.tint.y, 0, 1) * 255) << 8) |
+                           static_cast<uint32_t>(Clamp(g.tint.z, 0, 1) * 255));
+    }
     // [plannedlook] (fix-ui2) a site ordered and not begun has its building's symbol too, dimmed as an unfinished building's, from where the
     // ghost itself is a few pixels (the symbol shows only where symbols are drawn)
     if (plannedLook > 0 && !g.placing && !sidePicture) {
@@ -3668,6 +3763,15 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     if (!t) continue;
     const float y = haveMap_ ? GroundHeight(Clamp(d.x, 0, static_cast<float>(map.width)), Clamp(d.z, 0, static_cast<float>(map.height))) : 0;
     decals.AddMark(t, {d.x, y, d.z}, d.sizeX, d.sizeZ, 0);
+    if (overlayMarks.On()) {  // [fsrmarks] (a disc as wide as a nuke's reach lies over hills: between the lowest and the highest ground under it)
+      float low = y, high = y;
+      for (int k = 0; haveMap_ && k < 81; ++k) {
+        const float px = d.x + d.sizeX * (static_cast<float>(k % 9) / 8 - 0.5f), pz = d.z + d.sizeZ * (static_cast<float>(k / 9) / 8 - 0.5f);
+        const float h = GroundHeight(Clamp(px, 0, static_cast<float>(map.width)), Clamp(pz, 0, static_cast<float>(map.height)));
+        low = std::min(low, h), high = std::max(high, h);
+      }
+      overlayMarks.Box({d.x, (low + high) * 0.5f, d.z}, {d.sizeX * 0.5f, 0, 0}, {0, (high - low) * 0.5f + 0.05f, 0}, {0, 0, d.sizeZ * 0.5f}, t.id);
+    }
   }
   // (0xAARRGGBB to the debug drawing's 0xAABBGGRR)
   // ([ghostnight] the interface's guide lines and rings are of one strength, plain by day; in the night's picture, which
@@ -3680,6 +3784,14 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   };
   const Vec3 lift{0, 0.15f, 0};
   for (const Line& l : lines) {
+    overlayMarks.Line(l.a + lift, l.b + lift, l.width > 1.25f ? l.width + 2 : 1, l.color);  // [fsrmarks]
+    if (l.fine) {  // [field] (ours: a clear line in a faint wide one)
+      const float wide = l.width * std::max(1.0f, static_cast<float>(screenHeight_) / 1080.0f), pull = guidePull > 0 ? guidePull : 0.0f;
+      const uint32_t c = swapped(l.color), strong = c >> 24;
+      if (strong >= 0xff) draw.FineLine(l.a + lift, l.b + lift, (c & 0xffffffu) | 0x30000000u, wide * 3.4f, pull * 0.97f);
+      draw.FineLine(l.a + lift, l.b + lift, c, wide, pull);
+      continue;
+    }
     if (l.width > 1.25f && guidePull > 0) {  // [glitches] over the ground cover, with a dark edge
       const uint32_t c = swapped(l.color);  // (the edge: its own colour at a fifth, so a red guide's edge is a dark red)
       const uint32_t dark = 0xff000000u | ((((c >> 16) & 0xffu) / 5) << 16) | ((((c >> 8) & 0xffu) / 5) << 8) | ((c & 0xffu) / 5);
@@ -3696,7 +3808,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       const float a = static_cast<float>(i) / static_cast<float>(pieces) * 6.2831853f;
       Vec3 p{r.centre.x + std::cos(a) * r.radius, 0, r.centre.z + std::sin(a) * r.radius};
       p.y = (haveMap_ ? GroundHeight(Clamp(p.x, 0, static_cast<float>(map.width)), Clamp(p.z, 0, static_cast<float>(map.height))) : r.centre.y) + 0.2f;
-      if (i) draw.Line(before, p, swapped(r.color));
+      if (i) draw.Line(before, p, swapped(r.color)), overlayMarks.Line(before, p, 1, r.color);  // [fsrmarks]
       before = p;
     }
   }
@@ -4745,6 +4857,7 @@ World::EntityMesh& World::EntityMeshOf(const Frame& frame, uint32_t mesh) {
     e.known = true;
     e.section = path.find("shieldsection") != std::string::npos;
     e.uefShell = path.find("/effects/entities/shield01/") != std::string::npos;
+    e.ping = path.find("/meshes/game/ping_") != std::string::npos;  // [field]
     e.faction = MeshFaction(name);
   }
   return e;
@@ -5005,9 +5118,10 @@ void World::ListUnit(const FrameUnit& u, UnitList& l) {
       // (the life bar, under it the shield's where the unit has one up, under that its work)
       const bool shield = life && !photo && (u.hasShield || u.shieldRatio > 0);  // (down: an empty bar)
       const size_t before = icons.BarCount();
-      if (life) icons.AddBar(at, health / maxHealth, wide, 0, 0, thick);
-      if (shield) icons.AddBar(at, u.shieldRatio, wide, 2, thick, thick);
-      if (work) icons.AddBar(at, u.workProgress, wide, 1, (life ? thick : 0) + (shield ? thick : 0), thick);
+      const float under = icons.BarDrop(kind, position, at);  // [glassicons] (0 with the game's own symbols)
+      if (life) icons.AddBar(at, health / maxHealth, wide, 0, under, thick);
+      if (shield) icons.AddBar(at, u.shieldRatio, wide, 2, under + thick, thick);
+      if (work) icons.AddBar(at, u.workProgress, wide, 1, under + (life ? thick : 0) + (shield ? thick : 0), thick);
       // (a unit in the life bars' list: where its name would go)
       float ax = 0, ay = 0;
       if (life && icons.BarsAnchor(before, &ax, &ay)) barAnchors.push_back({u.id, ax, ay});
@@ -6111,6 +6225,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       here = s.at;  // (a bubble that went out: where it was last)
     }
     const bool original = effectsLook == EffectsLook::Original || f.original;
+    if (fieldOn && EntityMeshOf(frame, f.mesh).ping) continue;  // [field] (the mod's own sign stands there: its hook of worldview.lua)
     std::string faction;
     EntityMesh* named = nullptr;
     if (!original && !bubbles_.empty()) {
@@ -7455,10 +7570,12 @@ void World::Render() {
     in.motion = motion.Texture();
     // [falltrail] (while it snows; before Reactive, which ends the fall's masks) [ringfsr] (while a range ring moves)
     const bool snowMarked = fallNoLocks && falling.WantsComposition();
-    if (snowMarked || ranges.Marked())
+    const bool overlaysMoved = overlayMarks.Moved();  // [fsrmarks]
+    if (snowMarked || ranges.Marked() || overlaysMoved)
       in.composition = post.Composition([&] {
         if (snowMarked) falling.DrawComposition(view);
         ranges.DrawMarks();
+        overlayMarks.Draw(view);
       });
     {  // [fsrthin] (what is animated without motion: the water, and what came after the solid scene; before Reactive)
       Vec3 right, up, back;
